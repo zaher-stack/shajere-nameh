@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>مدیریت سامانه</h2>
+  <p class="muted">دسترسی کامل مدیر: کاربران، دعوت‌نامه‌ها، شاخه‌ها، ورود داده‌ها.</p>
+</div>
+
+{% if import_report %}
+<div class="card">
+  <h3>گزارش ورود داده‌ها</h3>
+  <div class="alert ok">
+    افزوده‌شده: {{ import_report.added }} · به‌روزشده: {{ import_report.updated }} ·
+    حذف‌شده: {{ import_report.removed }} · اصلاح جابجایی والدین: {{ import_report.swap_fixed }}
+  </div>
+</div>
+{% endif %}
+
+{% if last_invite %}
+<div class="card">
+  <h3>دعوت‌نامه‌ی جدید ساخته شد ✅</h3>
+  <p class="muted small">این لینک و QR را فقط برای شخص موردنظر بفرستید:</p>
+  <div class="invitebox">{{ last_invite.link }}</div>
+  <img src="{{ last_invite.qr }}" alt="QR" class="qr">
+  <div class="muted small">{{ last_invite.nquiz }} سؤال احراز هویت برای این شخص آماده شد.</div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>ساخت دعوت‌نامه (لینک + QR)</h3>
+  <form method="post">
+    <input type="hidden" name="action" value="invite">
+    <input name="person_id" placeholder="نام یا شناسه‌ی شخص در شجره" required>
+    <button class="btn" type="submit">ساخت دعوت‌نامه</button>
+  </form>
+  <div class="muted small">احراز هویت: ۴ سؤال از شجره‌ی خود شخص، همه باید درست باشند، ۳ تلاش ناموفق = لغو دعوت.</div>
+</div>
+
+<div class="card">
+  <h3>کاربران ({{ users|length }})</h3>
+  <div class="tablewrap">
+  <table>
+    <tr><th>کاربر</th><th>نام در شجره</th><th>نقش</th><th>وضعیت</th><th></th></tr>
+    {% for x in users %}
+    <tr>
+      <td>{{ x['username'] }}</td>
+      <td>{{ x['full_name'] or '—' }}</td>
+      <td>{{ 'مدیر' if x['role'] == 'admin' else 'شورا' if x['role'] == 'council' else 'عضو' }}</td>
+      <td>{{ 'فعال' if x['status'] == 'active' else 'معلق' }}</td>
+      <td><a class="btn-ghost" href="/admin/user/{{ x['id'] }}">دسترسی‌ها</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3>شاخه‌ها و شوراها</h3>
+  <div class="tablewrap">
+  <table>
+    <tr><th>شاخه</th><th>جد</th><th>شورا</th><th></th></tr>
+    {% for sc in clans %}
+    <tr>
+      <td>{{ sc['name'] }}</td>
+      <td class="muted small">{{ sc['anchor_person_id'] or '' }}</td>
+      <td>{{ sc['council_name'] or '—' }}</td>
+      <td>
+        <form method="post" class="inline">
+          <input type="hidden" name="action" value="council">
+          <input type="hidden" name="sub_clan_id" value="{{ sc['id'] }}">
+          <input name="council_user_id" placeholder="شناسه کاربر" size="6">
+          <button class="btn-mini" type="submit">انتخاب شورا</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  <h4>افزودن زیرشاخه‌ی جدید</h4>
+  <form method="post">
+    <input type="hidden" name="action" value="subclan">
+    <input name="name" placeholder="نام زیرشاخه" required>
+    <input name="anchor" placeholder="شناسه‌ی جد (شخص در شجره)">
+    <select name="parent_id">
+      <option value="">بدون والد</option>
+      {% for sc in clans %}<option value="{{ sc['id'] }}">{{ sc['name'] }}</option>{% endfor %}
+    </select>
+    <input name="description" placeholder="توضیح">
+    <button class="btn" type="submit">افزودن</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>ورود فایل آپدیت شجره (CSV)</h3>
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="action" value="import">
+    <input type="file" name="file" accept=".csv" required>
+    <button class="btn" type="submit">تشخیص و ثبت تغییرات</button>
+  </form>
+  <div class="muted small">تغییرات جدید به‌صورت خودکار تشخیص داده می‌شود؛ جابجایی‌های پدر/مادر نیز خودکار اصلاح می‌شوند.</div>
+</div>
+
+<div class="card">
+  <h3>آخرین رویدادهای ثبت‌شده</h3>
+  {% for l in logs %}
+  <div class="muted small">{{ l['created_at'] }} · {{ l['kind'] }} · {{ l['person_id'] }} {{ l['detail'] }}</div>
+  {% endfor %}
+</div>
+{% endblock %}

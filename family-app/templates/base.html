@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d3557">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="stylesheet" href="/static/style.css">
+<title>شجره‌ی بگ‌زاده‌های بانه</title>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🌳 بگ‌زاده‌های بانه</div>
+  {% if u is defined and u %}
+  <div class="topuser">
+    <span>{{ u['username'] }}</span>
+    <a class="btn-ghost" href="/logout">خروج</a>
+  </div>
+  {% endif %}
+</header>
+<main class="container">
+{% block content %}{% endblock %}
+</main>
+<nav class="bottomnav">
+  <a href="/">خانه</a>
+  <a href="/search">جستجو</a>
+  <a href="/branches">شاخه‌ها</a>
+  <a href="/chat/">گفتگو</a>
+  <a href="/events">برنامه</a>
+  {% if u is defined and u and u['role'] == 'admin' %}<a href="/admin">مدیریت</a>{% endif %}
+</nav>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>📖 نمای کتاب شجره‌نامه</h2>
+  <p class="muted">نمای قابل چاپ برای ساخت کتاب خانوادگی. هر شاخه با جدّ خود و تعداد اعضا.</p>
+  <button class="btn" onclick="window.print()">چاپ / ذخیره PDF</button>
+</div>
+{% for sc in clans %}
+<div class="card printblock">
+  <h3>{{ sc['name'] }}</h3>
+  {% set h = heads.get(sc['id']) %}
+  {% if h %}
+  <p class="muted small">جدّ این شاخه: <b>{{ h['full_name'] }}</b>
+    {% if h['bio'] %}<br>{{ h['bio'][:300] }}{% endif %}
+  </p>
+  {% endif %}
+  <div class="stats">
+    <div><b>{{ counts.get(sc['id'], 0) }}</b><span>نفر ثبت‌شده</span></div>
+  </div>
+  {% if sc['description'] %}<p>{{ sc['description'] }}</p>{% endif %}
+</div>
+{% endfor %}
+{% endblock %}

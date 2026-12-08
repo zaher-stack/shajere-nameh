@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card chatsel">
+  <select onchange="location='/chat/'+this.value">
+    {% for c in chans %}
+    <option value="{{ c['key'] }}" {% if c['id'] == active['id'] %}selected{% endif %}>{{ c['name'] }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div class="card chatarea">
+  <h3>{{ active['name'] }}</h3>
+  <div class="msgs" id="msgs" data-key="{{ active['key'] }}">
+    {% for m in msgs %}
+    <div class="msg {% if m['user_id'] == u['id'] %}mine{% endif %}">
+      <div class="msguser">{{ m['username'] }}</div>
+      <div class="msgbody">{{ m['body'] }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <form class="chatinput" onsubmit="return sendChat(event)">
+    <input id="chatmsg" placeholder="پیام بنویسید…" autocomplete="off">
+    <button class="btn" type="submit">ارسال</button>
+  </form>
+</div>
+{% endblock %}

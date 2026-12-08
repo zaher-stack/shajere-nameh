@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>نسبت دو نفر</h2>
+  <form method="post">
+    <label>نفر اول (نام یا شناسه)</label>
+    <input name="a" value="{{ a }}" required>
+    <label>نفر دوم (نام یا شناسه)</label>
+    <input name="b" value="{{ b }}" required>
+    <button class="btn" type="submit">محاسبه</button>
+  </form>
+</div>
+{% if result %}
+<div class="card">
+  <h3>نتیجه</h3>
+  <p><a href="/person/{{ result.a.id }}">{{ result.a.full_name }}</a> و <a href="/person/{{ result.b.id }}">{{ result.b.full_name }}</a></p>
+  <div class="alert ok big">{{ result.rel }}</div>
+</div>
+{% endif %}
+{% endblock %}
