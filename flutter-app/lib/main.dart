@@ -5,6 +5,7 @@ import 'data.dart';
 import 'family_echo.dart';
 import 'session.dart';
 import 'view_scope.dart';
+import 'screens/admin_panel_screen.dart';
 import 'theme.dart';
 import 'updater.dart';
 import 'screens/invite_gate_screen.dart';
@@ -177,6 +178,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final content = _stack.isEmpty ? screens[index] : _stack.last;
+    final fullScreen = _stack.isNotEmpty && content is AdminPanelScreen;
     return PopScope(
       canPop: _stack.isEmpty,
       onPopInvoked: (didPop) {
@@ -187,7 +189,9 @@ class _HomeShellState extends State<HomeShell> {
         pop: _popView,
         child: Scaffold(
           body: content,
-          bottomNavigationBar: BottomNavigationBar(
+          bottomNavigationBar: fullScreen
+              ? null
+              : BottomNavigationBar(
             currentIndex: index,
             onTap: (i) => setState(() {
               _stack.clear();
