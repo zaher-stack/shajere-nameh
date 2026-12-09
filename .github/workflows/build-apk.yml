@@ -29,7 +29,7 @@ jobs:
       - name: Fetch previous version info
         id: prev
         run: |
-          curl -s https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json -o prev_version.json || echo '{}' > prev_version.json
+          curl -s "https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json?_=$(date +%s)" -o prev_version.json || echo '{}' > prev_version.json
           PREV_VER=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkVersion',''))")
           NEW_VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
           echo "prev=$PREV_VER" >> $GITHUB_OUTPUT
@@ -96,8 +96,7 @@ jobs:
           patches = meta.get('apkPatches') or {}
           if prev_ver and int(patch_size) > 0:
               patches[prev_ver] = {'url': patch_url, 'size': int(patch_size)}
-          keys = sorted(patches.keys())[-4:]
-          meta['apkPatches'] = {k: patches[k] for k in keys}
+          meta['apkPatches'] = patches
           with open('data/version.json', 'w', encoding='utf-8') as f:
               json.dump(meta, f, ensure_ascii=False, indent=2)
           print('version.json updated:', new_ver, '| patches:', list(meta['apkPatches'].keys()))
