@@ -70,6 +70,15 @@ class _SplashGateState extends State<SplashGate> {
       unlocked = prefs.getBool('unlocked') ?? false;
       status = '';
     });
+    final lastRun = prefs.getString('last_run_version') ?? '';
+    if (lastRun.isNotEmpty && lastRun != kAppVersion) {
+      Future.delayed(const Duration(seconds: 2), () {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('به‌روزرسانی به نسخه‌ی $kAppVersion با موفقیت اعمال شد ✓')));
+      });
+    }
+    await prefs.setString('last_run_version', kAppVersion);
     Future.delayed(const Duration(seconds: 5), () {
       Updater.checkAll();
     });

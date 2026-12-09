@@ -8,6 +8,7 @@ import '../session.dart';
 import '../theme.dart';
 import 'admin_panel_screen.dart';
 import 'identity_screen.dart';
+import 'scan_screen.dart';
 import 'wizard_screen.dart';
 
 class InviteGateScreen extends StatefulWidget {
@@ -180,6 +181,31 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                           decoration: const InputDecoration(
                               hintText: 'XXXXX-XXXXXX'),
                           onSubmitted: (_) => _submit(),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Brand.navy,
+                              side: const BorderSide(color: Brand.teal),
+                            ),
+                            icon: const Icon(Icons.qr_code_scanner_rounded),
+                            label: const Text('اسکن بارکد / QR'),
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    final code = await Navigator.push<String>(
+                                      context,
+                                      MaterialPageRoute(
+                                          builder: (_) => const ScanScreen()),
+                                    );
+                                    if (code != null && code.isNotEmpty && mounted) {
+                                      ctrl.text = code;
+                                      _submit();
+                                    }
+                                  },
+                          ),
                         ),
                         if (message.isNotEmpty) ...[
                           const SizedBox(height: 10),

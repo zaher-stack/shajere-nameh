@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto.dart';
@@ -29,13 +30,61 @@ class AdminPanelScreen extends StatefulWidget {
 
 class _AdminPanelScreenState extends State<AdminPanelScreen> {
   bool gateOpen = false;
+  bool checking = true;
   final gateCtrl = TextEditingController();
   String message = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSession();
+  }
 
   @override
   void dispose() {
     gateCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final until = prefs.getInt('admin_until') ?? 0;
+    final ok = DateTime.now().millisecondsSinceEpoch < until;
+    setState(() {
+      gateOpen = ok;
+      checking = false;
+    });
+  }
+
+  Future<void> _grant() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('admin_until',
+        DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch);
+    setState(() => gateOpen = true);
+  }
+
+  Future<void> _biometric() async {
+    final auth = LocalAuthentication();
+    try {
+      final supported = await auth.isDeviceSupported();
+      final canCheck = await auth.canCheckBiometrics;
+      if (!supported && !canCheck) {
+        setState(() => message = 'بیومتریک روی این دستگاه موجود نیست — از رمز استفاده کنید.');
+        return;
+      }
+      final ok = await auth.authenticate(
+        localizedReason: 'برای ورود به پنل مدیریت، اثر انگشت خود را تأیید کنید',
+        options: const AuthenticationOptions(
+            biometricOnly: true, stickyAuth: true),
+      );
+      if (ok) {
+        await _grant();
+      } else {
+        setState(() => message = 'تأیید بیومتریک انجام نشد.');
+      }
+    } catch (_) {
+      setState(() => message = 'بیومتریک در دسترس نیست — از رمز استفاده کنید.');
+    }
   }
 
   Future<void> _openGate() async {
@@ -45,7 +94,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final defaultHash = await sha256Hex(kDefaultAdminPassLocal);
     final ok = stored.isNotEmpty ? inputHash == stored : inputHash == defaultHash;
     if (ok) {
-      setState(() => gateOpen = true);
+      await _grant();
     } else {
       setState(() => message = 'رمز پنل اشتباه است.');
     }
@@ -53,6 +102,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (checking) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     if (!gateOpen) {
       return Scaffold(
         appBar: AppBar(title: const Text('پنل مدیریت')),
@@ -75,9 +127,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     style:
                         TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                const Text('رمز اختصاصی مدیر برنامه را وارد کنید',
+                const Text('با اثر انگشت یا رمز اختصاصی وارد شوید',
                     style: TextStyle(color: Brand.textMuted, fontSize: 12)),
                 const SizedBox(height: 20),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Brand.teal,
+                      minimumSize: const Size.fromHeight(52)),
+                  icon: const Icon(Icons.fingerprint_rounded, size: 26),
+                  label: const Text('ورود با اثر انگشت'),
+                  onPressed: _biometric,
+                ),
+                const SizedBox(height: 14),
                 TextField(
                   controller: gateCtrl,
                   obscureText: true,
@@ -90,9 +151,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   Text(message,
                       style: const TextStyle(color: Brand.coral, fontSize: 12)),
                 ],
-                const SizedBox(height: 16),
-                ElevatedButton(
-                    onPressed: _openGate, child: const Text('ورود به پنل')),
+                const SizedBox(height: 12),
+                TextButton(
+                    onPressed: _openGate,
+                    child: const Text('ورود با رمز')),
               ],
             ),
           ),
@@ -125,6 +187,14 @@ class _AdminShellState extends State<_AdminShell> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('پنل مدیریت برنامه'),
+        actions: [
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: Brand.navy),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+            label: const Text('بازگشت به برنامه', style: TextStyle(fontSize: 12)),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
       ),
       body: tabs[tab],
       bottomNavigationBar: BottomNavigationBar(
