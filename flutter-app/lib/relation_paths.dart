@@ -56,6 +56,8 @@ class CommonLink {
     final sb = sideOfPath(pathB);
     if (sa == 'P' && sb == 'P') return 'P';
     if (sa == 'M' && sb == 'M') return 'M';
+    if (sa.isEmpty && sb.isNotEmpty) return sb;
+    if (sb.isEmpty && sa.isNotEmpty) return sa;
     return 'X';
   }
 }
@@ -288,11 +290,11 @@ class _Section extends StatelessWidget {
       ));
       if (!isEnd) {
         final g = per?.gender ?? '';
-        final conn = g == 'Male' ? ' پسر ' : g == 'Female' ? ' دختر ' : ' فرزند ';
+        final conn =
+            g == 'Male' ? 'پسر' : g == 'Female' ? 'دختر' : 'فرزند';
         spans.add(TextSpan(
-            text: conn,
+            text: i == 0 ? ' $conn ' : '، $conn ',
             style: const TextStyle(fontSize: 10.5, color: Brand.textMuted)));
-        spans.add(const TextSpan(text: '، '));
       }
     }
     return Text.rich(
