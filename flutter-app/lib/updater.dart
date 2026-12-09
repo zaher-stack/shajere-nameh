@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.9.4';
+const String kAppVersion = '1.9.5';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -96,6 +96,7 @@ class Updater {
         apkUrl.isNotEmpty &&
         _isNewer(apkVersion, kAppVersion)) {
       updateDownloadUrl.value = apkUrl;
+      _autoUpdate();
     } else if (apkVersion.isNotEmpty) {
       updateDownloadUrl.value = null;
     }
@@ -211,6 +212,22 @@ class Updater {
 
   static Map<String, dynamic>? patchForCurrent() => apkPatches[kAppVersion];
 
+  static bool _autoRunning = false;
+
+  static Future<void> _autoUpdate() async {
+    if (_autoRunning) return;
+    final url = updateDownloadUrl.value;
+    final patch = patchForCurrent();
+    if (url == null || patch == null) return;
+    _autoRunning = true;
+    try {
+      await Future.delayed(const Duration(seconds: 2));
+      await downloadPatchAndInstall(url);
+    } finally {
+      _autoRunning = false;
+    }
+  }
+
   static List<String> _mirrorUrls(String url) {
     final out = [url];
     if (url.contains('github.com') || url.contains('githubusercontent')) {
@@ -269,7 +286,12 @@ class Updater {
       updateStatus.value = 'در حال نصب…';
       const channel = MethodChannel('bagzadeh/install');
       final ok = await channel.invokeMethod('installApk', {'path': file.path});
-      return ok == true;
+      if (ok != true) {
+        updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
+        return false;
+      }
+      updateStatus.value = 'پنجره‌ی نصب باز شد ✓ تأیید کنید';
+      return true;
     } catch (_) {
       updateStatus.value = 'به‌روزرسانی انجام نشد';
       return false;
@@ -311,7 +333,12 @@ class Updater {
       await patchFile.delete().catchError((_) => File(''));
       updateStatus.value = 'در حال نصب…';
       final ok = await channel.invokeMethod('installApk', {'path': newFile.path});
-      return ok == true;
+      if (ok != true) {
+        updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
+        return false;
+      }
+      updateStatus.value = 'پنجره‌ی نصب باز شد ✓ تأیید کنید';
+      return true;
     } catch (_) {
       updateStatus.value = 'خطا در بسته‌ی به‌روزرسانی؛ دانلود کامل…';
       return downloadAndInstall(fullUrl);

@@ -61,8 +61,7 @@ class FamilyEchoSync {
             'https://www.familyecho.com/ap/ap_family_read.php?f=${cfg.familyId}&i=&p=${cfg.personId}&c=${cfg.key}&s=&_=$ts');
         final req = await client.postUrl(uri);
         req.headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
-        req.headers.set('Accept-Encoding', 'gzip');
-        final resp = await req.close();
+        final resp = await req.close().timeout(const Duration(seconds: 30));
         if (resp.statusCode != 200) {
           client.close();
           continue;

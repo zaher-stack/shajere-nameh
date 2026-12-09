@@ -324,24 +324,46 @@ class _HomeScreenState extends State<HomeScreen> {
           valueListenable: Updater.updateDownloadUrl,
           builder: (ctx, url, _) {
             if (url == null || url.isEmpty) return const SizedBox.shrink();
-            return Card(
-              color: const Color(0xFFFFF6E5),
-              child: ListTile(
-                leading:
-                    const Icon(Icons.system_update_rounded, color: Brand.coral),
-                title: const Text('نسخه‌ی جدید برنامه موجود است',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('برای به‌روزرسانی لمس کنید',
-                    style: TextStyle(fontSize: 12)),
-                onTap: () async {
-                  final ok =
-                      await Updater.downloadPatchAndInstall(url);
-                  if (!ok && ctx.mounted) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                        content: Text('به‌روزرسانی انجام نشد. بعداً دوباره امتحان کنید.')));
-                  }
-                },
-              ),
+            return ValueListenableBuilder<String>(
+              valueListenable: Updater.updateStatus,
+              builder: (ctx2, status, __) {
+                final busyNow = status.isNotEmpty;
+                return Card(
+                  color: const Color(0xFFFFF6E5),
+                  child: ListTile(
+                    leading: busyNow
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Brand.coral))
+                        : const Icon(Icons.system_update_rounded,
+                            color: Brand.coral),
+                    title: Text(
+                        busyNow
+                            ? 'در حال به‌روزرسانی…'
+                            : 'نسخه‌ی جدید موجود است',
+                        style:
+                            const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      busyNow
+                          ? status
+                          : 'به‌روزرسانی خودکار در حال انجام است؛ برای تلاش دوباره لمس کنید',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    onTap: busyNow
+                        ? null
+                        : () async {
+                            Updater.updateStatus.value =
+                                'در حال به‌روزرسانی…';
+                            await Updater.downloadPatchAndInstall(url);
+                          },
+                  ),
+                );
+              },
+            );
+          },
+        ),
             );
           },
         ),
