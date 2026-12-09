@@ -12,13 +12,17 @@ import 'crypto.dart';
 import 'data.dart';
 import 'family_echo.dart';
 
-const String kDataVersionUrl =
-    'https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json';
 const List<String> kVersionMirrorUrls = [
+  'https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json',
+  'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json',
   'https://cdn.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
+  'https://testingcf.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
+  'https://gcore.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
   'https://cdn.statically.io/gh/rezaa2544/bagzadeh-apk/master/data/version.json',
 ];
-const String kAppVersion = '1.9.0';
+const String kPrimaryVersionUrl =
+    'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
+const String kAppVersion = '1.9.1';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -31,7 +35,7 @@ class Updater {
   static final ValueNotifier<String> updateStatus = ValueNotifier('');
 
   static Future<Map<String, dynamic>?> _fetchMeta() async {
-    final urls = [kDataVersionUrl, ...kVersionMirrorUrls];
+    final urls = [kPrimaryVersionUrl, ...kVersionMirrorUrls];
     for (final u in urls) {
       for (var attempt = 0; attempt < 2; attempt++) {
         HttpClient? client;

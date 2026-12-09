@@ -106,3 +106,5 @@ jobs:
           git add -A
           git commit -q -m "apk ${{ steps.prev.outputs.new }} - delta patch info" || true
           git push -q origin HEAD
+          cp data/version.json version.json
+          gh release upload v1.0 version.json --repo rezaa2544/bagzadeh-apk --clobber

@@ -530,10 +530,10 @@ class UpdatePill extends StatelessWidget {
                 size: 15, color: Colors.white);
             break;
           case 'error':
-            dot = Colors.redAccent;
-            label = 'بررسی ناموفق';
+            dot = Colors.grey;
+            label = 'نسخه $kAppVersion';
             icon = const Icon(Icons.wifi_off_rounded,
-                size: 14, color: Colors.white);
+                size: 14, color: Colors.white70);
             break;
           default:
             dot = Colors.greenAccent;
