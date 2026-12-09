@@ -193,7 +193,7 @@ class _AdminShellState extends State<_AdminShell> {
             style: TextButton.styleFrom(foregroundColor: Brand.navy),
             icon: const Icon(Icons.arrow_forward_rounded, size: 18),
             label: const Text('بازگشت به برنامه', style: TextStyle(fontSize: 12)),
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => backView(context),
           ),
         ],
       ),

@@ -36,7 +36,8 @@ class MoreScreen extends StatelessWidget {
                   fontSize: 19,
                   fontWeight: FontWeight.bold)),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 8),        if (Session.isAdmin)
+
         _item(context, Icons.admin_panel_settings_rounded, 'پنل مدیریت',
             const Color(0xFFE76F51),
             () => openView(context, const AdminPanelScreen())),
