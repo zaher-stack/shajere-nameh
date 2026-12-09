@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>شناسنامه‌ی خانوادگی</title>
+<style>
+body { font-family: Tahoma, sans-serif; background: #f2f2f2; margin: 0; padding: 16px; }
+.idcard { max-width: 480px; margin: auto; background: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 6px 24px rgba(0,0,0,.12); }
+.head { background: #1d3557; color: #fff; padding: 22px; text-align: center; }
+.head h1 { margin: 0; font-size: 18px; }
+.head .sub { opacity: .85; font-size: 12px; margin-top: 6px; }
+.body { padding: 20px; }
+.name { font-size: 22px; font-weight: bold; color: #1d3557; }
+.row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #ddd; font-size: 14px; }
+.row span:first-child { color: #888; }
+.lineage { background: #eef3f9; border-radius: 12px; padding: 12px; margin-top: 14px; font-size: 13px; line-height: 2; }
+.lineage b { color: #1d3557; }
+.footer { text-align: center; padding: 12px; color: #aaa; font-size: 11px; }
+@media print { body { background: #fff; } .noprint { display: none; } }
+</style>
+</head>
+<body>
+<div class="idcard">
+  <div class="head">
+    <h1>🪪 شناسنامه‌ی خانوادگی</h1>
+    <div class="sub">طایفه‌ی میر محمد خان — بگ‌زاده‌های بانه</div>
+  </div>
+  <div class="body">
+    <div class="name">{{ card.person['full_name'] or '(نامشخص)' }}</div>
+    <div class="row"><span>جنسیت</span><span>{{ 'مرد' if card.person['gender'] == 'Male' else 'زن' if card.person['gender'] == 'Female' else '—' }}</span></div>
+    {% if card.sub_clan %}<div class="row"><span>شاخه</span><span>{{ card.sub_clan['name'] }}</span></div>{% endif %}
+    {% if card.root_distance %}<div class="row"><span>نسل تا میر محمد خان</span><span>{{ card.root_distance }}</span></div>{% endif %}
+    {% if card.father %}<div class="row"><span>پدر</span><span>{{ card.father['full_name'] }}</span></div>{% endif %}
+    {% if card.mother %}<div class="row"><span>مادر</span><span>{{ card.mother['full_name'] }}</span></div>{% endif %}
+    {% if card.partner %}<div class="row"><span>همسر</span><span>{{ card.partner['full_name'] }}</span></div>{% endif %}
+    {% if card.person['surname_at_birth'] %}<div class="row"><span>اصلیت</span><span>{{ card.person['surname_at_birth'] }}</span></div>{% endif %}
+    {% if card.children %}<div class="row"><span>فرزندان</span><span>{{ card.children|map(attribute='full_name')|join('، ') }}</span></div>{% endif %}
+    {% if card.lineage %}
+    <div class="lineage">
+      <b>مسیر نیاکان:</b><br>
+      {% for n in card.lineage %}{{ n.name }}{% if not loop.last %} ← {% endif %}{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="footer">این سند متعلق به شبکه‌ی خصوصی خانواده است · قابل انتشار نیست</div>
+</div>
+<div class="noprint" style="text-align:center;margin-top:14px">
+  <button onclick="window.print()" style="padding:10px 26px;border:0;border-radius:10px;background:#1d3557;color:#fff;font-size:15px">چاپ / ذخیره PDF</button>
+</div>
+</body>
+</html>

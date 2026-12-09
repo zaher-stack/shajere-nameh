@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>دسترسی‌های {{ target['username'] }}</h2>
+  <form method="post">
+    <label>نقش</label>
+    <select name="role">
+      <option value="member" {% if target['role'] == 'member' %}selected{% endif %}>عضو</option>
+      <option value="council" {% if target['role'] == 'council' %}selected{% endif %}>شورا</option>
+      <option value="admin" {% if target['role'] == 'admin' %}selected{% endif %}>مدیر</option>
+    </select>
+    <label>امتیازات ویژه</label>
+    <div class="permgrid">
+      {% for p in perms %}
+      <label class="perm"><input type="checkbox" name="perm" value="{{ p }}" {% if p in (target['perms'] or '[]') %}checked{% endif %}> {{ p }}</label>
+      {% endfor %}
+    </div>
+    <button class="btn" type="submit">ذخیره</button>
+    <a class="btn-ghost" href="/admin">بازگشت</a>
+  </form>
+</div>
+{% endblock %}

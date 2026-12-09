@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+tmp/
+flutter-app/build/
+flutter-app/.dart_tool/
+flutter-app/android/.gradle/
+flutter-app/android/local.properties

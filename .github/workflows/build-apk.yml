@@ -1,0 +1,109 @@
+name: Build Flutter APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'flutter-app/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Fetch previous version info
+        id: prev
+        run: |
+          curl -s https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json -o prev_version.json || echo '{}' > prev_version.json
+          PREV_VER=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkVersion',''))")
+          NEW_VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
+          echo "prev=$PREV_VER" >> $GITHUB_OUTPUT
+          echo "new=$NEW_VER" >> $GITHUB_OUTPUT
+          if [ -n "$PREV_VER" ] && [ "$PREV_VER" != "$NEW_VER" ]; then
+            curl -sL "https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk" -o old.apk && echo "has_old=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_old=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build Flutter APK
+        working-directory: flutter-app
+        run: |
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../bagzadeh-baneh.apk
+
+      - name: Make delta patch
+        if: steps.prev.outputs.has_old == 'true'
+        run: |
+          pip install bsdiff4 --quiet
+          python3 -c "import bsdiff4; bsdiff4.file_diff('old.apk', 'bagzadeh-baneh.apk', 'patch.bsdiff'); import os; print('patch size:', os.path.getsize('patch.bsdiff'))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bagzadeh-baneh-apk
+          path: |
+            bagzadeh-baneh.apk
+            patch.bsdiff
+
+      - name: Publish APK and patch to Releases
+        env:
+          GH_TOKEN: ${{ secrets.APK_PUBLISH_TOKEN }}
+        run: |
+          gh release create v1.0 bagzadeh-baneh.apk \
+            --repo rezaa2544/bagzadeh-apk \
+            --title "نسخه نصبی اندروید" \
+            --notes "دانلود مستقیم و بدون نیاز به ورود به گیت‌هاب" 2>/dev/null || true
+          gh release upload v1.0 bagzadeh-baneh.apk --repo rezaa2544/bagzadeh-apk --clobber
+          if [ -f patch.bsdiff ]; then
+            cp patch.bsdiff "patch-${{ steps.prev.outputs.prev }}.bsdiff"
+            gh release upload v1.0 "patch-${{ steps.prev.outputs.prev }}.bsdiff" --repo rezaa2544/bagzadeh-apk --clobber
+          fi
+          gh release upload v1.0 bagzadeh-baneh.apk --repo rezaa2544/shajere-nameh --clobber
+
+      - name: Update version.json with patch info
+        env:
+          GH_TOKEN: ${{ secrets.APK_PUBLISH_TOKEN }}
+        run: |
+          NEW_VER="${{ steps.prev.outputs.new }}"
+          PREV_VER="${{ steps.prev.outputs.prev }}"
+          SHA=$(sha256sum bagzadeh-baneh.apk | cut -d' ' -f1)
+          PATCH_URL="https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/patch-${PREV_VER}.bsdiff"
+          PATCH_SIZE=$(stat -c%s patch.bsdiff 2>/dev/null || echo 0)
+          git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/rezaa2544/bagzadeh-apk.git" push-repo
+          cd push-repo
+          python3 - "$NEW_VER" "$SHA" "$PREV_VER" "$PATCH_URL" "$PATCH_SIZE" <<'PYEOF'
+          import json, sys
+          new_ver, sha, prev_ver, patch_url, patch_size = sys.argv[1:6]
+          with open('data/version.json', encoding='utf-8') as f:
+              meta = json.load(f)
+          meta['apkVersion'] = new_ver
+          meta['apkSha256'] = sha
+          patches = meta.get('apkPatches') or {}
+          if prev_ver and int(patch_size) > 0:
+              patches[prev_ver] = {'url': patch_url, 'size': int(patch_size)}
+          keys = sorted(patches.keys())[-4:]
+          meta['apkPatches'] = {k: patches[k] for k in keys}
+          with open('data/version.json', 'w', encoding='utf-8') as f:
+              json.dump(meta, f, ensure_ascii=False, indent=2)
+          print('version.json updated:', new_ver, '| patches:', list(meta['apkPatches'].keys()))
+          PYEOF
+          git config user.name "rezaa2544"
+          git config user.email "rezaa2544@users.noreply.github.com"
+          git add -A
+          git commit -q -m "apk ${{ steps.prev.outputs.new }} - delta patch info" || true
+          git push -q origin HEAD

@@ -1,0 +1,104 @@
+import 'package:flutter/material.dart';
+
+class Brand {
+  static const navy = Color(0xFF16324F);
+  static const teal = Color(0xFF2A9D8F);
+  static const gold = Color(0xFFE9C46A);
+  static const coral = Color(0xFFE76F51);
+  static const plum = Color(0xFF6D597A);
+  static const bg = Color(0xFFF5F2ED);
+  static const card = Colors.white;
+  static const textDark = Color(0xFF22333B);
+  static const textMuted = Color(0xFF7A8B94);
+
+  static const gradient = LinearGradient(
+    colors: [Color(0xFF16324F), Color(0xFF1F6F6B), Color(0xFF2A9D8F)],
+    begin: Alignment.topRight,
+    end: Alignment.bottomLeft,
+  );
+
+  static ThemeData theme() {
+    final base = ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: navy,
+        primary: navy,
+        secondary: teal,
+        surface: card,
+      ),
+      scaffoldBackgroundColor: bg,
+      fontFamily: 'Vazirmatn',
+    );
+    return base.copyWith(
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.transparent,
+        foregroundColor: navy,
+        elevation: 0,
+        centerTitle: true,
+        titleTextStyle: TextStyle(
+          fontFamily: 'Vazirmatn',
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+          color: navy,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: card,
+        elevation: 1.5,
+        shadowColor: Colors.black12,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const Color(0xFFE0DAD2) == Colors.transparent
+              ? BorderSide.none
+              : const BorderSide(color: Color(0xFFE0DAD2)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFE0DAD2)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: teal, width: 2),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: navy,
+          foregroundColor: Colors.white,
+          minimumSize: const Size.fromHeight(52),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(
+            fontFamily: 'Vazirmatn',
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: const Color(0xFFEAF4F2),
+        labelStyle: const TextStyle(
+            fontFamily: 'Vazirmatn', fontSize: 12, color: navy),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+        backgroundColor: Colors.white,
+        selectedItemColor: navy,
+        unselectedItemColor: textMuted,
+        type: BottomNavigationBarType.fixed,
+        selectedLabelStyle:
+            TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.bold),
+        unselectedLabelStyle: TextStyle(fontFamily: 'Vazirmatn'),
+      ),
+      textTheme: base.textTheme.apply(fontFamily: 'Vazirmatn'),
+    );
+  }
+}

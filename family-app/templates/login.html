@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card auth-card">
+  <h1>ورود به شبکه‌ی خانواده</h1>
+  <p class="muted">این برنامه خصوصی است و فقط اعضای تأییدشده‌ی طایفه اجازه‌ی ورود دارند.</p>
+  {% if err %}<div class="alert">{{ err }}</div>{% endif %}
+  <form method="post">
+    <label>نام کاربری</label>
+    <input name="username" autocomplete="username" required>
+    <label>رمز عبور</label>
+    <input type="password" name="password" autocomplete="current-password" required>
+    <button class="btn" type="submit">ورود</button>
+  </form>
+  <p class="muted small">اگر دعوت‌نامه (لینک یا QR) دریافت کرده‌اید، همان لینک را باز کنید.</p>
+</div>
+{% endblock %}

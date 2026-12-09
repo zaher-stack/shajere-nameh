@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>سلام {{ u['username'] }} 👋</h2>
+  {% if card %}
+  <div class="person-line">
+    <div class="avatar">{{ card.person['full_name'][:1] }}</div>
+    <div>
+      <a class="pname" href="/person/{{ card.person['id'] }}">{{ card.person['full_name'] }}</a>
+      <div class="muted small">
+        {% if card.sub_clan %}شاخه‌ی {{ card.sub_clan['name'] }} · {% endif %}
+        {% if card.root_distance %}{{ card.root_distance }} نسل تا میر محمد خان{% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <div class="grid2">
+    <a class="tile" href="/card/{{ u['person_id'] or '' }}">🪪 شناسنامه‌ی خانوادگی من</a>
+    <a class="tile" href="/relation">🔗 نسبت دو نفر</a>
+    <a class="tile" href="/book">📖 نمای کتاب</a>
+    <a class="tile" href="/chat/">💬 گفتگوی خانواده</a>
+  </div>
+</div>
+
+<div class="card">
+  <h3>آمار</h3>
+  <div class="stats">
+    <div><b>{{ stats.persons }}</b><span>نفر در شجره</span></div>
+    <div><b>{{ stats.users }}</b><span>عضو فعال</span></div>
+    <div><b>{{ stats.clans }}</b><span>شاخه/زیرشاخه</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>آخرین برنامه‌ها</h3>
+  {% for e in events %}
+    <div class="event-item"><b>{{ e['title'] }}</b>
+      <div class="muted small">{{ e['event_date'] }} {% if e['place'] %}· {{ e['place'] }}{% endif %}</div>
+    </div>
+  {% else %}
+    <p class="muted">هنوز برنامه‌ای ثبت نشده است.</p>
+  {% endfor %}
+  <a class="btn-ghost" href="/events">همه‌ی برنامه‌ها ←</a>
+</div>
+{% endblock %}

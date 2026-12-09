@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>برنامه‌ها و گردهمایی‌ها</h2>
+  {% if u['role'] == 'admin' %}
+  <form method="post" class="inlineform">
+    <input name="title" placeholder="عنوان برنامه" required>
+    <input name="event_date" placeholder="تاریخ (مثلاً ۱۴۰۵/۱۰/۱۵)">
+    <input name="place" placeholder="مکان">
+    <textarea name="body" placeholder="توضیحات"></textarea>
+    <button class="btn" type="submit">افزودن برنامه</button>
+  </form>
+  {% endif %}
+</div>
+{% for e in events %}
+<div class="card">
+  <h3>{{ e['title'] }}</h3>
+  <div class="muted small">{{ e['event_date'] }} {% if e['place'] %}· {{ e['place'] }}{% endif %} · ثبت‌شده توسط {{ e['username'] or 'مدیر' }}</div>
+  {% if e['body'] %}<p>{{ e['body'] }}</p>{% endif %}
+</div>
+{% else %}
+<div class="card"><p class="muted">هنوز برنامه‌ای ثبت نشده است.</p></div>
+{% endfor %}
+{% endblock %}

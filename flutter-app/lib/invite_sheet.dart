@@ -1,0 +1,111 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+import 'data.dart';
+import 'invite_code.dart';
+import 'theme.dart';
+
+class InviteSheet extends StatelessWidget {
+  final Person person;
+  const InviteSheet({super.key, required this.person});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String>(
+      future: makeInviteCode(person.id),
+      builder: (ctx, snap) {
+        final code = snap.data ?? '…';
+        final msg = inviteMessage(person.displayName, code);
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('🎁 کد دعوت',
+                  style:
+                      TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              const SizedBox(height: 6),
+              Text('برای: ${person.displayName}',
+                  style:
+                      const TextStyle(fontSize: 12, color: Brand.textMuted)),
+              const SizedBox(height: 16),
+              if (snap.hasData)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE0DAD2)),
+                  ),
+                  child: QrImageView(
+                    data: code,
+                    size: 170,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF4F2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  code,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 2),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Brand.coral),
+                      icon: const Icon(Icons.share_rounded),
+                      label: const Text('اشتراک‌گذاری'),
+                      onPressed: () => Share.share(msg),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.copy_rounded),
+                      label: const Text('کپی کد'),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: code));
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                            content: Text('کد کپی شد ✓')));
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+void showInviteSheet(BuildContext context, Person person) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => InviteSheet(person: person),
+  );
+}

@@ -1,0 +1,579 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_secret.dart';
+import 'data.dart';
+import 'session.dart';
+import 'theme.dart';
+import 'updater.dart';
+import 'screens/invite_gate_screen.dart';
+import 'screens/search_screen.dart';
+import 'screens/chat_screen.dart';
+import 'screens/branches_screen.dart';
+import 'screens/more_screen.dart';
+import 'screens/person_screen.dart';
+import 'screens/relation_screen.dart';
+import 'screens/card_screen.dart';
+import 'screens/book_screen.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const BagzadehApp());
+}
+
+class BagzadehApp extends StatelessWidget {
+  const BagzadehApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'بگ‌زاده‌های بانه',
+      debugShowCheckedModeBanner: false,
+      theme: Brand.theme(),
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child!,
+      ),
+      home: const SplashGate(),
+    );
+  }
+}
+
+class SplashGate extends StatefulWidget {
+  const SplashGate({super.key});
+
+  @override
+  State<SplashGate> createState() => _SplashGateState();
+}
+
+class _SplashGateState extends State<SplashGate> {
+  String status = 'در حال آماده‌سازی…';
+  bool ready = false;
+  bool unlocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    setState(() => status = 'در حال باز کردن اطلاعات خانواده…');
+    AppData.instance.setPassphrase(kAppSecret);
+    try {
+      await AppData.instance.load(kAppSecret);
+    } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    await Session.load();
+    setState(() {
+      ready = true;
+      unlocked = prefs.getBool('unlocked') ?? false;
+      status = '';
+    });
+    Updater.checkAll();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) {
+      return Scaffold(
+        body: Container(
+          decoration: const BoxDecoration(gradient: Brand.gradient),
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Text('🌳', style: TextStyle(fontSize: 54)),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'بگ‌زاده‌های بانه',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'طایفه‌ی میر محمد خان',
+                  style: TextStyle(color: Colors.white70, fontSize: 15),
+                ),
+                const SizedBox(height: 28),
+                const CircularProgressIndicator(color: Colors.white),
+                const SizedBox(height: 14),
+                Text(status,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (!unlocked) {
+      return InviteGateScreen(
+        key: UniqueKey(),
+      );
+    }
+    return const HomeShell();
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int index = 0;
+
+  static const screens = [
+    HomeScreen(),
+    SearchScreen(),
+    ChatScreen(),
+    BranchesScreen(),
+    MoreScreen(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: screens[index],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: index,
+        onTap: (i) => setState(() => index = i),
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'خانه'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.search_rounded), label: 'جستجو'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.forum_rounded), label: 'گفتگو'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.account_tree_rounded), label: 'شاخه‌ها'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
+        ],
+      ),
+    );
+  }
+}
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String? myId;
+  Person? me;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMe();
+    Updater.dataVersionNotifier.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    Updater.dataVersionNotifier.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _checkUpdates(BuildContext ctx) async {
+    ScaffoldMessenger.of(ctx).showSnackBar(
+        const SnackBar(content: Text('در حال بررسی به‌روزرسانی‌ها…')));
+    await Updater.checkAll(forceFeSync: true);
+    if (!ctx.mounted) return;
+    setState(() {});
+    final state = Updater.checkState.value;
+    final url = Updater.updateDownloadUrl.value;
+    if (state == 'error') {
+      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+          content: Text(
+              'بررسی به‌روزرسانی ممکن نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.')));
+      return;
+    }
+    if (url != null && url.isNotEmpty) {
+      final patch = Updater.patchForCurrent();
+      final label = patch != null
+          ? 'بسته‌ی به‌روزرسانی (${((patch['size'] ?? 0) as num) ~/ 1024} کیلوبایت)'
+          : 'دانلود نسخه‌ی جدید';
+      showDialog<void>(
+        context: ctx,
+        builder: (dctx) => AlertDialog(
+          title: const Text('نسخه‌ی جدید موجود است'),
+          content: Text('$label آماده‌ی دریافت است.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dctx),
+                child: const Text('بعداً')),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(dctx);
+                await Updater.downloadPatchAndInstall(url);
+              },
+              child: const Text('به‌روزرسانی'),
+            ),
+          ],
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+          content: Text('همه‌چیز به‌روز است ✓ (${Updater.dataInfo})')));
+    }
+  }
+
+  Future<void> _loadMe() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString('my_id');
+    setState(() {
+      myId = id;
+      me = (id != null && id.isNotEmpty) ? AppData.instance.byId(id) : null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        Container(
+          decoration: const BoxDecoration(
+            gradient: Brand.gradient,
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 48, 20, 22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Text('🌳', style: TextStyle(fontSize: 26)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'بگ‌زاده‌های بانه',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          me != null
+                              ? 'درود، ${shortName(me!.displayName)} عزیز'
+                              : 'طایفه‌ی میر محمد خان',
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  UpdatePill(onTap: () => _checkUpdates(context)),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  _statChip('${data.persons.length}', 'نفر'),
+                  _statChip('${data.clans.length}', 'شاخه'),
+                  if (me?.rootDistance != null)
+                    _statChip('${me!.rootDistance}', 'نسل تا جدّ'),
+                ],
+              ),
+            ],
+          ),
+        ),
+        ValueListenableBuilder<String?>(
+          valueListenable: Updater.updateDownloadUrl,
+          builder: (ctx, url, _) {
+            if (url == null || url.isEmpty) return const SizedBox.shrink();
+            return Card(
+              color: const Color(0xFFFFF6E5),
+              child: ListTile(
+                leading:
+                    const Icon(Icons.system_update_rounded, color: Brand.coral),
+                title: const Text('نسخه‌ی جدید برنامه موجود است',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('برای به‌روزرسانی لمس کنید',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () async {
+                  final ok =
+                      await Updater.downloadPatchAndInstall(url);
+                  if (!ok && ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                        content: Text('به‌روزرسانی انجام نشد. بعداً دوباره امتحان کنید.')));
+                  }
+                },
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        if (me != null)
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: Brand.teal,
+                child: Text(me!.displayName.characters.first,
+                    style: const TextStyle(color: Colors.white)),
+              ),
+              title: Text(me!.displayName,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(data.describe(me!)),
+              trailing: const Icon(Icons.chevron_left_rounded),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => PersonScreen(personId: me!.id)),
+              ),
+            ),
+          ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.auto_awesome_rounded, color: Brand.coral),
+            title: const Text('دسترسی سریع',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+            subtitle: const Text('برای بررسی به‌روزرسانی، نشان نسخه را بالای صفحه لمس کنید',
+                style: TextStyle(fontSize: 11)),
+            onTap: () => _checkUpdates(context),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+          child: Row(
+            children: const [
+              Icon(Icons.auto_awesome_rounded,
+                  size: 18, color: Brand.coral),
+              SizedBox(width: 6),
+              Text('دسترسی سریع',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: Brand.navy)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.9,
+            children: [
+              _quickTile('🔍', 'جستجوی خانواده',
+                  const Color(0xFF2A9D8F), () => _go(1)),
+              _quickTile('🔗', 'نسبت دو نفر', const Color(0xFFE76F51), () {
+                Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const RelationScreen()));
+              }),
+              _quickTile('🪪', 'شناسنامه‌ی من', const Color(0xFF6D597A), () {
+                Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const CardScreen()));
+              }),
+              _quickTile('📖', 'کتاب شجره', const Color(0xFFB07D62), () {
+                Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const BookScreen()));
+              }),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (data.events.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
+            child: Row(
+              children: const [
+                Icon(Icons.event_rounded, size: 18, color: Brand.teal),
+                SizedBox(width: 6),
+                Text('برنامه‌های پیش رو',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Brand.navy)),
+              ],
+            ),
+          ),
+          for (final e in data.events.take(3))
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.calendar_month_rounded,
+                    color: Brand.teal),
+                title: Text('${e['title']}'),
+                subtitle: Text('${e['date'] ?? ''} ${e['place'] ?? ''}',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+        ],
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  void _go(int i) {
+    final state = context.findAncestorStateOfType<_HomeShellState>();
+    state?.setState(() => state.index = i);
+  }
+
+  Widget _statChip(String v, String label) {
+    return Container(
+      margin: const EdgeInsetsDirectional.only(end: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.16),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          Text(v,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16)),
+          Text(label,
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickTile(
+      String emoji, String title, Color color, VoidCallback onTap) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      elevation: 1.5,
+      shadowColor: Colors.black12,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(emoji, style: const TextStyle(fontSize: 20)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class UpdatePill extends StatelessWidget {
+  final VoidCallback onTap;
+  const UpdatePill({super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: Updater.checkState,
+      builder: (ctx, state, _) {
+        Color dot;
+        String label;
+        Widget icon;
+        switch (state) {
+          case 'checking':
+            dot = Colors.amber;
+            label = 'در حال بررسی…';
+            icon = const SizedBox(
+                width: 13,
+                height: 13,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
+            break;
+          case 'update':
+            dot = Colors.orange;
+            label = 'نسخه جدید';
+            icon = const Icon(Icons.system_update_rounded,
+                size: 15, color: Colors.white);
+            break;
+          case 'error':
+            dot = Colors.redAccent;
+            label = 'بررسی ناموفق';
+            icon = const Icon(Icons.wifi_off_rounded,
+                size: 14, color: Colors.white);
+            break;
+          default:
+            dot = Colors.greenAccent;
+            label = 'نسخه $kAppVersion';
+            icon = const Icon(Icons.auto_awesome_rounded,
+                size: 14, color: Colors.white);
+        }
+        return GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.16),
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(color: Colors.white24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration:
+                      BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 7),
+                Text(label,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(width: 6),
+                icon,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

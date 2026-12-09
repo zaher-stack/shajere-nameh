@@ -1,0 +1,19 @@
+{
+  "name": "شجره‌ی بگ‌زاده‌های بانه",
+  "short_name": "بگ‌زاده‌ها",
+  "description": "شبکه‌ی خصوصی طایفه‌ی میر محمد خان",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eef1f6",
+  "theme_color": "#1d3557",
+  "dir": "rtl",
+  "lang": "fa",
+  "icons": [
+    {
+      "src": "/static/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

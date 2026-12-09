@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>شاخه‌های طایفه</h2>
+  <p class="muted">ساختار طایفه‌ی میر محمد خان، زیرشاخه‌ها، شوراها و اعضا.</p>
+</div>
+{% for sc in tree %}
+<div class="card">
+  <h3>
+    {% if sc.parent_id %}<span class="muted small">زیرمجموعه‌ی {{ names.get(sc.parent_id, '') if names is defined else '' }}</span><br>{% endif %}
+    {{ sc['name'] }}
+  </h3>
+  {% if sc['description'] %}<p class="muted small">{{ sc['description'] }}</p>{% endif %}
+  <div class="stats">
+    <div><b>{{ counts.get(sc['id'], 0) }}</b><span>نفر</span></div>
+    <div><b>{{ users_by_sub.get(sc['id'], [])|length }}</b><span>عضو تأییدشده</span></div>
+    <div><b>{{ sc['council_name'] or '—' }}</b><span>شورا</span></div>
+  </div>
+  {% if users_by_sub.get(sc['id']) %}
+  <div class="chips">
+    {% for m in users_by_sub[sc['id']] %}
+      <span class="chip">{{ m['full_name'] or m['username'] }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <a class="btn-ghost" href="/chat/clan_{{ sc['id'] }}">💬 گفتگوی این شاخه</a>
+</div>
+{% endfor %}
+{% endblock %}

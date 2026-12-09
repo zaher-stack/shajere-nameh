@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>جستجو در شجره</h2>
+  <form method="get">
+    <input name="q" value="{{ q }}" placeholder="نام یا نام خانوادگی…" autofocus>
+    <button class="btn" type="submit">جستجو</button>
+  </form>
+</div>
+{% if q %}
+<div class="card">
+  <h3>نتایج ({{ results|length }})</h3>
+  {% for r in results %}
+  <a class="rowitem" href="/person/{{ r['id'] }}">
+    <div class="avatar small">{{ r['full_name'][:1] if r['full_name'] else '؟' }}</div>
+    <div>
+      <b>{{ r['full_name'] or '(نامشخص)' }}</b>
+      <div class="muted small">{{ r['surname_at_birth'] }} {{ '· درگذشته' if r['deceased'] == 'Y' else '' }}</div>
+    </div>
+  </a>
+  {% else %}
+  <p class="muted">موردی پیدا نشد.</p>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

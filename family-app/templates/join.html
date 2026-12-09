@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card auth-card">
+  <h1>احراز هویت عضو جدید</h1>
+  {% if err %}<div class="alert">{{ err }}</div>{% endif %}
+
+  {% if done is defined and done == false %}
+    <p class="muted">برای ورود، باید به سؤال‌هایی درباره‌ی شجره‌ی خودتان پاسخ دهید.</p>
+  {% endif %}
+
+  {% if quiz is defined and quiz and not passed %}
+    <div class="alert info">۴ سؤال از اطلاعات خانوادگی شما پرسیده می‌شود. همه باید درست باشند. فقط ۳ فرصت دارید.</div>
+    <form method="post">
+      <input type="hidden" name="stage" value="quiz">
+      {% for item in quiz %}
+      <div class="qbox">
+        <label>{{ loop.index }}. {{ item.q }}</label>
+        <input name="a{{ loop.index0 }}" required autocomplete="off">
+      </div>
+      {% endfor %}
+      <button class="btn" type="submit">بررسی پاسخ‌ها</button>
+    </form>
+    {% if results is defined and results %}
+      <div class="alert">{{ err or 'برخی پاسخ‌ها درست نبود.' }}</div>
+    {% endif %}
+  {% endif %}
+
+  {% if passed %}
+    <div class="alert ok">آفرین! هویت شما تأیید شد. حالا حساب خود را بسازید.</div>
+    <form method="post">
+      <input type="hidden" name="stage" value="register">
+      <input type="hidden" name="answers_json" value="{{ answers_json }}">
+      <label>نام کاربری</label>
+      <input name="username" required autocomplete="username">
+      <label>رمز عبور (حداقل ۶ کاراکتر)</label>
+      <input type="password" name="password" minlength="6" required autocomplete="new-password">
+      <button class="btn" type="submit">ساخت حساب و ورود</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

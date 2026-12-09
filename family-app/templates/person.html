@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="person-line">
+    <div class="avatar">{{ card.person['full_name'][:1] if card.person['full_name'] else '؟' }}</div>
+    <div>
+      <h2 class="pname">{{ card.person['full_name'] or '(نامشخص)' }}</h2>
+      <div class="muted">
+        {{ 'مرد' if card.person['gender'] == 'Male' else 'زن' if card.person['gender'] == 'Female' else '' }}
+        {% if card.person['deceased'] == 'Y' %} · مرحوم{% endif %}
+        {% if card.person['birth_year'] %} · متولد {{ card.person['birth_year'] }}{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if card.sub_clan %}
+  <div class="chip">شاخه‌ی {{ card.sub_clan['name'] }}</div>
+  {% endif %}
+  {% if card.root_distance %}
+  <div class="chip">فاصله تا میر محمد خان: {{ card.root_distance }} نسل</div>
+  {% endif %}
+  {% if card.person['profession'] %}<p>💼 {{ card.person['profession'] }}</p>{% endif %}
+  {% if card.person['bio'] %}<p class="bio">{{ card.person['bio'] }}</p>{% endif %}
+  {% if show_contacts %}
+    {% if card.person['mobile'] %}<p>📱 {{ card.person['mobile'] }}</p>{% endif %}
+    {% if card.person['address'] %}<p>📍 {{ card.person['address'] }}</p>{% endif %}
+    {% if card.person['email'] %}<p>✉️ {{ card.person['email'] }}</p>{% endif %}
+  {% else %}
+    <p class="muted small">اطلاعات تماس فقط برای اعضای مجاز نمایش داده می‌شود.</p>
+  {% endif %}
+  <div class="grid2">
+    <a class="tile" href="/card/{{ card.person['id'] }}">🪪 شناسنامه</a>
+    <a class="tile" href="/relation?a={{ card.person['id'] }}">🔗 محاسبه‌ی نسبت</a>
+  </div>
+</div>
+
+{% if card.lineage %}
+<div class="card">
+  <h3>مسیر نیاکان تا میر محمد خان</h3>
+  <div class="lineage">
+    {% for n in card.lineage %}
+      <a href="/person/{{ n.id }}">{{ n.name }}</a>{% if not loop.last %} <span class="arrow">←</span> {% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>خانواده</h3>
+  <div class="famlist">
+    {% if card.father %}<a class="rowitem" href="/person/{{ card.father['id'] }}"><div><span class="muted">پدر:</span> <b>{{ card.father['full_name'] }}</b></div></a>{% endif %}
+    {% if card.mother %}<a class="rowitem" href="/person/{{ card.mother['id'] }}"><div><span class="muted">مادر:</span> <b>{{ card.mother['full_name'] }}</b></div></a>{% endif %}
+    {% if card.partner %}<a class="rowitem" href="/person/{{ card.partner['id'] }}"><div><span class="muted">همسر:</span> <b>{{ card.partner['full_name'] }}</b></div></a>{% endif %}
+    {% for k in card.children %}
+      <a class="rowitem" href="/person/{{ k['id'] }}"><div><span class="muted">فرزند:</span> <b>{{ k['full_name'] }}</b></div></a>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

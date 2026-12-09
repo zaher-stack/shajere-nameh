@@ -1,0 +1,282 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bspatch/flutter_bspatch.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_secret.dart';
+import 'crypto.dart';
+import 'data.dart';
+import 'family_echo.dart';
+
+const String kDataVersionUrl =
+    'https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json';
+const List<String> kVersionMirrorUrls = [
+  'https://cdn.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
+  'https://cdn.statically.io/gh/rezaa2544/bagzadeh-apk/master/data/version.json',
+];
+const String kAppVersion = '1.7.0';
+
+class Updater {
+  static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
+  static final ValueNotifier<int> dataVersionNotifier = ValueNotifier(0);
+  static final ValueNotifier<String> checkState = ValueNotifier('idle');
+  static FamilyEchoConfig? feConfig;
+  static String apkSha256 = '';
+  static Map<String, Map<String, dynamic>> apkPatches = {};
+  static String dataInfo = '—';
+  static final ValueNotifier<String> updateStatus = ValueNotifier('');
+
+  static Future<Map<String, dynamic>?> _fetchMeta() async {
+    final urls = [kDataVersionUrl, ...kVersionMirrorUrls];
+    for (final u in urls) {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        HttpClient? client;
+        try {
+          client = HttpClient()
+            ..connectionTimeout = const Duration(seconds: 15);
+          final uri =
+              Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
+          final req = await client.getUrl(uri);
+          final resp = await req.close();
+          if (resp.statusCode == 200) {
+            final body = await resp.transform(utf8.decoder).join();
+            client.close();
+            final j = jsonDecode(body);
+            if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
+              return j;
+            }
+          } else {
+            client.close();
+          }
+        } catch (_) {
+          client?.close();
+        }
+      }
+    }
+    return null;
+  }
+
+  static Future<void> checkAll({bool forceFeSync = false}) async {
+    checkState.value = 'checking';
+    final meta = await _fetchMeta();
+    if (meta == null) {
+      checkState.value = 'error';
+      return;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+
+    final serverUrl = (meta['serverUrl'] ?? '') as String;
+    if (serverUrl.isNotEmpty) {
+      await prefs.setString('server_url', serverUrl);
+    }
+
+    final apkVersion = (meta['apkVersion'] ?? '') as String;
+    final apkUrl = (meta['apkUrl'] ?? '') as String;
+    apkSha256 = (meta['apkSha256'] ?? '') as String;
+    apkPatches = {};
+    final patches = meta['apkPatches'];
+    if (patches is Map) {
+      patches.forEach((k, v) {
+        if (v is Map) {
+          apkPatches[k.toString()] = Map<String, dynamic>.from(v);
+        }
+      });
+    }
+    if (apkVersion.isNotEmpty &&
+        apkUrl.isNotEmpty &&
+        _isNewer(apkVersion, kAppVersion)) {
+      updateDownloadUrl.value = apkUrl;
+    }
+
+    final remoteVersion = (meta['dataVersion'] as num).toInt();
+    final localVersion = prefs.getInt('data_version') ?? 0;
+    if (remoteVersion > localVersion) {
+      final dataUrl = (meta['dataUrl'] ?? '') as String;
+      if (dataUrl.isNotEmpty) {
+        final ok = await _downloadData(dataUrl, prefs);
+        if (ok) {
+          await prefs.setInt('data_version', remoteVersion);
+          dataVersionNotifier.value = remoteVersion;
+        }
+      }
+    }
+
+    final feB64 = (meta['familyecho'] ?? '') as String;
+    if (feB64.isNotEmpty) {
+      final cfg = FamilyEchoConfig.fromEncrypted(feB64, kAppSecret);
+      if (cfg != null) {
+        feConfig = cfg;
+        await _syncFamilyEcho(cfg, prefs, force: forceFeSync);
+      }
+    }
+    dataInfo =
+        'برنامه $kAppVersion · داده ${prefs.getInt('data_version') ?? 0} · FE ${prefs.getInt('fe_version') ?? 0}';
+    checkState.value = updateDownloadUrl.value != null ? 'update' : 'ok';
+  }
+
+  static Future<bool> _downloadData(String dataUrl, SharedPreferences prefs) async {
+    final urls = [
+      dataUrl,
+      'https://cdn.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/data.enc',
+      'https://cdn.statically.io/gh/rezaa2544/bagzadeh-apk/master/data/data.enc',
+    ];
+    for (final u in urls) {
+      try {
+        final c2 = HttpClient()..connectionTimeout = const Duration(seconds: 25);
+        final req2 = await c2.getUrl(Uri.parse(u));
+        final resp2 = await req2.close();
+        if (resp2.statusCode != 200) {
+          c2.close();
+          continue;
+        }
+        final bytes = <int>[];
+        await for (final chunk in resp2) {
+          bytes.addAll(chunk);
+        }
+        c2.close();
+        final ok = await AppData.instance.swapData(Uint8List.fromList(bytes));
+        if (ok) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  static Future<void> _syncFamilyEcho(
+      FamilyEchoConfig cfg, SharedPreferences prefs,
+      {bool force = false}) async {
+    try {
+      final last = prefs.getInt('fe_sync_time') ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (!force && now - last < 6 * 3600 * 1000) return;
+      final known = prefs.getInt('fe_version') ?? 0;
+      FamilyEchoSync.status.value = 'در حال بررسی Family Echo…';
+      final version = await FamilyEchoSync.fetchVersion(cfg);
+      if (version == null) {
+        FamilyEchoSync.status.value = 'اتصال به Family Echo برقرار نشد';
+        return;
+      }
+      await prefs.setInt('fe_sync_time', now);
+      if (version == known && !force) {
+        FamilyEchoSync.status.value = 'به‌روز است';
+        return;
+      }
+      FamilyEchoSync.status.value = 'در حال دریافت تغییرات…';
+      final ok = await FamilyEchoSync.sync(AppData.instance, cfg,
+          passphrase: kAppSecret);
+      if (ok) {
+        await prefs.setInt('fe_version', version);
+        dataVersionNotifier.value++;
+        FamilyEchoSync.status.value = 'به‌روزرسانی از Family Echo انجام شد ✓';
+      } else {
+        FamilyEchoSync.status.value = 'همگام‌سازی انجام نشد';
+      }
+    } catch (_) {
+      FamilyEchoSync.status.value = 'خطا در همگام‌سازی';
+    }
+  }
+
+  static Future<void> syncFamilyEchoNow() async {
+    final prefs = await SharedPreferences.getInstance();
+    final cfg = feConfig;
+    if (cfg == null) {
+      FamilyEchoSync.status.value = 'پیکربندی Family Echo در دسترس نیست';
+      return;
+    }
+    await _syncFamilyEcho(cfg, prefs, force: true);
+  }
+
+  static bool _isNewer(String remote, String local) {
+    final r = remote.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final l = local.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    for (var i = 0; i < 3; i++) {
+      final rv = i < r.length ? r[i] : 0;
+      final lv = i < l.length ? l[i] : 0;
+      if (rv > lv) return true;
+      if (rv < lv) return false;
+    }
+    return false;
+  }
+
+  static Map<String, dynamic>? patchForCurrent() => apkPatches[kAppVersion];
+
+  static Future<bool> downloadAndInstall(String url) async {
+    try {
+      updateStatus.value = 'در حال دانلود نسخه کامل…';
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/update.apk');
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 30);
+      final req = await client.getUrl(Uri.parse(url));
+      final resp = await req.close();
+      if (resp.statusCode != 200) return false;
+      final sink = file.openWrite();
+      await resp.pipe(sink);
+      client.close();
+      updateStatus.value = 'در حال نصب…';
+      const channel = MethodChannel('bagzadeh/install');
+      final ok = await channel.invokeMethod('installApk', {'path': file.path});
+      return ok == true;
+    } catch (_) {
+      updateStatus.value = 'به‌روزرسانی انجام نشد';
+      return false;
+    }
+  }
+
+  static Future<bool> downloadPatchAndInstall(String fullUrl) async {
+    final patch = patchForCurrent();
+    if (patch == null) return downloadAndInstall(fullUrl);
+    try {
+      updateStatus.value = 'در حال دانلود بسته‌ی به‌روزرسانی…';
+      final dir = await getTemporaryDirectory();
+      final patchFile = File('${dir.path}/update.bsdiff');
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 30);
+      final req = await client.getUrl(Uri.parse(patch['url'] as String));
+      final resp = await req.close();
+      if (resp.statusCode != 200) {
+        client.close();
+        return downloadAndInstall(fullUrl);
+      }
+      final sink = patchFile.openWrite();
+      await resp.pipe(sink);
+      client.close();
+
+      updateStatus.value = 'در حال ساخت نسخه‌ی جدید…';
+      const channel = MethodChannel('bagzadeh/install');
+      final apkPath = await channel.invokeMethod('getApkPath') as String?;
+      if (apkPath == null || apkPath.isEmpty) {
+        return downloadAndInstall(fullUrl);
+      }
+      final newFile = File('${dir.path}/update.apk');
+      await BsPatch.patch(
+        oldFile: apkPath,
+        patchFile: patchFile.path,
+        newFile: newFile.path,
+      );
+
+      if (apkSha256.isNotEmpty) {
+        final newBytes = await newFile.readAsBytes();
+        final digest = await Sha256().hash(newBytes);
+        final hex =
+            digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+        if (hex != apkSha256) {
+          updateStatus.value = 'بسته معتبر نبود؛ دانلود کامل…';
+          return downloadAndInstall(fullUrl);
+        }
+      }
+
+      await patchFile.delete().catchError((_) => File(''));
+      updateStatus.value = 'در حال نصب…';
+      final ok = await channel.invokeMethod('installApk', {'path': newFile.path});
+      return ok == true;
+    } catch (_) {
+      updateStatus.value = 'خطا در بسته‌ی به‌روزرسانی؛ دانلود کامل…';
+      return downloadAndInstall(fullUrl);
+    }
+  }
+}

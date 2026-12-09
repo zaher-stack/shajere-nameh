@@ -1,0 +1,322 @@
+import 'data.dart';
+
+const titleTokens = {
+  'حاج', 'حاجی', 'حاجیه', 'مام', 'ماما', 'وستا', 'میر', 'میرزا',
+  'خان', 'خانم', 'بیگم', 'بگ', 'آغا', 'آقا', 'شیخ', 'ملا', 'مولانا',
+  'سید', 'سیده', 'بابا', 'دکتر', 'مهندس', 'استاد', 'شازاده', 'سردار',
+  'سرهنگ', 'ستوان', 'استوار', 'گروهبان', 'سرباز', 'نایب', 'والی',
+};
+
+List<String> normTokens(String s) {
+  final t = normKey(s);
+  if (t.isEmpty) return [];
+  return t.split(' ').where((x) => x.isNotEmpty).toList();
+}
+
+List<String> strippedTokens(String s) {
+  final toks = s
+      .replaceAll(RegExp(r'[()\[\]{}،,._\-*/\\|~+=<>@#$%^&!?;:]'), ' ')
+      .split(RegExp(r'\s+'))
+      .map((x) => normKey(x))
+      .where((x) => x.isNotEmpty && x.length >= 2)
+      .toList();
+  return toks.where((t) => !titleTokens.contains(t)).toList();
+}
+
+List<String> extractAliases(String name) {
+  final out = <String>[];
+  final re = RegExp("[\"'«»]([^\"'«»]{2,40})[\"'«»]");
+  for (final m in re.allMatches(name)) {
+    final v = m.group(1)!.trim();
+    if (v.isNotEmpty) out.add(v);
+  }
+  return out;
+}
+
+List<String> candidatesFor(Person p) {
+  final out = <String>[];
+  for (final v in [p.name, p.given, p.nickname]) {
+    if (v.isNotEmpty && !out.contains(v)) out.add(v);
+  }
+  for (final a in extractAliases(p.name)) {
+    if (!out.contains(a)) out.add(a);
+  }
+  final toks = strippedTokens(p.name);
+  if (toks.length >= 3) {
+    final first2 = toks.sublist(0, 2).join(' ');
+    final last2 = toks.sublist(toks.length - 2).join(' ');
+    if (!out.contains(first2)) out.add(first2);
+    if (!out.contains(last2)) out.add(last2);
+  }
+  return out;
+}
+
+double scoreMatch(String answer, String expected) {
+  final aFull = normKey(answer);
+  final eFull = normKey(expected);
+  if (aFull.isEmpty || eFull.isEmpty) return 0;
+  if (aFull == eFull) return 1.0;
+  final aToks = strippedTokens(answer);
+  final eToks = strippedTokens(expected);
+  if (aToks.isEmpty || eToks.isEmpty) return 0;
+  final joinedA = aToks.join();
+  if (joinedA.length < 3) return 0;
+  final aSet = aToks.toSet();
+  final eSet = eToks.toSet();
+  final sortedA = aToks.toList()..sort();
+  final sortedE = eToks.toList()..sort();
+  if (sortedA.join('|') == sortedE.join('|')) return 1.0;
+  if (aToks.every((t) => eToks.contains(t))) return 0.95;
+  final eKey = eToks.join();
+  if (joinedA.length >= 4 && eKey.contains(joinedA)) return 0.9;
+  final inter = aSet.intersection(eSet).length;
+  final union = aSet.union(eSet).length;
+  if (inter > 0 && inter / union >= 0.6 && inter >= (aToks.length > eToks.length ? aToks.length : eToks.length) - 1) {
+    return 0.8;
+  }
+  if (aToks.length == 1 && eToks.length == 1) {
+    final a = aToks[0];
+    final e = eToks[0];
+    if (a.length >= 4 && e.length >= 4 && (a.length - e.length).abs() <= 2) {
+      if (a.startsWith(e.substring(0, 4))) return 0.75;
+      if (e.startsWith(a.substring(0, 4))) return 0.75;
+    }
+  }
+  return 0;
+}
+
+bool matchAnswer(String answer, List<String> candidates, {double threshold = 0.75}) {
+  var best = 0.0;
+  for (final c in candidates) {
+    final s = scoreMatch(answer, c);
+    if (s > best) best = s;
+    if (best >= 1.0) return true;
+  }
+  return best >= threshold;
+}
+
+class QuizItem {
+  final String q;
+  final List<String> accepted;
+  final String difficulty;
+  QuizItem(this.q, this.accepted, this.difficulty);
+}
+
+bool usableName(Person? p) {
+  if (p == null) return false;
+  final n = p.name.trim();
+  if (n.isEmpty) return false;
+  if (n.startsWith('؟') || n.startsWith('?')) return false;
+  if (RegExp(r'^x+\s', caseSensitive: false).hasMatch(n)) return false;
+  if (RegExp(r'^\d+$').hasMatch(n)) return false;
+  return true;
+}
+
+List<QuizItem> buildQuiz(Person p) {
+  final data = AppData.instance;
+  final facts = <QuizItem>[];
+
+  void add(String q, Person? target, String difficulty) {
+    if (!usableName(target)) return;
+    final cands = candidatesFor(target!);
+    if (cands.isNotEmpty) facts.add(QuizItem(q, cands, difficulty));
+  }
+
+  void addName(String q, String name, String difficulty) {
+    final n = name.trim();
+    if (n.isEmpty || n.startsWith('؟') || n.startsWith('?')) return;
+    facts.add(QuizItem(q, [n], difficulty));
+  }
+
+  final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
+  final mother = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
+  add('نام پدر شما چیست؟', father, 'easy');
+  add('نام مادر شما چیست؟', mother, 'easy');
+  if (father != null && father.fatherId.isNotEmpty) {
+    add('نام پدربزرگ پدری شما چیست؟', data.byId(father.fatherId), 'hard');
+  }
+  if (father != null) {
+    final names = <String>[];
+    for (final sid in data.siblingsIds(father.id)) {
+      final u = data.byId(sid);
+      if (u != null && u.gender == 'Male' && usableName(u)) {
+        for (final c in candidatesFor(u)) {
+          if (!names.contains(c)) names.add(c);
+        }
+      }
+    }
+    if (names.isNotEmpty) {
+      facts.add(QuizItem('نام یکی از عموهای خود را بنویسید.', names, 'hard'));
+    }
+  }
+  addName('نام روستا یا محله‌ی اصلی خانواده‌ی پدری شما (نام خانوادگی در زمان تولد) چیست؟',
+      p.surnameAtBirth, 'hard');
+  addName('نام همسر شما چیست؟', p.partnerName, 'easy');
+  final kidNames = <String>[];
+  for (final kid in data.childrenIds(p.id)) {
+    final k = data.byId(kid);
+    if (k != null && usableName(k)) {
+      for (final c in candidatesFor(k)) {
+        if (!kidNames.contains(c)) kidNames.add(c);
+      }
+    }
+  }
+  if (kidNames.isNotEmpty) {
+    facts.add(QuizItem('نام یکی از فرزندان خود را بنویسید.', kidNames, 'easy'));
+  }
+  final sibNames = <String>[];
+  for (final sid in data.siblingsIds(p.id)) {
+    final s = data.byId(sid);
+    if (s != null && usableName(s)) {
+      for (final c in candidatesFor(s)) {
+        if (!sibNames.contains(c)) sibNames.add(c);
+      }
+    }
+  }
+  if (sibNames.isNotEmpty) {
+    facts.add(QuizItem('نام یکی از برادران یا خواهران خود را بنویسید.', sibNames, 'easy'));
+  }
+  addName('محل تولد شما کجاست؟', p.birthPlace, 'hard');
+
+  final easy = facts.where((f) => f.difficulty == 'easy').toList();
+  final hard = facts.where((f) => f.difficulty == 'hard').toList();
+  final quiz = <QuizItem>[];
+  quiz.addAll(easy.take(2));
+  quiz.addAll(hard.take(2));
+  for (final f in facts) {
+    if (quiz.length >= 4) break;
+    if (!quiz.contains(f)) quiz.add(f);
+  }
+  return quiz.take(4).toList();
+}
+
+Map<String, int> ancestorMap(Person p, {int maxDepth = 40}) {
+  final data = AppData.instance;
+  final seen = <String, int>{p.id: 0};
+  final queue = <List<dynamic>>[[p.id, 0]];
+  while (queue.isNotEmpty) {
+    final cur = queue.removeAt(0);
+    final id = cur[0] as String;
+    final d = cur[1] as int;
+    if (d >= maxDepth) continue;
+    final per = data.byId(id);
+    if (per == null) continue;
+    for (final par in [per.fatherId, per.motherId]) {
+      if (par.isNotEmpty && !seen.containsKey(par)) {
+        seen[par] = d + 1;
+        queue.add([par, d + 1]);
+      }
+    }
+  }
+  return seen;
+}
+
+List<String>? lineageToRoot(Person p, {String rootId = 'START'}) {
+  final data = AppData.instance;
+  final queue = <List<dynamic>>[[p.id, <String>[p.id]]];
+  final seen = <String>{p.id};
+  while (queue.isNotEmpty) {
+    final cur = queue.removeAt(0);
+    final id = cur[0] as String;
+    final path = cur[1] as List<String>;
+    if (id == rootId) return path;
+    final per = data.byId(id);
+    if (per == null) continue;
+    for (final par in [per.fatherId, per.motherId]) {
+      if (par.isNotEmpty && !seen.contains(par)) {
+        seen.add(par);
+        queue.add([par, [...path, par]]);
+      }
+    }
+  }
+  return null;
+}
+
+List<String> paternalChain(Person p) {
+  final data = AppData.instance;
+  final chain = <String>[p.id];
+  final seen = <String>{p.id};
+  var cur = p;
+  while (cur.fatherId.isNotEmpty && !seen.contains(cur.fatherId)) {
+    final f = data.byId(cur.fatherId);
+    if (f == null) break;
+    seen.add(f.id);
+    chain.add(f.id);
+    cur = f;
+  }
+  return chain;
+}
+
+List<String>? lineageToRootPaternal(Person p, {String rootId = 'START'}) {
+  final chain = paternalChain(p);
+  return chain.last == rootId ? chain : null;
+}
+
+List<String>? lineageToRootMaternal(Person p, {String rootId = 'START'}) {
+  final data = AppData.instance;
+  if (p.motherId.isEmpty) return null;
+  final m = data.byId(p.motherId);
+  if (m == null) return null;
+  final sub = lineageToRoot(m, rootId: rootId);
+  if (sub == null) return null;
+  return [p.id, ...sub];
+}
+
+String relationship(Person a, Person b) {
+  final data = AppData.instance;
+  if (a.id == b.id) return 'خود شخص';
+  if (a.partnerId == b.id || b.partnerId == a.id) return 'همسر';
+  final ancA = ancestorMap(a);
+  final ancB = ancestorMap(b);
+  String? commonId;
+  var da = 0, db = 0, best = 1 << 30;
+  ancA.forEach((cid, d1) {
+    final d2 = ancB[cid];
+    if (d2 != null && d1 + d2 < best) {
+      best = d1 + d2;
+      commonId = cid;
+      da = d1;
+      db = d2;
+    }
+  });
+  if (commonId == null) {
+    return 'خویشاوند از راه ازدواج یا پیوند ثبت‌نشده (نیای مشترک پیدا نشد)';
+  }
+  final cname = data.byId(commonId!)?.displayName ?? 'نامشخص';
+  final gb = b.gender;
+
+  String label(String g, String m, String f) {
+    if (g == 'Male') return m;
+    if (g == 'Female') return f;
+    return '$m/$f';
+  }
+
+  if (da == 0) {
+    final lbl = db == 1
+        ? 'پدر/مادر'
+        : db == 2
+            ? 'پدربزرگ/مادربزرگ'
+            : 'جدّ مستقیم $db نسلی';
+    return '$lbl ${b.displayName} — یعنی ${b.displayName} نواده‌ی ${a.displayName} است';
+  }
+  if (db == 0) {
+    final lbl = da == 1
+        ? 'پدر/مادر'
+        : da == 2
+            ? 'پدربزرگ/مادربزرگ'
+            : 'نواده‌ی $da نسلی';
+    return '$lbl ${b.displayName} — یعنی ${a.displayName} نواده‌ی ${b.displayName} است';
+  }
+  if (da == 1 && db == 1) return label(gb, 'برادر', 'خواهر');
+  if (da == 1 && db == 2) return label(gb, 'برادرزاده', 'خواهرزاده');
+  if (da == 2 && db == 1) {
+    return '${label(gb, 'عمو/دایی', 'عمه/خاله')} (نیای مشترک: $cname)';
+  }
+  if (da == 2 && db == 2) {
+    return 'عموزاده/دایی‌زاده/عمه‌زاده/خاله‌زاده (پسرعمو درجه ۱ — نیای مشترک: $cname)';
+  }
+  if (da == db) {
+    return 'پسرعمو/عموزاده درجه ${da - 1} (نیای مشترک: $cname)';
+  }
+  return 'خویشاوند با نیای مشترک «$cname» — فاصله تا نیا: $da و $db نسل';
+}
