@@ -5,15 +5,15 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#eef1f6",
-  "theme_color": "#1d3557",
+  "theme_color": "#064735",
   "dir": "rtl",
   "lang": "fa",
   "icons": [
     {
-      "src": "/static/icon.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
+      "src": "/static/icon-emerald.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ]
 }
