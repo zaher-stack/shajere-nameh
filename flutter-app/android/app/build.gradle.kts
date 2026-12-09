@@ -29,11 +29,18 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("bagzadeh") {
+            storeFile = file("../keystore.jks")
+            storePassword = "bagzadeh1405"
+            keyAlias = "bagzadeh"
+            keyPassword = "bagzadeh1405"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("bagzadeh")
         }
     }
 }
