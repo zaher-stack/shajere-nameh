@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../view_scope.dart';
 import '../data.dart';
 import '../engine.dart';
 import '../invite_sheet.dart';
+import '../privacy.dart';
 import '../session.dart';
 import '../theme.dart';
 import 'admin_panel_screen.dart' show reportPersonProblem;
@@ -21,6 +23,21 @@ class PersonScreen extends StatelessWidget {
       return Scaffold(
         appBar: AppBar(title: const Text('شخص')),
         body: const Center(child: Text('یافت نشد')),
+      );
+    }
+    if (!canViewFull(p, Session.myId, Session.isAdmin)) {
+      return Scaffold(
+        bottomNavigationBar: _ActionBar(person: p),
+        body: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            _LimitedHeader(p: p),
+            _IdentityCard(p: p),
+            _RelationCard(target: p),
+            _LineageCard(p: p),
+            const SizedBox(height: 24),
+          ],
+        ),
       );
     }
     final clan = p.subClanId != null ? data.clanById(p.subClanId!) : null;
@@ -544,6 +561,231 @@ class _ActionBar extends StatelessWidget {
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                     color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _LimitedHeader extends StatelessWidget {
+  final Person p;
+  const _LimitedHeader({required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    final isFemale = p.gender == 'Female';
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: Brand.gradient,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 40, 16, 22),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.arrow_forward_rounded,
+                    color: Colors.white),
+                onPressed: () => backView(context),
+              ),
+            ],
+          ),
+          CircleAvatar(
+            radius: 36,
+            backgroundColor: Colors.white.withOpacity(0.2),
+            child: Text(
+              isFemale ? '👩' : (p.displayName.characters.first),
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isFemale ? 26 : 28,
+                  fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            isFemale ? 'بانوی خانواده' : p.displayName,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isFemale
+                ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ و ۲ نمایش داده می‌شود'
+                : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ و ۲',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IdentityCard extends StatelessWidget {
+  final Person p;
+  const _IdentityCard({required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
+    final isFemale = p.gender == 'Female';
+    final rows = <Widget>[];
+    if (!isFemale) {
+      if (father != null && father.name.isNotEmpty) {
+        rows.add(_row('نام پدر', father.name));
+      }
+      final brothers = data
+          .siblingsIds(p.id)
+          .map((e) => data.byId(e))
+          .whereType<Person>()
+          .where((s) => s.gender == 'Male' && s.name.isNotEmpty)
+          .map((s) => shortName(s.name))
+          .toList();
+      if (brothers.isNotEmpty) {
+        rows.add(_row('نام برادران', brothers.join('، ')));
+      }
+    }
+    if (p.surnameAtBirth.isNotEmpty) {
+      rows.add(_row('اهل', p.surnameAtBirth));
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.badge_rounded, size: 18, color: Brand.navy),
+                SizedBox(width: 8),
+                Text('اطلاعات شناسایی',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (rows.isEmpty)
+              const Text('اطلاعاتی ثبت نشده است',
+                  style: TextStyle(color: Brand.textMuted))
+            else
+              ...rows,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+              width: 90,
+              child: Text(k,
+                  style:
+                      const TextStyle(color: Brand.textMuted, fontSize: 12))),
+          Expanded(child: Text(v, style: const TextStyle(fontSize: 13))),
+        ],
+      ),
+    );
+  }
+}
+
+class _RelationCard extends StatelessWidget {
+  final Person target;
+  const _RelationCard({required this.target});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: _compute(),
+      builder: (ctx, snap) {
+        return Card(
+          color: const Color(0xFFEAF4F2),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.link_rounded, size: 18, color: Brand.teal),
+                    SizedBox(width: 8),
+                    Text('نقطه‌ی اشتراک شما',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(snap.data ?? 'در حال محاسبه…',
+                    style: const TextStyle(fontSize: 13, height: 1.8)),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<String?> _compute() async {
+    final prefs = await SharedPreferences.getInstance();
+    final myId = prefs.getString('my_id') ?? '';
+    final me = AppData.instance.byId(myId);
+    if (me == null) return 'برای مشاهده‌ی نسبت، وارد حساب خود شوید';
+    final rel = relationship(me, target);
+    final common = commonAncestorName(me, target);
+    final buf = StringBuffer('نسبت شما با این شخص: $rel');
+    if (common != null) {
+      buf.write('\nنقطه‌ی اشتراک: $common');
+    }
+    return buf.toString();
+  }
+}
+
+class _LineageCard extends StatelessWidget {
+  final Person p;
+  const _LineageCard({required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    final line = lineageToRootPaternal(p) ?? bestLineage(p);
+    if (line == null || line.length < 2) return const SizedBox.shrink();
+    final data = AppData.instance;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.account_tree_rounded, size: 18, color: Brand.navy),
+                SizedBox(width: 8),
+                Text('نردبان شجره تا میر محمد خان',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 4,
+              runSpacing: 6,
+              children: [
+                for (var i = 0; i < line.length; i++) ...[
+                  if (i > 0)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 2),
+                      child:
+                          Text('←', style: TextStyle(color: Brand.coral)),
+                    ),
+                  Text(data.byId(line[i])?.displayName ?? line[i],
+                      style: const TextStyle(fontSize: 11.5)),
+                ],
+              ],
+            ),
           ],
         ),
       ),

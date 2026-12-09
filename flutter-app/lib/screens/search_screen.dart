@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
 import '../data.dart';
+import '../privacy.dart';
+import '../session.dart';
 import '../theme.dart';
 import 'person_screen.dart';
 
@@ -133,7 +135,9 @@ class _SearchScreenState extends State<SearchScreen> {
                               ),
                             ),
                             subtitle: Text(
-                              AppData.instance.describe(p),
+                              describeFor(p,
+                                  myId: Session.myId,
+                                  isAdmin: Session.isAdmin),
                               style: const TextStyle(
                                   fontSize: 11.5, color: Brand.textMuted),
                             ),
