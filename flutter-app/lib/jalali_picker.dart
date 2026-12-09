@@ -31,18 +31,22 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
     year = widget.initial.jy;
     month = widget.initial.jm;
     today = Jalali.now();
-    Future.delayed(const Duration(milliseconds: 350), () {
-      if (!mounted || !yearScroll.hasClients) return;
-      final offset = (year - (today.jy - 110)) * 46.0 - 120;
-      yearScroll
-          .jumpTo(offset.clamp(0.0, yearScroll.position.maxScrollExtent));
-    });
+    _scrollToYear();
   }
 
   @override
   void dispose() {
     yearScroll.dispose();
     super.dispose();
+  }
+
+  void _scrollToYear() {
+    Future.delayed(const Duration(milliseconds: 250), () {
+      if (!mounted || !yearScroll.hasClients) return;
+      final offset = (year - (today.jy - 110)) * 46.0 - 120;
+      yearScroll
+          .jumpTo(offset.clamp(0.0, yearScroll.position.maxScrollExtent));
+    });
   }
 
   void _prev() => setState(() {
@@ -99,8 +103,10 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
                     ),
                     InkWell(
                       borderRadius: BorderRadius.circular(8),
-                      onTap: () =>
-                          setState(() => view = view == 'year' ? 'day' : 'year'),
+                      onTap: () {
+                        setState(() => view = view == 'year' ? 'day' : 'year');
+                        if (view == 'year') _scrollToYear();
+                      },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
