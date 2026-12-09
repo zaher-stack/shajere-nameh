@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../data.dart';
 import '../privacy.dart';
+import '../kinship.dart';
 import '../relation_paths.dart';
 import '../session.dart';
 import '../engine.dart';
@@ -132,7 +133,7 @@ class _RelationScreenState extends State<RelationScreen> {
       return;
     }
     setState(() {
-      result = relationship(a!, b!);
+      result = kinship(a!, b!).term;
     });
   }
 

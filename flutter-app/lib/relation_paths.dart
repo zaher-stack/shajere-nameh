@@ -1,90 +1,9 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
-import 'engine.dart';
+import 'kinship.dart';
 import 'privacy.dart';
 import 'session.dart';
 import 'theme.dart';
-
-List<String>? upwardPathTo(Person from, String toId) {
-  if (from.id == toId) return [from.id];
-  final data = AppData.instance;
-  final prev = <String, String>{from.id: from.id};
-  final q = <String>[from.id];
-  while (q.isNotEmpty) {
-    final cur = q.removeAt(0);
-    final per = data.byId(cur);
-    if (per == null) continue;
-    for (final par in [per.fatherId, per.motherId]) {
-      if (par.isEmpty || prev.containsKey(par)) continue;
-      prev[par] = cur;
-      if (par == toId) {
-        final path = <String>[toId];
-        var c = prev[toId]!;
-        while (c != from.id) {
-          path.add(c);
-          c = prev[c]!;
-        }
-        path.add(from.id);
-        return path.reversed.toList();
-      }
-      q.add(par);
-    }
-  }
-  return null;
-}
-
-String sideOfPath(List<String> path) {
-  if (path.length < 2) return '';
-  final data = AppData.instance;
-  final child = data.byId(path[0]);
-  if (child == null) return '';
-  if (child.fatherId == path[1]) return 'P';
-  if (child.motherId == path[1]) return 'M';
-  return 'X';
-}
-
-class CommonLink {
-  final String id;
-  final int dA;
-  final int dB;
-  final List<String> pathA;
-  final List<String> pathB;
-  CommonLink(this.id, this.dA, this.dB, this.pathA, this.pathB);
-
-  String get type {
-    final sa = sideOfPath(pathA);
-    final sb = sideOfPath(pathB);
-    if (sa == 'P' && sb == 'P') return 'P';
-    if (sa == 'M' && sb == 'M') return 'M';
-    if (sa.isEmpty && sb.isNotEmpty) return sb;
-    if (sb.isEmpty && sa.isNotEmpty) return sa;
-    return 'X';
-  }
-}
-
-List<CommonLink> commonLinks(Person a, Person b) {
-  final ma = ancestorMap(a);
-  final mb = ancestorMap(b);
-  final out = <CommonLink>[];
-  ma.forEach((id, d1) {
-    final d2 = mb[id];
-    if (d2 == null) return;
-    final pa = upwardPathTo(a, id);
-    final pb = upwardPathTo(b, id);
-    if (pa == null || pb == null) return;
-    out.add(CommonLink(id, d1, d2, pa, pb));
-  });
-  out.sort((x, y) => (x.dA + x.dB).compareTo(y.dA + y.dB));
-  return out;
-}
-
-List<String> fullChain(Person p, String throughId) {
-  final up = upwardPathTo(p, throughId) ?? [p.id];
-  final node = AppData.instance.byId(throughId) ?? p;
-  final tail = bestLineage(node);
-  if (tail == null) return up;
-  return [...up, ...tail.skip(1)];
-}
 
 String _nameOf(String id) {
   final per = AppData.instance.byId(id);
@@ -103,6 +22,7 @@ class RelationPathsCard extends StatelessWidget {
     final a = data.byId(aId);
     final b = data.byId(bId);
     if (a == null || b == null) return const SizedBox.shrink();
+    final k = kinship(a, b);
     if (a.id == b.id) {
       return _note('هر دو نفر یک شخص هستید.');
     }
@@ -111,9 +31,9 @@ class RelationPathsCard extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _note(relationship(a, b)),
+          _note('نسبت شما: ${k.term}'),
           const SizedBox(height: 6),
-          _note('نیای مشترک ثبت‌نشده است؛ نسبت دقیق قابل محاسبه نیست.'),
+          _note(k.explanation),
         ],
       );
     }
@@ -138,24 +58,37 @@ class RelationPathsCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEAF4F2),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'نسبت شما با ${_nameOf(b.id)}: ${k.term}',
+                style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w900,
+                    color: Brand.navy),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                k.explanation,
+                style: const TextStyle(fontSize: 11.5, height: 2),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         _Section(a: a, b: b, link: primary, primary: true),
         if (secondary != null) ...[
           const SizedBox(height: 14),
           _Section(a: a, b: b, link: secondary, primary: false),
         ],
-        const SizedBox(height: 10),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAF4F2),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            'نسبت شما: ${relationship(a, b)}',
-            style: const TextStyle(fontSize: 12, height: 1.8),
-          ),
-        ),
       ],
     );
   }
@@ -201,7 +134,9 @@ class _Section extends StatelessWidget {
         color: primary ? const Color(0xFFFFF6EC) : const Color(0xFFF5F0F7),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-            color: primary ? Brand.coral.withOpacity(0.35) : Brand.plum.withOpacity(0.35)),
+            color: primary
+                ? Brand.coral.withOpacity(0.35)
+                : Brand.plum.withOpacity(0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -215,7 +150,9 @@ class _Section extends StatelessWidget {
                 child: Text(
                   'نقطه‌ی اشتراک $sideLabel',
                   style: TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 12.5, color: accent),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12.5,
+                      color: accent),
                 ),
               ),
             ],
@@ -234,26 +171,26 @@ class _Section extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          _chainLabel('شجره‌ی کامل ${_nameOf(a.id)}'),
-          const SizedBox(height: 6),
-          _ChainBar(chain: chainA, commonId: link.id, accent: accent, strong: !primary),
-          const SizedBox(height: 6),
-          _prose(chainA, link.id, accent),
-          const SizedBox(height: 12),
-          _chainLabel('شجره‌ی کامل ${_nameOf(b.id)}'),
-          const SizedBox(height: 6),
-          _ChainBar(chain: chainB, commonId: link.id, accent: accent, strong: !primary),
-          const SizedBox(height: 6),
-          _prose(chainB, link.id, accent),
+          _PersonBlock(
+            title: 'شجره‌ی کامل ${_nameOf(a.id)}',
+            chain: chainA,
+            commonId: link.id,
+            accent: accent,
+            strong: !primary,
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: accent.withOpacity(0.25)),
+          const SizedBox(height: 14),
+          _PersonBlock(
+            title: 'شجره‌ی کامل ${_nameOf(b.id)}',
+            chain: chainB,
+            commonId: link.id,
+            accent: accent,
+            strong: !primary,
+          ),
         ],
       ),
     );
-  }
-
-  Widget _chainLabel(String text) {
-    return Text(text,
-        style: const TextStyle(
-            fontSize: 11, fontWeight: FontWeight.bold, color: Brand.navy));
   }
 
   Widget _commonBox(String name, Color accent) {
@@ -263,12 +200,58 @@ class _Section extends StatelessWidget {
         color: accent,
         borderRadius: BorderRadius.circular(10),
         boxShadow: [
-          BoxShadow(color: accent.withOpacity(0.35), blurRadius: 8, offset: const Offset(0, 2)),
+          BoxShadow(
+              color: accent.withOpacity(0.35),
+              blurRadius: 8,
+              offset: const Offset(0, 2)),
         ],
       ),
       child: Text(name,
           style: const TextStyle(
-              color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5)),
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 12.5)),
+    );
+  }
+}
+
+class _PersonBlock extends StatelessWidget {
+  final String title;
+  final List<String> chain;
+  final String commonId;
+  final Color accent;
+  final bool strong;
+  const _PersonBlock(
+      {required this.title,
+      required this.chain,
+      required this.commonId,
+      required this.accent,
+      required this.strong});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE8E2D9)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Brand.navy)),
+          const SizedBox(height: 8),
+          _ChainBar(chain: chain, commonId: commonId, accent: accent, strong: strong),
+          const SizedBox(height: 8),
+          _prose(chain, commonId, accent),
+        ],
+      ),
     );
   }
 
@@ -290,8 +273,7 @@ class _Section extends StatelessWidget {
       ));
       if (!isEnd) {
         final g = per?.gender ?? '';
-        final conn =
-            g == 'Male' ? 'پسر' : g == 'Female' ? 'دختر' : 'فرزند';
+        final conn = g == 'Male' ? 'پسر' : g == 'Female' ? 'دختر' : 'فرزند';
         spans.add(TextSpan(
             text: i == 0 ? ' $conn ' : '، $conn ',
             style: const TextStyle(fontSize: 10.5, color: Brand.textMuted)));
