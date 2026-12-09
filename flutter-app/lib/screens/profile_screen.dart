@@ -344,6 +344,65 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
           ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('💌 پیام‌های مدیر',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  FutureBuilder<List<AdminMessage>>(
+                    future: fetchAdminMessages(),
+                    builder: (ctx, snap) {
+                      final replies = (snap.data ?? [])
+                          .where((m) => m.title.startsWith('پاسخ مدیر'))
+                          .toList();
+                      if (!snap.hasData) {
+                        return const Text('در حال دریافت…',
+                            style: TextStyle(
+                                fontSize: 11, color: Brand.textMuted));
+                      }
+                      if (replies.isEmpty) {
+                        return const Text('پیامی از مدیر ندارید',
+                            style: TextStyle(
+                                fontSize: 11, color: Brand.textMuted));
+                      }
+                      return Column(
+                        children: [
+                          for (final m in replies.take(10))
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAF4F2),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(m.title,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12)),
+                                  Text(m.body,
+                                      style: const TextStyle(fontSize: 11)),
+                                  Text(m.time,
+                                      style: const TextStyle(
+                                          fontSize: 9.5,
+                                          color: Brand.textMuted)),
+                                ],
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 20),
         ],
       ),

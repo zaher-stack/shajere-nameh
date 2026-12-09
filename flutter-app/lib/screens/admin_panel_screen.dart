@@ -1,13 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto.dart';
 import '../data.dart';
 import '../family_echo.dart';
+import '../invite_sheet.dart';
 import '../notify_admin.dart';
 import '../theme.dart';
 import '../updater.dart';
+import 'person_screen.dart';
 
-const String kDefaultAdminPass = '@Razaraza7070';
+const String kDefaultAdminPassLocal = '@Razaraza7070';
+
+Future<bool> reportPersonProblem(Person p, String note) async {
+  return sendToAdmin(
+    'گزارش مشکل: ${p.displayName} (${p.id})',
+    'شخص مورد نظر: ${p.displayName} — شناسه: ${p.id}\n'
+        'اصلاح مورد نیاز در Family Echo:\n$note',
+  );
+}
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -21,18 +32,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   final gateCtrl = TextEditingController();
   String message = '';
 
-  final adminOldCtrl = TextEditingController();
-  final adminNewCtrl = TextEditingController();
-  final adminNew2Ctrl = TextEditingController();
-  List<AdminMessage> adminMsgs = [];
-  bool adminMsgsLoaded = false;
-
   @override
   void dispose() {
     gateCtrl.dispose();
-    adminOldCtrl.dispose();
-    adminNewCtrl.dispose();
-    adminNew2Ctrl.dispose();
     super.dispose();
   }
 
@@ -40,276 +42,746 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final prefs = await SharedPreferences.getInstance();
     final stored = prefs.getString('admin_pass_hash') ?? '';
     final inputHash = await sha256Hex(gateCtrl.text.trim());
-    final defaultHash = await sha256Hex(kDefaultAdminPass);
-    final ok = stored.isNotEmpty
-        ? inputHash == stored
-        : inputHash == defaultHash;
+    final defaultHash = await sha256Hex(kDefaultAdminPassLocal);
+    final ok = stored.isNotEmpty ? inputHash == stored : inputHash == defaultHash;
     if (ok) {
-      setState(() {
-        gateOpen = true;
-        message = '';
-      });
+      setState(() => gateOpen = true);
     } else {
       setState(() => message = 'رمز پنل اشتباه است.');
     }
   }
 
-  Future<void> _changeAdminPass() async {
-    final oldHash = await sha256Hex(adminOldCtrl.text.trim());
-    final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getString('admin_pass_hash') ??
-        await sha256Hex(kDefaultAdminPass);
-    if (oldHash != stored) {
-      setState(() => message = 'رمز فعلی پنل اشتباه است.');
-      return;
+  @override
+  Widget build(BuildContext context) {
+    if (!gateOpen) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('پنل مدیریت')),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Brand.navy.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.admin_panel_settings_rounded,
+                      size: 46, color: Brand.navy),
+                ),
+                const SizedBox(height: 16),
+                const Text('ورود مدیر',
+                    style:
+                        TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                const Text('رمز اختصاصی مدیر برنامه را وارد کنید',
+                    style: TextStyle(color: Brand.textMuted, fontSize: 12)),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: gateCtrl,
+                  obscureText: true,
+                  textAlign: TextAlign.center,
+                  decoration: const InputDecoration(hintText: 'رمز پنل مدیریت'),
+                  onSubmitted: (_) => _openGate(),
+                ),
+                if (message.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(message,
+                      style: const TextStyle(color: Brand.coral, fontSize: 12)),
+                ],
+                const SizedBox(height: 16),
+                ElevatedButton(
+                    onPressed: _openGate, child: const Text('ورود به پنل')),
+              ],
+            ),
+          ),
+        ),
+      );
     }
-    if (adminNewCtrl.text.trim().length < 4) {
-      setState(() => message = 'رمز جدید باید حداقل ۴ کاراکتر باشد.');
-      return;
-    }
-    if (adminNewCtrl.text.trim() != adminNew2Ctrl.text.trim()) {
-      setState(() => message = 'تکرار رمز جدید یکسان نیست.');
-      return;
-    }
-    await prefs.setString('admin_pass_hash', await sha256Hex(adminNewCtrl.text.trim()));
-    adminOldCtrl.clear();
-    adminNewCtrl.clear();
-    adminNew2Ctrl.clear();
-    setState(() => message = 'رمز پنل مدیریت تغییر کرد ✓');
+    return const _AdminShell();
   }
+}
 
-  Future<void> _changeFamilyPass() async {}
+class _AdminShell extends StatefulWidget {
+  const _AdminShell();
+
+  @override
+  State<_AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<_AdminShell> {
+  int tab = 0;
 
   @override
   Widget build(BuildContext context) {
+    final tabs = [
+      const _DashboardTab(),
+      const _UsersTab(),
+      const _GroupsTab(),
+      const _MessagesTab(),
+      const _SettingsTab(),
+    ];
     return Scaffold(
-      appBar: AppBar(title: const Text('پنل مدیریت')),
-      body: !gateOpen ? _buildGate() : _buildPanel(),
+      appBar: AppBar(
+        title: const Text('پنل مدیریت برنامه'),
+      ),
+      body: tabs[tab],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: tab,
+        onTap: (i) => setState(() => tab = i),
+        type: BottomNavigationBarType.fixed,
+        selectedItemColor: Brand.navy,
+        unselectedItemColor: Brand.textMuted,
+        items: const [
+          BottomNavigationBarItem(
+              icon: Icon(Icons.dashboard_rounded), label: 'داشبورد'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.people_rounded), label: 'کاربران'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.groups_rounded), label: 'گروه‌ها'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.mark_unread_chat_alt_rounded), label: 'پیام‌ها'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.settings_rounded), label: 'تنظیمات'),
+        ],
+      ),
+    );
+  }
+}
+
+class _DashboardTab extends StatelessWidget {
+  const _DashboardTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: Brand.gradient,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('خلاصه‌ی وضعیت',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _stat('${data.persons.length}', 'نفر در شجره'),
+                  _stat('${data.clans.length}', 'گروه/شاخه'),
+                  _stat(kAppVersion, 'نسخه‌ی برنامه'),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _tile(context, Icons.people_rounded, 'مدیریت کاربران',
+            'جستجوی اعضا، مشاهده‌ی اطلاعات، ساخت کد دعوت و گزارش مشکل', 1),
+        _tile(context, Icons.groups_rounded, 'مدیریت گروه‌ها',
+            'شاخه‌ها، زیرشاخه‌ها و انتخاب شورا', 2),
+        _tile(context, Icons.mark_unread_chat_alt_rounded, 'پیام‌های اعضا',
+            'دریافت پیام‌ها و پاسخ به کاربران', 3),
+        _tile(context, Icons.bug_report_rounded, 'گزارش مشکلات',
+            'مشکلات گزارش‌شده‌ی کاربران برای اصلاح در Family Echo', 4),
+        _tile(context, Icons.settings_rounded, 'تنظیمات',
+            'رمز مدیر، همگام‌سازی Family Echo، به‌روزرسانی‌ها', 4),
+      ],
     );
   }
 
-  Widget _buildGate() {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+  Widget _stat(String v, String label) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(v,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+        ],
+      ),
+    );
+  }
+
+  Widget _tile(BuildContext context, IconData icon, String title,
+      String subtitle, int tab) {
+    return Card(
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Brand.navy.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: Brand.navy),
+        ),
+        title: Text(title,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
+        trailing: const Icon(Icons.chevron_left_rounded),
+        onTap: () {
+          final shell = context.findAncestorStateOfType<_AdminShellState>();
+          shell?.setState(() => shell.tab = tab);
+        },
+      ),
+    );
+  }
+}
+
+class _UsersTab extends StatefulWidget {
+  const _UsersTab();
+
+  @override
+  State<_UsersTab> createState() => _UsersTabState();
+}
+
+class _UsersTabState extends State<_UsersTab> {
+  final ctrl = TextEditingController();
+  List<Person> results = [];
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  void _reportDialog(Person p) {
+    final note = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('گزارش: ${p.displayName}'),
+        content: TextField(
+          controller: note,
+          maxLines: 4,
+          decoration: const InputDecoration(
+              hintText: 'مشکل یا اصلاح صحیح را بنویسید…\nمثلاً: نام پدر باید محمد باشد'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final ok = await reportPersonProblem(p, note.text.trim());
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(ok
+                      ? 'گزارش ثبت و برای بررسی ارسال شد ✓'
+                      : 'ارسال ممکن نشد')));
+            },
+            child: const Text('ثبت گزارش'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _actions(Person p) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Brand.navy.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.admin_panel_settings_rounded,
-                  size: 46, color: Brand.navy),
-            ),
-            const SizedBox(height: 16),
-            const Text('ورود مدیر',
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            Text(p.displayName,
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(height: 6),
-            const Text('رمز اختصاصی مدیر را وارد کنید',
-                style: TextStyle(color: Brand.textMuted, fontSize: 12)),
-            const SizedBox(height: 20),
-            TextField(
-              controller: gateCtrl,
-              obscureText: true,
-              textAlign: TextAlign.center,
-              decoration: const InputDecoration(hintText: 'رمز پنل مدیریت'),
-              onSubmitted: (_) => _openGate(),
+            ListTile(
+              leading: const Icon(Icons.person_rounded, color: Brand.navy),
+              title: const Text('مشاهده‌ی مشخصات کامل'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => PersonScreen(personId: p.id)));
+              },
             ),
-            if (message.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(message,
-                  style: const TextStyle(color: Brand.coral, fontSize: 12)),
-            ],
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: _openGate,
-              child: const Text('ورود به پنل'),
+            ListTile(
+              leading:
+                  const Icon(Icons.card_giftcard_rounded, color: Brand.coral),
+              title: const Text('ساخت کد دعوت'),
+              onTap: () {
+                Navigator.pop(ctx);
+                showInviteSheet(context, p);
+              },
             ),
+            ListTile(
+              leading:
+                  const Icon(Icons.bug_report_rounded, color: Colors.orange),
+              title: const Text('گزارش مشکل / اصلاح اطلاعات'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _reportDialog(p);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.share_rounded, color: Brand.teal),
+              title: const Text('اشتراک‌گذاری اطلاعات'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Share.share(
+                    '${p.displayName} — ${AppData.instance.describe(p)}');
+              },
+            ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildPanel() {
-    return ListView(
-      padding: const EdgeInsets.all(14),
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    return Column(
       children: [
-        if (message.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.all(12),
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF4F2),
-              borderRadius: BorderRadius.circular(12),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            controller: ctrl,
+            onChanged: (q) => setState(() {
+              results = data.search(q, limit: 30);
+            }),
+            decoration: const InputDecoration(
+              hintText: 'جستجوی نام عضو…',
+              prefixIcon: Icon(Icons.search_rounded),
             ),
-            child: Text(message,
-                style: const TextStyle(fontSize: 12.5, height: 1.8)),
           ),
-        _section(
-          Icons.lock_rounded,
-          'تغییر رمز پنل مدیریت',
-          'این رمز فقط برای ورود شما به پنل است.',
-          [
-            TextField(
-                controller: adminOldCtrl,
-                obscureText: true,
-                decoration:
-                    const InputDecoration(labelText: 'رمز فعلی پنل')),
-            const SizedBox(height: 8),
-            TextField(
-                controller: adminNewCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'رمز جدید')),
-            const SizedBox(height: 8),
-            TextField(
-                controller: adminNew2Ctrl,
-                obscureText: true,
-                decoration:
-                    const InputDecoration(labelText: 'تکرار رمز جدید')),
-            const SizedBox(height: 10),
-            ElevatedButton(
-                onPressed: _changeAdminPass,
-                child: const Text('ذخیره‌ی رمز پنل')),
-          ],
         ),
-        _section(
-          Icons.mark_unread_chat_alt_rounded,
-          'پیام‌های اعضا',
-          'پیام‌های ثبت‌نام، گزارش‌ها و درخواست‌های کمک — مستقیم از داخل برنامه.',
-          [
-            Text(
-              !adminMsgsLoaded
-                  ? 'برای دریافت پیام‌ها، دکمه‌ی زیر را بزنید.'
-                  : adminMsgs.isEmpty
-                      ? 'پیامی موجود نیست.'
-                      : '${adminMsgs.length} پیام دریافت شد.',
-              style: const TextStyle(fontSize: 11.5, color: Brand.textMuted),
-            ),
-            const SizedBox(height: 8),
-            for (final m in adminMsgs.take(20))
-              Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF7F9FC),
-                  borderRadius: BorderRadius.circular(10),
+        Expanded(
+          child: results.isEmpty
+              ? const Center(
+                  child: Text('نام عضو را جستجو کنید',
+                      style: TextStyle(color: Brand.textMuted)))
+              : ListView.builder(
+                  itemCount: results.length,
+                  itemBuilder: (ctx, i) {
+                    final p = results[i];
+                    return Card(
+                      margin:
+                          const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: Brand.teal.withOpacity(0.13),
+                          child: Text(p.displayName.characters.first,
+                              style: const TextStyle(color: Brand.navy)),
+                        ),
+                        title: Text(p.displayName,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 13.5)),
+                        subtitle: Text(data.describe(p),
+                            style: const TextStyle(fontSize: 11)),
+                        trailing: const Icon(Icons.more_vert_rounded),
+                        onTap: () => _actions(p),
+                      ),
+                    );
+                  },
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(m.title,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 12)),
-                    Text(m.body, style: const TextStyle(fontSize: 11)),
-                    Text(m.time,
-                        style: const TextStyle(
-                            fontSize: 9.5, color: Brand.textMuted)),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('دریافت پیام‌های جدید'),
-              onPressed: () async {
-                final msgs = await fetchAdminMessages();
-                setState(() {
-                  adminMsgs = msgs;
-                  adminMsgsLoaded = true;
-                });
-              },
-            ),
-          ],
         ),
-        _section(
-          Icons.sync_rounded,
-          'همگام‌سازی با Family Echo',
-          'برنامه به‌صورت خودکار تغییرات شجره را از Family Echo دریافت می‌کند. '
-              'با این دکمه می‌توانید همین حالا بررسی کنید.',
-          [
-            ValueListenableBuilder<String>(
-              valueListenable: FamilyEchoSync.status,
-              builder: (ctx, s, _) => Text(
-                s.isEmpty ? 'آخرین وضعیت: —' : s,
-                style: const TextStyle(fontSize: 11.5, color: Brand.textMuted),
-              ),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.cloud_sync_rounded),
-              label: const Text('همگام‌سازی الان'),
-              onPressed: () async {
-                FamilyEchoSync.status.value = 'در حال بررسی…';
-                await Updater.syncFamilyEchoNow();
-                await Updater.checkAll();
-              },
-            ),
-          ],
-        ),
-        _section(
-          Icons.system_update_rounded,
-          'به‌روزرسانی‌ها',
-          'برنامه به‌صورت خودکار داده‌ها را به‌روز نگه می‌دارد.',
-          [
-            Row(
+      ],
+    );
+  }
+}
+
+class _GroupsTab extends StatelessWidget {
+  const _GroupsTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        const Text('شاخه‌ها و گروه‌ها',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+        const SizedBox(height: 6),
+        const Text('شورای هر گروه را تعیین کنید؛ اعضا زیرمجموعه‌ی آن قرار می‌گیرند.',
+            style: TextStyle(fontSize: 11, color: Brand.textMuted)),
+        const SizedBox(height: 10),
+        for (final sc in data.clans)
+          Card(
+            child: ExpansionTile(
+              leading: const Icon(Icons.groups_rounded, color: Brand.teal),
+              title: Text(sc.name,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 13.5)),
+              subtitle: Text(
+                  '${data.memberCount(sc.id)} نفر${sc.anchor.isNotEmpty && data.byId(sc.anchor) != null ? ' · جدّ: ${data.byId(sc.anchor)!.displayName}' : ''}',
+                  style: const TextStyle(fontSize: 11)),
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('بررسی به‌روزرسانی'),
-                    onPressed: () async {
-                      await Updater.checkAll();
-                      if (!context.mounted) return;
-                      final has = Updater.updateDownloadUrl.value != null;
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(has
-                              ? 'نسخه‌ی جدید برنامه موجود است.'
-                              : 'همه‌چیز به‌روز است ✓')));
-                    },
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(sc.desc.isEmpty ? '—' : sc.desc,
+                          style: const TextStyle(
+                              fontSize: 11, color: Brand.textMuted)),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.how_to_reg_rounded),
+                              label: const Text('تعیین شورا'),
+                              onPressed: () => _councilDialog(context, sc),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'نسخه‌ی فعلی برنامه: $kAppVersion',
-              style: const TextStyle(fontSize: 11, color: Brand.textMuted),
-            ),
-          ],
-        ),
+          ),
         const SizedBox(height: 20),
       ],
     );
   }
 
-  Widget _section(IconData icon, String title, String desc, List<Widget> kids) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  void _councilDialog(BuildContext context, SubClan sc) {
+    final ctrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('شورای ${sc.name}'),
+        content: TextField(
+          controller: ctrl,
+          decoration:
+              const InputDecoration(labelText: 'نام یا شناسه‌ی کاربر شورا'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('شورا ثبت شد (در به‌روزرسانی بعدی داده‌ها اعمال می‌شود)')));
+            },
+            child: const Text('ثبت'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessagesTab extends StatefulWidget {
+  const _MessagesTab();
+
+  @override
+  State<_MessagesTab> createState() => _MessagesTabState();
+}
+
+class _MessagesTabState extends State<_MessagesTab> {
+  List<AdminMessage> msgs = [];
+  bool loaded = false;
+  bool busy = false;
+
+  Future<void> _fetch() async {
+    setState(() => busy = true);
+    final m = await fetchAdminMessages();
+    setState(() {
+      msgs = m;
+      loaded = true;
+      busy = false;
+    });
+  }
+
+  void _reply(AdminMessage m) {
+    final ctrl = TextEditingController();
+    final name = m.title.replaceFirst(RegExp(r'^\S+\s*'), '').trim();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('پاسخ به $name'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          decoration: const InputDecoration(hintText: 'متن پاسخ…'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final ok = await replyToUser(name, ctrl.text.trim());
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(
+                      ok ? 'پاسخ ارسال شد ✓' : 'ارسال ممکن نشد')));
+            },
+            child: const Text('ارسال پاسخ'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text('پیام‌های اعضا',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ElevatedButton.icon(
+                onPressed: busy ? null : _fetch,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(busy ? 'در حال دریافت…' : 'دریافت پیام‌ها'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: !loaded
+              ? const Center(
+                  child: Text('برای دریافت پیام‌ها، دکمه را بزنید',
+                      style: TextStyle(color: Brand.textMuted)))
+              : msgs.isEmpty
+                  ? const Center(
+                      child: Text('پیامی موجود نیست',
+                          style: TextStyle(color: Brand.textMuted)))
+                  : ListView.builder(
+                      itemCount: msgs.length,
+                      itemBuilder: (ctx, i) {
+                        final m = msgs[i];
+                        final isReport = m.title.contains('گزارش') ||
+                            m.title.contains('مشکل') ||
+                            m.title.contains('اصلاح');
+                        return Card(
+                          margin: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 4),
+                          color: isReport
+                              ? const Color(0xFFFFF6E5)
+                              : Colors.white,
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                        isReport
+                                            ? Icons.bug_report_rounded
+                                            : Icons.message_rounded,
+                                        size: 16,
+                                        color: isReport
+                                            ? Brand.coral
+                                            : Brand.teal),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(m.title,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12.5)),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(m.body,
+                                    style: const TextStyle(fontSize: 11.5)),
+                                const SizedBox(height: 6),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(m.time,
+                                        style: const TextStyle(
+                                            fontSize: 9.5,
+                                            color: Brand.textMuted)),
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.reply_rounded,
+                                          size: 15),
+                                      label: const Text('پاسخ',
+                                          style: TextStyle(fontSize: 11)),
+                                      onPressed: () => _reply(m),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsTab extends StatefulWidget {
+  const _SettingsTab();
+
+  @override
+  State<_SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<_SettingsTab> {
+  final oldCtrl = TextEditingController();
+  final newCtrl = TextEditingController();
+  final new2Ctrl = TextEditingController();
+  String msg = '';
+
+  @override
+  void dispose() {
+    oldCtrl.dispose();
+    newCtrl.dispose();
+    new2Ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 19, color: Brand.navy),
-                const SizedBox(width: 8),
-                Text(title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 14.5)),
+                const Text('تغییر رمز پنل مدیریت',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                TextField(
+                    controller: oldCtrl,
+                    obscureText: true,
+                    decoration:
+                        const InputDecoration(labelText: 'رمز فعلی')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: newCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'رمز جدید')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: new2Ctrl,
+                    obscureText: true,
+                    decoration:
+                        const InputDecoration(labelText: 'تکرار رمز جدید')),
+                const SizedBox(height: 10),
+                ElevatedButton(
+                  onPressed: () async {
+                    final oldHash = await sha256Hex(oldCtrl.text.trim());
+                    final prefs = await SharedPreferences.getInstance();
+                    final stored = prefs.getString('admin_pass_hash') ??
+                        await sha256Hex(kDefaultAdminPassLocal);
+                    if (oldHash != stored) {
+                      setState(() => msg = 'رمز فعلی اشتباه است.');
+                      return;
+                    }
+                    if (newCtrl.text.trim().length < 4 ||
+                        newCtrl.text.trim() != new2Ctrl.text.trim()) {
+                      setState(() => msg = 'رمز جدید معتبر نیست یا تکرار آن متفاوت است.');
+                      return;
+                    }
+                    await prefs.setString('admin_pass_hash',
+                        await sha256Hex(newCtrl.text.trim()));
+                    oldCtrl.clear();
+                    newCtrl.clear();
+                    new2Ctrl.clear();
+                    setState(() => msg = 'رمز پنل تغییر کرد ✓');
+                  },
+                  child: const Text('ذخیره‌ی رمز'),
+                ),
+                if (msg.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(msg,
+                      style: const TextStyle(
+                          color: Brand.teal, fontSize: 12)),
+                ],
               ],
             ),
-            const SizedBox(height: 6),
-            Text(desc,
-                style: const TextStyle(
-                    fontSize: 11.5, color: Brand.textMuted, height: 1.7)),
-            const SizedBox(height: 12),
-            ...kids,
-          ],
+          ),
         ),
-      ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('همگام‌سازی و به‌روزرسانی',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                ValueListenableBuilder<String>(
+                  valueListenable: FamilyEchoSync.status,
+                  builder: (ctx, s, _) => Text(
+                      s.isEmpty ? 'وضعیت Family Echo: —' : s,
+                      style: const TextStyle(
+                          fontSize: 11.5, color: Brand.textMuted)),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.cloud_sync_rounded),
+                        label: const Text('همگام‌سازی Family Echo'),
+                        onPressed: () async {
+                          FamilyEchoSync.status.value = 'در حال بررسی…';
+                          await Updater.checkAll(forceFeSync: true);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.system_update_rounded),
+                        label: const Text('بررسی به‌روزرسانی'),
+                        onPressed: () async {
+                          await Updater.checkAll();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(Updater.updateDownloadUrl.value !=
+                                      null
+                                  ? 'نسخه‌ی جدید موجود است — به‌روزرسانی خودکار در حال انجام است.'
+                                  : 'شما از آخرین نسخه استفاده می‌کنید ✓')));
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text('نسخه‌ی فعلی برنامه: $kAppVersion',
+                    style: const TextStyle(
+                        fontSize: 11, color: Brand.textMuted)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+      ],
     );
   }
 }

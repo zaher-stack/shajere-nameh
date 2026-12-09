@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.9.5';
+const String kAppVersion = '1.9.6';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -116,7 +116,7 @@ class Updater {
 
     final feB64 = (meta['familyecho'] ?? '') as String;
     if (feB64.isNotEmpty) {
-      final cfg = FamilyEchoConfig.fromEncrypted(feB64, kAppSecret);
+      final cfg = await FamilyEchoConfig.fromEncrypted(feB64, kAppSecret);
       if (cfg != null) {
         feConfig = cfg;
         await _syncFamilyEcho(cfg, prefs, force: forceFeSync);

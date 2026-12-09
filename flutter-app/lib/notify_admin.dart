@@ -59,3 +59,7 @@ Future<List<AdminMessage>> fetchAdminMessages() async {
     return [];
   }
 }
+
+Future<bool> replyToUser(String userName, String text) async {
+  return sendToAdmin('پاسخ مدیر به $userName', text);
+}

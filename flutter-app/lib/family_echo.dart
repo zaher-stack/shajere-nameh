@@ -9,29 +9,21 @@ class FamilyEchoConfig {
   final String familyId, personId, key;
   FamilyEchoConfig(this.familyId, this.personId, this.key);
 
-  static FamilyEchoConfig? fromEncrypted(String b64, String passphrase) {
+  static Future<FamilyEchoConfig?> fromEncrypted(
+      String b64, String passphrase) async {
     try {
       final blob = base64.decode(b64);
-      return _fromBlob(blob, passphrase);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<FamilyEchoConfig?> fromEncryptedAsync(
-      Uint8List blob, String passphrase) async {
-    final clear = await decryptBundle(blob, passphrase);
-    if (clear == null) return null;
-    try {
+      final clear = await decryptBundle(Uint8List.fromList(blob), passphrase);
+      if (clear == null) return null;
       final j = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
-      return FamilyEchoConfig(j['f'] as String, j['p'] as String, j['c'] as String);
+      final f = (j['f'] ?? '') as String;
+      final p = (j['p'] ?? '') as String;
+      final c = (j['c'] ?? '') as String;
+      if (f.isEmpty || c.isEmpty) return null;
+      return FamilyEchoConfig(f, p, c);
     } catch (_) {
       return null;
     }
-  }
-
-  static FamilyEchoConfig? _fromBlob(Uint8List blob, String passphrase) {
-    return null;
   }
 
   static Future<String> encryptConfig(

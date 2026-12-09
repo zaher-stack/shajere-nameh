@@ -4,6 +4,7 @@ import '../engine.dart';
 import '../invite_sheet.dart';
 import '../session.dart';
 import '../theme.dart';
+import 'admin_panel_screen.dart' show reportPersonProblem;
 import 'card_screen.dart';
 import 'relation_screen.dart';
 
@@ -478,28 +479,62 @@ class _ActionBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
         ),
-        child: Row(
-          children: [
-            _action(context, '🎁', 'دعوت', Brand.coral,
-                () => showInviteSheet(context, person)),
-            _sep(),
-            _action(context, '🪪', 'شناسنامه', Brand.plum, () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => CardScreen(personId: person.id)),
-              );
-            }),
-            _sep(),
-            _action(context, '🔗', 'نسبت', Brand.teal, () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => RelationScreen(initialA: person.id)),
-              );
-            }),
-          ],
-        ),
+          child: Row(
+            children: [
+              _action(context, '🎁', 'دعوت', Brand.coral,
+                  () => showInviteSheet(context, person)),
+              _sep(),
+              _action(context, '⚠️', 'گزارش', const Color(0xFFB07D62), () {
+                final note = TextEditingController();
+                showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text('گزارش مشکل: ${person.displayName}'),
+                    content: TextField(
+                      controller: note,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                          hintText: 'مشکل یا اصلاح صحیح را بنویسید…'),
+                    ),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('انصراف')),
+                      ElevatedButton(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          final ok = await reportPersonProblem(
+                              person, note.text.trim());
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(ok
+                                  ? 'گزارش برای مدیر ارسال شد ✓'
+                                  : 'ارسال ممکن نشد')));
+                        },
+                        child: const Text('ارسال گزارش'),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              _sep(),
+              _action(context, '🪪', 'شناسنامه', Brand.plum, () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => CardScreen(personId: person.id)),
+                );
+              }),
+              _sep(),
+              _action(context, '🔗', 'نسبت', Brand.teal, () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => RelationScreen(initialA: person.id)),
+                );
+              }),
+            ],
+          ),
       ),
     );
   }
