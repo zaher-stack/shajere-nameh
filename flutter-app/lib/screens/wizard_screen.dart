@@ -41,7 +41,7 @@ class _WizardScreenState extends State<WizardScreen> {
   void initState() {
     super.initState();
     _buildSteps();
-    questions = buildIdentityQuestions(p);
+    questions = buildIdentityQuestions(p, exclude: const {'father', 'gf'});
     for (var i = 0; i < questions.length; i++) {
       qInputs.add(TextEditingController());
     }

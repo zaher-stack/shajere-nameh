@@ -60,7 +60,9 @@ class _SplashGateState extends State<SplashGate> {
     AppData.instance.setPassphrase(kAppSecret);
     try {
       await AppData.instance.load(kAppSecret);
-    } catch (_) {}
+    } catch (_) {
+      AppData.instance.ensureLoaded();
+    }
     final prefs = await SharedPreferences.getInstance();
     await Session.load();
     setState(() {
@@ -68,7 +70,9 @@ class _SplashGateState extends State<SplashGate> {
       unlocked = prefs.getBool('unlocked') ?? false;
       status = '';
     });
-    Updater.checkAll();
+    Future.delayed(const Duration(seconds: 5), () {
+      Updater.checkAll();
+    });
   }
 
   @override

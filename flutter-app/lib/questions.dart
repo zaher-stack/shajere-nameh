@@ -13,7 +13,8 @@ List<String> candsOf(Person x) {
   return out;
 }
 
-List<QuizItem> buildIdentityQuestions(Person p) {
+List<QuizItem> buildIdentityQuestions(Person p,
+    {Set<String> exclude = const {}}) {
   final data = AppData.instance;
   final rnd = Random.secure();
   final first = <QuizItem>[];
@@ -27,69 +28,97 @@ List<QuizItem> buildIdentityQuestions(Person p) {
 
   final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
   final mother = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
-  addPersonQ(first, 'نام پدر شما چیست؟', father);
-  addPersonQ(first, 'نام مادر شما چیست؟', mother);
-  if (p.partnerName.isNotEmpty) {
+  if (!exclude.contains('father')) {
+    addPersonQ(first, 'نام پدر شما چیست؟', father);
+  }
+  if (!exclude.contains('mother')) {
+    addPersonQ(first, 'نام مادر شما چیست؟', mother);
+  }
+  if (!exclude.contains('spouse') && p.partnerName.isNotEmpty) {
     first.add(QuizItem('نام همسر شما چیست؟', [p.partnerName], 'q'));
   }
-  final kids = data
-      .childrenIds(p.id)
-      .map((e) => data.byId(e))
-      .whereType<Person>()
-      .where(usableName)
-      .toList();
-  if (kids.isNotEmpty) {
-    addPersonQ(first, 'نام یکی از فرزندان خود را بنویسید.',
-        kids[rnd.nextInt(kids.length)]);
+  if (!exclude.contains('child')) {
+    final kids = data
+        .childrenIds(p.id)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .where(usableName)
+        .toList();
+    if (kids.isNotEmpty) {
+      addPersonQ(first, 'نام یکی از فرزندان خود را بنویسید.',
+          kids[rnd.nextInt(kids.length)]);
+    }
   }
-  final sibs = data
-      .siblingsIds(p.id)
-      .map((e) => data.byId(e))
-      .whereType<Person>()
-      .where(usableName)
-      .toList();
-  if (sibs.isNotEmpty) {
-    addPersonQ(first, 'نام یکی از برادران یا خواهران خود را بنویسید.',
-        sibs[rnd.nextInt(sibs.length)]);
+  if (!exclude.contains('sibling')) {
+    final sibs = data
+        .siblingsIds(p.id)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .where(usableName)
+        .toList();
+    if (sibs.isNotEmpty) {
+      addPersonQ(first, 'نام یکی از برادران یا خواهران خود را بنویسید.',
+          sibs[rnd.nextInt(sibs.length)]);
+    }
   }
 
   if (father != null) {
-    final uncles = data
-        .siblingsIds(father.id)
-        .map((e) => data.byId(e))
-        .whereType<Person>()
-        .where((x) => usableName(x) && x.gender == 'Male')
-        .toList();
-    if (uncles.isNotEmpty) {
-      addPersonQ(paternal, 'نام یکی از عموهای خود را بنویسید.',
-          uncles[rnd.nextInt(uncles.length)]);
+    if (!exclude.contains('uncle')) {
+      final uncles = data
+          .siblingsIds(father.id)
+          .map((e) => data.byId(e))
+          .whereType<Person>()
+          .where((x) => usableName(x) && x.gender == 'Male')
+          .toList();
+      if (uncles.isNotEmpty) {
+        addPersonQ(paternal, 'نام یکی از عموهای خود را بنویسید.',
+            uncles[rnd.nextInt(uncles.length)]);
+      }
+      final aunts = data
+          .siblingsIds(father.id)
+          .map((e) => data.byId(e))
+          .whereType<Person>()
+          .where((x) => usableName(x) && x.gender == 'Female')
+          .toList();
+      if (aunts.isNotEmpty) {
+        addPersonQ(paternal, 'نام یکی از عمه‌های خود را بنویسید.',
+            aunts[rnd.nextInt(aunts.length)]);
+      }
     }
-    final gf = father.fatherId.isNotEmpty ? data.byId(father.fatherId) : null;
-    addPersonQ(paternal, 'نام پدربزرگ پدری شما چیست؟', gf);
+    if (!exclude.contains('gf')) {
+      final gf = father.fatherId.isNotEmpty ? data.byId(father.fatherId) : null;
+      addPersonQ(paternal, 'نام پدربزرگ پدری شما چیست؟', gf);
+    }
   }
 
   if (mother != null) {
-    final uncles = data
-        .siblingsIds(mother.id)
-        .map((e) => data.byId(e))
-        .whereType<Person>()
-        .where((x) => usableName(x) && x.gender == 'Male')
-        .toList();
-    if (uncles.isNotEmpty) {
-      addPersonQ(maternal, 'نام یکی از دایی‌های خود را بنویسید.',
-          uncles[rnd.nextInt(uncles.length)]);
+    if (!exclude.contains('muncle')) {
+      final uncles = data
+          .siblingsIds(mother.id)
+          .map((e) => data.byId(e))
+          .whereType<Person>()
+          .where((x) => usableName(x) && x.gender == 'Male')
+          .toList();
+      if (uncles.isNotEmpty) {
+        addPersonQ(maternal, 'نام یکی از دایی‌های خود را بنویسید.',
+            uncles[rnd.nextInt(uncles.length)]);
+      }
     }
-    final mgf = mother.fatherId.isNotEmpty ? data.byId(mother.fatherId) : null;
-    addPersonQ(maternal, 'نام پدربزرگ مادری شما چیست؟', mgf);
-    final aunts = data
-        .siblingsIds(mother.id)
-        .map((e) => data.byId(e))
-        .whereType<Person>()
-        .where((x) => usableName(x) && x.gender == 'Female')
-        .toList();
-    if (aunts.isNotEmpty) {
-      addPersonQ(maternal, 'نام یکی از خاله‌های خود را بنویسید.',
-          aunts[rnd.nextInt(aunts.length)]);
+    if (!exclude.contains('mgf')) {
+      final mgf = mother.fatherId.isNotEmpty ? data.byId(mother.fatherId) : null;
+      addPersonQ(maternal, 'نام پدربزرگ مادری شما چیست؟', mgf);
+    }
+    if (!exclude.contains('aunt')) {
+      final aunts = data
+          .siblingsIds(mother.id)
+          .map((e) => data.byId(e))
+          .whereType<Person>()
+          .where((x) => usableName(x) && x.gender == 'Female')
+          .toList();
+      if (aunts.isNotEmpty) {
+        addPersonQ(maternal, 'نام یکی از خاله‌های خود را بنویسید.',
+            aunts[rnd.nextInt(aunts.length)]);
+      }
     }
   }
 

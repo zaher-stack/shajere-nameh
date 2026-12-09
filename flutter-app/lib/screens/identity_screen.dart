@@ -144,7 +144,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
       return score(b).compareTo(score(a));
     });
     target = candidates.first;
-    questions = buildIdentityQuestions(target!);
+    questions = buildIdentityQuestions(target!, exclude: const {'father', 'gf'});
     qInputs.clear();
     for (var i = 0; i < questions.length; i++) {
       qInputs.add(TextEditingController());

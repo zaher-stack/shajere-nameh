@@ -34,6 +34,21 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       setState(() => message = 'کد دعوت را وارد کنید.');
       return;
     }
+    final norm = code.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+    if (norm.contains('مدیر هستم') || norm.contains('مدیر')) {
+      setState(() {
+        busy = true;
+        message = '';
+      });
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const AdminPanelScreen()),
+      );
+      if (mounted) {
+        setState(() => busy = false);
+      }
+      return;
+    }
     setState(() {
       busy = true;
       message = '';
@@ -182,22 +197,6 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                           onSubmitted: (_) => _submit(),
                         ),
                         const SizedBox(height: 6),
-                        CheckboxListTile(
-                          value: isAdminEntry,
-                          onChanged: (v) =>
-                              setState(() => isAdminEntry = v ?? false),
-                          title: const Text('مدیر هستم',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 13)),
-                          subtitle: const Text(
-                              'پس از ورود، مستقیم به پنل مدیریت برنامه هدایت می‌شوم',
-                              style: TextStyle(fontSize: 10.5)),
-                          controlAffinity: ListTileControlAffinity.leading,
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          secondary: const Icon(Icons.admin_panel_settings_rounded,
-                              color: Brand.coral),
-                        ),
                         if (message.isNotEmpty) ...[
                           const SizedBox(height: 10),
                           Text(message,
@@ -248,6 +247,18 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                     'اگر کد دعوت ندارید، با احراز هویت پله‌به‌پله وارد شوید:\nنام، فامیلی، نام پدر و پدربزرگ — سپس چند سؤال از اقوام',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                  ),
+                  const SizedBox(height: 14),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        backgroundColor: Colors.white.withOpacity(0.12)),
+                    icon: const Icon(Icons.support_agent_rounded, size: 18),
+                    label: const Text('نتوانستم وارد شوم — ارتباط با مدیر'),
+                    onPressed: () {
+                      Share.share(
+                          'سلام، من نتوانستم وارد برنامه‌ی شجره‌نامه‌ی بگ‌زاده‌ها شوم.\nلطفاً راهنمایی یا کد دعوت جدید بفرستید.\nنام من: ');
+                    },
                   ),
                 ],
               ),

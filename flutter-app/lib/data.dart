@@ -10,7 +10,7 @@ class Person {
   final bool deceased;
   final String fatherId, motherId, partnerId, partnerName;
   final String birthYear, birthPlace, bio, mobile, address, profession;
-  final int? subClanId, rootDistance;
+  int? subClanId, rootDistance;
 
   Person({
     required this.id,
@@ -145,11 +145,26 @@ class AppData {
         gz = await decryptBundle(await f.readAsBytes(), passphrase);
       }
     } catch (_) {}
-    gz ??= await _loadBundled(passphrase);
+    try {
+      gz ??= await _loadBundled(passphrase);
+    } catch (_) {
+      gz = null;
+    }
     if (gz == null) {
+      ensureLoaded();
       throw Exception('decrypt-failed');
     }
     _populate(gz);
+  }
+
+  void ensureLoaded() {
+    if (!loaded) {
+      persons = {};
+      children = {};
+      clans = [];
+      events = [];
+      loaded = true;
+    }
   }
 
   Future<Uint8List?> _loadBundled(String passphrase) async {
@@ -305,38 +320,10 @@ class AppData {
         if (!dist.containsKey(id)) dist[id] = d;
       });
     }
-    final updated = <String, Person>{};
     for (final p in persons.values) {
-      final sc = subOf[p.id] ?? (p.id == 'START' ? anchors['START'] : null);
-      final rd = dist[p.id];
-      if (p.subClanId == sc && p.rootDistance == rd) {
-        updated[p.id] = p;
-      } else {
-        updated[p.id] = Person(
-          id: p.id,
-          name: p.name,
-          given: p.given,
-          surnameNow: p.surnameNow,
-          surnameAtBirth: p.surnameAtBirth,
-          nickname: p.nickname,
-          gender: p.gender,
-          deceased: p.deceased,
-          fatherId: p.fatherId,
-          motherId: p.motherId,
-          partnerId: p.partnerId,
-          partnerName: p.partnerName,
-          birthYear: p.birthYear,
-          birthPlace: p.birthPlace,
-          bio: p.bio,
-          mobile: p.mobile,
-          address: p.address,
-          profession: p.profession,
-          subClanId: sc,
-          rootDistance: rd,
-        );
-      }
+      p.subClanId = subOf[p.id] ?? (p.id == 'START' ? anchors['START'] : null);
+      p.rootDistance = dist[p.id];
     }
-    persons = updated;
   }
 
   String describe(Person p) {
