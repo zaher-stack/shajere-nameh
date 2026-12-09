@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../data.dart';
 import '../privacy.dart';
+import '../relation_paths.dart';
 import '../session.dart';
 import '../engine.dart';
 import '../theme.dart';
@@ -174,7 +175,7 @@ class _RelationScreenState extends State<RelationScreen> {
             onPressed: _calc,
           ),
           const SizedBox(height: 16),
-          if (result.isNotEmpty)
+          if (result.isNotEmpty) ...[
             Card(
               color: Colors.green.shade50,
               child: Padding(
@@ -198,6 +199,10 @@ class _RelationScreenState extends State<RelationScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            if (a != null && b != null)
+              RelationPathsCard(aId: a!.id, bId: b!.id),
+          ],
         ],
       ),
     );

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../view_scope.dart';
 import '../data.dart';
 import '../engine.dart';
 import '../invite_sheet.dart';
 import '../privacy.dart';
+import '../relation_paths.dart';
 import '../session.dart';
 import '../theme.dart';
 import 'admin_panel_screen.dart' show reportPersonProblem;
@@ -28,14 +28,20 @@ class PersonScreen extends StatelessWidget {
     if (!canViewFull(p, Session.myId, Session.isAdmin)) {
       return Scaffold(
         bottomNavigationBar: _ActionBar(person: p),
-        body: ListView(
-          padding: EdgeInsets.zero,
+        body: Column(
           children: [
             _LimitedHeader(p: p),
-            _IdentityCard(p: p),
-            _RelationCard(target: p),
-            _LineageCard(p: p),
-            const SizedBox(height: 24),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  _IdentityCard(p: p),
+                  _RelationCard(target: p),
+                  _LineageCard(p: p),
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
           ],
         ),
       );
@@ -48,56 +54,61 @@ class PersonScreen extends StatelessWidget {
 
     return Scaffold(
       bottomNavigationBar: _ActionBar(person: p),
-      body: ListView(
-        padding: EdgeInsets.zero,
+      body: Column(
         children: [
           Container(
             decoration: const BoxDecoration(
               gradient: Brand.gradient,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
             ),
-            padding: const EdgeInsets.fromLTRB(16, 40, 16, 22),
+            padding: EdgeInsets.fromLTRB(
+                12, MediaQuery.of(context).padding.top + 2, 12, 11),
             child: Column(
               children: [
                 Row(
                   children: [
                     IconButton(
+                      visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.arrow_forward_rounded,
-                          color: Colors.white),
+                          color: Colors.white, size: 21),
                       onPressed: () => backView(context),
                     ),
                   ],
                 ),
                 CircleAvatar(
-                  radius: 38,
+                  radius: 23,
                   backgroundColor: Colors.white.withOpacity(0.2),
                   child: Text(
                     p.displayName.characters.first,
                     style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 30,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 5),
                 Text(
                   p.displayName,
                   textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 20,
+                      fontSize: 17,
                       fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 3),
                 Text(
                   data.describe(p),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 10.5),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                  spacing: 6,
+                  runSpacing: 5,
                   alignment: WrapAlignment.center,
                   children: [
                     if (p.deceased) _badge('مرحوم', Colors.white24),
@@ -113,6 +124,10 @@ class PersonScreen extends StatelessWidget {
               ],
             ),
           ),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
           const SizedBox(height: 8),
           if (p.bio.isNotEmpty)
             Card(
@@ -160,6 +175,7 @@ class PersonScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (p.id != Session.myId) _RelationCard(target: p),
           if (line != null && line.length > 1)
             Card(
               child: Padding(
@@ -269,6 +285,9 @@ class PersonScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -276,13 +295,13 @@ class PersonScreen extends StatelessWidget {
 
   Widget _badge(String text, Color bg) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
       ),
       child:
-          Text(text, style: const TextStyle(color: Colors.white, fontSize: 11)),
+          Text(text, style: const TextStyle(color: Colors.white, fontSize: 10)),
     );
   }
 
@@ -595,44 +614,51 @@ class _LimitedHeader extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         gradient: Brand.gradient,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 40, 16, 22),
+      padding: EdgeInsets.fromLTRB(
+          12, MediaQuery.of(context).padding.top + 2, 12, 11),
       child: Column(
         children: [
           Row(
             children: [
               IconButton(
+                visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.arrow_forward_rounded,
-                    color: Colors.white),
+                    color: Colors.white, size: 21),
                 onPressed: () => backView(context),
               ),
             ],
           ),
           CircleAvatar(
-            radius: 36,
+            radius: 23,
             backgroundColor: Colors.white.withOpacity(0.2),
             child: Text(
               isFemale ? '👩' : (p.displayName.characters.first),
               style: TextStyle(
                   color: Colors.white,
-                  fontSize: isFemale ? 26 : 28,
+                  fontSize: isFemale ? 17 : 18,
                   fontWeight: FontWeight.bold),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 5),
           Text(
             isFemale ? 'بانوی خانواده' : p.displayName,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-                color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold),
+                color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 3),
           Text(
             isFemale
                 ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ و ۲ نمایش داده می‌شود'
                 : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ و ۲',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 10.5),
           ),
         ],
       ),
@@ -718,47 +744,31 @@ class _RelationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<String?>(
-      future: _compute(),
-      builder: (ctx, snap) {
-        return Card(
-          color: const Color(0xFFEAF4F2),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final myId = Session.myId;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
               children: [
-                const Row(
-                  children: [
-                    Icon(Icons.link_rounded, size: 18, color: Brand.teal),
-                    SizedBox(width: 8),
-                    Text('نقطه‌ی اشتراک شما',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(snap.data ?? 'در حال محاسبه…',
-                    style: const TextStyle(fontSize: 13, height: 1.8)),
+                Icon(Icons.link_rounded, size: 18, color: Brand.teal),
+                SizedBox(width: 8),
+                Text('نقطه‌ی اشتراک شما',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 10),
+            if (myId.isEmpty)
+              const Text('برای مشاهده‌ی نسبت، وارد حساب خود شوید.',
+                  style: TextStyle(color: Brand.textMuted, fontSize: 12))
+            else
+              RelationPathsCard(aId: target.id, bId: myId),
+          ],
+        ),
+      ),
     );
-  }
-
-  Future<String?> _compute() async {
-    final prefs = await SharedPreferences.getInstance();
-    final myId = prefs.getString('my_id') ?? '';
-    final me = AppData.instance.byId(myId);
-    if (me == null) return 'برای مشاهده‌ی نسبت، وارد حساب خود شوید';
-    final rel = relationship(me, target);
-    final common = commonAncestorName(me, target);
-    final buf = StringBuffer('نسبت شما با این شخص: $rel');
-    if (common != null) {
-      buf.write('\nنقطه‌ی اشتراک: $common');
-    }
-    return buf.toString();
   }
 }
 
