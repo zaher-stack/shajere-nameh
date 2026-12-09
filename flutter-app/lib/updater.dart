@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.9.2';
+const String kAppVersion = '1.9.3';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -41,13 +41,14 @@ class Updater {
         HttpClient? client;
         try {
           client = HttpClient()
-            ..connectionTimeout = const Duration(seconds: 15);
+            ..connectionTimeout = const Duration(seconds: 12);
           final uri =
               Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
           final req = await client.getUrl(uri);
-          final resp = await req.close();
+          final resp = await req.close().timeout(const Duration(seconds: 15));
           if (resp.statusCode == 200) {
-            final body = await resp.transform(utf8.decoder).join();
+            final body =
+                await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
             client.close();
             final j = jsonDecode(body);
             if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
