@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'data.dart';
 import 'invite_code.dart';
+import 'session.dart';
 import 'theme.dart';
 
 class InviteSheet extends StatelessWidget {
@@ -13,10 +14,12 @@ class InviteSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<String>(
-      future: makeInviteCode(person.id),
+      future: makeInviteCode(person.id, Session.myId),
       builder: (ctx, snap) {
         final code = snap.data ?? '…';
-        final msg = inviteMessage(person.displayName, code);
+        final creatorName =
+            AppData.instance.byId(Session.myId)?.displayName ?? '';
+        final msg = inviteMessage(person.displayName, code, creatorName);
         return Padding(
           padding: EdgeInsets.only(
             left: 20,

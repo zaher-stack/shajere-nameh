@@ -5,38 +5,59 @@ import 'data.dart';
 
 const _b32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-Future<String> makeInviteCode(String personId) async {
+Future<String> _mac(String payload) async {
   final mac = await Hmac.sha256().calculateMac(
-    utf8.encode('invite:' + personId),
+    utf8.encode(payload),
     secretKey: SecretKey(utf8.encode(kAppSecret)),
   );
   var suffix = '';
   for (var i = 0; i < 6; i++) {
     suffix += _b32[mac.bytes[i] % _b32.length];
   }
-  return '$personId-$suffix';
+  return suffix;
 }
 
-Future<bool> validateInviteCode(String code) async {
-  final parts = code.trim().toUpperCase().split('-');
-  if (parts.length != 2) return false;
-  final pid = parts[0];
-  final suffix = parts[1];
-  final p = AppData.instance.byId(pid);
-  if (p == null) return false;
-  final expected = await makeInviteCode(pid);
-  return expected == '$pid-$suffix';
+Future<String> makeInviteCode(String personId, String creatorId) async {
+  final creator = creatorId.isEmpty ? 'ADMIN' : creatorId;
+  final suffix = await _mac('invite:$personId.$creator');
+  return '$personId-$creator-$suffix';
 }
 
-Future<String?> personIdFromCode(String code) async {
-  final ok = await validateInviteCode(code);
-  if (!ok) return null;
-  return code.trim().toUpperCase().split('-')[0];
+class ParsedCode {
+  final String targetId;
+  final String creatorId;
+  ParsedCode(this.targetId, this.creatorId);
 }
 
-String inviteMessage(String name, String code) {
+Future<ParsedCode?> parseInviteCode(String code) async {
+  final raw = code.trim().toUpperCase();
+  final parts = raw.split('-');
+  if (parts.length == 2) {
+    final pid = parts[0];
+    if (AppData.instance.byId(pid) == null) return null;
+    final suffix = await _mac('invite:$pid.ADMIN');
+    final legacy = await _mac('invite:$pid');
+    if (parts[1] == suffix || parts[1] == legacy) {
+      return ParsedCode(pid, '');
+    }
+    return null;
+  }
+  if (parts.length == 3) {
+    final pid = parts[0];
+    final creator = parts[1];
+    if (AppData.instance.byId(pid) == null) return null;
+    final suffix = await _mac('invite:$pid.$creator');
+    if (parts[2] == suffix) {
+      return ParsedCode(pid, creator);
+    }
+    return null;
+  }
+  return null;
+}
+
+String inviteMessage(String name, String code, String creatorName) {
   return '🎁 شما به شبکه‌ی خانواده‌ی بگ‌زاده‌های بانه دعوت شدید!\n\n'
       'کد دعوت شما: $code\n\n'
-      'در برنامه، این کد را وارد کنید و به سؤالات هویتی پاسخ دهید.\n'
-      '(دعوت‌نامه‌ی $name)';
+      'در برنامه، این کد را وارد کنید تا مستقیم وارد شوید.\n'
+      '(دعوت‌نامه‌ی $name${creatorName.isNotEmpty ? ' — از طرف $creatorName' : ''})';
 }

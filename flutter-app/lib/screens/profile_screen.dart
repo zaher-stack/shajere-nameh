@@ -22,6 +22,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final memberNameCtrl = TextEditingController();
   final memberNoteCtrl = TextEditingController();
   String memberRelation = 'فرزند';
+  String inviterName = '';
 
   @override
   void initState() {
@@ -41,10 +42,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final prefs = await SharedPreferences.getInstance();
     final id = prefs.getString('my_id') ?? '';
     final p = id.isNotEmpty ? AppData.instance.byId(id) : null;
+    final inviterId = prefs.getString('inviter') ?? '';
     setState(() {
       me = p;
       phoneCtrl.text = prefs.getString('profile_phone_$id') ?? (p?.mobile ?? '');
       birth = prefs.getString('profile_birth_$id') ?? '';
+      inviterName = inviterId.isNotEmpty
+          ? (AppData.instance.byId(inviterId)?.displayName ?? inviterId)
+          : '';
     });
     reports = await ReportStore.load(id);
     setState(() {});
@@ -126,6 +131,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   const Text('📱 اطلاعات من',
                       style: TextStyle(fontWeight: FontWeight.bold)),
+                  if (inviterName.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(Icons.card_giftcard_rounded,
+                            size: 16, color: Brand.coral),
+                        const SizedBox(width: 6),
+                        Text('دعوت‌شده توسط: $inviterName',
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   TextField(
                     controller: phoneCtrl,

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../data.dart';
 import '../invite_code.dart';
+import '../report_store.dart';
+import '../session.dart';
 import '../theme.dart';
 import 'identity_screen.dart';
-import 'wizard_screen.dart';
 
 class InviteGateScreen extends StatefulWidget {
   const InviteGateScreen({super.key});
@@ -32,26 +36,76 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       busy = true;
       message = '';
     });
-    final pid = await personIdFromCode(code);
+    final parsed = await parseInviteCode(code);
     if (!mounted) return;
-    if (pid == null) {
+    if (parsed == null) {
       setState(() {
         busy = false;
         message = 'کد دعوت معتبر نیست. بررسی کنید یا کد جدید بگیرید.';
       });
       return;
     }
-    final ok = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => WizardScreen(personId: pid)),
-    );
-    if (ok == true && mounted) {
-      Navigator.pop(context, true);
-    } else {
-      setState(() {
-        busy = false;
-      });
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('unlocked', true);
+    await prefs.setString('my_id', parsed.targetId);
+    if (parsed.creatorId.isNotEmpty) {
+      await prefs.setString('inviter', parsed.creatorId);
     }
+    await Session.load();
+
+    final data = AppData.instance;
+    final target = data.byId(parsed.targetId);
+    final creator = parsed.creatorId.isNotEmpty
+        ? data.byId(parsed.creatorId)
+        : null;
+    final ts =
+        DateTime.now().toString().substring(0, 16).replaceAll('T', ' ');
+    await ReportStore.add(
+      parsed.targetId,
+      ReportItem(
+        type: 'register',
+        subject: 'ثبت‌نام ${target?.displayName ?? parsed.targetId}',
+        note: 'از طرف ${creator?.displayName ?? 'مدیر'}',
+        ts: ts,
+      ),
+    );
+
+    if (!mounted) return;
+    final notify = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('خوش آمدید! 🎉'),
+        content: Text(
+          creator != null
+              ? 'شما از طرف «${creator.displayName}» دعوت شده‌اید.\n\nمی‌خواهید ورودتان به اطلاع مدیر خانواده برسد؟'
+              : 'ورود شما تأیید شد.\n\nمی‌خواهید ورودتان به اطلاع مدیر خانواده برسد؟',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('بعداً')),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.send_rounded),
+            label: const Text('اطلاع به مدیر'),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (notify == true) {
+      final msg = ReportStore.buildMessage(
+          target?.displayName ?? '', '', '', [
+        ReportItem(
+            type: 'register',
+            subject: 'ثبت‌نام ${target?.displayName ?? ''}',
+            note: 'از طرف ${creator?.displayName ?? 'مدیر'}',
+            ts: ts),
+      ]);
+      await Share.share(msg);
+    }
+    if (!mounted) return;
+    Navigator.pop(context, true);
   }
 
   @override
@@ -100,7 +154,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                                 fontWeight: FontWeight.bold, fontSize: 15)),
                         const SizedBox(height: 6),
                         const Text(
-                          'این کد را از مدیر خانواده یا یکی از بستگان درجه‌ی یک دریافت کرده‌اید.',
+                          'با کد دعوت، مستقیم وارد پروفایل خود می‌شوید.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: 11, color: Brand.textMuted),
@@ -111,8 +165,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                           textAlign: TextAlign.center,
                           textDirection: TextDirection.ltr,
                           style: const TextStyle(
-                              fontSize: 18,
-                              letterSpacing: 2,
+                              fontSize: 17,
+                              letterSpacing: 1.5,
                               fontWeight: FontWeight.bold),
                           decoration: const InputDecoration(
                               hintText: 'XXXXX-XXXXXX'),

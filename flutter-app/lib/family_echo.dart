@@ -192,16 +192,27 @@ class FamilyEchoSync {
 
   static void _fixSwaps(Map<String, Person> persons) {
     String genderOf(String id) => persons[id]?.gender ?? '';
+    String nameOf(String id) => persons[id]?.name ?? '';
+    final maleName =
+        RegExp(r'(بگ|خان|آغا|آقا|سلطان|میرزا|شیخ|حاج)');
+    final femaleName = RegExp(r'(خانم|بیگم|بانو)');
     final fixes = <String>[];
     for (final p in persons.values) {
       final mg = genderOf(p.motherId);
       final fg = genderOf(p.fatherId);
+      final mn = nameOf(p.motherId);
+      final fn = nameOf(p.fatherId);
       if (p.motherId.isNotEmpty &&
           p.fatherId.isNotEmpty &&
-          mg == 'Male' &&
-          fg == 'Female') {
+          ((mg == 'Male' && fg == 'Female') ||
+              (maleName.hasMatch(mn) &&
+                  !femaleName.hasMatch(mn) &&
+                  femaleName.hasMatch(fn)))) {
         fixes.add(p.id);
-      } else if (p.motherId.isNotEmpty && p.fatherId.isEmpty && mg == 'Male') {
+      } else if (p.motherId.isNotEmpty &&
+          p.fatherId.isEmpty &&
+          (mg == 'Male' ||
+              (maleName.hasMatch(mn) && !femaleName.hasMatch(mn)))) {
         fixes.add('${p.id}|move');
       }
     }

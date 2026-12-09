@@ -18,7 +18,7 @@ const List<String> kVersionMirrorUrls = [
   'https://cdn.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
   'https://cdn.statically.io/gh/rezaa2544/bagzadeh-apk/master/data/version.json',
 ];
-const String kAppVersion = '1.8.0';
+const String kAppVersion = '1.8.1';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -91,6 +91,8 @@ class Updater {
         apkUrl.isNotEmpty &&
         _isNewer(apkVersion, kAppVersion)) {
       updateDownloadUrl.value = apkUrl;
+    } else if (apkVersion.isNotEmpty) {
+      updateDownloadUrl.value = null;
     }
 
     final remoteVersion = (meta['dataVersion'] as num).toInt();
@@ -204,19 +206,61 @@ class Updater {
 
   static Map<String, dynamic>? patchForCurrent() => apkPatches[kAppVersion];
 
+  static List<String> _mirrorUrls(String url) {
+    final out = [url];
+    if (url.contains('github.com') || url.contains('githubusercontent')) {
+      out.add('https://ghfast.top/$url');
+      out.add('https://gh-proxy.com/$url');
+      out.add('https://ghproxy.net/$url');
+    }
+    return out;
+  }
+
+  static Future<Uint8List?> _fetchBytes(String url) async {
+    for (final u in _mirrorUrls(url)) {
+      try {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 30);
+        final req = await client.getUrl(Uri.parse(u));
+        final resp = await req.close();
+        if (resp.statusCode != 200) {
+          client.close();
+          continue;
+        }
+        final bytes = <int>[];
+        await for (final chunk in resp) {
+          bytes.addAll(chunk);
+        }
+        client.close();
+        return Uint8List.fromList(bytes);
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  static Future<bool> _verifySha(Uint8List bytes) async {
+    if (apkSha256.isEmpty) return true;
+    final digest = await Sha256().hash(bytes);
+    final hex =
+        digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return hex == apkSha256;
+  }
+
   static Future<bool> downloadAndInstall(String url) async {
     try {
       updateStatus.value = 'در حال دانلود نسخه کامل…';
+      final bytes = await _fetchBytes(url);
+      if (bytes == null) {
+        updateStatus.value = 'دانلود ممکن نشد';
+        return false;
+      }
+      if (!await _verifySha(bytes)) {
+        updateStatus.value = 'فایل معتبر نبود';
+        return false;
+      }
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/update.apk');
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30);
-      final req = await client.getUrl(Uri.parse(url));
-      final resp = await req.close();
-      if (resp.statusCode != 200) return false;
-      final sink = file.openWrite();
-      await resp.pipe(sink);
-      client.close();
+      await file.writeAsBytes(bytes);
       updateStatus.value = 'در حال نصب…';
       const channel = MethodChannel('bagzadeh/install');
       final ok = await channel.invokeMethod('installApk', {'path': file.path});
@@ -232,19 +276,13 @@ class Updater {
     if (patch == null) return downloadAndInstall(fullUrl);
     try {
       updateStatus.value = 'در حال دانلود بسته‌ی به‌روزرسانی…';
-      final dir = await getTemporaryDirectory();
-      final patchFile = File('${dir.path}/update.bsdiff');
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30);
-      final req = await client.getUrl(Uri.parse(patch['url'] as String));
-      final resp = await req.close();
-      if (resp.statusCode != 200) {
-        client.close();
+      final patchBytes = await _fetchBytes(patch['url'] as String);
+      if (patchBytes == null) {
         return downloadAndInstall(fullUrl);
       }
-      final sink = patchFile.openWrite();
-      await resp.pipe(sink);
-      client.close();
+      final dir = await getTemporaryDirectory();
+      final patchFile = File('${dir.path}/update.bsdiff');
+      await patchFile.writeAsBytes(patchBytes);
 
       updateStatus.value = 'در حال ساخت نسخه‌ی جدید…';
       const channel = MethodChannel('bagzadeh/install');
@@ -259,15 +297,10 @@ class Updater {
         newFile: newFile.path,
       );
 
-      if (apkSha256.isNotEmpty) {
-        final newBytes = await newFile.readAsBytes();
-        final digest = await Sha256().hash(newBytes);
-        final hex =
-            digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-        if (hex != apkSha256) {
-          updateStatus.value = 'بسته معتبر نبود؛ دانلود کامل…';
-          return downloadAndInstall(fullUrl);
-        }
+      final newBytes = await newFile.readAsBytes();
+      if (!await _verifySha(newBytes)) {
+        updateStatus.value = 'بسته معتبر نبود؛ دانلود کامل…';
+        return downloadAndInstall(fullUrl);
       }
 
       await patchFile.delete().catchError((_) => File(''));
