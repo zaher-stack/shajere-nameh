@@ -331,8 +331,11 @@ class _LineageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = person?.displayName ?? id;
-    final isMe = index == 0;
+    final name = person == null
+        ? id
+        : displayNameFor(person!, myId: Session.myId, isAdmin: Session.isAdmin);
+    final isMe = id == Session.myId;
+    final isCurrent = index == 0;
     final isRoot = index == total - 1;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,7 +349,9 @@ class _LineageRow extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: isMe
                     ? Brand.coral
-                    : isRoot
+                    : isCurrent
+                        ? Brand.teal
+                        : isRoot
                         ? Brand.navy
                         : Brand.teal.withOpacity(0.85),
               ),
@@ -378,7 +383,9 @@ class _LineageRow extends StatelessWidget {
               decoration: BoxDecoration(
                 color: isMe
                     ? const Color(0xFFFFF6E5)
-                    : isRoot
+                    : isCurrent
+                        ? const Color(0xFFEAF4F2)
+                        : isRoot
                         ? const Color(0xFFE8EEF8)
                         : Colors.white,
                 borderRadius: BorderRadius.circular(12),
@@ -391,8 +398,9 @@ class _LineageRow extends StatelessWidget {
                       name,
                       style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight:
-                            isMe || isRoot ? FontWeight.bold : FontWeight.normal,
+                        fontWeight: isMe || isCurrent || isRoot
+                            ? FontWeight.bold
+                            : FontWeight.normal,
                       ),
                     ),
                   ),
@@ -435,7 +443,8 @@ class _FamilyGroup extends StatelessWidget {
             ),
             child: Center(child: Text(emoji, style: const TextStyle(fontSize: 19))),
           ),
-          title: Text(rel.displayName,
+          title: Text(
+              displayNameFor(rel, myId: Session.myId, isAdmin: Session.isAdmin),
               style:
                   const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
           subtitle: Text(role, style: const TextStyle(fontSize: 10.5)),
@@ -481,6 +490,8 @@ class _ActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final full = canViewFull(person, Session.myId, Session.isAdmin);
+    final hiddenFemale = person.gender == 'Female' && !full;
     return SafeArea(
       child: Container(
         margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -492,15 +503,18 @@ class _ActionBar extends StatelessWidget {
         ),
           child: Row(
             children: [
-              _action(context, '🎁', 'دعوت', Brand.coral,
-                  () => showInviteSheet(context, person)),
-              _sep(),
+              if (!hiddenFemale) ...[
+                _action(context, '🎁', 'دعوت', Brand.coral,
+                    () => showInviteSheet(context, person)),
+                _sep(),
+              ],
               _action(context, '⚠️', 'گزارش', const Color(0xFFB07D62), () {
                 final note = TextEditingController();
                 showDialog<void>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: Text('گزارش مشکل: ${person.displayName}'),
+                    title: Text(
+                        'گزارش مشکل: ${displayNameFor(person, myId: Session.myId, isAdmin: Session.isAdmin)}'),
                     content: TextField(
                       controller: note,
                       maxLines: 4,
@@ -529,10 +543,12 @@ class _ActionBar extends StatelessWidget {
                 );
               }),
               _sep(),
-              _action(context, '🪪', 'شناسنامه', Brand.plum, () {
-                openView(context, CardScreen(personId: person.id));
-              }),
-              _sep(),
+              if (full) ...[
+                _action(context, '🪪', 'شناسنامه', Brand.plum, () {
+                  openView(context, CardScreen(personId: person.id));
+                }),
+                _sep(),
+              ],
               _action(context, '🔗', 'نسبت', Brand.teal, () {
                 openView(context, RelationScreen(initialA: person.id));
               }),
@@ -781,7 +797,13 @@ class _LineageCard extends StatelessWidget {
                       child:
                           Text('←', style: TextStyle(color: Brand.coral)),
                     ),
-                  Text(data.byId(line[i])?.displayName ?? line[i],
+                  Text(
+                      line[i] == p.id
+                          ? displayNameFor(p,
+                              myId: Session.myId, isAdmin: Session.isAdmin)
+                          : displayNameFor(
+                              data.byId(line[i]) ?? p,
+                              myId: Session.myId, isAdmin: Session.isAdmin),
                       style: const TextStyle(fontSize: 11.5)),
                 ],
               ],

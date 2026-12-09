@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
 import '../data.dart';
+import '../privacy.dart';
+import '../session.dart';
 import 'person_screen.dart';
 
 class BranchesScreen extends StatelessWidget {
@@ -33,7 +35,7 @@ class BranchesScreen extends StatelessWidget {
                 if (anchor != null)
                   TextButton.icon(
                     icon: const Icon(Icons.person, size: 16),
-                    label: Text('جدّ این شاخه: ${anchor.displayName}'),
+                    label: Text('جدّ این شاخه: ${displayNameFor(anchor, myId: Session.myId, isAdmin: Session.isAdmin)}'),
                     onPressed: () => openView(context, PersonScreen(personId: anchor.id)),
                   ),
                 if (c.desc.isNotEmpty)

@@ -107,18 +107,20 @@ class _SearchScreenState extends State<SearchScreen> {
                       itemCount: results.length,
                       itemBuilder: (ctx, i) {
                         final p = results[i];
+                        final nm = displayNameFor(p,
+                            myId: Session.myId, isAdmin: Session.isAdmin);
                         return Card(
                           child: ListTile(
                             leading: CircleAvatar(
                               backgroundColor: _avatarColor(p).withOpacity(0.16),
-                              child: Text(p.displayName.characters.first,
+                              child: Text(nm.characters.first,
                                   style: TextStyle(
                                       color: _avatarColor(p),
                                       fontWeight: FontWeight.bold)),
                             ),
                             title: Text.rich(
                               TextSpan(
-                                text: p.displayName,
+                                text: nm,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 14.5),

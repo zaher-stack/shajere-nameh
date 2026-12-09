@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../data.dart';
+import '../privacy.dart';
+import '../session.dart';
 import '../engine.dart';
 import '../theme.dart';
 
@@ -47,7 +49,9 @@ class _PersonPicker extends StatelessWidget {
                 const Icon(Icons.person_rounded, color: Brand.teal, size: 18),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(selected!.displayName,
+                  child: Text(
+                      displayNameFor(selected!,
+                          myId: Session.myId, isAdmin: Session.isAdmin),
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13)),
                 ),
@@ -87,10 +91,14 @@ class _PersonPicker extends StatelessWidget {
                 for (final s in suggestions.take(6))
                   ListTile(
                     dense: true,
-                    title: Text(s.displayName,
+                    title: Text(
+                        displayNameFor(s,
+                            myId: Session.myId, isAdmin: Session.isAdmin),
                         style: const TextStyle(
                             fontSize: 12.5, fontWeight: FontWeight.bold)),
-                    subtitle: Text(AppData.instance.describe(s),
+                    subtitle: Text(
+                        describeFor(s,
+                            myId: Session.myId, isAdmin: Session.isAdmin),
                         style: const TextStyle(fontSize: 10)),
                     onTap: () => onPick(s),
                   ),
@@ -175,7 +183,7 @@ class _RelationScreenState extends State<RelationScreen> {
                   children: [
                     if (a != null && b != null)
                       Text(
-                        '${a!.displayName} و ${b!.displayName}',
+                        '${displayNameFor(a!, myId: Session.myId, isAdmin: Session.isAdmin)} و ${displayNameFor(b!, myId: Session.myId, isAdmin: Session.isAdmin)}',
                         style: const TextStyle(
                             fontSize: 12, color: Brand.textMuted),
                       ),

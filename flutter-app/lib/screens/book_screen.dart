@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
 import '../data.dart';
+import '../privacy.dart';
+import '../session.dart';
 import 'person_screen.dart';
 
 class BookScreen extends StatelessWidget {
@@ -34,7 +36,7 @@ class BookScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     if (c.anchor.isNotEmpty && data.byId(c.anchor) != null) ...[
                       Text(
-                        'جدّ این شاخه: ${data.byId(c.anchor)!.displayName}',
+                        'جدّ این شاخه: ${displayNameFor(data.byId(c.anchor)!, myId: Session.myId, isAdmin: Session.isAdmin)}',
                         style: const TextStyle(fontSize: 13),
                       ),
                       if (data.byId(c.anchor)!.bio.isNotEmpty)

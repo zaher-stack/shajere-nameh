@@ -76,3 +76,11 @@ String describeFor(Person p, {String? myId, bool isAdmin = false}) {
   }
   return parts.join(' · ');
 }
+
+
+String displayNameFor(Person p, {String? myId, bool isAdmin = false}) {
+  if (p.gender == 'Female' && !canViewFull(p, myId, isAdmin)) {
+    return 'بانوی خانواده';
+  }
+  return p.displayName;
+}

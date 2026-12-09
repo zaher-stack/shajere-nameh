@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../engine.dart';
+import '../privacy.dart';
+import '../session.dart';
 
 class CardScreen extends StatefulWidget {
   final String? personId;
@@ -78,7 +80,10 @@ class _CardScreenState extends State<CardScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(p.displayName,
+                            Text(
+                                displayNameFor(p,
+                                    myId: Session.myId,
+                                    isAdmin: Session.isAdmin),
                                 style: const TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.bold,
@@ -92,11 +97,20 @@ class _CardScreenState extends State<CardScreen> {
                             if (p.rootDistance != null)
                               _row('نسل تا میر محمد خان', '${p.rootDistance}'),
                             if (p.fatherId.isNotEmpty)
-                              _row('پدر', data.byId(p.fatherId)?.displayName ?? '—'),
+                              _row('پدر', p.fatherId == Session.myId ? (data.byId(p.fatherId)?.displayName ?? '—') : displayNameFor(data.byId(p.fatherId) ?? p, myId: Session.myId, isAdmin: Session.isAdmin)),
                             if (p.motherId.isNotEmpty)
-                              _row('مادر', data.byId(p.motherId)?.displayName ?? '—'),
+                              _row('مادر', displayNameFor(data.byId(p.motherId) ?? p, myId: Session.myId, isAdmin: Session.isAdmin)),
                             if (p.partnerName.isNotEmpty)
-                              _row('همسر', p.partnerName),
+                              _row(
+                                  'همسر',
+                                  p.partnerId.isNotEmpty
+                                      ? displayNameFor(data.byId(p.partnerId) ?? p,
+                                          myId: Session.myId,
+                                          isAdmin: Session.isAdmin)
+                                      : (Session.isAdmin ||
+                                              p.id == Session.myId
+                                          ? p.partnerName
+                                          : '—')),
                             if (p.surnameAtBirth.isNotEmpty)
                               _row('اصلیت', p.surnameAtBirth),
                             if (data.childrenIds(p.id).isNotEmpty)
@@ -140,8 +154,10 @@ class _CardScreenState extends State<CardScreen> {
                                     const SizedBox(height: 6),
                                     Text(
                                       line
-                                          .map((id) =>
-                                              data.byId(id)?.displayName ?? id)
+                                          .map((id) => displayNameFor(
+                                              data.byId(id) ?? p,
+                                              myId: Session.myId,
+                                              isAdmin: Session.isAdmin))
                                           .join(' ← '),
                                       style: const TextStyle(fontSize: 12, height: 2),
                                     ),
