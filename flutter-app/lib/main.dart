@@ -8,7 +8,6 @@ import 'updater.dart';
 import 'screens/invite_gate_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/chat_screen.dart';
-import 'screens/branches_screen.dart';
 import 'screens/more_screen.dart';
 import 'screens/person_screen.dart';
 import 'screens/relation_screen.dart';
@@ -53,7 +52,7 @@ class _SplashGateState extends State<SplashGate> {
   @override
   void initState() {
     super.initState();
-    _boot();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _boot());
   }
 
   Future<void> _boot() async {
@@ -137,8 +136,8 @@ class _HomeShellState extends State<HomeShell> {
   static const screens = [
     HomeScreen(),
     SearchScreen(),
+    RelationScreen(),
     ChatScreen(),
-    BranchesScreen(),
     MoreScreen(),
   ];
 
@@ -154,9 +153,9 @@ class _HomeShellState extends State<HomeShell> {
           BottomNavigationBarItem(
               icon: Icon(Icons.search_rounded), label: 'جستجو'),
           BottomNavigationBarItem(
-              icon: Icon(Icons.forum_rounded), label: 'گفتگو'),
+              icon: Icon(Icons.link_rounded), label: 'نسبت'),
           BottomNavigationBarItem(
-              icon: Icon(Icons.account_tree_rounded), label: 'شاخه‌ها'),
+              icon: Icon(Icons.forum_rounded), label: 'گفتگو'),
           BottomNavigationBarItem(
               icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
         ],

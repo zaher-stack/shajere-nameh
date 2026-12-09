@@ -320,3 +320,60 @@ String relationship(Person a, Person b) {
   }
   return 'خویشاوند با نیای مشترک «$cname» — فاصله تا نیا: $da و $db نسل';
 }
+
+List<String>? bestLineage(Person p, {String rootId = 'START'}) {
+  final data = AppData.instance;
+  final dist = <String, int>{p.id: 0};
+  final prev = <String, String>{};
+  final viaMother = <String, int>{p.id: 0};
+  final queue = <List<dynamic>>[[0, 0, p.id]];
+  String? end;
+  while (queue.isNotEmpty) {
+    queue.sort((a, b) => (a[0] as int).compareTo(b[0] as int));
+    final cur = queue.removeAt(0);
+    final cost = cur[0] as int;
+    final moms = cur[1] as int;
+    final id = cur[2] as String;
+    if (id == rootId) {
+      end = id;
+      break;
+    }
+    if (cost > (dist[id] ?? 1 << 30)) continue;
+    final per = data.byId(id);
+    if (per == null) continue;
+    final links = [
+      [per.fatherId, 1, 0],
+      [per.motherId, 3, 1],
+    ];
+    for (final l in links) {
+      final par = l[0] as String;
+      if (par.isEmpty) continue;
+      final nc = cost + (l[1] as int);
+      final nm = moms + (l[2] as int);
+      if (nc < (dist[par] ?? 1 << 30)) {
+        dist[par] = nc;
+        viaMother[par] = nm;
+        prev[par] = id;
+        queue.add([nc, nm, par]);
+      }
+    }
+  }
+  if (end == null) return null;
+  final path = <String>[end];
+  var cur = end;
+  while (prev.containsKey(cur)) {
+    cur = prev[cur]!;
+    path.add(cur);
+  }
+  return path.reversed.toList();
+}
+
+int maternalLinksIn(List<String> path) {
+  final data = AppData.instance;
+  var n = 0;
+  for (var i = 1; i < path.length; i++) {
+    final per = data.byId(path[i - 1]);
+    if (per != null && per.motherId == path[i]) n++;
+  }
+  return n;
+}

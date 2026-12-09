@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../updater.dart';
 import 'card_screen.dart';
 import 'book_screen.dart';
+import 'branches_screen.dart';
 import 'events_screen.dart';
 import 'relation_screen.dart';
 import 'person_screen.dart';
@@ -53,6 +54,10 @@ class MoreScreen extends StatelessWidget {
                 MaterialPageRoute(builder: (_) => CardScreen(personId: id)));
           }
         }),
+        _item(context, Icons.account_tree_rounded, 'شاخه‌های طایفه',
+            const Color(0xFF2A9D8F),
+            () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const BranchesScreen()))),
         _item(context, Icons.link_rounded, 'محاسبه‌ی نسبت دو نفر',
             const Color(0xFFE76F51),
             () => Navigator.push(context,

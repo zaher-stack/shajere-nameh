@@ -2,19 +2,66 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const int pbkdf2Iterations = 100000;
+final Map<String, SecretKey> _memKeys = {};
 
-Future<SecretKey> deriveKey(String passphrase, List<int> salt) async {
+Future<List<int>> _pbkdf2Task(List<dynamic> args) async {
+  final passphrase = args[0] as String;
+  final salt = List<int>.from(args[1] as List);
   final pbkdf2 = Pbkdf2(
     macAlgorithm: Hmac.sha256(),
     iterations: pbkdf2Iterations,
     bits: 256,
   );
-  return pbkdf2.deriveKey(
+  final k = await pbkdf2.deriveKey(
     secretKey: SecretKey(utf8.encode(passphrase)),
     nonce: salt,
   );
+  return k.extractBytes();
+}
+
+Future<SecretKey> deriveKey(String passphrase, List<int> salt) async {
+  final saltB64 = base64Encode(salt);
+  final cacheKey = '$saltB64|$passphrase';
+  if (_memKeys.containsKey(cacheKey)) return _memKeys[cacheKey]!;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('dk_cache');
+    if (raw != null) {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      if (j['s'] == saltB64 && j['p'] == passphrase) {
+        final key = SecretKey(base64Decode(j['k'] as String));
+        _memKeys[cacheKey] = key;
+        return key;
+      }
+    }
+  } catch (_) {}
+  List<int> bytes;
+  try {
+    bytes = await compute(_pbkdf2Task, [passphrase, salt]);
+  } catch (_) {
+    final pbkdf2 = Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: pbkdf2Iterations,
+      bits: 256,
+    );
+    final k = await pbkdf2.deriveKey(
+      secretKey: SecretKey(utf8.encode(passphrase)),
+      nonce: salt,
+    );
+    bytes = await k.extractBytes();
+  }
+  final key = SecretKey(bytes);
+  _memKeys[cacheKey] = key;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('dk_cache',
+        jsonEncode({'s': saltB64, 'p': passphrase, 'k': base64Encode(bytes)}));
+  } catch (_) {}
+  return key;
 }
 
 Future<Uint8List?> decryptBundle(Uint8List blob, String passphrase) async {

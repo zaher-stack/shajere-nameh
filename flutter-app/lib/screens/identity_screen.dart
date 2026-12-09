@@ -114,7 +114,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
       setState(() {
         attempts++;
         message = attempts >= 3
-            ? 'متأسفانه هویت شما یافت نشد. از کد دعوت استفاده کنید یا با مدیر خانواده تماس بگیرید.'
+            ? 'متأسفانه هویت شما یافت نشد. از کد دعوت استفاده کنید یا با مدیر برنامه تماس بگیرید.'
             : 'موردی با این مشخصات یافت نشد. نوشتن را بررسی کنید (تلاش باقی‌مانده: ${3 - attempts}).';
         if (attempts >= 3) Navigator.pop(context);
       });
@@ -161,7 +161,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
       setState(() {
         attempts++;
         message = attempts >= 3
-            ? 'متأسفانه هویت شما تأیید نشد. با مدیر خانواده تماس بگیرید.'
+            ? 'متأسفانه هویت شما تأیید نشد. با مدیر برنامه تماس بگیرید.'
             : 'برخی پاسخ‌ها صحیح نبود. دوباره بررسی کنید (تلاش باقی‌مانده: ${3 - attempts}).';
         if (attempts >= 3) Navigator.pop(context);
       });

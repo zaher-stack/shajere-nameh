@@ -99,7 +99,7 @@ class _WizardScreenState extends State<WizardScreen> {
         setState(() {
           attempts++;
           message = attempts >= 3
-              ? 'پاسخ‌ها صحیح نبود. لطفاً با مدیر خانواده تماس بگیرید.'
+              ? 'پاسخ‌ها صحیح نبود. لطفاً با مدیر برنامه تماس بگیرید.'
               : 'پاسخ با اطلاعات شجره مطابقت ندارد. دوباره تلاش کنید (تلاش باقی‌مانده: ${3 - attempts}).';
           if (attempts >= 3) {
             Navigator.pop(context);
@@ -119,7 +119,7 @@ class _WizardScreenState extends State<WizardScreen> {
       setState(() {
         attempts++;
         message = attempts >= 3
-            ? 'متأسفانه هویت شما تأیید نشد. با مدیر خانواده تماس بگیرید.'
+            ? 'متأسفانه هویت شما تأیید نشد. با مدیر برنامه تماس بگیرید.'
             : 'برخی پاسخ‌ها صحیح نبود. دوباره بررسی کنید (تلاش باقی‌مانده: ${3 - attempts}).';
         if (attempts >= 3) {
           Navigator.pop(context);

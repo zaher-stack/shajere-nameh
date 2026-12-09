@@ -6,6 +6,7 @@ import '../invite_code.dart';
 import '../report_store.dart';
 import '../session.dart';
 import '../theme.dart';
+import 'admin_panel_screen.dart';
 import 'identity_screen.dart';
 
 class InviteGateScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class InviteGateScreen extends StatefulWidget {
 class _InviteGateScreenState extends State<InviteGateScreen> {
   final ctrl = TextEditingController();
   bool busy = false;
+  bool isAdminEntry = false;
   String message = '';
 
   @override
@@ -78,8 +80,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
         title: const Text('خوش آمدید! 🎉'),
         content: Text(
           creator != null
-              ? 'شما از طرف «${creator.displayName}» دعوت شده‌اید.\n\nمی‌خواهید ورودتان به اطلاع مدیر خانواده برسد؟'
-              : 'ورود شما تأیید شد.\n\nمی‌خواهید ورودتان به اطلاع مدیر خانواده برسد؟',
+              ? 'شما از طرف «${creator.displayName}» دعوت شده‌اید.\n\nمی‌خواهید ورودتان به اطلاع مدیر برنامه برسد؟'
+              : 'ورود شما تأیید شد.\n\nمی‌خواهید ورودتان به اطلاع مدیر برنامه برسد؟',
         ),
         actions: [
           TextButton(
@@ -105,6 +107,13 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       await Share.share(msg);
     }
     if (!mounted) return;
+    if (isAdminEntry) {
+      final goAdmin = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => const AdminPanelScreen()),
+      );
+      if (goAdmin == null || !mounted) return;
+    }
     Navigator.pop(context, true);
   }
 
@@ -171,6 +180,23 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                           decoration: const InputDecoration(
                               hintText: 'XXXXX-XXXXXX'),
                           onSubmitted: (_) => _submit(),
+                        ),
+                        const SizedBox(height: 6),
+                        CheckboxListTile(
+                          value: isAdminEntry,
+                          onChanged: (v) =>
+                              setState(() => isAdminEntry = v ?? false),
+                          title: const Text('مدیر هستم',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13)),
+                          subtitle: const Text(
+                              'پس از ورود، مستقیم به پنل مدیریت برنامه هدایت می‌شوم',
+                              style: TextStyle(fontSize: 10.5)),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          secondary: const Icon(Icons.admin_panel_settings_rounded,
+                              color: Brand.coral),
                         ),
                         if (message.isNotEmpty) ...[
                           const SizedBox(height: 10),

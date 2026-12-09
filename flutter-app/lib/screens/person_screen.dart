@@ -22,10 +22,13 @@ class PersonScreen extends StatelessWidget {
       );
     }
     final clan = p.subClanId != null ? data.clanById(p.subClanId!) : null;
-    final paternal = lineageToRootPaternal(p);
-    final maternal = paternal == null ? lineageToRootMaternal(p) : null;
+    final purePaternal = lineageToRootPaternal(p);
+    final line = purePaternal ?? bestLineage(p);
+    final maternal = purePaternal == null ? lineageToRootMaternal(p) : null;
+    final momLinks = line != null ? maternalLinksIn(line) : 0;
 
     return Scaffold(
+      bottomNavigationBar: _ActionBar(person: p),
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
@@ -78,44 +81,26 @@ class PersonScreen extends StatelessWidget {
                   runSpacing: 6,
                   alignment: WrapAlignment.center,
                   children: [
-                    if (p.deceased)
-                      _badge('مرحوم', Colors.white24),
+                    if (p.deceased) _badge('مرحوم', Colors.white24),
                     if (p.gender.isNotEmpty)
                       _badge(p.gender == 'Male' ? 'مرد' : 'زن', Colors.white24),
                     if (p.rootDistance != null)
                       _badge('${p.rootDistance} نسل تا میر محمد خان',
                           Colors.white24),
-                    if (clan != null) _badge('شاخه‌ی ${clan.name}', Colors.white24),
+                    if (clan != null)
+                      _badge('شاخه‌ی ${clan.name}', Colors.white24),
                   ],
                 ),
               ],
             ),
           ),
           const SizedBox(height: 8),
-          if (p.profession.isNotEmpty || p.bio.isNotEmpty)
+          if (p.bio.isNotEmpty)
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (p.profession.isNotEmpty)
-                      Row(
-                        children: [
-                          const Icon(Icons.work_rounded,
-                              size: 18, color: Brand.teal),
-                          const SizedBox(width: 8),
-                          Text(p.profession,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    if (p.bio.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(p.bio, style: const TextStyle(height: 1.9)),
-                    ],
-                  ],
-                ),
+                padding: const EdgeInsets.all(12),
+                child: Text(p.bio,
+                    style: const TextStyle(height: 1.8, fontSize: 12.5)),
               ),
             ),
           Card(
@@ -144,61 +129,65 @@ class PersonScreen extends StatelessWidget {
                           style: TextStyle(color: Brand.textMuted)),
                     const SizedBox(height: 8),
                     const Text(
-                      'این اطلاعات محرمانه است؛ فقط برای مدیر خانواده',
+                      'این اطلاعات محرمانه است؛ فقط برای مدیر برنامه',
                       style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
                     ),
                   ] else
                     const Text(
-                      'اطلاعات تماس فقط برای مدیر خانواده نمایش داده می‌شود.',
+                      'اطلاعات تماس فقط برای مدیر برنامه نمایش داده می‌شود.',
                       style: TextStyle(fontSize: 11, color: Brand.textMuted),
                     ),
                 ],
               ),
             ),
           ),
-          if (paternal != null && paternal.length > 1)
+          if (line != null && line.length > 1)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       children: [
-                        Icon(Icons.account_tree_rounded,
+                        const Icon(Icons.account_tree_rounded,
                             size: 18, color: Brand.navy),
-                        SizedBox(width: 8),
-                        Text('مسیر نیاکان تا میر محمد خان (شجره‌ی پدری)',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 6,
-                      children: [
-                        for (var i = 0; i < paternal.length; i++) ...[
-                          if (i > 0)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 2),
-                              child: Text('←',
-                                  style: TextStyle(color: Brand.coral)),
-                            ),
-                          ActionChip(
-                            label: Text(
-                                data.byId(paternal[i])?.displayName ??
-                                    paternal[i],
-                                style: const TextStyle(fontSize: 11.5)),
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      PersonScreen(personId: paternal[i])),
-                            ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text('🌳 شجره‌ی نیاکان تا میر محمد خان',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: momLinks == 0
+                                ? const Color(0xFFEAF4F2)
+                                : const Color(0xFFFFF6E5),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        ],
+                          child: Text(
+                            momLinks == 0 ? 'خط پدری' : 'ترکیبی',
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: momLinks == 0
+                                    ? Brand.teal
+                                    : Brand.coral),
+                          ),
+                        ),
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      momLinks == 0
+                          ? 'کل مسیر از خط پدری است'
+                          : 'شامل $momLinks پیوند از خط مادری',
+                      style: const TextStyle(
+                          fontSize: 10.5, color: Brand.textMuted),
+                    ),
+                    const SizedBox(height: 12),
+                    _LineageTree(path: line),
                   ],
                 ),
               ),
@@ -214,44 +203,24 @@ class PersonScreen extends StatelessWidget {
                     const Row(
                       children: [
                         Icon(Icons.family_restroom_rounded,
-                            size: 16, color: Brand.coral),
+                            size: 15, color: Brand.coral),
                         SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'اتصال این شخص به میر محمد خان از طریق شجره‌ی مادری است:',
+                            'اتصال مادری به میر محمد خان (فقط برای اطلاع):',
                             style: TextStyle(
-                                fontSize: 11.5, fontWeight: FontWeight.bold),
+                                fontSize: 11, fontWeight: FontWeight.bold),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 6,
-                      children: [
-                        for (var i = 0; i < maternal.length; i++) ...[
-                          if (i > 0)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 2),
-                              child: Text('←',
-                                  style: TextStyle(
-                                      color: Brand.coral, fontSize: 11)),
-                            ),
-                          ActionChip(
-                            label: Text(
-                                data.byId(maternal[i])?.displayName ??
-                                    maternal[i],
-                                style: const TextStyle(fontSize: 10.5)),
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      PersonScreen(personId: maternal[i])),
-                            ),
-                          ),
-                        ],
-                      ],
+                    const SizedBox(height: 6),
+                    Text(
+                      maternal
+                          .map((id) => data.byId(id)?.displayName ?? id)
+                          .join(' ← '),
+                      style:
+                          const TextStyle(fontSize: 10.5, color: Colors.black54),
                     ),
                   ],
                 ),
@@ -259,96 +228,28 @@ class PersonScreen extends StatelessWidget {
             ),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Padding(
-                    padding: EdgeInsets.all(8),
+                    padding: EdgeInsets.all(4),
                     child: Row(
                       children: [
                         Icon(Icons.family_restroom_rounded,
                             size: 18, color: Brand.teal),
                         SizedBox(width: 8),
-                        Text('خانواده',
+                        Text('اعضای خانواده',
                             style: TextStyle(fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
-                  if (p.fatherId.isNotEmpty && data.byId(p.fatherId) != null)
-                    _relTile(context, Icons.person_rounded, 'پدر',
-                        data.byId(p.fatherId)!),
-                  if (p.motherId.isNotEmpty && data.byId(p.motherId) != null)
-                    _relTile(context, Icons.person_rounded, 'مادر',
-                        data.byId(p.motherId)!),
-                  if (p.partnerId.isNotEmpty && data.byId(p.partnerId) != null)
-                    _relTile(context, Icons.favorite_rounded, 'همسر',
-                        data.byId(p.partnerId)!),
-                  for (final kid in data.childrenIds(p.id))
-                    if (data.byId(kid) != null)
-                      _relTile(context, Icons.child_care_rounded, 'فرزند',
-                          data.byId(kid)!),
-                  for (final sid in data.siblingsIds(p.id).take(25))
-                    if (data.byId(sid) != null)
-                      _relTile(
-                          context,
-                          Icons.people_rounded,
-                          data.byId(sid)!.gender == 'Female'
-                              ? 'خواهر'
-                              : 'برادر',
-                          data.byId(sid)!),
+                  _FamilyGroup(p: p),
                 ],
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: Brand.coral),
-                    icon: const Icon(Icons.card_giftcard_rounded),
-                    label: const Text('ساخت کد دعوت برای این شخص'),
-                    onPressed: () => showInviteSheet(context, p),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        icon: const Icon(Icons.badge_rounded),
-                        label: const Text('شناسنامه'),
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => CardScreen(personId: p.id)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Brand.coral),
-                        icon: const Icon(Icons.link_rounded),
-                        label: const Text('محاسبه‌ی نسبت'),
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => RelationScreen(initialA: p.id)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
         ],
       ),
     );
@@ -361,8 +262,8 @@ class PersonScreen extends StatelessWidget {
         color: bg,
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(text,
-          style: const TextStyle(color: Colors.white, fontSize: 11)),
+      child:
+          Text(text, style: const TextStyle(color: Colors.white, fontSize: 11)),
     );
   }
 
@@ -378,60 +279,251 @@ class PersonScreen extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _relTile(
-      BuildContext context, IconData icon, String label, Person rel) {
-    return ListTile(
-      leading: CircleAvatar(
-        radius: 18,
-        backgroundColor: Brand.teal.withOpacity(0.12),
-        child: Icon(icon, size: 18, color: Brand.navy),
-      ),
-      title: Text(rel.displayName,
-          style: const TextStyle(
-              fontWeight: FontWeight.bold, fontSize: 13.5)),
-      subtitle: Text(label, style: const TextStyle(fontSize: 11)),
-      trailing: const Icon(Icons.chevron_left_rounded,
-          color: Brand.textMuted),
-      onTap: () => showModalBottomSheet(
-        context: context,
-        shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-        builder: (ctx) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Text(rel.displayName,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-              const SizedBox(height: 8),
-              ListTile(
-                leading: const Icon(Icons.person_rounded, color: Brand.navy),
-                title: const Text('دیدن مشخصات'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => PersonScreen(personId: rel.id)),
-                  );
-                },
-              ),
-              ListTile(
-                leading:
-                    const Icon(Icons.card_giftcard_rounded, color: Brand.coral),
-                title: const Text('ساخت کد دعوت'),
-                subtitle: const Text('کد + QR برای دعوت این فرد',
-                    style: TextStyle(fontSize: 11)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  showInviteSheet(context, rel);
-                },
-              ),
-              const SizedBox(height: 8),
-            ],
+class _LineageTree extends StatelessWidget {
+  final List<String> path;
+  const _LineageTree({required this.path});
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    return Column(
+      children: [
+        for (var i = 0; i < path.length; i++)
+          _LineageRow(
+            index: i,
+            total: path.length,
+            person: data.byId(path[i]),
+            id: path[i],
           ),
+      ],
+    );
+  }
+}
+
+class _LineageRow extends StatelessWidget {
+  final int index;
+  final int total;
+  final Person? person;
+  final String id;
+  const _LineageRow(
+      {required this.index, required this.total, this.person, required this.id});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = person?.displayName ?? id;
+    final isMe = index == 0;
+    final isRoot = index == total - 1;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Column(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isMe
+                    ? Brand.coral
+                    : isRoot
+                        ? Brand.navy
+                        : Brand.teal.withOpacity(0.85),
+              ),
+              child: Center(
+                child: isRoot
+                    ? const Text('🌳',
+                        style: TextStyle(fontSize: 13, color: Colors.white))
+                    : Text(
+                        isMe ? 'من' : '$index',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: isMe ? 10 : 12,
+                            fontWeight: FontWeight.bold),
+                      ),
+              ),
+            ),
+            if (!isRoot)
+              Container(width: 2, height: 18, color: const Color(0xFFCBD5E0)),
+          ],
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => PersonScreen(personId: id)),
+            ),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: isMe
+                    ? const Color(0xFFFFF6E5)
+                    : isRoot
+                        ? const Color(0xFFE8EEF8)
+                        : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE0DAD2)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight:
+                            isMe || isRoot ? FontWeight.bold : FontWeight.normal,
+                      ),
+                    ),
+                  ),
+                  if (isMe)
+                    const Text('شما',
+                        style: TextStyle(fontSize: 10, color: Brand.coral))
+                  else
+                    const Icon(Icons.chevron_left_rounded,
+                        size: 16, color: Brand.textMuted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FamilyGroup extends StatelessWidget {
+  final Person p;
+  const _FamilyGroup({required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    final rows = <Widget>[];
+
+    void add(String emoji, Color color, String role, Person rel) {
+      rows.add(
+        ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.13),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(child: Text(emoji, style: const TextStyle(fontSize: 19))),
+          ),
+          title: Text(rel.displayName,
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+          subtitle: Text(role, style: const TextStyle(fontSize: 10.5)),
+          trailing: const Icon(Icons.chevron_left_rounded,
+              size: 18, color: Brand.textMuted),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => PersonScreen(personId: rel.id)),
+          ),
+        ),
+      );
+    }
+
+    final f = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
+    final m = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
+    final sp = p.partnerId.isNotEmpty ? data.byId(p.partnerId) : null;
+    if (f != null) add('👨', const Color(0xFF457B9D), 'پدر', f);
+    if (m != null) add('👩', const Color(0xFFE76F51), 'مادر', m);
+    if (sp != null) add('💍', const Color(0xFF6D597A), 'همسر', sp);
+    for (final k in data.childrenIds(p.id)) {
+      final x = data.byId(k);
+      if (x != null) {
+        add('👶', const Color(0xFF2A9D8F),
+            x.gender == 'Female' ? 'فرزند (دختر)' : 'فرزند (پسر)', x);
+      }
+    }
+    for (final s in data.siblingsIds(p.id)) {
+      final x = data.byId(s);
+      if (x != null) {
+        add(x.gender == 'Female' ? '👧' : '👦',
+            const Color(0xFFB07D62),
+            x.gender == 'Female' ? 'خواهر' : 'برادر', x);
+      }
+    }
+    if (rows.isEmpty) {
+      return const Text('عضوی ثبت نشده است',
+          style: TextStyle(color: Brand.textMuted));
+    }
+    return Column(children: rows);
+  }
+}
+
+class _ActionBar extends StatelessWidget {
+  final Person person;
+  const _ActionBar({required this.person});
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
+        ),
+        child: Row(
+          children: [
+            _action(context, '🎁', 'دعوت', Brand.coral,
+                () => showInviteSheet(context, person)),
+            _sep(),
+            _action(context, '🪪', 'شناسنامه', Brand.plum, () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => CardScreen(personId: person.id)),
+              );
+            }),
+            _sep(),
+            _action(context, '🔗', 'نسبت', Brand.teal, () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => RelationScreen(initialA: person.id)),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sep() => Container(
+      width: 1, height: 30, color: const Color(0xFFE8E2D9));
+
+  Widget _action(BuildContext context, String emoji, String label, Color color,
+      VoidCallback onTap) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 19)),
+            const SizedBox(height: 2),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: color)),
+          ],
         ),
       ),
     );
