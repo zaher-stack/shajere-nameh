@@ -242,7 +242,7 @@ _Answer _solve(Person a, Person b, CommonLink c) {
     final sib = _sibWord(X.gender);
     final term = dB == 2
         ? '${_prefix(b.gender)}ِ $sib'
-        : '${_descPhrase(dB - 1, b.gender)}ِ $sib';
+        : '${_descPhrase(dB - 1, b.gender)} $sib';
     return _Answer(
       term,
       [
