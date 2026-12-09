@@ -8,8 +8,8 @@ class Jalali {
   ];
   static const weekNames = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
-  static int _div(int a, int b) => (a / b).floor();
-  static int _mod(int a, int b) => a - (a / b).floor() * b;
+  static int _div(int a, int b) => (a / b).truncate();
+  static int _mod(int a, int b) => a - (a / b).truncate() * b;
 
   static Map<String, int> _jalCal(int jy) {
     const breaks = [
@@ -107,7 +107,7 @@ class Jalali {
     return fromGregorian(dt.year, dt.month, dt.day);
   }
 
-  bool isLeapYear() => _jalCal(jy)['leap'] == 1;
+  bool isLeapYear() => _jalCal(jy)['leap'] == 0;
 
   int monthLength() {
     if (jm <= 6) return 31;

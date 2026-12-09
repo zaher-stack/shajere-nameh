@@ -33,7 +33,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
   List<QuizItem> questions = [];
   final qInputs = <TextEditingController>[];
 
-  late final List<_Spec> specs;
+  late List<_Spec> specs;
+  int extrasAsked = 0;
 
   @override
   void initState() {
@@ -128,9 +129,55 @@ class _IdentityScreenState extends State<IdentityScreen> {
     });
   }
 
+  _Spec? _makeExtraSpec() {
+    if (candidates.length <= 1 || extrasAsked >= 3) return null;
+    final data = AppData.instance;
+    final moms = candidates
+        .map((p) => p.motherId.isNotEmpty ? p.motherId : '?')
+        .toSet();
+    if (moms.length > 1) {
+      return _Spec(
+          'نام مادر شما چیست؟',
+          'برای تشخیص دقیق‌تر شما',
+          (p) =>
+              p.motherId.isNotEmpty &&
+              (data.byId(p.motherId)?.name.isNotEmpty ?? false),
+          (p, t) {
+        final m = data.byId(p.motherId);
+        return m != null && matchAnswer(t, candsOf(m));
+      });
+    }
+    final partners =
+        candidates.map((p) => p.partnerName.isNotEmpty ? p.partnerName : '?').toSet();
+    if (partners.length > 1) {
+      return _Spec('نام همسر شما چیست؟', 'برای تشخیص دقیق‌تر شما',
+          (p) => p.partnerName.isNotEmpty, (p, t) {
+        return matchAnswer(t, [p.partnerName]);
+      });
+    }
+    final sabs = candidates
+        .map((p) => p.surnameAtBirth.isNotEmpty ? p.surnameAtBirth : '?')
+        .toSet();
+    if (sabs.length > 1) {
+      return _Spec('اصلیت یا محله‌ی شما چیست؟', 'برای تشخیص دقیق‌تر شما',
+          (p) => p.surnameAtBirth.isNotEmpty, (p, t) {
+        return matchAnswer(t, [p.surnameAtBirth]);
+      });
+    }
+    return null;
+  }
+
   void _advance() {
     stepIndex++;
     if (stepIndex < specs.length) return;
+    if (candidates.length > 1) {
+      final extra = _makeExtraSpec();
+      if (extra != null) {
+        extrasAsked++;
+        specs.add(extra);
+        return;
+      }
+    }
     candidates.sort((a, b) {
       int score(Person p) {
         var n = 0;
