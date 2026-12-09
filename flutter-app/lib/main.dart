@@ -296,6 +296,15 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  UpdatePill(onTap: () => _checkUpdates(context)),
+                  const SizedBox(width: 8),
+                  SiteSyncPill(onTap: () => _syncSite(context)),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(10),
@@ -318,20 +327,19 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           me != null
                               ? 'درود، ${shortName(me!.displayName)} عزیز'
                               : 'طایفه‌ی میر محمد خان',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                               color: Colors.white70, fontSize: 13),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  UpdatePill(onTap: () => _checkUpdates(context)),
-                  const SizedBox(width: 6),
-                  SiteSyncPill(onTap: () => _syncSite(context)),
                 ],
               ),
               const SizedBox(height: 18),
@@ -410,16 +418,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.auto_awesome_rounded, color: Brand.coral),
-            title: const Text('دسترسی سریع',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-            subtitle: const Text('برای بررسی به‌روزرسانی، نشان نسخه را بالای صفحه لمس کنید',
-                style: TextStyle(fontSize: 11)),
-            onTap: () => _checkUpdates(context),
-          ),
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
           child: Row(
