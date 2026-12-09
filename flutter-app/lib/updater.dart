@@ -18,7 +18,7 @@ const List<String> kVersionMirrorUrls = [
   'https://cdn.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
   'https://cdn.statically.io/gh/rezaa2544/bagzadeh-apk/master/data/version.json',
 ];
-const String kAppVersion = '1.7.0';
+const String kAppVersion = '1.8.0';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);

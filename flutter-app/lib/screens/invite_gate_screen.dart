@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../invite_code.dart';
 import '../theme.dart';
+import 'identity_screen.dart';
 import 'wizard_screen.dart';
 
 class InviteGateScreen extends StatefulWidget {
@@ -132,14 +133,39 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                                   height: 22,
                                   child: CircularProgressIndicator(
                                       strokeWidth: 2))
-                              : const Text('ورود'),
+                              : const Text('ورود با کد دعوت'),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 16),
+                  const Text('— یا —',
+                      style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Brand.navy,
+                      minimumSize: const Size(260, 52),
+                    ),
+                    icon: const Icon(Icons.badge_rounded),
+                    label: const Text('احراز هویت پله‌به‌پله (بدون کد)'),
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final ok = await Navigator.push<bool>(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const IdentityScreen()),
+                            );
+                            if (ok == true && mounted) {
+                              Navigator.pop(context, true);
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 16),
                   const Text(
-                    'پس از وارد کردن کد، به‌صورت پله‌به‌پله\nسؤالات هویتی پرسیده می‌شود.',
+                    'اگر کد دعوت ندارید، با احراز هویت پله‌به‌پله وارد شوید:\nنام، فامیلی، نام پدر و پدربزرگ — سپس چند سؤال از اقوام',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 11.5),
                   ),

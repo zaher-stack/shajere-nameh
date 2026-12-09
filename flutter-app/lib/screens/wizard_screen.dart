@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../engine.dart';
+import '../questions.dart';
 import '../session.dart';
 import '../theme.dart';
 
@@ -22,12 +23,6 @@ class _Step {
   _Step(this.title, this.hint, this.accepted, this.required);
 }
 
-class _Question {
-  final String q;
-  final List<String> accepted;
-  _Question(this.q, this.accepted);
-}
-
 class _WizardScreenState extends State<WizardScreen> {
   final input = TextEditingController();
   int stepIndex = 0;
@@ -36,7 +31,7 @@ class _WizardScreenState extends State<WizardScreen> {
   int attempts = 0;
   final answers = <String, String>{};
   late List<_Step> steps;
-  List<_Question> questions = [];
+  List<QuizItem> questions = [];
   bool questionsPhase = false;
   final qInputs = <TextEditingController>[];
 
@@ -46,7 +41,10 @@ class _WizardScreenState extends State<WizardScreen> {
   void initState() {
     super.initState();
     _buildSteps();
-    _buildQuestions();
+    questions = buildIdentityQuestions(p);
+    for (var i = 0; i < questions.length; i++) {
+      qInputs.add(TextEditingController());
+    }
   }
 
   @override
@@ -58,102 +56,24 @@ class _WizardScreenState extends State<WizardScreen> {
     super.dispose();
   }
 
-  List<String> _cands(Person x) {
-    final out = <String>[];
-    for (final v in [x.name, x.given, x.nickname]) {
-      if (v.isNotEmpty && !out.contains(v)) out.add(v);
-    }
-    for (final a in extractAliases(x.name)) {
-      if (!out.contains(a)) out.add(a);
-    }
-    return out;
-  }
-
   void _buildSteps() {
     steps = [];
-    steps.add(_Step('نام شما چیست؟', 'مثلاً: علی', _cands(p), true));
+    steps.add(_Step('نام شما چیست؟', 'مثلاً: علی', candsOf(p), true));
     final surnameCands = <String>[
       if (p.surnameNow.isNotEmpty) p.surnameNow,
       if (p.surnameAtBirth.isNotEmpty) p.surnameAtBirth,
     ];
-    steps.add(_Step(
-        'فامیلی شما چیست؟', 'مثلاً: لطفی', surnameCands, surnameCands.isNotEmpty));
+    steps.add(_Step('فامیلی شما چیست؟', 'مثلاً: لطفی', surnameCands,
+        surnameCands.isNotEmpty));
     final father = p.fatherId.isNotEmpty ? AppData.instance.byId(p.fatherId) : null;
-    final fatherCands = father != null ? _cands(father) : <String>[];
-    steps.add(_Step('نام پدر شما چیست؟', 'مثلاً: محمد', fatherCands, fatherCands.isNotEmpty));
-    String? gfId = father?.fatherId ?? '';
-    final gf = (gfId != null && gfId.isNotEmpty) ? AppData.instance.byId(gfId) : null;
-    final gfCands = gf != null ? _cands(gf) : <String>[];
-    steps.add(_Step(
-        'نام پدربزرگ پدری شما چیست؟', 'مثلاً: حسن', gfCands, gfCands.isNotEmpty));
-  }
-
-  void _buildQuestions() {
-    final data = AppData.instance;
-    final rnd = Random.secure();
-    final pool = <_Question>[];
-
-    void addPersonQ(String q, Person? x) {
-      if (x == null || !usableName(x)) return;
-      pool.add(_Question(q, _cands(x)));
-    }
-
-    final first = <_Question>[];
-    final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
-    final mother = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
-    addPersonQ('نام پدر شما چیست؟', father);
-    addPersonQ('نام مادر شما چیست؟', mother);
-    if (p.partnerName.isNotEmpty) {
-      first.add(_Question('نام همسر شما چیست؟', [p.partnerName]));
-    }
-    final kids = data.childrenIds(p.id).map((e) => data.byId(e)).whereType<Person>().where(usableName).toList();
-    if (kids.isNotEmpty) {
-      addPersonQ('نام یکی از فرزندان خود را بنویسید.', kids[rnd.nextInt(kids.length)]);
-    }
-    final sibs = data.siblingsIds(p.id).map((e) => data.byId(e)).whereType<Person>().where(usableName).toList();
-    if (sibs.isNotEmpty) {
-      addPersonQ('نام یکی از برادران یا خواهران خود را بنویسید.', sibs[rnd.nextInt(sibs.length)]);
-    }
-
-    final paternal = <_Question>[];
-    if (father != null) {
-      final uncles =
-          data.siblingsIds(father.id).map((e) => data.byId(e)).whereType<Person>().where((x) => usableName(x) && x.gender == 'Male').toList();
-      if (uncles.isNotEmpty) {
-        addPersonQ('نام یکی از عموهای خود را بنویسید.', uncles[rnd.nextInt(uncles.length)]);
-      }
-      final gf2 = father.fatherId.isNotEmpty ? data.byId(father.fatherId) : null;
-      addPersonQ('نام پدربزرگ پدری شما چیست؟', gf2);
-    }
-
-    final maternal = <_Question>[];
-    if (mother != null) {
-      final uncles =
-          data.siblingsIds(mother.id).map((e) => data.byId(e)).whereType<Person>().where((x) => usableName(x) && x.gender == 'Male').toList();
-      if (uncles.isNotEmpty) {
-        addPersonQ('نام یکی از دایی‌های خود را بنویسید.', uncles[rnd.nextInt(uncles.length)]);
-      }
-      final mgf = mother.fatherId.isNotEmpty ? data.byId(mother.fatherId) : null;
-      addPersonQ('نام پدربزرگ مادری شما چیست؟', mgf);
-      final aunts =
-          data.siblingsIds(mother.id).map((e) => data.byId(e)).whereType<Person>().where((x) => usableName(x) && x.gender == 'Female').toList();
-      if (aunts.isNotEmpty) {
-        addPersonQ('نام یکی از خاله‌های خود را بنویسید.', aunts[rnd.nextInt(aunts.length)]);
-      }
-    }
-
-    final picked = <_Question>[];
-    if (first.isNotEmpty) picked.add(first.removeAt(rnd.nextInt(first.length)));
-    if (paternal.isNotEmpty) picked.add(paternal.removeAt(rnd.nextInt(paternal.length)));
-    if (maternal.isNotEmpty) picked.add(maternal.removeAt(rnd.nextInt(maternal.length)));
-    final rest = [...first, ...paternal, ...maternal];
-    while (picked.length < 3 && rest.isNotEmpty) {
-      picked.add(rest.removeAt(rnd.nextInt(rest.length)));
-    }
-    questions = picked;
-    for (var i = 0; i < questions.length; i++) {
-      qInputs.add(TextEditingController());
-    }
+    final fatherCands = father != null ? candsOf(father) : <String>[];
+    steps.add(_Step('نام پدر شما چیست؟', 'مثلاً: محمد', fatherCands,
+        fatherCands.isNotEmpty));
+    final gfId = father?.fatherId ?? '';
+    final gf = gfId.isNotEmpty ? AppData.instance.byId(gfId) : null;
+    final gfCands = gf != null ? candsOf(gf) : <String>[];
+    steps.add(_Step('نام پدربزرگ پدری شما چیست؟', 'مثلاً: حسن', gfCands,
+        gfCands.isNotEmpty));
   }
 
   int get totalSteps => steps.length + questions.length;
@@ -234,7 +154,7 @@ class _WizardScreenState extends State<WizardScreen> {
     for (final per in data.persons.values) {
       var ok = true;
       if (answers['0'] != null && answers['0']!.isNotEmpty) {
-        if (!matchAnswer(answers['0']!, _cands(per))) ok = false;
+        if (!matchAnswer(answers['0']!, candsOf(per))) ok = false;
       }
       if (ok && answers['1'] != null && answers['1']!.isNotEmpty && !iraqi) {
         final s = [per.surnameNow, per.surnameAtBirth].where((x) => x.isNotEmpty).toList();
@@ -242,7 +162,7 @@ class _WizardScreenState extends State<WizardScreen> {
       }
       if (ok && answers['2'] != null && answers['2']!.isNotEmpty) {
         final f = per.fatherId.isNotEmpty ? data.byId(per.fatherId) : null;
-        if (f == null || !matchAnswer(answers['2']!, _cands(f))) ok = false;
+        if (f == null || !matchAnswer(answers['2']!, candsOf(f))) ok = false;
       }
       if (ok) n++;
     }
