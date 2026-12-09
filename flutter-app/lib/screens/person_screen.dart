@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import '../data.dart';
 import '../engine.dart';
 import '../invite_sheet.dart';
@@ -46,7 +47,7 @@ class PersonScreen extends StatelessWidget {
                     IconButton(
                       icon: const Icon(Icons.arrow_forward_rounded,
                           color: Colors.white),
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => backView(context),
                     ),
                   ],
                 ),
@@ -352,11 +353,7 @@ class _LineageRow extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: GestureDetector(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => PersonScreen(personId: id)),
-            ),
+            onTap: () => openView(context, PersonScreen(personId: id)),
             child: Container(
               margin: const EdgeInsets.only(bottom: 4),
               padding:
@@ -427,10 +424,7 @@ class _FamilyGroup extends StatelessWidget {
           subtitle: Text(role, style: const TextStyle(fontSize: 10.5)),
           trailing: const Icon(Icons.chevron_left_rounded,
               size: 18, color: Brand.textMuted),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => PersonScreen(personId: rel.id)),
-          ),
+          onTap: () => openView(context, PersonScreen(personId: rel.id)),
         ),
       );
     }
@@ -519,19 +513,11 @@ class _ActionBar extends StatelessWidget {
               }),
               _sep(),
               _action(context, '🪪', 'شناسنامه', Brand.plum, () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => CardScreen(personId: person.id)),
-                );
+                openView(context, CardScreen(personId: person.id));
               }),
               _sep(),
               _action(context, '🔗', 'نسبت', Brand.teal, () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => RelationScreen(initialA: person.id)),
-                );
+                openView(context, RelationScreen(initialA: person.id));
               }),
             ],
           ),

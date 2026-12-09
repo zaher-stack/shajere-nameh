@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../main.dart';
@@ -38,38 +39,31 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 8),
         _item(context, Icons.admin_panel_settings_rounded, 'پنل مدیریت',
             const Color(0xFFE76F51),
-            () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const AdminPanelScreen()))),
+            () => openView(context, const AdminPanelScreen())),
         _item(context, Icons.manage_accounts_rounded, 'تکمیل پروفایل و گزارش‌ها',
             const Color(0xFF457B9D),
-            () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const ProfileScreen()))),
+            () => openView(context, const ProfileScreen())),
         _item(context, Icons.badge_rounded, 'شناسنامه‌ی خانوادگی من',
             const Color(0xFF6D597A), () async {
           final prefs = await SharedPreferences.getInstance();
           final id = prefs.getString('my_id') ?? '';
           if (!context.mounted) return;
           if (id.isNotEmpty) {
-            Navigator.push(context,
-                MaterialPageRoute(builder: (_) => CardScreen(personId: id)));
+            openView(context, CardScreen(personId: id));
           }
         }),
         _item(context, Icons.account_tree_rounded, 'شاخه‌های طایفه',
             const Color(0xFF2A9D8F),
-            () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const BranchesScreen()))),
+            () => openView(context, const BranchesScreen())),
         _item(context, Icons.link_rounded, 'محاسبه‌ی نسبت دو نفر',
             const Color(0xFFE76F51),
-            () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const RelationScreen()))),
+            () => openView(context, const RelationScreen())),
         _item(context, Icons.menu_book_rounded, 'نمای کتاب شجره‌نامه',
             const Color(0xFFB07D62),
-            () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const BookScreen()))),
+            () => openView(context, const BookScreen())),
         _item(context, Icons.event_rounded, 'برنامه‌ها و گردهمایی‌ها',
             Brand.teal,
-            () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const EventsScreen()))),
+            () => openView(context, const EventsScreen())),
         _item(context, Icons.system_update_rounded, 'به‌روزرسانی برنامه',
             const Color(0xFF457B9D), () async {
           await Updater.checkAll();

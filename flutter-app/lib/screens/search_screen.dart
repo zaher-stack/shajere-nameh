@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import '../data.dart';
 import '../theme.dart';
 import 'person_screen.dart';
@@ -138,12 +139,8 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                             trailing: const Icon(Icons.chevron_left_rounded,
                                 color: Brand.textMuted),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      PersonScreen(personId: p.id)),
-                            ),
+                            onTap: () =>
+                            openView(context, PersonScreen(personId: p.id)),
                           ),
                         );
                       },

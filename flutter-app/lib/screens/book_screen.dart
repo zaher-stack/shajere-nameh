@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import '../data.dart';
 import 'person_screen.dart';
 
@@ -58,12 +59,9 @@ class BookScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         if (c.anchor.isNotEmpty && data.byId(c.anchor) != null)
                           TextButton(
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      PersonScreen(personId: c.anchor)),
-                            ),
+                            onPressed: () => openView(
+                                context,
+                                PersonScreen(personId: c.anchor)),
                             child: const Text('صفحه‌ی جد'),
                           ),
                       ],

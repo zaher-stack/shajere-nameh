@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -379,10 +380,7 @@ class _UsersTabState extends State<_UsersTab> {
               title: const Text('مشاهده‌ی مشخصات کامل'),
               onTap: () {
                 Navigator.pop(ctx);
-                Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => PersonScreen(personId: p.id)));
+                openView(context, PersonScreen(personId: p.id));
               },
             ),
             ListTile(

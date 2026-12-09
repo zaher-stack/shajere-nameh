@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import '../data.dart';
 import 'person_screen.dart';
 
@@ -33,11 +34,7 @@ class BranchesScreen extends StatelessWidget {
                   TextButton.icon(
                     icon: const Icon(Icons.person, size: 16),
                     label: Text('جدّ این شاخه: ${anchor.displayName}'),
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => PersonScreen(personId: anchor.id)),
-                    ),
+                    onPressed: () => openView(context, PersonScreen(personId: anchor.id)),
                   ),
                 if (c.desc.isNotEmpty)
                   Text(c.desc, style: const TextStyle(fontSize: 12, color: Colors.grey)),

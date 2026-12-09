@@ -4,6 +4,7 @@ import 'app_secret.dart';
 import 'data.dart';
 import 'family_echo.dart';
 import 'session.dart';
+import 'view_scope.dart';
 import 'theme.dart';
 import 'updater.dart';
 import 'screens/invite_gate_screen.dart';
@@ -153,6 +154,17 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int index = 0;
+  final List<Widget> _stack = [];
+
+  void _pushView(Widget view) {
+    setState(() => _stack.add(view));
+  }
+
+  void _popView() {
+    setState(() {
+      if (_stack.isNotEmpty) _stack.removeLast();
+    });
+  }
 
   static const screens = [
     HomeScreen(),
@@ -164,22 +176,37 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: screens[index],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: index,
-        onTap: (i) => setState(() => index = i),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'خانه'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.search_rounded), label: 'جستجو'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.link_rounded), label: 'نسبت'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.forum_rounded), label: 'گفتگو'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
-        ],
+    final content = _stack.isEmpty ? screens[index] : _stack.last;
+    return PopScope(
+      canPop: _stack.isEmpty,
+      onPopInvoked: (didPop) {
+        if (!didPop && _stack.isNotEmpty) _popView();
+      },
+      child: ViewScope(
+        push: _pushView,
+        pop: _popView,
+        child: Scaffold(
+          body: content,
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: index,
+            onTap: (i) => setState(() {
+              _stack.clear();
+              index = i;
+            }),
+            items: const [
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.home_rounded), label: 'خانه'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.search_rounded), label: 'جستجو'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.link_rounded), label: 'نسبت'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.forum_rounded), label: 'گفتگو'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -411,11 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: const TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Text(data.describe(me!)),
               trailing: const Icon(Icons.chevron_left_rounded),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => PersonScreen(personId: me!.id)),
-              ),
+              onTap: () => openView(context, PersonScreen(personId: me!.id)),
             ),
           ),
         Padding(
@@ -447,16 +470,13 @@ class _HomeScreenState extends State<HomeScreen> {
               _quickTile('🔍', 'جستجوی خانواده',
                   const Color(0xFF2A9D8F), () => _go(1)),
               _quickTile('🔗', 'نسبت دو نفر', const Color(0xFFE76F51), () {
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const RelationScreen()));
+                openView(context, const RelationScreen());
               }),
               _quickTile('🪪', 'شناسنامه‌ی من', const Color(0xFF6D597A), () {
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const CardScreen()));
+                openView(context, const CardScreen());
               }),
               _quickTile('📖', 'کتاب شجره', const Color(0xFFB07D62), () {
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const BookScreen()));
+                openView(context, const BookScreen());
               }),
             ],
           ),
