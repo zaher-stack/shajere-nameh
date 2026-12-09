@@ -31,11 +31,11 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
     year = widget.initial.jy;
     month = widget.initial.jm;
     today = Jalali.now();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final offset = (year - (today.jy - 110)) * 44.0 - 150;
-      if (yearScroll.hasClients) {
-        yearScroll.jumpTo(offset.clamp(0.0, yearScroll.position.maxScrollExtent));
-      }
+    Future.delayed(const Duration(milliseconds: 350), () {
+      if (!mounted || !yearScroll.hasClients) return;
+      final offset = (year - (today.jy - 110)) * 46.0 - 120;
+      yearScroll
+          .jumpTo(offset.clamp(0.0, yearScroll.position.maxScrollExtent));
     });
   }
 
@@ -249,6 +249,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
       height: 280,
       child: ListView.builder(
         controller: yearScroll,
+        itemExtent: 46,
         itemCount: end - start + 1,
         itemBuilder: (ctx, i) {
           final y = start + i;
@@ -259,7 +260,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
               view = 'day';
             }),
             child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 40),
+              margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 40),
               padding: const EdgeInsets.symmetric(vertical: 9),
               decoration: BoxDecoration(
                 color: isSel ? Brand.teal : Colors.transparent,
