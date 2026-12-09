@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.9.6';
+const String kAppVersion = '1.9.7';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -290,7 +290,8 @@ class Updater {
         updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
         return false;
       }
-      updateStatus.value = 'پنجره‌ی نصب باز شد ✓ تأیید کنید';
+      updateStatus.value = 'پنجره‌ی نصب باز شد ✓ فقط کافی است «نصب» را بزنید';
+      _clearStatusLater();
       return true;
     } catch (_) {
       updateStatus.value = 'به‌روزرسانی انجام نشد';
@@ -337,11 +338,20 @@ class Updater {
         updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
         return false;
       }
-      updateStatus.value = 'پنجره‌ی نصب باز شد ✓ تأیید کنید';
+      updateStatus.value = 'پنجره‌ی نصب باز شد ✓ فقط کافی است «نصب» را بزنید';
+      _clearStatusLater();
       return true;
     } catch (_) {
       updateStatus.value = 'خطا در بسته‌ی به‌روزرسانی؛ دانلود کامل…';
       return downloadAndInstall(fullUrl);
     }
+  }
+
+  static void _clearStatusLater() {
+    Future.delayed(const Duration(seconds: 20), () {
+      if (updateStatus.value.contains('نصب باز شد')) {
+        updateStatus.value = '';
+      }
+    });
   }
 }
