@@ -129,10 +129,12 @@ String shortName(String full) {
 class _SearchEntry {
   final String nameKey;
   final String givenKey;
-  final String blobKey;
-  final String blobToks;
-  final List<String> nameToks;
-  _SearchEntry(this.nameKey, this.givenKey, this.blobKey, this.blobToks, this.nameToks);
+  final List<String> ownToks;
+  final List<String> relToks;
+  final String fullJoined;
+
+  _SearchEntry(
+      this.nameKey, this.givenKey, this.ownToks, this.relToks, this.fullJoined);
 }
 
 class AppData {
@@ -145,8 +147,15 @@ class AppData {
   late List<Map<String, dynamic>> events;
   final Map<String, _SearchEntry> _index = {};
   bool loaded = false;
+  int feVersion = 0;
+
+  String? _passphrase;
+  Uint8List? lastGz;
+
+  void setPassphrase(String p) => _passphrase = p;
 
   Future<void> load(String passphrase) async {
+    _passphrase = passphrase;
     Uint8List? gz;
     try {
       final dir = await getApplicationDocumentsDirectory();
@@ -167,6 +176,12 @@ class AppData {
     _populate(gz);
   }
 
+  Future<Uint8List?> _loadBundled(String passphrase) async {
+    final bytes =
+        (await rootBundle.load('assets/data.enc')).buffer.asUint8List();
+    return decryptBundle(bytes, passphrase);
+  }
+
   void ensureLoaded() {
     if (!loaded) {
       persons = {};
@@ -177,48 +192,10 @@ class AppData {
     }
   }
 
-  Future<Uint8List?> _loadBundled(String passphrase) async {
-    final bytes =
-        (await rootBundle.load('assets/data.enc')).buffer.asUint8List();
-    return decryptBundle(bytes, passphrase);
-  }
-
-  Future<bool> swapData(Uint8List encBlob) async {
-    final passphrase = _passphrase;
-    if (passphrase == null) return false;
-    final gz = await decryptBundle(encBlob, passphrase);
-    if (gz == null) return false;
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      await File('${dir.path}/data.enc').writeAsBytes(encBlob);
-      _populate(gz);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  String? _passphrase;
-  Uint8List? lastGz;
-  void setPassphrase(String p) => _passphrase = p;
-
-  Future<bool> changePassphrase(String newPass) async {
-    final gz = lastGz;
-    if (gz == null || _passphrase == null) return false;
-    try {
-      final enc = await encryptBundle(gz, newPass);
-      final dir = await getApplicationDocumentsDirectory();
-      await File('${dir.path}/data.enc').writeAsBytes(enc);
-      _passphrase = newPass;
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   void _populate(Uint8List gz) {
     lastGz = gz;
-    final map = jsonDecode(utf8.decode(gzip.decode(gz))) as Map<String, dynamic>;
+    final map =
+        jsonDecode(utf8.decode(gzip.decode(gz))) as Map<String, dynamic>;
     persons = {};
     for (final p in map['persons'] as List) {
       final per = Person.fromJson(p as Map<String, dynamic>);
@@ -243,9 +220,36 @@ class AppData {
     loaded = true;
   }
 
+  Future<bool> changePassphrase(String newPass) async {
+    final gz = lastGz;
+    if (gz == null || _passphrase == null) return false;
+    try {
+      final enc = await encryptBundle(gz, newPass);
+      final dir = await getApplicationDocumentsDirectory();
+      await File('${dir.path}/data.enc').writeAsBytes(enc);
+      _passphrase = newPass;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Person? byId(String id) => persons[id];
 
-  int feVersion = 0;
+  Future<bool> swapData(Uint8List encBlob) async {
+    final pass = _passphrase;
+    if (pass == null) return false;
+    final gz = await decryptBundle(encBlob, pass);
+    if (gz == null) return false;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      await File('${dir.path}/data.enc').writeAsBytes(encBlob);
+      _populate(gz);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> replacePersons(Map<String, Person> newPersons,
       {int? version, String? passphrase}) async {
@@ -285,10 +289,7 @@ class AppData {
         final enc = await encryptBundle(Uint8List.fromList(gz), pass);
         final dir = await getApplicationDocumentsDirectory();
         await File('${dir.path}/data.enc').writeAsBytes(enc);
-        return true;
-      } catch (_) {
-        return true;
-      }
+      } catch (_) {}
     }
     return true;
   }
@@ -357,45 +358,37 @@ class AppData {
   }
 
   List<Person> search(String q, {int limit = 100}) {
-    final query = normKey(q);
-    if (query.isEmpty) return [];
     final qToks = q
         .replaceAll(RegExp(r'[()\[\]{}،,._\-*/\\|~+=<>@#$%^&!?;:]'), ' ')
         .split(RegExp(r'\s+'))
         .map((x) => normKey(x))
         .where((x) => x.isNotEmpty)
         .toList();
-    final scored = <Person, int>{};
+    if (qToks.isEmpty) return [];
+    final queryKey = qToks.join();
+    final scored = <Person, double>{};
     for (final p in persons.values) {
       final e = _index[p.id];
       if (e == null) continue;
-      var score = 0;
-      if (e.nameKey == query) {
-        score = 100;
-      } else if (e.nameKey.startsWith(query) || e.givenKey.startsWith(query)) {
-        score = 80;
-      } else if (e.blobKey.contains(query)) {
-        score = 60;
-      } else if (qToks.isNotEmpty) {
-        var matched = 0;
-        for (final t in qToks) {
-          if (e.blobToks.contains(t)) matched++;
+      var total = 0.0;
+      var ok = true;
+      for (final t in qToks) {
+        final s1 = _tokenScore(t, e.ownToks);
+        final s2 = _tokenScore(t, e.relToks);
+        final best = s1 >= s2 ? s1 : s2 * 0.85;
+        if (best <= 0) {
+          ok = false;
+          break;
         }
-        if (matched == qToks.length) {
-          score = 55;
-        } else if (matched > 0) {
-          score = 20 + matched * 10;
-        }
+        total += best;
       }
-      if (score == 0 && qToks.length == 1 && qToks[0].length >= 4) {
-        for (final nt in e.nameToks) {
-          if (nt.length >= 3 && _close(nt, qToks[0])) {
-            score = 25;
-            break;
-          }
-        }
+      if (!ok) continue;
+      if (e.nameKey == queryKey) {
+        total += 20;
+      } else if (e.fullJoined.contains(queryKey)) {
+        total += 8;
       }
-      if (score > 0) scored[p] = score;
+      scored[p] = total;
     }
     final list = scored.keys.toList()
       ..sort((a, b) {
@@ -406,35 +399,55 @@ class AppData {
     return list.take(limit).toList();
   }
 
+  static double _tokenScore(String qtok, List<String> toks) {
+    for (final t in toks) {
+      if (t == qtok) return 2.0;
+    }
+    for (final t in toks) {
+      if (t.startsWith(qtok)) return 1.6;
+    }
+    for (final t in toks) {
+      if (t.contains(qtok)) return 1.3;
+    }
+    if (qtok.length >= 4) {
+      for (final t in toks) {
+        if (t.length >= 3 && _close(t, qtok)) return 1.0;
+      }
+    }
+    return 0;
+  }
+
   void _buildSearchIndex() {
     _index.clear();
     for (final p in persons.values) {
       final father = p.fatherId.isNotEmpty ? byId(p.fatherId) : null;
-      final parts = [
+      final ownParts = [
         p.name,
         p.given,
         p.nickname,
         p.surnameNow,
         p.surnameAtBirth,
-        father?.name ?? '',
-        p.partnerName,
-      ];
-      final joined = parts.where((x) => x.isNotEmpty).join(' ');
-      final tokList = joined
+      ].where((x) => x.isNotEmpty).join(' ');
+      final ownToks = ownParts
           .split(RegExp(r'\s+'))
           .map((x) => normKey(x))
-          .where((x) => x.isNotEmpty)
+          .where((x) => x.length >= 2)
+          .toList();
+      final relParts = [
+        father?.name ?? '',
+        p.partnerName,
+      ].where((x) => x.isNotEmpty).join(' ');
+      final relToks = relParts
+          .split(RegExp(r'\s+'))
+          .map((x) => normKey(x))
+          .where((x) => x.length >= 2)
           .toList();
       _index[p.id] = _SearchEntry(
         normKey(p.name),
         normKey(p.given),
-        normKey(joined),
-        ' ${tokList.join(' ')} ',
-        p.name
-            .split(RegExp(r'\s+'))
-            .map((x) => normKey(x))
-            .where((x) => x.length >= 3)
-            .toList(),
+        ownToks,
+        relToks,
+        normKey(ownParts),
       );
     }
   }
