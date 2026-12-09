@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'data.dart';
+import 'family_echo.dart';
 import 'session.dart';
 import 'theme.dart';
 import 'updater.dart';
@@ -212,6 +213,20 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _syncSite(BuildContext ctx) async {
+    ScaffoldMessenger.of(ctx).showSnackBar(
+        const SnackBar(content: Text('در حال دریافت آخرین تغییرات از سایت…')));
+    if (Updater.feConfig == null) {
+      await Updater.checkAll();
+    }
+    await Updater.syncFamilyEchoNow();
+    if (!mounted) return;
+    setState(() {});
+    final s = FamilyEchoSync.status.value;
+    ScaffoldMessenger.of(ctx).showSnackBar(
+        SnackBar(content: Text(s.isEmpty ? 'بروزرسانی انجام شد ✓' : s)));
+  }
+
   Future<void> _checkUpdates(BuildContext ctx) async {
     ScaffoldMessenger.of(ctx).showSnackBar(
         const SnackBar(content: Text('در حال بررسی به‌روزرسانی‌ها…')));
@@ -315,6 +330,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 8),
                   UpdatePill(onTap: () => _checkUpdates(context)),
+                  const SizedBox(width: 6),
+                  SiteSyncPill(onTap: () => _syncSite(context)),
                 ],
               ),
               const SizedBox(height: 18),
@@ -607,6 +624,59 @@ class UpdatePill extends StatelessWidget {
                         fontWeight: FontWeight.bold)),
                 const SizedBox(width: 6),
                 icon,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class SiteSyncPill extends StatelessWidget {
+  final VoidCallback onTap;
+  const SiteSyncPill({super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: FamilyEchoSync.status,
+      builder: (ctx, status, _) {
+        final busy = status.contains('در حال') || status.contains('دریافت');
+        final ok = status.contains('✓') || status.contains('به‌روز است');
+        return GestureDetector(
+          onTap: busy ? null : onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.16),
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(color: Colors.white24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: busy
+                        ? Colors.amber
+                        : ok
+                            ? Colors.greenAccent
+                            : Colors.white70,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(busy ? 'در حال دریافت…' : 'بروزرسانی سایت',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(width: 5),
+                Icon(busy ? Icons.hourglass_top_rounded : Icons.cloud_sync_rounded,
+                    size: 15, color: Colors.white),
               ],
             ),
           ),
