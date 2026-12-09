@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto.dart';
 import '../data.dart';
 import '../family_echo.dart';
+import '../notify_admin.dart';
 import '../theme.dart';
 import '../updater.dart';
 
@@ -23,6 +24,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   final adminOldCtrl = TextEditingController();
   final adminNewCtrl = TextEditingController();
   final adminNew2Ctrl = TextEditingController();
+  List<AdminMessage> adminMsgs = [];
+  bool adminMsgsLoaded = false;
 
   @override
   void dispose() {
@@ -170,6 +173,55 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ElevatedButton(
                 onPressed: _changeAdminPass,
                 child: const Text('ذخیره‌ی رمز پنل')),
+          ],
+        ),
+        _section(
+          Icons.mark_unread_chat_alt_rounded,
+          'پیام‌های اعضا',
+          'پیام‌های ثبت‌نام، گزارش‌ها و درخواست‌های کمک — مستقیم از داخل برنامه.',
+          [
+            Text(
+              !adminMsgsLoaded
+                  ? 'برای دریافت پیام‌ها، دکمه‌ی زیر را بزنید.'
+                  : adminMsgs.isEmpty
+                      ? 'پیامی موجود نیست.'
+                      : '${adminMsgs.length} پیام دریافت شد.',
+              style: const TextStyle(fontSize: 11.5, color: Brand.textMuted),
+            ),
+            const SizedBox(height: 8),
+            for (final m in adminMsgs.take(20))
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7F9FC),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(m.title,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12)),
+                    Text(m.body, style: const TextStyle(fontSize: 11)),
+                    Text(m.time,
+                        style: const TextStyle(
+                            fontSize: 9.5, color: Brand.textMuted)),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('دریافت پیام‌های جدید'),
+              onPressed: () async {
+                final msgs = await fetchAdminMessages();
+                setState(() {
+                  adminMsgs = msgs;
+                  adminMsgsLoaded = true;
+                });
+              },
+            ),
           ],
         ),
         _section(

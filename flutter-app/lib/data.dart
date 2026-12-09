@@ -126,6 +126,15 @@ String shortName(String full) {
   return kept.length <= 2 ? kept.join(' ') : kept.sublist(0, 2).join(' ');
 }
 
+class _SearchEntry {
+  final String nameKey;
+  final String givenKey;
+  final String blobKey;
+  final String blobToks;
+  final List<String> nameToks;
+  _SearchEntry(this.nameKey, this.givenKey, this.blobKey, this.blobToks, this.nameToks);
+}
+
 class AppData {
   AppData._();
   static final AppData instance = AppData._();
@@ -134,6 +143,7 @@ class AppData {
   late Map<String, List<String>> children;
   late List<SubClan> clans;
   late List<Map<String, dynamic>> events;
+  final Map<String, _SearchEntry> _index = {};
   bool loaded = false;
 
   Future<void> load(String passphrase) async {
@@ -229,6 +239,7 @@ class AppData {
     events = (map['events'] as List)
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+    _buildSearchIndex();
     loaded = true;
   }
 
@@ -249,6 +260,7 @@ class AppData {
       }
     }
     _computeDerived();
+    _buildSearchIndex();
     if (version != null) feVersion = version;
     loaded = true;
     final pass = passphrase ?? _passphrase;
@@ -355,33 +367,19 @@ class AppData {
         .toList();
     final scored = <Person, int>{};
     for (final p in persons.values) {
+      final e = _index[p.id];
+      if (e == null) continue;
       var score = 0;
-      final nameKey = normKey(p.name);
-      final givenKey = normKey(p.given);
-      final fullKey = nameKey +
-          normKey(p.surnameAtBirth) +
-          normKey(p.nickname) +
-          normKey(p.surnameNow);
-      if (nameKey == query) {
+      if (e.nameKey == query) {
         score = 100;
-      } else if (nameKey.startsWith(query) || givenKey.startsWith(query)) {
+      } else if (e.nameKey.startsWith(query) || e.givenKey.startsWith(query)) {
         score = 80;
-      } else if (fullKey.contains(query)) {
+      } else if (e.blobKey.contains(query)) {
         score = 60;
       } else if (qToks.isNotEmpty) {
         var matched = 0;
         for (final t in qToks) {
-          var hit = false;
-          for (final src in [nameKey, givenKey, normKey(p.surnameAtBirth), normKey(p.nickname)]) {
-            if (src.contains(t)) hit = true;
-          }
-          final father =
-              p.fatherId.isNotEmpty ? byId(p.fatherId) : null;
-          if (!hit && father != null && normKey(father.name).contains(t)) {
-            hit = true;
-          }
-          if (!hit && normKey(p.partnerName).contains(t)) hit = true;
-          if (hit) matched++;
+          if (e.blobToks.contains(t)) matched++;
         }
         if (matched == qToks.length) {
           score = 55;
@@ -390,9 +388,8 @@ class AppData {
         }
       }
       if (score == 0 && qToks.length == 1 && qToks[0].length >= 4) {
-        final nameToks = normKey(p.name).split(' ').where((x) => x.length >= 3);
-        for (final nt in nameToks) {
-          if (_close(nt, qToks[0])) {
+        for (final nt in e.nameToks) {
+          if (nt.length >= 3 && _close(nt, qToks[0])) {
             score = 25;
             break;
           }
@@ -407,6 +404,39 @@ class AppData {
         return a.displayName.compareTo(b.displayName);
       });
     return list.take(limit).toList();
+  }
+
+  void _buildSearchIndex() {
+    _index.clear();
+    for (final p in persons.values) {
+      final father = p.fatherId.isNotEmpty ? byId(p.fatherId) : null;
+      final parts = [
+        p.name,
+        p.given,
+        p.nickname,
+        p.surnameNow,
+        p.surnameAtBirth,
+        father?.name ?? '',
+        p.partnerName,
+      ];
+      final joined = parts.where((x) => x.isNotEmpty).join(' ');
+      final tokList = joined
+          .split(RegExp(r'\s+'))
+          .map((x) => normKey(x))
+          .where((x) => x.isNotEmpty)
+          .toList();
+      _index[p.id] = _SearchEntry(
+        normKey(p.name),
+        normKey(p.given),
+        normKey(joined),
+        ' ${tokList.join(' ')} ',
+        p.name
+            .split(RegExp(r'\s+'))
+            .map((x) => normKey(x))
+            .where((x) => x.length >= 3)
+            .toList(),
+      );
+    }
   }
 
   static bool _close(String a, String b) {

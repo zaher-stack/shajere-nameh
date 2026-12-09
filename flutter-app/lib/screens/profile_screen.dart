@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../jalali.dart';
 import '../jalali_picker.dart';
+import '../notify_admin.dart';
 import '../report_store.dart';
 import '../theme.dart';
 
@@ -88,10 +88,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     final msg = ReportStore.buildMessage(
         me?.displayName ?? '', phoneCtrl.text.trim(), birth, pending);
-    await Share.share(msg);
-    await ReportStore.markAllSent(id);
-    reports = await ReportStore.load(id);
-    setState(() {});
+    final ok = await sendToAdmin('گزارش از ${me?.displayName ?? ''}', msg);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok
+            ? 'گزارش برای مدیر ارسال شد ✓'
+            : 'ارسال ممکن نشد — بعداً دوباره تلاش کنید.')));
+    if (ok) {
+      await ReportStore.markAllSent(id);
+      reports = await ReportStore.load(id);
+      setState(() {});
+    }
   }
 
   @override

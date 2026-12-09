@@ -121,6 +121,13 @@ class _SplashGateState extends State<SplashGate> {
     if (!unlocked) {
       return InviteGateScreen(
         key: UniqueKey(),
+        onDone: () {
+          if (mounted) {
+            setState(() {
+              unlocked = true;
+            });
+          }
+        },
       );
     }
     return const HomeShell();

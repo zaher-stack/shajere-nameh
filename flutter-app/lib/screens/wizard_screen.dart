@@ -30,6 +30,7 @@ class _WizardScreenState extends State<WizardScreen> {
   String message = '';
   int attempts = 0;
   final answers = <String, String>{};
+  int soFarCount = -1;
   late List<_Step> steps;
   List<QuizItem> questions = [];
   bool questionsPhase = false;
@@ -138,6 +139,7 @@ class _WizardScreenState extends State<WizardScreen> {
 
   void _advanceStep(String answer) {
     answers['$stepIndex'] = answer;
+    soFarCount = _candidatesSoFar();
     setState(() {
       message = '';
       input.clear();
@@ -266,7 +268,7 @@ class _WizardScreenState extends State<WizardScreen> {
                                     answers['0']!.isNotEmpty) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    'افراد منطبق تا این مرحله: ${_candidatesSoFar()} نفر',
+                                    'افراد منطبق تا این مرحله: ${soFarCount < 0 ? '—' : soFarCount} نفر',
                                     style: const TextStyle(
                                         fontSize: 11, color: Brand.textMuted),
                                   ),

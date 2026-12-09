@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../invite_code.dart';
+import '../notify_admin.dart';
 import '../report_store.dart';
 import '../session.dart';
 import '../theme.dart';
 import 'admin_panel_screen.dart';
 import 'identity_screen.dart';
+import 'wizard_screen.dart';
 
 class InviteGateScreen extends StatefulWidget {
-  const InviteGateScreen({super.key});
+  final VoidCallback? onDone;
+  const InviteGateScreen({super.key, this.onDone});
 
   @override
   State<InviteGateScreen> createState() => _InviteGateScreenState();
@@ -19,13 +21,19 @@ class InviteGateScreen extends StatefulWidget {
 class _InviteGateScreenState extends State<InviteGateScreen> {
   final ctrl = TextEditingController();
   bool busy = false;
-  bool isAdminEntry = false;
   String message = '';
 
   @override
   void dispose() {
     ctrl.dispose();
     super.dispose();
+  }
+
+  void _finish() {
+    widget.onDone?.call();
+    if (widget.onDone == null && mounted) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   Future<void> _submit() async {
@@ -35,7 +43,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       return;
     }
     final norm = code.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
-    if (norm.contains('مدیر هستم') || norm.contains('مدیر')) {
+    if (norm.contains('مدیر')) {
       setState(() {
         busy = true;
         message = '';
@@ -44,9 +52,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
         context,
         MaterialPageRoute(builder: (_) => const AdminPanelScreen()),
       );
-      if (mounted) {
-        setState(() => busy = false);
-      }
+      if (mounted) setState(() => busy = false);
       return;
     }
     setState(() {
@@ -87,49 +93,28 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
         ts: ts,
       ),
     );
+    await sendToAdmin(
+      'ثبت‌نام جدید: ${target?.displayName ?? parsed.targetId}',
+      'از طرف: ${creator?.displayName ?? 'مدیر'}\nزمان: $ts',
+    );
 
     if (!mounted) return;
-    final notify = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('خوش آمدید! 🎉'),
-        content: Text(
-          creator != null
-              ? 'شما از طرف «${creator.displayName}» دعوت شده‌اید.\n\nمی‌خواهید ورودتان به اطلاع مدیر برنامه برسد؟'
-              : 'ورود شما تأیید شد.\n\nمی‌خواهید ورودتان به اطلاع مدیر برنامه برسد؟',
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('بعداً')),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.send_rounded),
-            label: const Text('اطلاع به مدیر'),
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('خوش آمدید! ورود شما برای مدیر ارسال شد ✓')));
+    await Future.delayed(const Duration(milliseconds: 900));
+    _finish();
+  }
+
+  Future<void> _contactAdmin() async {
+    final ok = await sendToAdmin(
+      'درخواست کمک برای ورود',
+      'کاربری نتوانسته وارد برنامه شود و درخواست راهنمایی/کد دعوت دارد.',
     );
-    if (notify == true) {
-      final msg = ReportStore.buildMessage(
-          target?.displayName ?? '', '', '', [
-        ReportItem(
-            type: 'register',
-            subject: 'ثبت‌نام ${target?.displayName ?? ''}',
-            note: 'از طرف ${creator?.displayName ?? 'مدیر'}',
-            ts: ts),
-      ]);
-      await Share.share(msg);
-    }
     if (!mounted) return;
-    if (isAdminEntry) {
-      final goAdmin = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(builder: (_) => const AdminPanelScreen()),
-      );
-      if (goAdmin == null || !mounted) return;
-    }
-    Navigator.pop(context, true);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok
+            ? 'پیام شما برای مدیر ارسال شد ✓ به‌زودی با شما تماس می‌گیرد.'
+            : 'ارسال ممکن نشد — بعداً دوباره تلاش کنید.')));
   }
 
   @override
@@ -196,7 +181,6 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                               hintText: 'XXXXX-XXXXXX'),
                           onSubmitted: (_) => _submit(),
                         ),
-                        const SizedBox(height: 6),
                         if (message.isNotEmpty) ...[
                           const SizedBox(height: 10),
                           Text(message,
@@ -238,7 +222,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                                   builder: (_) => const IdentityScreen()),
                             );
                             if (ok == true && mounted) {
-                              Navigator.pop(context, true);
+                              _finish();
                             }
                           },
                   ),
@@ -255,10 +239,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                         backgroundColor: Colors.white.withOpacity(0.12)),
                     icon: const Icon(Icons.support_agent_rounded, size: 18),
                     label: const Text('نتوانستم وارد شوم — ارتباط با مدیر'),
-                    onPressed: () {
-                      Share.share(
-                          'سلام، من نتوانستم وارد برنامه‌ی شجره‌نامه‌ی بگ‌زاده‌ها شوم.\nلطفاً راهنمایی یا کد دعوت جدید بفرستید.\nنام من: ');
-                    },
+                    onPressed: busy ? null : _contactAdmin,
                   ),
                 ],
               ),

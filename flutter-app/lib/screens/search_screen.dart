@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../data.dart';
 import '../theme.dart';
@@ -14,11 +15,18 @@ class _SearchScreenState extends State<SearchScreen> {
   final ctrl = TextEditingController();
   List<Person> results = [];
   bool searched = false;
+  Timer? _debounce;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     ctrl.dispose();
     super.dispose();
+  }
+
+  void _onChanged(String q) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 220), () => _run(q));
   }
 
   void _run(String q) {
@@ -61,7 +69,7 @@ class _SearchScreenState extends State<SearchScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: ctrl,
-                onChanged: _run,
+                onChanged: _onChanged,
                 autofocus: false,
                 decoration: const InputDecoration(
                   hintText: 'نام، نام خانوادگی یا روستا…',
