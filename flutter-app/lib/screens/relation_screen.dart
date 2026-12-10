@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import '../data.dart';
 import '../privacy.dart';
 import '../kinship.dart';
@@ -21,6 +22,7 @@ class _PersonPicker extends StatelessWidget {
   final ValueChanged<Person> onPick;
   final ValueChanged<String> onQuery;
   final List<Person> suggestions;
+  final VoidCallback? onMe;
 
   const _PersonPicker({
     required this.label,
@@ -28,6 +30,7 @@ class _PersonPicker extends StatelessWidget {
     required this.onPick,
     required this.onQuery,
     required this.suggestions,
+    this.onMe,
   });
 
   @override
@@ -35,9 +38,31 @@ class _PersonPicker extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style:
-                const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        Row(
+          children: [
+            Text(label,
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const Spacer(),
+            if (onMe != null && selected == null)
+              GestureDetector(
+                onTap: onMe,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Brand.teal.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text('من',
+                      style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                          color: Brand.teal)),
+                ),
+              ),
+          ],
+        ),
         const SizedBox(height: 6),
         if (selected != null)
           Container(
@@ -143,14 +168,47 @@ class _RelationScreenState extends State<RelationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('🔗 نسبت دو نفر')),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('🔗 نسبت دو نفر')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Card(
+            color: const Color(0xFFEAF4F2),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: const [
+                  Icon(Icons.lightbulb_rounded, size: 17, color: Brand.teal),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'هر دو نفر را انتخاب کنید تا نسبت کامل، شجره‌ی هر دو و نقطه‌ی اشتراکشان نمایش داده شود. برای مقایسه با خودتان، دکمه‌ی «من» را بزنید.',
+                      style: TextStyle(fontSize: 11, height: 1.8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           _PersonPicker(
             label: 'نفر اول',
             selected: a,
             suggestions: sugA,
+            onMe: () {
+              final me = AppData.instance.byId(Session.myId);
+              if (me != null) {
+                setState(() {
+                  a = me;
+                  sugA = [];
+                });
+              }
+            },
             onPick: (p) => setState(() {
               a = p.id.isEmpty ? null : p;
               sugA = [];
@@ -164,6 +222,15 @@ class _RelationScreenState extends State<RelationScreen> {
             label: 'نفر دوم',
             selected: b,
             suggestions: sugB,
+            onMe: () {
+              final me = AppData.instance.byId(Session.myId);
+              if (me != null) {
+                setState(() {
+                  b = me;
+                  sugB = [];
+                });
+              }
+            },
             onPick: (p) => setState(() {
               b = p.id.isEmpty ? null : p;
               sugB = [];

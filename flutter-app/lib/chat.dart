@@ -1,0 +1,119 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:cryptography/cryptography.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_secret.dart';
+import 'crypto.dart';
+
+Future<String> chatTopic(String channel) async {
+  final mac = await Hmac.sha256().calculateMac(
+        utf8.encode('bgb:$channel'),
+        secretKey: SecretKey(utf8.encode(kAppSecret)),
+      );
+  final hex = mac.bytes
+      .take(12)
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return 'bgb2-$hex';
+}
+
+class ChatService {
+  static Future<bool> post(String channel, Map<String, dynamic> payload) async {
+    try {
+      final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+      final encBlob = await encryptBundle(clear, kAppSecret);
+      final body = 'BGB1:${base64Encode(encBlob)}';
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 12);
+      final req = await client
+          .postUrl(Uri.parse('https://ntfy.sh/${await chatTopic(channel)}'));
+      req.headers.set('Title', 'BGB');
+      req.write(body);
+      final resp = await req.close().timeout(const Duration(seconds: 15));
+      await resp.drain().catchError((_) {});
+      client.close();
+      return resp.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> poll(String channel,
+      {int sinceHours = 24 * 30}) async {
+    try {
+      final since = DateTime.now()
+              .subtract(Duration(hours: sinceHours))
+              .millisecondsSinceEpoch ~/
+          1000;
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 12);
+      final req = await client.getUrl(Uri.parse(
+          'https://ntfy.sh/${chatTopic(channel)}/json?poll=1&since=$since'));
+      final resp = await req.close().timeout(const Duration(seconds: 20));
+      if (resp.statusCode != 200) {
+        client.close();
+        return [];
+      }
+      final body = await resp
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 20));
+      client.close();
+      final out = <Map<String, dynamic>>[];
+      for (final line in body.split('\n')) {
+        if (line.trim().isEmpty) continue;
+        try {
+          final j = jsonDecode(line) as Map<String, dynamic>;
+          if (j['event'] != 'message') continue;
+          final msg = (j['message'] ?? '') as String;
+          if (!msg.startsWith('BGB1:')) continue;
+          final blob = base64Decode(msg.substring(5));
+          final clear = await decryptBundle(Uint8List.fromList(blob), kAppSecret);
+          if (clear == null) continue;
+          out.add(jsonDecode(utf8.decode(clear)) as Map<String, dynamic>);
+        } catch (_) {}
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> loadLocal(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(key);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveLocal(
+      String key, List<Map<String, dynamic>> items) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, jsonEncode(items));
+  }
+
+  static Future<List<Map<String, dynamic>>> sync(
+      String channel, String key, String idField) async {
+    final local = await loadLocal(key);
+    final fresh = await poll(channel);
+    final seen = <String>{};
+    final merged = <Map<String, dynamic>>[];
+    for (final m in [...fresh, ...local]) {
+      final id = '${m[idField]}';
+      if (id.isEmpty || seen.contains(id)) continue;
+      seen.add(id);
+      merged.add(m);
+    }
+    merged.sort((a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
+    final capped = merged.take(500).toList();
+    await saveLocal(key, capped);
+    return capped;
+  }
+}

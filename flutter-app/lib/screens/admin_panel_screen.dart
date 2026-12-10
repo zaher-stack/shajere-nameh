@@ -4,6 +4,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto.dart';
+import '../chat.dart';
 import '../data.dart';
 import '../family_echo.dart';
 import '../invite_sheet.dart';
@@ -182,6 +183,7 @@ class _AdminShellState extends State<_AdminShell> {
       const _DashboardTab(),
       const _UsersTab(),
       const _GroupsTab(),
+      const _EventsTab(),
       const _MessagesTab(),
       const _SettingsTab(),
     ];
@@ -211,6 +213,8 @@ class _AdminShellState extends State<_AdminShell> {
               icon: Icon(Icons.people_rounded), label: 'کاربران'),
           BottomNavigationBarItem(
               icon: Icon(Icons.groups_rounded), label: 'گروه‌ها'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.event_rounded), label: 'رویدادها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.mark_unread_chat_alt_rounded), label: 'پیام‌ها'),
           BottomNavigationBarItem(
@@ -849,6 +853,186 @@ class _SettingsTabState extends State<_SettingsTab> {
           ),
         ),
         const SizedBox(height: 20),
+      ],
+    );
+  }
+}
+
+
+class _EventsTab extends StatefulWidget {
+  const _EventsTab();
+  @override
+  State<_EventsTab> createState() => _EventsTabState();
+}
+
+class _EventsTabState extends State<_EventsTab> {
+  final ti = TextEditingController();
+  final wh = TextEditingController();
+  final pl = TextEditingController();
+  final de = TextEditingController();
+  List<Map<String, dynamic>> mine = [];
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    ti.dispose();
+    wh.dispose();
+    pl.dispose();
+    de.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final list = await ChatService.loadLocal('events_mine');
+    if (mounted) setState(() => mine = list);
+  }
+
+  Map<String, dynamic> _payload(Map<String, dynamic> e) => {
+        'k': e['k'],
+        'i': e['i'],
+        'ti': e['ti'],
+        'wh': e['wh'],
+        'pl': e['pl'],
+        'de': e['de'],
+        't': e['t'],
+      };
+
+  Future<void> _publish() async {
+    if (ti.text.trim().isEmpty) return;
+    setState(() => busy = true);
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final ev = {
+      'k': 'ev$ts',
+      'i': Session.myId,
+      'ti': ti.text.trim(),
+      'wh': wh.text.trim(),
+      'pl': pl.text.trim(),
+      'de': de.text.trim(),
+      't': ts,
+    };
+    final ok = await ChatService.post('events', _payload(ev));
+    if (ok) {
+      mine = [ev, ...mine];
+      final cache = await ChatService.loadLocal('events_cache');
+      await ChatService.saveLocal('events_cache', [ev, ...cache]);
+      await ChatService.saveLocal('events_mine', mine);
+      ti.clear();
+      wh.clear();
+      pl.clear();
+      de.clear();
+    }
+    if (!mounted) return;
+    setState(() => busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok ? 'رویداد اعلام شد ✓' : 'ارسال نشد؛ اینترنت را بررسی کنید')));
+  }
+
+  Future<void> _repost() async {
+    setState(() => busy = true);
+    var n = 0;
+    for (final e in mine) {
+      if (await ChatService.post('events', _payload(e))) n++;
+    }
+    if (!mounted) return;
+    setState(() => busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$n رویداد دوباره اعلام شد ✓')));
+  }
+
+  Future<void> _delete(Map<String, dynamic> e) async {
+    mine = mine.where((x) => x['k'] != e['k']).toList();
+    await ChatService.saveLocal('events_mine', mine);
+    final cache = await ChatService.loadLocal('events_cache');
+    cache.removeWhere((x) => x['k'] == e['k']);
+    await ChatService.saveLocal('events_cache', cache);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('اعلام برنامه‌ی جدید',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                TextField(
+                    controller: ti,
+                    decoration: const InputDecoration(
+                        labelText: 'عنوان برنامه', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: wh,
+                    decoration: const InputDecoration(
+                        labelText: 'زمان (مثلاً: جمعه ۱۵ دی — ساعت ۱۰)',
+                        border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: pl,
+                    decoration: const InputDecoration(
+                        labelText: 'مکان', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: de,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                        labelText: 'توضیحات', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.campaign_rounded),
+                        label: Text(busy ? 'در حال ارسال…' : 'اعلام به همه'),
+                        onPressed: busy ? null : _publish,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.repeat_rounded),
+                      label: const Text('انتشار مجدد'),
+                      onPressed: busy || mine.isEmpty ? null : _repost,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text('رویدادهای اعلام‌شده',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        if (mine.isEmpty)
+          const Text('هنوز رویدادی ثبت نکرده‌اید.',
+              style: TextStyle(color: Brand.textMuted, fontSize: 12))
+        else
+          for (final e in mine)
+            Card(
+              child: ListTile(
+                title: Text('${e['ti'] ?? ''}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: Text('${e['wh'] ?? ''} ${e['pl'] ?? ''}',
+                    style: const TextStyle(fontSize: 11)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_rounded, color: Brand.coral),
+                  onPressed: () => _delete(e),
+                ),
+              ),
+            ),
       ],
     );
   }

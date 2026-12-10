@@ -12,6 +12,7 @@ import 'events_screen.dart';
 import 'relation_screen.dart';
 import 'person_screen.dart';
 import 'profile_screen.dart';
+import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart';
 import '../session.dart';
 
@@ -56,12 +57,9 @@ class MoreScreen extends StatelessWidget {
         _item(context, Icons.account_tree_rounded, 'شاخه‌های طایفه',
             const Color(0xFF2A9D8F),
             () => openView(context, const BranchesScreen())),
-        _item(context, Icons.link_rounded, 'محاسبه‌ی نسبت دو نفر',
+        _item(context, Icons.card_giftcard_rounded, 'دعوت عضو جدید',
             const Color(0xFFE76F51),
-            () => openView(context, const RelationScreen())),
-        _item(context, Icons.menu_book_rounded, 'نمای کتاب شجره‌نامه',
-            const Color(0xFFB07D62),
-            () => openView(context, const BookScreen())),
+            () => openView(context, const InvitePickerScreen())),
         _item(context, Icons.event_rounded, 'برنامه‌ها و گردهمایی‌ها',
             Brand.teal,
             () => openView(context, const EventsScreen())),
@@ -78,29 +76,8 @@ class MoreScreen extends StatelessWidget {
                       ? 'نسخه‌ی جدید موجود است — از نشان نسخه بالای صفحه‌ی خانه به‌روزرسانی کنید.'
                       : 'شما از آخرین نسخه استفاده می‌کنید ✓')));
         }),
-        _item(context, Icons.info_rounded, 'درباره برنامه و حریم خصوصی',
-            Brand.navy, () {
-          showDialog<void>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('درباره برنامه'),
-              content: const Text(
-                'شجره‌نامه‌ی بگ‌زاده‌های بانه — طایفه‌ی میر محمد خان\n\n'
-                'این برنامه کاملاً آفلاین است و اطلاعات داخل خود برنامه '
-                'نگهداری می‌شود.\n\n'
-                'به‌روزرسانی داده‌ها به‌صورت خودکار و بی‌سروصدا انجام می‌شود.\n\n'
-                'حریم خصوصی خانواده را رعایت کنید؛ اطلاعات تماس را در اختیار '
-                'افراد غیر عضو قرار ندهید.',
-                style: TextStyle(height: 1.9),
-              ),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('بستن')),
-              ],
-            ),
-          );
-        }),
+        _item(context, Icons.info_rounded, 'درباره برنامه و راهنما',
+            Brand.navy, () => showAboutSheet(context)),
         const SizedBox(height: 12),
         Card(
           child: ListTile(
@@ -180,4 +157,39 @@ class MoreScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+
+void showAboutSheet(BuildContext context) {
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('🌳 درباره‌ی برنامه'),
+      content: const SingleChildScrollView(
+        child: Text(
+          'شجره‌نامه‌ی بگ‌زاده‌های بانه — شبکه‌ی خصوصی طایفه‌ی میر محمد خان\n\n'
+          'این برنامه برای اعضای نسل میر محمد خان ساخته شده تا خانواده‌ی '
+          'بزرگ خود را بهتر بشناسند.\n\n'
+          '🔹 جستجوی خانواده: نام هر عضوی را پیدا کنید\n'
+          '🔹 نسبت دو نفر: بدانید هر کسی چه نسبتی با شما دارد و نقطه‌ی '
+          'اشتراک شما کیست\n'
+          '🔹 شجره‌ی کامل: نردبان نیاکان تا میر محمد خان و کتاب شاخه‌ها\n'
+          '🔹 شناسنامه‌ی خانوادگی: سند رسمی خانوادگی شما\n'
+          '🔹 گفتگوی خانواده: گفتگوی طایفه و شاخه‌ی خودتان\n'
+          '🔹 برنامه‌ها: گردهمایی‌ها و اطلاعیه‌های طایفه\n'
+          '🔹 دعوت: برای بستگان کد دعوت بسازید\n\n'
+          'اطلاعات شجره داخل برنامه نگهداری می‌شود و به‌روزرسانی آن '
+          'خودکار است. گفتگو و برنامه‌ها برای دریافت پیام به اینترنت '
+          'نیاز دارند.\n\n'
+          '🔒 حریم خصوصی: نام و جزئیات بانوان فقط برای بستگان درجه ۱ و ۲ '
+          'نمایش داده می‌شود و اطلاعات تماس محرمانه است.',
+          style: TextStyle(height: 1.9, fontSize: 12.5),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+      ],
+    ),
+  );
 }

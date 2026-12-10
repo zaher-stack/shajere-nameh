@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../engine.dart';
@@ -33,7 +34,12 @@ class _CardScreenState extends State<CardScreen> {
     final data = AppData.instance;
     final p = personId != null ? data.byId(personId!) : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('شناسنامه‌ی خانوادگی')),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('شناسنامه‌ی خانوادگی')),
       body: p == null
           ? const Center(child: Text('شخصی انتخاب نشده است'))
           : ListView(

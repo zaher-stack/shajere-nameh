@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../chat.dart';
 import '../data.dart';
+import '../session.dart';
 import '../theme.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -14,241 +17,278 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   int channel = 0;
   final input = TextEditingController();
-  List<Map<String, String>> notes = [];
-  String? serverUrl;
+  final scroll = ScrollController();
+  List<Map<String, dynamic>> items = [];
+  bool sending = false;
+  Timer? timer;
 
   static const channelNames = ['عمومی طایفه', 'شاخه‌ی من', 'یادداشت‌های من'];
+
+  String get _chanId {
+    if (channel == 0) return 'public';
+    final me = AppData.instance.byId(Session.myId);
+    return 'b${me?.subClanId ?? 0}';
+  }
+
+  String get _chanKey => channel == 0 ? 'chat_public' : 'chat_branch';
 
   @override
   void initState() {
     super.initState();
     _load();
+    timer = Timer.periodic(const Duration(seconds: 25), (_) => _load(silent: true));
   }
 
   @override
   void dispose() {
+    timer?.cancel();
     input.dispose();
+    scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('local_notes');
-    setState(() {
-      serverUrl = prefs.getString('server_url');
-      if (raw != null) {
-        notes = (jsonDecode(raw) as List)
-            .map((e) => Map<String, String>.from(e as Map))
-            .toList();
-      }
-    });
+  Future<void> _load({bool silent = false}) async {
+    List<Map<String, dynamic>> list;
+    if (channel == 2) {
+      list = await ChatService.loadLocal('local_notes');
+    } else {
+      list = await ChatService.sync(_chanId, _chanKey, 'k');
+    }
+    if (!mounted) return;
+    setState(() => items = list);
   }
 
   Future<void> _send() async {
     final text = input.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || sending) return;
+    setState(() => sending = true);
+    final me = AppData.instance.byId(Session.myId);
+    final ts = DateTime.now().millisecondsSinceEpoch;
     if (channel == 2) {
-      final prefs = await SharedPreferences.getInstance();
-      setState(() {
-        notes.insert(0, {
-          'body': text,
-          'ts': DateTime.now()
-              .toString()
-              .substring(0, 16)
-              .replaceAll('T', ' '),
-        });
-        input.clear();
-      });
-      await prefs.setString('local_notes', jsonEncode(notes));
+      items = [
+        {'k': '$ts', 'x': text, 't': ts, 'n': me?.displayName ?? 'من'},
+        ...items,
+      ];
+      await ChatService.saveLocal('local_notes', items);
+      input.clear();
+      if (mounted) setState(() => sending = false);
+      return;
     }
+    final payload = {
+      'k': '${Session.myId}-$ts',
+      'i': Session.myId,
+      'n': me?.displayName ?? 'عضو',
+      't': ts,
+      'x': text,
+    };
+    final ok = await ChatService.post(_chanId, payload);
+    input.clear();
+    if (!mounted) return;
+    setState(() => sending = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
+    }
+    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isLocal = channel == 2;
-    final serverReady = (serverUrl ?? '').isNotEmpty;
-    return Column(
-      children: [
-        Container(
-          decoration: const BoxDecoration(
-            gradient: Brand.gradient,
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.fromLTRB(16, 44, 16, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('💬 گفتگوی خانواده',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  for (var i = 0; i < channelNames.length; i++)
-                    GestureDetector(
-                      onTap: () => setState(() => channel = i),
-                      child: Container(
-                        margin: const EdgeInsetsDirectional.only(end: 8),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: channel == i
-                              ? Colors.white
-                              : Colors.white.withOpacity(0.18),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          channelNames[i],
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: channel == i ? Brand.navy : Colors.white,
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      body: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: Brand.gradient,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
+            ),
+            padding: EdgeInsets.fromLTRB(
+                12, MediaQuery.of(context).padding.top + 8, 12, 12),
+            child: Column(
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.forum_rounded, color: Colors.white, size: 20),
+                    SizedBox(width: 8),
+                    Text('گفتگوی خانواده',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (var i = 0; i < channelNames.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() => channel = i);
+                          _load();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: channel == i
+                                ? Colors.white
+                                : Colors.white.withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(18),
                           ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: isLocal
-              ? notes.isEmpty
-                  ? const Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text('📝', style: TextStyle(fontSize: 42)),
-                          SizedBox(height: 10),
-                          Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 40),
-                            child: Text(
-                              'یادداشت‌های خانوادگی شما این‌جا نمایش داده می‌شود.\n'
-                              'خاطرات، نکات شجره و مطالب کتاب را این‌جا ثبت کنید.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  color: Brand.textMuted, height: 1.9),
+                          child: Text(
+                            channelNames[i],
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: channel == i
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                              color: channel == i ? Brand.navy : Colors.white,
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(14),
-                      itemCount: notes.length,
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: items.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        channel == 2
+                            ? 'یادداشت‌های خانوادگی شما این‌جا نمایش داده می‌شود.\nخاطرات، نکات شجره و مطالب کوتاه را بنویسید.'
+                            : 'هنوز پیامی در این گفتگو نیست.\nاولین پیام خانواده را شما بنویسید!',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: Brand.textMuted, height: 1.9, fontSize: 12.5),
+                      ),
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView.builder(
+                      controller: scroll,
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                      itemCount: items.length,
                       itemBuilder: (ctx, i) {
-                        final n = notes[i];
+                        final m = items[i];
+                        final mine = m['i'] == Session.myId;
+                        final ts = ((m['t'] ?? 0) as num).toInt();
+                        final time = ts > 0
+                            ? DateTime.fromMillisecondsSinceEpoch(ts)
+                                .toString()
+                                .substring(5, 16)
+                                .replaceAll('T', ' ')
+                            : ('${m['ts'] ?? ''}');
+                        final text = '${m['x'] ?? m['body'] ?? ''}';
+                        final sender = '${m['n'] ?? ''}';
                         return Align(
-                          alignment: Alignment.centerRight,
+                          alignment:
+                              mine ? Alignment.centerRight : Alignment.centerLeft,
                           child: Container(
-                            margin: const EdgeInsets.only(bottom: 10),
+                            margin: const EdgeInsets.symmetric(vertical: 4),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
+                                horizontal: 12, vertical: 8),
                             constraints: BoxConstraints(
                                 maxWidth:
-                                    MediaQuery.of(ctx).size.width * 0.78),
+                                    MediaQuery.of(context).size.width * 0.75),
                             decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                              boxShadow: const [
-                                BoxShadow(
-                                    color: Colors.black12, blurRadius: 4)
-                              ],
+                              color: mine ? Brand.teal : Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: mine
+                                  ? null
+                                  : Border.all(color: const Color(0xFFE0DAD2)),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(n['body'] ?? '',
-                                    style: const TextStyle(height: 1.7)),
-                                const SizedBox(height: 4),
-                                Text(n['ts'] ?? '',
-                                    style: const TextStyle(
-                                        fontSize: 9.5,
-                                        color: Brand.textMuted)),
+                                if (!mine && sender.isNotEmpty)
+                                  Text(sender,
+                                      style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: Brand.navy)),
+                                Text(text,
+                                    style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.7,
+                                        color:
+                                            mine ? Colors.white : Colors.black87)),
+                                const SizedBox(height: 2),
+                                Text(time,
+                                    style: TextStyle(
+                                        fontSize: 8.5,
+                                        color: mine
+                                            ? Colors.white70
+                                            : Brand.textMuted)),
                               ],
                             ),
                           ),
                         );
                       },
-                    )
-              : Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: Brand.teal.withOpacity(0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.forum_rounded,
-                              size: 42, color: Brand.teal),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'گفتگوی گروهی خانواده',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          serverReady
-                              ? 'اتصال به سرور خانواده…'
-                              : 'به‌محض فعال‌شدن سرور خانواده، گفتگوی گروهی '
-                                  'به‌صورت خودکار در همین‌جا فعال می‌شود؛ '
-                                  'نیازی به نسخه‌ی جدید نیست.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              color: Brand.textMuted, height: 1.9, fontSize: 13),
-                        ),
-                        if (!serverReady) ...[
-                          const SizedBox(height: 16),
-                          const Chip(
-                              label: Text('در انتظار فعال‌سازی سرور')),
-                        ],
-                      ],
                     ),
                   ),
-                ),
-        ),
-        SafeArea(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            color: Colors.white,
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: input,
-                    enabled: isLocal,
-                    decoration: InputDecoration(
-                      hintText: isLocal
-                          ? 'یادداشت جدید بنویسید…'
-                          : 'پس از فعال‌شدن سرور، این‌جا پیام بنویسید…',
-                      hintStyle: const TextStyle(fontSize: 12.5),
+          ),
+          SafeArea(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: input,
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        hintText: channel == 2
+                            ? 'یادداشت جدید بنویسید…'
+                            : 'پیام بنویسید…',
+                        filled: true,
+                        fillColor: Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFE0DAD2)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFE0DAD2)),
+                        ),
+                      ),
                     ),
-                    onSubmitted: (_) => _send(),
                   ),
-                ),
-                const SizedBox(width: 8),
-                CircleAvatar(
-                  backgroundColor: isLocal ? Brand.navy : Colors.grey,
-                  child: IconButton(
-                    icon: const Icon(Icons.send_rounded,
-                        color: Colors.white, size: 20),
-                    onPressed: isLocal ? _send : null,
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: _send,
+                    child: Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: const BoxDecoration(
+                          color: Brand.navy, shape: BoxShape.circle),
+                      child: sending
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white))
+                          : const Icon(Icons.send_rounded,
+                              color: Colors.white, size: 19),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

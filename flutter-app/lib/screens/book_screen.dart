@@ -13,7 +13,12 @@ class BookScreen extends StatelessWidget {
     final data = AppData.instance;
     final clans = data.clans;
     return Scaffold(
-      appBar: AppBar(title: const Text('📖 نمای کتاب شجره‌نامه')),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('📖 نمای کتاب شجره‌نامه')),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [

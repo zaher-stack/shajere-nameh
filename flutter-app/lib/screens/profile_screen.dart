@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../view_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../jalali.dart';
@@ -126,7 +127,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final pendingCount = reports.where((e) => !e.sent).length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('تکمیل پروفایل و گزارش‌ها')),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('تکمیل پروفایل و گزارش‌ها')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -438,3 +444,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 }
+                  const SizedBox(height: 4),
+                  const Text(
+                    'علامت‌ها: ✓ اطلاعات تأییدشده · ⚠️ نیازمند بررسی یا تکمیل',
+                    style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
+                  ),

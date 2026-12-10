@@ -386,7 +386,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _statChip('${data.persons.length}', 'نفر'),
                   _statChip('${data.clans.length}', 'شاخه'),
                   if (me?.rootDistance != null)
-                    _statChip('${me!.rootDistance}', 'نسل تا جدّ'),
+                    _statChip('${me!.rootDistance}', 'نسل تا میرمحمدخان'),
                 ],
               ),
             ],
@@ -452,6 +452,66 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () => openView(context, PersonScreen(personId: me!.id)),
             ),
           ),
+        if (me != null && _familyOf(data, me!).isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 2),
+            child: Row(
+              children: const [
+                Icon(Icons.family_restroom_rounded, size: 18, color: Brand.teal),
+                SizedBox(width: 6),
+                Text('خانواده‌ی من',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: Brand.navy)),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 76,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              children: [
+                for (final rel in _familyOf(data, me!))
+                  GestureDetector(
+                    onTap: () =>
+                        openView(context, PersonScreen(personId: rel.id)),
+                    child: Container(
+                      width: 88,
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE0DAD2)),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CircleAvatar(
+                            radius: 13,
+                            backgroundColor: Brand.teal.withOpacity(0.15),
+                            child: Text(rel.displayName.characters.first,
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Brand.navy,
+                                    fontWeight: FontWeight.bold)),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            rel.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 9.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
           child: Row(
@@ -519,9 +579,42 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
         ],
+        Card(
+          color: const Color(0xFFEAF4F2),
+          child: ListTile(
+            leading: const Icon(Icons.lightbulb_rounded, color: Brand.teal),
+            title: const Text('با این برنامه چه می‌توان کرد؟',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            subtitle: const Text(
+                'جستجوی اعضا، شناخت نسبت‌ها، شجره‌ی کامل، شناسنامه‌ی خانوادگی، گفتگو و برنامه‌های طایفه',
+                style: TextStyle(fontSize: 11, height: 1.7)),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => showAboutSheet(context),
+          ),
+        ),
         const SizedBox(height: 24),
       ],
     );
+  }
+
+  List<Person> _familyOf(AppData data, Person me) {
+    final out = <Person>[];
+    void add(String id) {
+      if (id.isEmpty) return;
+      final q = data.byId(id);
+      if (q != null && !out.any((x) => x.id == q.id)) out.add(q);
+    }
+
+    add(me.fatherId);
+    add(me.motherId);
+    add(me.partnerId);
+    for (final k in data.childrenIds(me.id)) {
+      add(k);
+    }
+    for (final k in data.siblingsIds(me.id)) {
+      add(k);
+    }
+    return out;
   }
 
   void _go(int i) {

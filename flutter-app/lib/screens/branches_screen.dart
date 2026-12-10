@@ -72,7 +72,12 @@ class BranchesScreen extends StatelessWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('شاخه‌های طایفه')),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('شاخه‌های طایفه')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 20),
         children: [
