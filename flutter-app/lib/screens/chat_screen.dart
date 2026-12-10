@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../channels.dart';
@@ -11,6 +12,10 @@ import '../chat.dart';
 import '../funds.dart';
 import '../voting.dart';
 import '../privacy.dart';
+import '../profile_photos.dart';
+import 'package:file_picker/file_picker.dart';
+import 'channel_admin_screen.dart';
+import 'channel_sheet.dart';
 import '../reminders.dart';
 import 'funds_screen.dart';
 import '../data.dart';
@@ -31,6 +36,7 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> items = [];
   bool sending = false;
   bool recording = false;
+  String? editingId;
   final recorder = AudioRecorder();
   Timer? timer;
 
@@ -79,7 +85,13 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  Future<void> _sendImage() async {
+  Future<void> _sendImage({bool camera = false}) async {
+    if (camera) {
+      final picked = await ImagePicker()
+          .pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 72);
+      if (picked != null) await _sendMedia(File(picked.path), 'img');
+      return;
+    }
     final src = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -135,13 +147,21 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => recording = true);
   }
 
-  Future<void> _sendMedia(File file, String kind) async {
+  Future<void> _sendMedia(File file, String kind, {String? fileName}) async {
     if (sending) return;
     setState(() => sending = true);
     final me = AppData.instance.byId(Session.myId);
     final ts = DateTime.now().millisecondsSinceEpoch;
-    final ext = kind == 'img' ? 'jpg' : 'm4a';
-    final name = '${kind}_${ts}_${Session.myId}.$ext';
+    final ext = kind == 'img'
+        ? 'jpg'
+        : kind == 'aud'
+            ? 'm4a'
+            : (fileName != null && fileName.contains('.')
+                ? fileName.split('.').last
+                : 'bin');
+    final name = fileName == null
+        ? '${kind}_${ts}_${Session.myId}.$ext'
+        : '${kind}_${ts}_${Session.myId}_$fileName';
     final dest = await ChatService.mediaPath(name);
     await file.copy(dest);
     final payload = <String, dynamic>{
@@ -150,10 +170,16 @@ class _ChatScreenState extends State<ChatScreen> {
       'n': me?.displayName ?? 'عضو',
       't': ts,
       'x': input.text.trim().isEmpty
-          ? (kind == 'img' ? '[تصویر]' : '[پیام صوتی]')
+          ? (kind == 'img'
+              ? '[تصویر]'
+              : kind == 'aud'
+                  ? '[پیام صوتی]'
+                  : '[فایل]')
           : input.text.trim(),
       if (kind == 'img') 'img': name,
       if (kind == 'aud') 'aud': name,
+      if (kind == 'fil') 'fil': name,
+      if (kind == 'fil' && fileName != null) 'filn': fileName,
     };
     input.clear();
     if (_chanId == 'local') {
@@ -175,11 +201,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _load({bool silent = false}) async {
     await _loadChannels();
+    if (!silent && _chanId != 'local') {
+      final cached = await ChatService.loadLocal(_chanKey);
+      if (mounted && cached.isNotEmpty) {
+        setState(() => items = cached);
+      }
+    }
     List<Map<String, dynamic>> list;
     if (_chanId == 'local') {
       list = await ChatService.loadLocal('local_notes');
     } else {
-      list = await ChatService.sync(_chanId, _chanKey, 'k');
+      list = await ChatService.syncLatest(_chanId, _chanKey, 'k');
     }
     if (!mounted) return;
     final bg = WidgetsBinding.instance.lifecycleState ==
@@ -198,9 +230,121 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => items = list);
   }
 
+  Future<void> _deleteMsg(Map<String, dynamic> m) async {
+    final id = '${m['k'] ?? ''}';
+    if (id.isEmpty) return;
+    final tomb = Map<String, dynamic>.from(m);
+    tomb['dl'] = 1;
+    tomb['x'] = '';
+    tomb['img'] = '';
+    tomb['aud'] = '';
+    tomb['fil'] = '';
+    tomb['t'] = DateTime.now().millisecondsSinceEpoch;
+    if (_chanId == 'local') {
+      items = items.map((e) => '${e['k']}' == id ? tomb : e).toList();
+      await ChatService.saveLocal('local_notes', items);
+    } else {
+      await ChatService.post(_chanId, tomb);
+    }
+    _load();
+  }
+
+  Future<void> _editMsg(Map<String, dynamic> m) async {
+    setState(() {
+      editingId = '${m['k']}';
+      input.text = '${m['x'] ?? ''}';
+    });
+  }
+
+  void _msgActions(Map<String, dynamic> m) {
+    final mine = m['i'] == Session.myId;
+    final canDel = mine || Session.isAdmin;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (mine && '${m['dl'] ?? 0}' != '1')
+              ListTile(
+                leading: const Icon(Icons.edit_rounded),
+                title: const Text('ویرایش پیام'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _editMsg(m);
+                },
+              ),
+            if (canDel && '${m['dl'] ?? 0}' != '1')
+              ListTile(
+                leading:
+                    const Icon(Icons.delete_rounded, color: Brand.coral),
+                title: const Text('حذف پیام (برای همه)'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _deleteMsg(m);
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.person_rounded),
+              title: const Text('مشاهده‌ی پروفایل و نسبت'),
+              onTap: () {
+                Navigator.pop(ctx);
+                final pid = '${m['i'] ?? ''}';
+                if (pid.isNotEmpty) {
+                  openView(context, PersonScreen(personId: pid));
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('کپی متن'),
+              onTap: () {
+                Navigator.pop(ctx);
+                input.text = '${m['x'] ?? ''}';
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendFile() async {
+    final res = await FilePicker.platform.pickFiles();
+    if (res == null || res.files.isEmpty) return;
+    final f = res.files.first;
+    final path = f.path;
+    if (path == null) return;
+    await _sendMedia(File(path), 'fil', fileName: f.name);
+  }
+
   Future<void> _send() async {
     final text = input.text.trim();
     if (text.isEmpty || sending) return;
+    if (editingId != null) {
+      final id = editingId!;
+      editingId = null;
+      setState(() => sending = true);
+      final updated = <String, dynamic>{
+        'k': id,
+        'i': Session.myId,
+        'n': AppData.instance.byId(Session.myId)?.displayName ?? 'عضو',
+        't': DateTime.now().millisecondsSinceEpoch,
+        'x': text,
+        'ed': 1,
+      };
+      input.clear();
+      if (_chanId == 'local') {
+        items = items.map((e) => '${e['k']}' == id ? updated : e).toList();
+        await ChatService.saveLocal('local_notes', items);
+      } else {
+        await ChatService.post(_chanId, updated);
+      }
+      if (!mounted) return;
+      setState(() => sending = false);
+      _load();
+      return;
+    }
     setState(() => sending = true);
     final me = AppData.instance.byId(Session.myId);
     final ts = DateTime.now().millisecondsSinceEpoch;
@@ -230,6 +374,15 @@ class _ChatScreenState extends State<ChatScreen> {
           content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
     }
     await _load();
+  }
+
+  ChannelDef? get _currentChannelDef {
+    final id = _chanId;
+    if (id == 'local' || id == 'public' || id.startsWith('b')) return null;
+    return ChannelRegistry.channels
+        .where((c) => c.id == id)
+        .toList()
+        .firstOrNull;
   }
 
   String get _currentKind {
@@ -376,15 +529,28 @@ class _ChatScreenState extends State<ChatScreen> {
                 12, MediaQuery.of(context).padding.top + 8, 12, 12),
             child: Column(
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.forum_rounded, color: Colors.white, size: 20),
-                    SizedBox(width: 8),
-                    Text('گفتگوی خانواده',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold)),
+                    const Icon(Icons.forum_rounded, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text('گفتگوی خانواده',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                    if (_currentChannelDef != null)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.settings_rounded,
+                            color: Colors.white, size: 20),
+                        onPressed: () async {
+                          await ChannelSettingsSheet.open(
+                              context, _currentChannelDef!);
+                          _load();
+                        },
+                      ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -501,24 +667,26 @@ class _ChatScreenState extends State<ChatScreen> {
                             Padding(
                               padding:
                                   const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
+                              child: GestureDetector(
+                                onLongPress: () => _msgActions(m),
+                                child: Row(
                                 mainAxisAlignment: mine
                                     ? MainAxisAlignment.start
                                     : MainAxisAlignment.end,
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   if (!mine) ...[
-                                    CircleAvatar(
+                                    UserAvatar(
+                                      pid: '${m['i'] ?? ''}',
+                                      name: (senderP?.displayName ?? sender),
                                       radius: 14,
-                                      backgroundColor:
-                                          Brand.teal.withOpacity(0.15),
-                                      child: Text(
-                                          (senderP?.displayName.characters
-                                                  .first ??
-                                              sender.characters.first),
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              color: Brand.navy)),
+                                      onTap: () {
+                                        final pid = '${m['i'] ?? ''}';
+                                        if (pid.isNotEmpty) {
+                                          openView(context,
+                                              PersonScreen(personId: pid));
+                                        }
+                                      },
                                     ),
                                     const SizedBox(width: 5),
                                   ],
@@ -555,20 +723,36 @@ class _ChatScreenState extends State<ChatScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
+                                          if ('${m['dl'] ?? 0}' == '1')
+                                            Text('این پیام حذف شد',
+                                                style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontStyle:
+                                                        FontStyle.italic,
+                                                    color: Colors.grey
+                                                        .shade500))
+                                          else ...[
                                           if (!mine && sender.isNotEmpty)
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.only(bottom: 3),
-                                              child: Text(
-                                                  isChannelPost
-                                                      ? sender
-                                                      : sender,
-                                                  style: TextStyle(
-                                                      fontSize: 11.5,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: Brand.teal
-                                                          .withBlue(160))),
+                                            GestureDetector(
+                                              onTap: () {
+                                                final pid = '${m['i'] ?? ''}';
+                                                if (pid.isNotEmpty) {
+                                                  openView(context,
+                                                      PersonScreen(
+                                                          personId: pid));
+                                                }
+                                              },
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.only(bottom: 3),
+                                                child: Text(sender,
+                                                    style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: Brand.teal
+                                                            .withBlue(160))),
+                                              ),
                                             ),
                                           if ('${m['img'] ?? ''}'.isNotEmpty) ...[
                                             _MediaImage(
@@ -583,16 +767,33 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 mine: mine),
                                             const SizedBox(height: 4),
                                           ],
+                                          if ('${m['fil'] ?? ''}'.isNotEmpty) ...[
+                                            _FileChip(
+                                                name: '${m['fil']}',
+                                                url: '${m['aurl'] ?? ''}',
+                                                label:
+                                                    '${m['filn'] ?? 'فایل'}',
+                                                mine: mine),
+                                            const SizedBox(height: 4),
+                                          ],
                                           if (text.isNotEmpty)
                                             Text(text,
                                                 style: const TextStyle(
                                                     fontSize: 14.5,
                                                     height: 1.55,
                                                     color: Color(0xFF1F2226))),
+                                          ],
                                           const SizedBox(height: 2),
                                           Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              if ('${m['ed'] ?? 0}' == '1')
+                                                const Text('ویرایش‌شده ',
+                                                    style: TextStyle(
+                                                        fontSize: 9,
+                                                        fontStyle:
+                                                            FontStyle.italic,
+                                                        color: Color(0xFF8A9096))),
                                               Text(time,
                                                   style: const TextStyle(
                                                       fontSize: 9.5,
@@ -611,6 +812,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   ),
                                   if (mine) const SizedBox(width: 22),
                                 ],
+                              ),
                               ),
                             ),
                           ],
@@ -670,7 +872,40 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                     GestureDetector(
-                      onTap: _sendImage,
+                      onTap: () async {
+                        final pick = await showModalBottomSheet<String>(
+                          context: context,
+                          builder: (ctx) => SafeArea(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ListTile(
+                                  leading: const Icon(Icons.photo_rounded),
+                                  title: const Text('گالری'),
+                                  onTap: () => Navigator.pop(ctx, 'img'),
+                                ),
+                                ListTile(
+                                  leading:
+                                      const Icon(Icons.photo_camera_rounded),
+                                  title: const Text('دوربین'),
+                                  onTap: () => Navigator.pop(ctx, 'cam'),
+                                ),
+                                ListTile(
+                                  leading: const Icon(
+                                      Icons.insert_drive_file_rounded),
+                                  title: const Text('فایل (PDF، سند و…)'),
+                                  onTap: () => Navigator.pop(ctx, 'fil'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                        if (pick == 'img' || pick == 'cam') {
+                          await _sendImage(camera: pick == 'cam');
+                        } else if (pick == 'fil') {
+                          await _sendFile();
+                        }
+                      },
                       child: const Padding(
                         padding: EdgeInsets.all(6),
                         child: Icon(Icons.attach_file_rounded,
@@ -832,6 +1067,57 @@ class _AudioBubbleState extends State<_AudioBubble> {
                 color: widget.mine ? Colors.white : Brand.navy),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+class _FileChip extends StatelessWidget {
+  final String name;
+  final String url;
+  final String label;
+  final bool mine;
+  const _FileChip(
+      {required this.name,
+      required this.url,
+      required this.label,
+      required this.mine});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () async {
+        final path = await ChatService.ensureMedia(name, url);
+        if (path == null) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('فایل در دسترس نیست (از بین رفته است)')));
+          return;
+        }
+        await Share.shareXFiles([XFile(path)], text: label);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: mine ? Colors.white.withOpacity(0.25) : const Color(0xFFF2F5F8),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.insert_drive_file_rounded,
+                size: 20, color: mine ? Colors.white : Brand.navy),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      color: mine ? Colors.white : Brand.navy)),
+            ),
+          ],
+        ),
       ),
     );
   }

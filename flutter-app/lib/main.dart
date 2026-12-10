@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'privacy.dart';
 import 'profile_photo.dart';
+import 'profile_photos.dart';
 import 'reminders.dart';
 import 'channels.dart';
 import 'funds.dart';
@@ -78,6 +79,9 @@ class _SplashGateState extends State<SplashGate> {
     await Session.load();
     try {
       await Reminders.scheduleList(AppData.instance.events);
+    } catch (_) {}
+    try {
+      await ProfilePhotos.load();
     } catch (_) {}
     try {
       await ChannelRegistry.load();
