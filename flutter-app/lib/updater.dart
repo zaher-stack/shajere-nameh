@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.13.7';
+const String kAppVersion = '1.13.8';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -30,6 +30,7 @@ class Updater {
   static final ValueNotifier<String> checkState = ValueNotifier('idle');
   static FamilyEchoConfig? feConfig;
   static String apkSha256 = '';
+  static String apkVersionLatest = '';
   static Map<String, Map<String, dynamic>> apkPatches = {};
   static String dataInfo = '—';
   static final ValueNotifier<String> updateStatus = ValueNotifier('');
@@ -92,6 +93,7 @@ class Updater {
     }
 
     final apkVersion = (meta['apkVersion'] ?? '') as String;
+    apkVersionLatest = apkVersion;
     final apkUrl = (meta['apkUrl'] ?? '') as String;
     apkSha256 = (meta['apkSha256'] ?? '') as String;
     apkPatches = {};
@@ -249,26 +251,58 @@ class Updater {
     return out;
   }
 
-  static Future<Uint8List?> _fetchBytes(String url) async {
-    for (final u in _mirrorUrls(url)) {
+  static Future<Uint8List?> _fetchWithResume(String u) async {
+    final bytes = <int>[];
+    for (var attempt = 0; attempt < 5; attempt++) {
       try {
         final client = HttpClient()
           ..connectionTimeout = const Duration(seconds: 30);
         final req = await client.getUrl(Uri.parse(u));
-        final resp = await req.close();
-        if (resp.statusCode != 200) {
-          client.close();
-          continue;
+        if (bytes.isNotEmpty) {
+          req.headers.set('Range', 'bytes=${bytes.length}-');
         }
-        final bytes = <int>[];
+        final resp = await req.close();
+        final resumed = resp.statusCode == 206;
+        if (!resumed && resp.statusCode != 200) {
+          client.close();
+          return null;
+        }
+        if (!resumed) bytes.clear();
+        final expected = resp.contentLength;
+        final startLen = bytes.length;
         await for (final chunk in resp) {
           bytes.addAll(chunk);
         }
         client.close();
+        if (expected > 0 && bytes.length < startLen + expected) {
+          continue; // truncated -> resume
+        }
         return Uint8List.fromList(bytes);
-      } catch (_) {}
+      } catch (_) {
+        if (bytes.isEmpty) continue; // retry fresh
+        // partial kept -> resume with Range
+      }
+    }
+    return bytes.isNotEmpty ? Uint8List.fromList(bytes) : null;
+  }
+
+  static Future<Uint8List?> _fetchBytes(String url) async {
+    for (final u in _mirrorUrls(url)) {
+      final bytes = await _fetchWithResume(u);
+      if (bytes != null && bytes.isNotEmpty) return bytes;
     }
     return null;
+  }
+
+  static int _vcmp(String a, String b) {
+    final ra = a.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final rb = b.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    for (var i = 0; i < 3; i++) {
+      final va = i < ra.length ? ra[i] : 0;
+      final vb = i < rb.length ? rb[i] : 0;
+      if (va != vb) return va < vb ? -1 : 1;
+    }
+    return 0;
   }
 
   static Future<bool> _verifySha(Uint8List bytes) async {
@@ -311,49 +345,66 @@ class Updater {
   }
 
   static Future<bool> downloadPatchAndInstall(String fullUrl) async {
-    final patch = patchForCurrent();
-    if (patch == null) return downloadAndInstall(fullUrl);
     try {
-      updateStatus.value = 'در حال دانلود بسته‌ی به‌روزرسانی…';
-      final patchBytes = await _fetchBytes(patch['url'] as String);
-      if (patchBytes == null) {
-        return downloadAndInstall(fullUrl);
-      }
-      final dir = await getTemporaryDirectory();
-      final patchFile = File('${dir.path}/update.bsdiff');
-      await patchFile.writeAsBytes(patchBytes);
-
-      updateStatus.value = 'در حال ساخت نسخه‌ی جدید…';
       const channel = MethodChannel('bagzadeh/install');
-      final apkPath = await channel.invokeMethod('getApkPath') as String?;
-      if (apkPath == null || apkPath.isEmpty) {
+      final dir = await getTemporaryDirectory();
+      var curVer = kAppVersion;
+      var curPath = await channel.invokeMethod('getApkPath') as String?;
+      if (curPath == null || curPath.isEmpty) {
         return downloadAndInstall(fullUrl);
       }
-      final newFile = File('${dir.path}/update.apk');
-      await BsPatch.patch(
-        oldFile: apkPath,
-        patchFile: patchFile.path,
-        newFile: newFile.path,
-      );
-
-      final newBytes = await newFile.readAsBytes();
-      if (!await _verifySha(newBytes)) {
-        updateStatus.value = 'بسته معتبر نبود؛ دانلود کامل…';
-        return downloadAndInstall(fullUrl);
+      final target = apkVersionLatest;
+      final keys = apkPatches.keys.toList()..sort(_vcmp);
+      String? nextAfter(String v) {
+        for (final k in keys) {
+          if (_vcmp(k, v) > 0) return k;
+        }
+        return target.isNotEmpty ? target : null;
       }
 
-      await patchFile.delete().catchError((_) => File(''));
-      updateStatus.value = 'در حال نصب…';
-      final ok = await channel.invokeMethod('installApk', {'path': newFile.path});
-      if (ok != true) {
-        updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
-        return false;
+      var hops = 0;
+      while (target.isNotEmpty &&
+          _vcmp(curVer, target) < 0 &&
+          hops < 12) {
+        final patch = apkPatches[curVer];
+        if (patch == null) break;
+        final nextVer = nextAfter(curVer) ?? target;
+        updateStatus.value = 'در حال دانلود بسته‌ی به‌روزرسانی…';
+        final patchBytes = await _fetchBytes(patch['url'] as String);
+        if (patchBytes == null) break;
+        final patchFile = File('${dir.path}/update_$hops.bsdiff');
+        await patchFile.writeAsBytes(patchBytes);
+        updateStatus.value = 'در حال ساخت نسخه‌ی جدید…';
+        final newFile = File('${dir.path}/update_$hops.apk');
+        await BsPatch.patch(
+          oldFile: curPath!,
+          patchFile: patchFile.path,
+          newFile: newFile.path,
+        );
+        await patchFile.delete().catchError((_) => File(''));
+        curVer = nextVer;
+        curPath = newFile.path;
+        hops++;
       }
-      updateStatus.value = 'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
-      _clearStatusLater();
-      return true;
+
+      if (hops > 0 && _vcmp(curVer, target) >= 0 && curPath != null) {
+        final newBytes = await File(curPath).readAsBytes();
+        if (!await _verifySha(newBytes)) {
+          updateStatus.value = 'بسته معتبر نبود؛ دانلود کامل…';
+          return downloadAndInstall(fullUrl);
+        }
+        updateStatus.value = 'در حال نصب…';
+        final ok = await channel.invokeMethod('installApk', {'path': curPath});
+        if (ok != true) {
+          updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
+          return false;
+        }
+        updateStatus.value = 'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
+        _clearStatusLater();
+        return true;
+      }
+      return downloadAndInstall(fullUrl);
     } catch (_) {
-      updateStatus.value = 'خطا در بسته‌ی به‌روزرسانی؛ دانلود کامل…';
       return downloadAndInstall(fullUrl);
     }
   }
