@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto.dart';
 import '../chat.dart';
+import '../session.dart';
 import '../data.dart';
 import '../family_echo.dart';
 import '../invite_sheet.dart';

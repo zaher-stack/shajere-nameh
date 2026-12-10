@@ -204,6 +204,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
                   const Text('صحت اطلاعات هر نفر را بررسی کنید',
+                  const SizedBox(height: 4),
+                  const Text(
+                    'علامت‌ها: ✓ اطلاعات تأییدشده · ⚠ نیازمند بررسی یا تکمیل',
+                    style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
+                  ),
                       style: TextStyle(fontSize: 11, color: Brand.textMuted)),
                   for (final e in relatives)
                     ListTile(
@@ -444,8 +449,5 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 }
-                  const SizedBox(height: 4),
-                  const Text(
-                    'علامت‌ها: ✓ اطلاعات تأییدشده · ⚠️ نیازمند بررسی یا تکمیل',
-                    style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
+                  
                   ),
