@@ -6,7 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../channels.dart';
 import '../chat.dart';
+import '../funds.dart';
+import '../voting.dart';
+import '../privacy.dart';
+import 'funds_screen.dart';
 import '../data.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -28,20 +33,39 @@ class _ChatScreenState extends State<ChatScreen> {
   final recorder = AudioRecorder();
   Timer? timer;
 
-  static const channelNames = ['عمومی طایفه', 'شاخه‌ی من', 'یادداشت‌های من'];
+  List<Map<String, String>> chans = [];
 
-  String get _chanId {
-    if (channel == 0) return 'public';
+  Future<void> _loadChannels() async {
+    await ChannelRegistry.ensureFresh();
     final me = AppData.instance.byId(Session.myId);
-    return 'b${me?.subClanId ?? 0}';
+    final list = <Map<String, String>>[
+      {'id': 'public', 'name': 'عمومی طایفه'},
+      {'id': 'b${me?.subClanId ?? 0}', 'name': 'شاخه‌ی من'},
+      {'id': 'local', 'name': 'یادداشت‌های من'},
+    ];
+    if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin)) {
+      list.add(
+          {'id': ChannelRegistry.councilChannelId, 'name': 'شوراها'});
+    }
+    for (final c in ChannelRegistry.visibleFor(
+        Session.myId, Session.isAdmin)) {
+      if (c.id == ChannelRegistry.councilChannelId) continue;
+      list.add({'id': c.id, 'name': c.name});
+    }
+    if (channel >= list.length) channel = 0;
+    chans = list;
   }
 
-  String get _chanKey => channel == 0 ? 'chat_public' : 'chat_branch';
+  String get _chanId =>
+      chans.isEmpty ? 'public' : chans[channel]['id'] ?? 'public';
+
+  String get _chanKey =>
+      _chanId == 'local' ? 'local_notes' : 'chat_${_chanId}';
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadChannels().then((_) => _load());
     timer = Timer.periodic(const Duration(seconds: 25), (_) => _load(silent: true));
   }
 
@@ -131,7 +155,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (kind == 'aud') 'aud': name,
     };
     input.clear();
-    if (channel == 2) {
+    if (_chanId == 'local') {
       items = [payload, ...items];
       await ChatService.saveLocal('local_notes', items);
     } else {
@@ -149,8 +173,9 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _load({bool silent = false}) async {
+    await _loadChannels();
     List<Map<String, dynamic>> list;
-    if (channel == 2) {
+    if (_chanId == 'local') {
       list = await ChatService.loadLocal('local_notes');
     } else {
       list = await ChatService.sync(_chanId, _chanKey, 'k');
@@ -165,7 +190,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => sending = true);
     final me = AppData.instance.byId(Session.myId);
     final ts = DateTime.now().millisecondsSinceEpoch;
-    if (channel == 2) {
+    if (_chanId == 'local') {
       items = [
         {'k': '$ts', 'x': text, 't': ts, 'n': me?.displayName ?? 'من'},
         ...items,
@@ -191,6 +216,113 @@ class _ChatScreenState extends State<ChatScreen> {
           content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
     }
     await _load();
+  }
+
+  Widget _channelExtras() {
+    if (_chanId == 'local' || _chanId == 'public' || _chanId.startsWith('b')) {
+      return const SizedBox.shrink();
+    }
+    final data = AppData.instance;
+    final ch = ChannelRegistry.channels
+        .where((c) => c.id == _chanId)
+        .toList();
+    final openCh = ChannelRegistry.joinableFor(Session.myId)
+        .where((c) => c.id == _chanId)
+        .toList();
+    if (ch.isEmpty && openCh.isEmpty) return const SizedBox.shrink();
+    final c = ch.isNotEmpty ? ch.first : openCh.first;
+    final elections =
+        VotingRegistry.forChannel(c.id).where((e) => e.status == 'open').toList();
+    final reqs = FundRegistry.reqs
+        .where((r) =>
+            FundRegistry.funds.any((f) =>
+                f.id == r.fundId && f.channelIds.contains(c.id)) &&
+            FundRegistry.payments.where((p) =>
+                p.reqId == r.id && p.payerId == Session.myId).isEmpty)
+        .toList();
+    final isMember = ChannelRegistry.isMember(c, Session.myId);
+    return Container(
+      color: const Color(0xFFF4F1EC),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Column(
+        children: [
+          if (!isMember && c.mode == 'open')
+            Card(
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.group_add_rounded,
+                    color: Brand.teal),
+                title: Text('به «${c.name}» بپیوندید',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.bold)),
+                trailing: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Brand.teal,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6)),
+                  onPressed: () async {
+                    await ChannelRegistry.join(c, Session.myId);
+                    _load();
+                  },
+                  child: const Text('عضویت', style: TextStyle(fontSize: 11)),
+                ),
+              ),
+            ),
+          for (final e in elections)
+            Card(
+              color: const Color(0xFFFFF6EC),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('🗳 ${e.title}',
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final cand in e.candidateIds)
+                          ActionChip(
+                            label: Text(
+                                '${displayNameFor(data.byId(cand) ?? Person(id: cand, name: cand, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''), myId: Session.myId, isAdmin: Session.isAdmin)} (${e.tally()[cand] ?? 0})',
+                                style: const TextStyle(fontSize: 10)),
+                            onPressed: isMember
+                                ? () async {
+                                    await VotingRegistry.vote(
+                                        e, Session.myId, cand);
+                                    _load();
+                                  }
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          for (final r in reqs)
+            Card(
+              color: const Color(0xFFEAF4F2),
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.payments_rounded,
+                    color: Brand.teal),
+                title: Text('💰 ${r.title}',
+                    style: const TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.bold)),
+                subtitle: Text('${r.amount} تومان',
+                    style: const TextStyle(fontSize: 10)),
+                trailing: const Icon(Icons.chevron_left_rounded, size: 16),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const FundsScreen())),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -220,49 +352,55 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    for (var i = 0; i < channelNames.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: () {
-                          setState(() => channel = i);
-                          _load();
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: channel == i
-                                ? Colors.white
-                                : Colors.white.withOpacity(0.18),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: Text(
-                            channelNames[i],
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: channel == i
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: channel == i ? Brand.navy : Colors.white,
+                SizedBox(
+                  height: 30,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (var i = 0; i < chans.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () {
+                            setState(() => channel = i);
+                            _load();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: channel == i
+                                  ? Colors.white
+                                  : Colors.white.withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Text(
+                              chans[i]['name'] ?? '',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: channel == i
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color:
+                                    channel == i ? Brand.navy : Colors.white,
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
+          _channelExtras(),
           Expanded(
             child: items.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        channel == 2
+                        _chanId == 'local'
                             ? 'یادداشت‌های خانوادگی شما این‌جا نمایش داده می‌شود.\nخاطرات، نکات شجره و مطالب کوتاه را بنویسید.'
                             : 'هنوز پیامی در این گفتگو نیست.\nاولین پیام خانواده را شما بنویسید!',
                         textAlign: TextAlign.center,
@@ -360,7 +498,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       minLines: 1,
                       maxLines: 3,
                       decoration: InputDecoration(
-                        hintText: channel == 2
+                        hintText: _chanId == 'local'
                             ? 'یادداشت جدید بنویسید…'
                             : 'پیام بنویسید…',
                         filled: true,

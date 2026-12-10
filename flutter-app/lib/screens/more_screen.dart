@@ -12,6 +12,8 @@ import 'events_screen.dart';
 import 'relation_screen.dart';
 import 'person_screen.dart';
 import 'profile_screen.dart';
+import 'council_screen.dart';
+import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart';
 import '../session.dart';
@@ -57,6 +59,12 @@ class MoreScreen extends StatelessWidget {
         _item(context, Icons.account_tree_rounded, 'شاخه‌های طایفه',
             const Color(0xFF2A9D8F),
             () => openView(context, const BranchesScreen())),
+        _item(context, Icons.account_balance_rounded, 'داشبورد شورا',
+            const Color(0xFF457B9D),
+            () => openView(context, const CouncilScreen())),
+        _item(context, Icons.payments_rounded, 'صندوق‌های مالی',
+            const Color(0xFF2A9D8F),
+            () => openView(context, const FundsScreen())),
         _item(context, Icons.card_giftcard_rounded, 'دعوت عضو جدید',
             const Color(0xFFE76F51),
             () => openView(context, const InvitePickerScreen())),

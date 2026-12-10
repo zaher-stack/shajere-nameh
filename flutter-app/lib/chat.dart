@@ -160,6 +160,27 @@ class ChatService {
     await prefs.setString(key, jsonEncode(items));
   }
 
+  static Future<List<Map<String, dynamic>>> syncLatest(
+      String channel, String key, String idField) async {
+    final local = await loadLocal(key);
+    final fresh = await poll(channel);
+    final best = <String, Map<String, dynamic>>{};
+    for (final m in [...local, ...fresh]) {
+      final id = '${m[idField]}';
+      if (id.isEmpty) continue;
+      final prev = best[id];
+      if (prev == null ||
+          ((m['t'] ?? 0) as num) >= ((prev['t'] ?? 0) as num)) {
+        best[id] = m;
+      }
+    }
+    final merged = best.values.toList()
+      ..sort((a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
+    final capped = merged.take(500).toList();
+    await saveLocal(key, capped);
+    return capped;
+  }
+
   static Future<List<Map<String, dynamic>>> sync(
       String channel, String key, String idField) async {
     final local = await loadLocal(key);

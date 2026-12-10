@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import '../channels.dart';
+import '../funds.dart';
+import '../payment_gateway.dart';
+import '../privacy.dart';
+import 'channel_admin_screen.dart';
 import '../view_scope.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
@@ -183,6 +188,7 @@ class _AdminShellState extends State<_AdminShell> {
     final tabs = [
       const _DashboardTab(),
       const _UsersTab(),
+      const _ChannelsTab(),
       const _GroupsTab(),
       const _EventsTab(),
       const _MessagesTab(),
@@ -213,6 +219,8 @@ class _AdminShellState extends State<_AdminShell> {
           BottomNavigationBarItem(
               icon: Icon(Icons.people_rounded), label: 'کاربران'),
           BottomNavigationBarItem(
+              icon: Icon(Icons.campaign_rounded), label: 'کانال‌ها'),
+          Tab(
               icon: Icon(Icons.groups_rounded), label: 'گروه‌ها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.event_rounded), label: 'رویدادها'),
@@ -470,6 +478,148 @@ class _UsersTabState extends State<_UsersTab> {
                   },
                 ),
         ),
+      ],
+    );
+  }
+}
+
+class _ChannelsTab extends StatefulWidget {
+  const _ChannelsTab();
+  @override
+  State<_ChannelsTab> createState() => _ChannelsTabState();
+}
+
+class _ChannelsTabState extends State<_ChannelsTab> {
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    await ChannelRegistry.load();
+    await FundRegistry.load();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Brand.navy,
+                    padding: const EdgeInsets.symmetric(vertical: 11)),
+                icon: const Icon(Icons.add_circle_rounded),
+                label: const Text('ایجاد کانال جدید'),
+                onPressed: () async {
+                  await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const ChannelAdminScreen()));
+                  _refresh();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.account_balance_wallet_rounded),
+                label: const Text('صندوق‌های مالی'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('صندوق‌های مالی'),
+                    content: SizedBox(
+                      width: double.maxFinite,
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final f in FundRegistry.funds)
+                            ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.savings_rounded,
+                                  size: 18, color: Brand.teal),
+                              title: Text(f.title,
+                                  style: const TextStyle(fontSize: 12)),
+                              subtitle: Text(
+                                  '${f.status == 'active' ? 'فعال' : 'بسته'} · ${FundRegistry.paysFor(f.id).length} پرداخت',
+                                  style: const TextStyle(fontSize: 10)),
+                            ),
+                          if (FundRegistry.funds.isEmpty)
+                            const Text('هنوز صندوقی نیست.',
+                                style: TextStyle(fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('بستن')),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final c in ChannelRegistry.channels)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              dense: true,
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                    color: Brand.teal.withOpacity(0.13),
+                    borderRadius: BorderRadius.circular(10)),
+                child:
+                    const Icon(Icons.campaign_rounded, color: Brand.teal, size: 18),
+              ),
+              title: Text(c.name,
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.bold)),
+              subtitle: Text(
+                  '${ChannelRegistry.memberIds(c).length} عضو · ${c.mode == 'open' ? 'باز' : 'خصوصی'} · شورا: ${c.councilId.isEmpty ? '—' : (AppData.instance.byId(c.councilId)?.displayName ?? c.councilId)}',
+                  style: const TextStyle(fontSize: 10)),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.edit_rounded, size: 17),
+                    onPressed: () async {
+                      await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  ChannelAdminScreen(existing: c)));
+                      _refresh();
+                    },
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_outline_rounded,
+                        size: 18, color: Brand.coral),
+                    onPressed: () async {
+                      c.name = '${c.name} (بایگانی)';
+                      c.mode = 'private';
+                      c.anchorId = '';
+                      c.included.clear();
+                      c.joined.clear();
+                      await ChannelRegistry.save(c);
+                      _refresh();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -738,6 +888,8 @@ class _SettingsTabState extends State<_SettingsTab> {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        _gwCard(),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -859,6 +1011,55 @@ class _SettingsTabState extends State<_SettingsTab> {
   }
 }
 
+
+  Widget _gwCard() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE8E2D8))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('درگاه پرداخت صندوق‌ها',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          const SizedBox(height: 8),
+          DropdownButton<String>(
+            value: Gateway.config.provider,
+            isExpanded: true,
+            items: const [
+              DropdownMenuItem(value: 'mock', child: Text('درگاه آزمایشی')),
+              DropdownMenuItem(value: 'zarinpal', child: Text('زرین‌پال')),
+              DropdownMenuItem(value: 'idpay', child: Text('آیدی‌پی')),
+              DropdownMenuItem(value: 'zibal', child: Text('زیبال')),
+            ],
+            onChanged: (v) =>
+                setState(() => Gateway.config.provider = v ?? 'mock'),
+          ),
+          TextField(
+            decoration: const InputDecoration(
+                labelText: 'شناسه‌ی پذیرنده (Merchant ID)'),
+            onChanged: (v) => Gateway.config.merchantId = v.trim(),
+            controller: TextEditingController(text: Gateway.config.merchantId),
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.save_rounded, size: 16),
+            label: const Text('ذخیره‌ی تنظیمات درگاه'),
+            onPressed: () async {
+              await Gateway.save();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تنظیمات درگاه ذخیره شد')));
+                setState(() {});
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
 
 class _EventsTab extends StatefulWidget {
   const _EventsTab();

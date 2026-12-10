@@ -1,0 +1,215 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_secret.dart';
+import 'chat.dart';
+import 'data.dart';
+
+class ChannelDef {
+  String id;
+  String name;
+  String desc;
+  String mode; // 'private' | 'open'
+  String anchorId; // زیرمجموعه‌ی خونی این شخص، عضو خودکار
+  List<String> excluded; // افراد حذف‌شده (تیک‌خورده)
+  List<String> excludedSubtrees; // کل زیرمجموعه‌ی این افراد حذف می‌شود
+  List<String> included; // افراد اضافه‌شده به‌صورت دستی
+  List<String> joined; // عضوهای اختیاری (کانال باز)
+  String managerId; // مدیر کانال
+  String councilId; // شورا
+  int t;
+  String by;
+
+  ChannelDef({
+    required this.id,
+    required this.name,
+    this.desc = '',
+    this.mode = 'private',
+    this.anchorId = '',
+    List<String>? excluded,
+    List<String>? excludedSubtrees,
+    List<String>? included,
+    List<String>? joined,
+    this.managerId = '',
+    this.councilId = '',
+    this.t = 0,
+    this.by = '',
+  })  : excluded = excluded ?? [],
+        excludedSubtrees = excludedSubtrees ?? [],
+        included = included ?? [],
+        joined = joined ?? [];
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'desc': desc,
+        'mode': mode,
+        'anchor': anchorId,
+        'ex': excluded,
+        'exs': excludedSubtrees,
+        'inc': included,
+        'join': joined,
+        'mgr': managerId,
+        'cnc': councilId,
+        't': t,
+        'by': by,
+      };
+
+  static ChannelDef fromJson(Map<String, dynamic> j) => ChannelDef(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        desc: '${j['desc'] ?? ''}',
+        mode: '${j['mode'] ?? 'private'}',
+        anchorId: '${j['anchor'] ?? ''}',
+        excluded: List<String>.from((j['ex'] as List?)?.map((e) => '$e') ?? []),
+        excludedSubtrees:
+            List<String>.from((j['exs'] as List?)?.map((e) => '$e') ?? []),
+        included:
+            List<String>.from((j['inc'] as List?)?.map((e) => '$e') ?? []),
+        joined: List<String>.from((j['join'] as List?)?.map((e) => '$e') ?? []),
+        managerId: '${j['mgr'] ?? ''}',
+        councilId: '${j['cnc'] ?? ''}',
+        t: ((j['t'] ?? 0) as num).toInt(),
+        by: '${j['by'] ?? ''}',
+      );
+}
+
+bool descendsFrom(String personId, String ancestorId) {
+  if (ancestorId.isEmpty) return false;
+  if (personId == ancestorId) return true;
+  final data = AppData.instance;
+  final seen = <String>{personId};
+  final q = <String>[personId];
+  while (q.isNotEmpty) {
+    final cur = q.removeAt(0);
+    final p = data.byId(cur);
+    if (p == null) continue;
+    for (final par in [p.fatherId, p.motherId]) {
+      if (par.isEmpty || seen.contains(par)) continue;
+      if (par == ancestorId) return true;
+      seen.add(par);
+      q.add(par);
+    }
+  }
+  return false;
+}
+
+class ChannelRegistry {
+  static List<ChannelDef> channels = [];
+  static const String councilChannelId = 'council';
+  static bool loadedOnce = false;
+
+  static Future<void> load() async {
+    final list = await ChatService.syncLatest('channels', 'channels_cache', 'id');
+    channels = list
+        .where((m) => '${m['ty'] ?? ''}' == 'channel')
+        .map(ChannelDef.fromJson)
+        .toList();
+    loadedOnce = true;
+  }
+
+  static Future<bool> save(ChannelDef def) async {
+    def.t = DateTime.now().millisecondsSinceEpoch;
+    final ok = await ChatService.post('channels', {
+      'ty': 'channel',
+      ...def.toJson(),
+    });
+    if (ok) {
+      channels.removeWhere((c) => c.id == def.id);
+      channels.add(def);
+    }
+    return ok;
+  }
+
+  static ChannelDef? byId(String id) {
+    for (final c in channels) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  static bool isMember(ChannelDef c, String pid) {
+    if (pid.isEmpty) return false;
+    if (c.managerId == pid || c.councilId == pid) return true;
+    if (c.included.contains(pid)) return true;
+    if (c.joined.contains(pid)) return true;
+    if (c.excluded.contains(pid)) return false;
+    for (final ex in c.excludedSubtrees) {
+      if (descendsFrom(pid, ex)) return false;
+    }
+    if (c.anchorId.isNotEmpty && descendsFrom(pid, c.anchorId)) return true;
+    return false;
+  }
+
+  static Set<String> memberIds(ChannelDef c) {
+    final out = <String>{};
+    for (final p in AppData.instance.persons.values) {
+      if (isMember(c, p.id)) out.add(p.id);
+    }
+    return out;
+  }
+
+  static List<ChannelDef> visibleFor(String pid, bool isAdmin) {
+    if (isAdmin) return [...channels];
+    return channels.where((c) => isMember(c, pid)).toList();
+  }
+
+  static List<ChannelDef> joinableFor(String pid) {
+    return channels
+        .where((c) =>
+            c.mode == 'open' &&
+            !isMember(c, pid) &&
+            (c.anchorId.isEmpty || descendsFrom(pid, c.anchorId)))
+        .toList();
+  }
+
+  static Future<bool> join(ChannelDef c, String pid) async {
+    if (c.joined.contains(pid)) return true;
+    c.joined = [...c.joined, pid];
+    return save(c);
+  }
+
+  static Set<String> allCouncilIds() {
+    final out = <String>{};
+    for (final c in channels) {
+      if (c.councilId.isNotEmpty) out.add(c.councilId);
+    }
+    return out;
+  }
+
+  static bool isCouncilMember(String pid, bool isAdmin) {
+    return isAdmin || allCouncilIds().contains(pid);
+  }
+
+  static ChannelDef councilChannel() {
+    return ChannelDef(
+      id: councilChannelId,
+      name: 'شوراها',
+      desc: 'کانال اختصاصی شوراهای طایفه',
+      mode: 'private',
+      by: 's',
+    );
+  }
+
+  static Future<void> ensureFresh() async {
+    if (!loadedOnce) {
+      await load();
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final last = prefs.getInt('channels_sync') ?? 0;
+    if (DateTime.now().millisecondsSinceEpoch - last > 90 * 1000) {
+      await prefs.setInt('channels_sync', DateTime.now().millisecondsSinceEpoch);
+      await load();
+    }
+  }
+}
+
+String newId(String prefix) {
+  final ts = DateTime.now().millisecondsSinceEpoch;
+  final rnd = base64Url
+      .encode(List<int>.generate(4, (i) => (ts >> (i * 8)) & 0xFF))
+      .replaceAll('=', '');
+  return '$prefix$ts$rnd';
+}
+
+String adminPersonId() => kAdminPersonIds.isNotEmpty ? kAdminPersonIds.first : '';

@@ -5,6 +5,10 @@ import 'app_secret.dart';
 import 'privacy.dart';
 import 'profile_photo.dart';
 import 'reminders.dart';
+import 'channels.dart';
+import 'funds.dart';
+import 'payment_gateway.dart';
+import 'voting.dart';
 import 'data.dart';
 import 'family_echo.dart';
 import 'session.dart';
@@ -74,6 +78,13 @@ class _SplashGateState extends State<SplashGate> {
     await Session.load();
     try {
       await Reminders.scheduleList(AppData.instance.events);
+    } catch (_) {}
+    try {
+      await ChannelRegistry.load();
+      await FundRegistry.load();
+      await Gateway.load();
+      await VotingRegistry.load();
+      await VotingRegistry.autoCloseDue();
     } catch (_) {}
     final storedUnlock = prefs.getBool('unlocked') ?? false;
     final mePerson = AppData.instance.byId(Session.myId);

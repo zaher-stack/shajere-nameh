@@ -1,0 +1,905 @@
+import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+import '../channels.dart';
+import '../data.dart';
+import '../funds.dart';
+import '../person_pick.dart';
+import '../privacy.dart';
+import '../session.dart';
+import '../theme.dart';
+import '../view_scope.dart';
+import '../voting.dart';
+import 'channel_admin_screen.dart';
+
+class CouncilScreen extends StatefulWidget {
+  const CouncilScreen({super.key});
+
+  @override
+  State<CouncilScreen> createState() => _CouncilScreenState();
+}
+
+class _CouncilScreenState extends State<CouncilScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    await ChannelRegistry.ensureFresh();
+    await FundRegistry.load();
+    await VotingRegistry.load();
+    await VotingRegistry.autoCloseDue();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final me = Session.myId;
+    final isAdmin = Session.isAdmin;
+    final mine = ChannelRegistry.channels
+        .where((c) => c.councilId == me || c.managerId == me || isAdmin)
+        .toList();
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('🏛 داشبورد شورا'),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(14),
+          children: [
+            _banner(),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text('کانال‌های من',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const Spacer(),
+                if (isAdmin)
+                  TextButton.icon(
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+                    label: const Text('کانال جدید', style: TextStyle(fontSize: 11)),
+                    onPressed: () async {
+                      await openView(context, const ChannelAdminScreen());
+                      _refresh();
+                    },
+                  ),
+              ],
+            ),
+            if (mine.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('هنوز کانالی به شما سپرده نشده است.',
+                    style: TextStyle(color: Brand.textMuted)),
+              ),
+            for (final c in mine) _channelCard(c),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _banner() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: Brand.gradient,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.account_balance_rounded,
+              color: Colors.white, size: 30),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('پنل مدیریت شورا',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14)),
+                const SizedBox(height: 4),
+                Text(
+                    '${ChannelRegistry.channels.where((c) => c.councilId == Session.myId).length} کانال زیرنظر شما · ${FundRegistry.funds.where((f) => f.managerId == Session.myId).length} صندوق مالی',
+                    style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _channelCard(ChannelDef c) {
+    final members = ChannelRegistry.memberIds(c);
+    final funds =
+        FundRegistry.funds.where((f) => f.channelIds.contains(c.id)).toList();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                      color: Brand.teal.withOpacity(0.13),
+                      borderRadius: BorderRadius.circular(10)),
+                  child: const Icon(Icons.campaign_rounded,
+                      color: Brand.teal, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(c.name,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13)),
+                ),
+                Text('${members.length} عضو',
+                    style:
+                        const TextStyle(fontSize: 10.5, color: Brand.textMuted)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _miniBtn(Icons.people_rounded, 'اعضا', () {
+                  openView(context, _MembersScreen(channel: c));
+                }),
+                const SizedBox(width: 6),
+                _miniBtn(Icons.account_balance_wallet_rounded,
+                    'صندوق‌ها (${funds.length})', () {
+                  openView(context, _FundsScreen(channel: c));
+                }),
+                const SizedBox(width: 6),
+                _miniBtn(Icons.how_to_vote_rounded, 'رأی‌گیری', () {
+                  openView(context, _VotingScreen(channel: c));
+                }),
+                const Spacer(),
+                if (Session.isAdmin)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.edit_rounded,
+                        size: 17, color: Brand.textMuted),
+                    onPressed: () async {
+                      await openView(context,
+                          ChannelAdminScreen(existing: c));
+                      _refresh();
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _miniBtn(IconData ic, String t, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(
+            color: const Color(0xFFF0EDE7),
+            borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          children: [
+            Icon(ic, size: 13, color: Brand.navy),
+            const SizedBox(width: 4),
+            Text(t, style: const TextStyle(fontSize: 10.5, color: Brand.navy)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------- Members ----------------
+class _MembersScreen extends StatefulWidget {
+  final ChannelDef channel;
+  const _MembersScreen({required this.channel});
+
+  @override
+  State<_MembersScreen> createState() => _MembersScreenState();
+}
+
+class _MembersScreenState extends State<_MembersScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.channel;
+    final data = AppData.instance;
+    final members = ChannelRegistry.memberIds(c).toList()
+      ..sort((a, b) => (data.byId(a)?.displayName ?? a)
+          .compareTo(data.byId(b)?.displayName ?? b));
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: Text('اعضای ${c.name}'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.person_add_rounded),
+            onPressed: () async {
+              final id = await showPersonPicker(context, title: 'افزودن عضو');
+              if (id != null) {
+                setState(() {
+                  c.included.add(id);
+                  c.excluded.remove(id);
+                });
+                await ChannelRegistry.save(c);
+              }
+            },
+          ),
+        ],
+      ),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: members.length,
+        itemBuilder: (ctx, i) {
+          final id = members[i];
+          final p = data.byId(id);
+          final role = id == c.councilId
+              ? 'شورا'
+              : id == c.managerId
+                  ? 'مدیر'
+                  : 'عضو';
+          return Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              dense: true,
+              leading: CircleAvatar(
+                backgroundColor: Brand.teal.withOpacity(0.13),
+                child: Text(p?.displayName.characters.first ?? '؟',
+                    style: const TextStyle(color: Brand.navy)),
+              ),
+              title: Text(
+                  displayNameFor(p ?? Person(
+                      id: id, name: id, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
+                      myId: Session.myId, isAdmin: Session.isAdmin),
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.bold)),
+              subtitle: Text(role, style: const TextStyle(fontSize: 10)),
+              trailing: IconButton(
+                icon: const Icon(Icons.remove_circle_outline_rounded,
+                    size: 18, color: Brand.coral),
+                onPressed: () async {
+                  setState(() {
+                    c.excluded.add(id);
+                    c.included.remove(id);
+                    c.joined.remove(id);
+                  });
+                  await ChannelRegistry.save(c);
+                },
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------------- Funds ----------------
+class _FundsScreen extends StatefulWidget {
+  final ChannelDef channel;
+  const _FundsScreen({required this.channel});
+
+  @override
+  State<_FundsScreen> createState() => _FundsScreenState();
+}
+
+class _FundsScreenState extends State<_FundsScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.channel;
+    final funds =
+        FundRegistry.funds.where((f) => f.channelIds.contains(c.id)).toList();
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: Text('صندوق‌های ${c.name}'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Brand.navy,
+                padding: const EdgeInsets.symmetric(vertical: 12)),
+            icon: const Icon(Icons.add_card_rounded),
+            label: const Text('صندوق مالی جدید'),
+            onPressed: () async {
+              await openView(context, _FundEditScreen(channel: c));
+              setState(() {});
+            },
+          ),
+          const SizedBox(height: 10),
+          for (final f in funds) _fundTile(f),
+          if (funds.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('هنوز صندوقی تعریف نشده است.',
+                  style: TextStyle(color: Brand.textMuted)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fundTile(FundDef f) {
+    final pays = FundRegistry.paysFor(f.id);
+    final total = pays.fold<int>(0, (a, b) => a + b.amount);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ExpansionTile(
+        shape: const Border(),
+        title: Text(f.title,
+            style:
+                const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+        subtitle: Text(
+            'مبلغ پیشنهادی: ${f.amount == 0 ? 'آزاد' : '${f.amount} تومان'} · ${pays.length} پرداخت · $total تومان',
+            style: const TextStyle(fontSize: 10.5)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    _miniA(Icons.request_page_rounded, 'درخواست پرداخت', () {
+                      openView(context, _ReqEditScreen(fund: f));
+                    }),
+                    const SizedBox(width: 6),
+                    _miniA(Icons.receipt_long_rounded, 'پرداخت‌ها', () {
+                      openView(context, _PaymentsScreen(fund: f));
+                    }),
+                    const SizedBox(width: 6),
+                    _miniA(Icons.file_download_done_rounded, 'خروجی CSV', () {
+                      Share.share(FundRegistry.exportCsv(f.id));
+                    }),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                for (final r in FundRegistry.reqsFor(f).take(3))
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.payments_rounded,
+                        size: 16, color: Brand.teal),
+                    title: Text(r.title,
+                        style: const TextStyle(fontSize: 11.5)),
+                    subtitle: Text('${r.amount} تومان',
+                        style: const TextStyle(fontSize: 10)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniA(IconData ic, String t, VoidCallback onTap) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          decoration: BoxDecoration(
+              color: const Color(0xFFF0EDE7),
+              borderRadius: BorderRadius.circular(10)),
+          child: Column(
+            children: [
+              Icon(ic, size: 15, color: Brand.navy),
+              const SizedBox(height: 2),
+              Text(t,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 9, color: Brand.navy)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FundEditScreen extends StatefulWidget {
+  final ChannelDef channel;
+  final FundDef? existing;
+  const _FundEditScreen({required this.channel, this.existing});
+
+  @override
+  State<_FundEditScreen> createState() => _FundEditScreenState();
+}
+
+class _FundEditScreenState extends State<_FundEditScreen> {
+  late FundDef fund;
+  final titleCtrl = TextEditingController();
+  final descCtrl = TextEditingController();
+  final amountCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    fund = widget.existing ??
+        FundDef(
+            id: newId('fd'),
+            title: '',
+            channelIds: [widget.channel.id],
+            managerId: Session.myId);
+    titleCtrl.text = fund.title;
+    descCtrl.text = fund.desc;
+    amountCtrl.text = fund.amount == 0 ? '' : '${fund.amount}';
+  }
+
+  @override
+  void dispose() {
+    titleCtrl.dispose();
+    descCtrl.dispose();
+    amountCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('صندوق مالی'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(labelText: 'عنوان صندوق')),
+          const SizedBox(height: 10),
+          TextField(
+              controller: descCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'توضیحات')),
+          const SizedBox(height: 10),
+          TextField(
+              controller: amountCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                  labelText: 'مبلغ پیشنهادی (تومان) — خالی = آزاد')),
+          const SizedBox(height: 14),
+          SwitchListTile(
+            value: fund.allMembers,
+            title: const Text('همه‌ی اعضای کانال واجد شرایط پرداخت‌اند',
+                style: TextStyle(fontSize: 12)),
+            onChanged: (v) => setState(() => fund.allMembers = v),
+          ),
+          if (!fund.allMembers)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.playlist_add_check_rounded),
+              label: Text(
+                  'اعضای واجد شرایط (${fund.memberIds.length} نفر)'),
+              onPressed: () async {
+                final id = await showPersonPicker(context,
+                    title: 'افزودن فرد واجد شرایط');
+                if (id != null) setState(() => fund.memberIds.add(id));
+              },
+            ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Brand.navy,
+                padding: const EdgeInsets.symmetric(vertical: 13)),
+            icon: const Icon(Icons.save_rounded),
+            label: const Text('ذخیره‌ی صندوق'),
+            onPressed: () async {
+              fund.title = titleCtrl.text.trim();
+              fund.desc = descCtrl.text.trim();
+              fund.amount = int.tryParse(amountCtrl.text.trim()) ?? 0;
+              if (!fund.channelIds.contains(widget.channel.id)) {
+                fund.channelIds.add(widget.channel.id);
+              }
+              final ok = await FundRegistry.saveFund(fund);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(ok ? 'صندوق ذخیره شد ✓' : 'ذخیره نشد')));
+              if (ok) backView(context);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReqEditScreen extends StatefulWidget {
+  final FundDef fund;
+  const _ReqEditScreen({required this.fund});
+
+  @override
+  State<_ReqEditScreen> createState() => _ReqEditScreenState();
+}
+
+class _ReqEditScreenState extends State<_ReqEditScreen> {
+  final titleCtrl = TextEditingController();
+  final descCtrl = TextEditingController();
+  final amountCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    titleCtrl.dispose();
+    descCtrl.dispose();
+    amountCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('درخواست پرداخت جدید'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(labelText: 'عنوان (مثلاً: هزینه‌ی مراسم)')),
+          const SizedBox(height: 10),
+          TextField(
+              controller: descCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'توضیحات')),
+          const SizedBox(height: 10),
+          TextField(
+              controller: amountCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'مبلغ (تومان)')),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Brand.navy,
+                padding: const EdgeInsets.symmetric(vertical: 13)),
+            icon: const Icon(Icons.send_rounded),
+            label: const Text('ثبت درخواست و نمایش به اعضا'),
+            onPressed: () async {
+              final r = PaymentReq(
+                id: newId('rq'),
+                fundId: widget.fund.id,
+                title: titleCtrl.text.trim(),
+                desc: descCtrl.text.trim(),
+                amount: int.tryParse(amountCtrl.text.trim()) ?? 0,
+                by: Session.myId,
+              );
+              final ok = await FundRegistry.saveReq(r);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(ok ? 'درخواست ثبت شد ✓' : 'ثبت نشد')));
+              if (ok) backView(context);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PaymentsScreen extends StatelessWidget {
+  final FundDef fund;
+  const _PaymentsScreen({required this.fund});
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    final pays = FundRegistry.paysFor(fund.id);
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: Text('پرداخت‌های ${fund.title}'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () => Share.share(FundRegistry.exportCsv(fund.id)),
+          ),
+        ],
+      ),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: pays.length,
+        itemBuilder: (ctx, i) {
+          final p = pays[i];
+          final dt = DateTime.fromMillisecondsSinceEpoch(p.ts);
+          return Card(
+            child: ListTile(
+              dense: true,
+              leading: Icon(
+                  p.status == 'ok'
+                      ? Icons.check_circle_rounded
+                      : Icons.error_rounded,
+                  color: p.status == 'ok' ? Brand.teal : Brand.coral),
+              title: Text(
+                  displayNameFor(data.byId(p.payerId) ?? Person(
+                      id: p.payerId, name: p.payerId, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
+                      myId: Session.myId, isAdmin: Session.isAdmin),
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold)),
+              subtitle: Text(
+                  '${p.amount} تومان · کد ${p.refId}\n${dt.year}/${dt.month}/${dt.day}',
+                  style: const TextStyle(fontSize: 10)),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------------- Voting ----------------
+class _VotingScreen extends StatefulWidget {
+  final ChannelDef channel;
+  const _VotingScreen({required this.channel});
+
+  @override
+  State<_VotingScreen> createState() => _VotingScreenState();
+}
+
+class _VotingScreenState extends State<_VotingScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    final list = VotingRegistry.forChannel(widget.channel.id);
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: Text('رأی‌گیری‌های ${widget.channel.name}'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Brand.navy,
+                padding: const EdgeInsets.symmetric(vertical: 12)),
+            icon: const Icon(Icons.add_how_to_vote_rounded),
+            label: const Text('انتخابات جدید (تعیین شورا)'),
+            onPressed: () async {
+              await openView(
+                  context, _ElectionEditScreen(channel: widget.channel));
+              setState(() {});
+            },
+          ),
+          const SizedBox(height: 10),
+          for (final e in list)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(e.title,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 12.5)),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                              color: e.status == 'open'
+                                  ? Brand.teal.withOpacity(0.15)
+                                  : const Color(0xFFEFEFEF),
+                              borderRadius: BorderRadius.circular(10)),
+                          child: Text(e.status == 'open' ? 'در جریان' : 'بسته',
+                              style: const TextStyle(fontSize: 9.5)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final c in e.candidateIds)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                  displayNameFor(data.byId(c) ?? Person(
+                                      id: c, name: c, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
+                                      myId: Session.myId,
+                                      isAdmin: Session.isAdmin),
+                                  style: const TextStyle(fontSize: 11)),
+                            ),
+                            Text('${e.tally()[c] ?? 0} رأی',
+                                style: const TextStyle(
+                                    fontSize: 10, color: Brand.textMuted)),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        if (e.status == 'open')
+                          TextButton(
+                            onPressed: () async {
+                              await VotingRegistry.close(e);
+                              setState(() {});
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text(
+                                          'رأی‌گیری بسته و شورا تعیین شد ✓')));
+                            },
+                            child: const Text('بستن و اعلام نتیجه',
+                                style: TextStyle(fontSize: 11)),
+                          ),
+                        if (e.status == 'closed' && e.winner() != null)
+                          Text(
+                              'شورای منتخب: ${displayNameFor(data.byId(e.winner()!) ?? Person(id: e.winner()!, name: '', given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''), myId: Session.myId, isAdmin: Session.isAdmin)}',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Brand.teal)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ElectionEditScreen extends StatefulWidget {
+  final ChannelDef channel;
+  const _ElectionEditScreen({required this.channel});
+
+  @override
+  State<_ElectionEditScreen> createState() => _ElectionEditScreenState();
+}
+
+class _ElectionEditScreenState extends State<_ElectionEditScreen> {
+  final titleCtrl = TextEditingController();
+  final List<String> cands = [];
+  int deadlineDays = 3;
+
+  @override
+  void dispose() {
+    titleCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('انتخابات جدید'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(labelText: 'عنوان انتخابات')),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Text('مهلت رأی‌گیری:', style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 10),
+              DropdownButton<int>(
+                value: deadlineDays,
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('۱ روز')),
+                  DropdownMenuItem(value: 3, child: Text('۳ روز')),
+                  DropdownMenuItem(value: 7, child: Text('۷ روز')),
+                ],
+                onChanged: (v) => setState(() => deadlineDays = v ?? 3),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text('کاندیداها:',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final id in cands)
+                Chip(
+                  label: Text(
+                      displayNameFor(data.byId(id) ?? Person(
+                          id: id, name: id, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
+                          myId: Session.myId, isAdmin: Session.isAdmin),
+                      style: const TextStyle(fontSize: 11)),
+                  onDeleted: () => setState(() => cands.remove(id)),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.person_add_rounded, size: 16),
+                label: const Text('افزودن کاندیدا'),
+                onPressed: () async {
+                  final id = await showPersonPicker(context);
+                  if (id != null && !cands.contains(id)) {
+                    setState(() => cands.add(id));
+                  }
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Brand.navy,
+                padding: const EdgeInsets.symmetric(vertical: 13)),
+            icon: const Icon(Icons.how_to_vote_rounded),
+            label: const Text('شروع رأی‌گیری'),
+            onPressed: () async {
+              if (cands.length < 2) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('حداقل دو کاندیدا لازم است')));
+                return;
+              }
+              final e = Election(
+                id: newId('el'),
+                channelId: widget.channel.id,
+                title: titleCtrl.text.trim().isEmpty
+                    ? 'انتخاب شورا'
+                    : titleCtrl.text.trim(),
+                candidateIds: cands,
+                deadline: DateTime.now()
+                    .add(Duration(days: deadlineDays))
+                    .millisecondsSinceEpoch,
+                createdBy: Session.myId,
+              );
+              final ok = await VotingRegistry.save(e);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(ok ? 'رأی‌گیری آغاز شد ✓' : 'ثبت نشد')));
+              if (ok) backView(context);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
