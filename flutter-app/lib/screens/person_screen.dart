@@ -764,7 +764,7 @@ class _RelationCard extends StatelessWidget {
               const Text('برای مشاهده‌ی نسبت، وارد حساب خود شوید.',
                   style: TextStyle(color: Brand.textMuted, fontSize: 12))
             else
-              RelationPathsCard(aId: target.id, bId: myId),
+              RelationPathsCard(aId: myId, bId: target.id),
           ],
         ),
       ),

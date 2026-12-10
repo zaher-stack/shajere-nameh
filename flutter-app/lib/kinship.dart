@@ -178,6 +178,8 @@ class _Answer {
   _Answer(this.term, this.lines);
 }
 
+String _is(String you) => you == 'شما' ? 'شماست' : '$you است';
+
 String _uncleWordForLevel(String g, String side, int dA) {
   final base = _uncleWord(g, side);
   if (dA <= 2) return base;
@@ -185,7 +187,7 @@ String _uncleWordForLevel(String g, String side, int dA) {
   return '$base درجه‌ی ${dA - 1}';
 }
 
-_Answer _solve(Person a, Person b, CommonLink c) {
+_Answer _solve(Person a, Person b, CommonLink c, String you) {
   final data = AppData.instance;
   final pathA = c.pathA;
   final pathB = c.pathB;
@@ -200,7 +202,7 @@ _Answer _solve(Person a, Person b, CommonLink c) {
       _descTerm(dB, b.gender),
       [
         '${_name(b)} ${_descPhrase(dB, b.gender)} ${_name(a)} است؛ '
-            'یعنی ${_descTerm(dB, b.gender)} شماست.',
+            'یعنی ${_descTerm(dB, b.gender)} ${_is(you)}',
       ],
     );
   }
@@ -208,19 +210,20 @@ _Answer _solve(Person a, Person b, CommonLink c) {
     return _Answer(
       _ancTerm(dA, b.gender),
       [
-        '${_name(b)} ${_ancTerm(dA, b.gender)} شماست '
-            '($dA نسل بالاتر از شما).',
+        '${_name(b)} ${_ancTerm(dA, b.gender)} ${_is(you)} '
+            '($dA نسل بالاتر از $you).',
       ],
     );
   }
 
-  final side = sideOfEdge(pathA[dA - 2], pathA[dA - 1]);
+  final side =
+      dA >= 2 ? sideOfEdge(pathA[dA - 2], pathA[dA - 1]) : '';
 
   if (dA == 1 && dB == 1) {
     return _Answer(
       _sibWord(b.gender),
       [
-        '${_name(b)} ${_sibWord(b.gender)} شماست؛ '
+        '${_name(b)} ${_sibWord(b.gender)} ${_is(you)}؛ '
             'هر دو فرزندِ ${_name(C)} هستید.',
       ],
     );
@@ -232,8 +235,8 @@ _Answer _solve(Person a, Person b, CommonLink c) {
     return _Answer(
       term,
       [
-        '${_name(b)} ${_sibWord(b.gender)}ِ ${_name(Y)} ($yRel شما) است، '
-            'یعنی $term شما.',
+        '${_name(b)} ${_sibWord(b.gender)}ِ ${_name(Y)} ($yRel $you) است، '
+            'یعنی $term $you.',
       ],
     );
   }
@@ -246,9 +249,9 @@ _Answer _solve(Person a, Person b, CommonLink c) {
     return _Answer(
       term,
       [
-        '${_name(X)} ($sib شما) ${_ancTerm(dB - 1, X.gender)}ِ ${_name(b)} است.',
+        '${_name(X)} ($sib $you) ${_ancTerm(dB - 1, X.gender)}ِ ${_name(b)} است.',
         '${_name(b)} ${_descPhrase(dB - 1, b.gender)} ${_name(X)} است، '
-            'یعنی $term شما.',
+            'یعنی $term $you.',
       ],
     );
   }
@@ -277,30 +280,30 @@ _Answer _solve(Person a, Person b, CommonLink c) {
   return _Answer(
     term,
     [
-      '${_name(Y)} ($yRel شما) و ${_name(X)} ($xRelِ ${_name(b)}) '
+      '${_name(Y)} ($yRel $you) و ${_name(X)} ($xRelِ ${_name(b)}) '
           '${_sibPhrase(Y.gender, X.gender)} هستند.',
-      '${_name(X)} $uncleForA شماست.',
+      '${_name(X)} $uncleForA ${_is(you)}',
       '${_name(b)} ${_descPhrase(dB - 1, b.gender)} ${_name(X)} است، '
-          'یعنی $term شما.',
+          'یعنی $term $you.',
     ],
   );
 }
 
-Kinship kinship(Person a, Person b) {
+Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   if (a.id == b.id) {
     return Kinship('خود شخص', 'هر دو نفر یک شخص هستید.');
   }
   if (a.partnerId == b.id || b.partnerId == a.id) {
-    return Kinship('همسر', '${_name(b)} همسر شماست.');
+    return Kinship('همسر', '${_name(b)} همسر ${_is(you)}');
   }
   final commons = commonLinks(a, b);
   if (commons.isEmpty) {
     return const Kinship(
       'خویشاوند از راه ازدواج',
-      'نیای مشترک ثبت‌شده‌ای بین شما نیست؛ نسبت احتمالاً از راه ازدواج است.',
+      'نیای مشترک ثبت‌شده‌ای بین $you و ${_name(b)} نیست؛ نسبت احتمالاً از راه ازدواج است.',
     );
   }
   final c = commons.first;
-  final ans = _solve(a, b, c);
+  final ans = _solve(a, b, c, you);
   return Kinship(ans.term, ans.lines.join('\n'));
 }

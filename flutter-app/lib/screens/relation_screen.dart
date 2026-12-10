@@ -133,7 +133,10 @@ class _RelationScreenState extends State<RelationScreen> {
       return;
     }
     setState(() {
-      result = kinship(a!, b!).term;
+      result = kinship(a!, b!,
+              you: displayNameFor(a!,
+                  myId: Session.myId, isAdmin: Session.isAdmin))
+          .term;
     });
   }
 

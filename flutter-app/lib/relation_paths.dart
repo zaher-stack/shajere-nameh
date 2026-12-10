@@ -22,7 +22,8 @@ class RelationPathsCard extends StatelessWidget {
     final a = data.byId(aId);
     final b = data.byId(bId);
     if (a == null || b == null) return const SizedBox.shrink();
-    final k = kinship(a, b);
+    final k = kinship(a, b,
+        you: a.id == Session.myId ? 'شما' : _nameOf(a.id));
     if (a.id == b.id) {
       return _note('هر دو نفر یک شخص هستید.');
     }
@@ -69,7 +70,9 @@ class RelationPathsCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'نسبت شما با ${_nameOf(b.id)}: ${k.term}',
+                a.id == Session.myId
+                    ? 'نسبت شما با ${_nameOf(b.id)}: ${k.term}'
+                    : 'نسبت ${_nameOf(b.id)} به ${_nameOf(a.id)}: ${k.term}',
                 style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w900,
