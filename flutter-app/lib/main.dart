@@ -168,6 +168,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int index = 0;
   final List<Widget> _stack = [];
+  final List<int> _tabHistory = [0];
 
   void _pushView(Widget view) {
     setState(() => _stack.add(view));
@@ -176,6 +177,43 @@ class _HomeShellState extends State<HomeShell> {
   void _popView() {
     setState(() {
       if (_stack.isNotEmpty) _stack.removeLast();
+    });
+  }
+
+  bool get _canGoBack =>
+      _stack.isNotEmpty || _tabHistory.length > 1 || index != 0;
+
+  void _goBack() {
+    if (_stack.isNotEmpty) {
+      _popView();
+      return;
+    }
+    if (_tabHistory.length > 1) {
+      setState(() {
+        _tabHistory.removeLast();
+        index = _tabHistory.last;
+      });
+      return;
+    }
+    if (index != 0) {
+      setState(() {
+        index = 0;
+        _tabHistory
+          ..clear()
+          ..add(0);
+      });
+    }
+  }
+
+  void _selectTab(int i) {
+    if (i == index) {
+      if (_stack.isNotEmpty) setState(() => _stack.clear());
+      return;
+    }
+    setState(() {
+      _stack.clear();
+      _tabHistory.add(i);
+      index = i;
     });
   }
 
@@ -192,9 +230,9 @@ class _HomeShellState extends State<HomeShell> {
     final content = _stack.isEmpty ? screens[index] : _stack.last;
     final fullScreen = _stack.isNotEmpty && content is AdminPanelScreen;
     return PopScope(
-      canPop: _stack.isEmpty,
-      onPopInvoked: (didPop) {
-        if (!didPop && _stack.isNotEmpty) _popView();
+      canPop: !_canGoBack,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _goBack();
       },
       child: ViewScope(
         push: _pushView,
@@ -205,10 +243,7 @@ class _HomeShellState extends State<HomeShell> {
               ? null
               : BottomNavigationBar(
             currentIndex: index,
-            onTap: (i) => setState(() {
-              _stack.clear();
-              index = i;
-            }),
+            onTap: _selectTab,
             items: const [
               BottomNavigationBarItem(
                   icon: Icon(Icons.home_rounded), label: 'خانه'),
@@ -447,6 +482,37 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ListTile(
               leading: GestureDetector(
                 onTap: () async {
+                  final existing = await ProfilePhoto.path();
+                  if (existing != null && mounted) {
+                    final choice = await showModalBottomSheet<String>(
+                      context: context,
+                      builder: (ctx) => SafeArea(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.photo_camera_rounded),
+                              title: const Text('تغییر عکس پروفایل'),
+                              onTap: () => Navigator.pop(ctx, 'change'),
+                            ),
+                            ListTile(
+                              leading: const Icon(Icons.delete_outline_rounded,
+                                  color: Brand.coral),
+                              title: const Text('حذف کامل عکس پروفایل',
+                                  style: TextStyle(color: Brand.coral)),
+                              onTap: () => Navigator.pop(ctx, 'remove'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                    if (choice == 'remove') {
+                      await ProfilePhoto.clear();
+                      if (mounted) setState(() {});
+                      return;
+                    }
+                    if (choice != 'change') return;
+                  }
                   final p = await ProfilePhoto.pickAndSave();
                   if (p != null && mounted) setState(() {});
                 },

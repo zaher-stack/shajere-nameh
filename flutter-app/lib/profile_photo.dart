@@ -12,6 +12,17 @@ class ProfilePhoto {
     return null;
   }
 
+  static Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    final p = prefs.getString('my_photo');
+    if (p != null) {
+      try {
+        File(p).deleteSync();
+      } catch (_) {}
+    }
+    await prefs.remove('my_photo');
+  }
+
   static Future<String?> pickAndSave() async {
     final x = await ImagePicker().pickImage(
         source: ImageSource.gallery, maxWidth: 1024, imageQuality: 85);
