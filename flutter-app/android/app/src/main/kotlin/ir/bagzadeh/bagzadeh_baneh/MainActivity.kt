@@ -20,42 +20,50 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "installApk" -> {
                         val path = call.argument<String>("path") ?: ""
+                        // Primary: classic installer UI (reliably visible on all
+                        // devices including MIUI/HyperOS)
                         try {
                             val file = File(path)
-                            val installer = packageManager.packageInstaller
-                            val params = PackageInstaller.SessionParams(
-                                PackageInstaller.SessionParams.MODE_FULL_INSTALL
+                            val uri = FileProvider.getUriForFile(
+                                this, "$packageName.fileprovider", file
                             )
-                            val sessionId = installer.createSession(params)
-                            val session = installer.openSession(sessionId)
-                            session.openWrite("app.apk", 0L, file.length()).use { out ->
-                                file.inputStream().use { input -> input.copyTo(out) }
-                                session.fsync(out)
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(
+                                    uri,
+                                    "application/vnd.android.package-archive"
+                                )
+                                addFlags(
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                )
                             }
-                            val intent = Intent(this, InstallResultReceiver::class.java)
-                            val pending = PendingIntent.getBroadcast(
-                                this,
-                                sessionId,
-                                intent,
-                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                            )
-                            session.commit(pending.intentSender)
-                            session.close()
+                            startActivity(intent)
                             result.success(true)
                         } catch (e: Exception) {
-                            // fallback to the classic installer UI
+                            // Fallback: PackageInstaller session
                             try {
                                 val file = File(path)
-                                val uri = FileProvider.getUriForFile(
-                                    this, "$packageName.fileprovider", file
+                                val installer = packageManager.packageInstaller
+                                val params = PackageInstaller.SessionParams(
+                                    PackageInstaller.SessionParams.MODE_FULL_INSTALL
                                 )
-                                val intent = Intent(Intent.ACTION_VIEW)
-                                intent.setDataAndType(uri, "application/vnd.android.package-archive")
-                                intent.addFlags(
-                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                        Intent.FLAG_ACTIVITY_NEW_TASK
+                                val sessionId = installer.createSession(params)
+                                val session = installer.openSession(sessionId)
+                                session.openWrite("app.apk", 0L, file.length()).use { out ->
+                                    file.inputStream().use { input -> input.copyTo(out) }
+                                    session.fsync(out)
+                                }
+                                val i2 = Intent(this, InstallResultReceiver::class.java)
+                                val pending = PendingIntent.getBroadcast(
+                                    this,
+                                    sessionId,
+                                    i2,
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                                 )
-                                startActivity(intent)
+                                session.commit(pending.intentSender)
+                                session.close()
                                 result.success(true)
                             } catch (e2: Exception) {
                                 result.error("ERR", e2.message, null)
