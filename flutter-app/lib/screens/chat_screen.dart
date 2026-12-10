@@ -11,6 +11,7 @@ import '../chat.dart';
 import '../funds.dart';
 import '../voting.dart';
 import '../privacy.dart';
+import '../reminders.dart';
 import 'funds_screen.dart';
 import '../data.dart';
 import '../session.dart';
@@ -181,6 +182,19 @@ class _ChatScreenState extends State<ChatScreen> {
       list = await ChatService.sync(_chanId, _chanKey, 'k');
     }
     if (!mounted) return;
+    final bg = WidgetsBinding.instance.lifecycleState ==
+        AppLifecycleState.paused;
+    if (bg && silent) {
+      for (final m in list.take(3)) {
+        if ('${m['i']}' == Session.myId) continue;
+        final txt = '${m['x'] ?? ''}';
+        await Reminders.notifyNow(
+            id: 6000 + (DateTime.now().millisecondsSinceEpoch & 0x7fff),
+            title: '${chans.isNotEmpty ? (chans[channel]['name'] ?? 'گفتگو') : 'گفتگو'}',
+            body: txt.isEmpty ? 'پیام جدید' : txt);
+        break;
+      }
+    }
     setState(() => items = list);
   }
 
@@ -216,6 +230,28 @@ class _ChatScreenState extends State<ChatScreen> {
           content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
     }
     await _load();
+  }
+
+  String get _currentKind {
+    for (final c in ChannelRegistry.channels) {
+      if (c.id == _chanId) return c.kind;
+    }
+    return 'group';
+  }
+
+  bool get _canPost {
+    if (_chanId == 'local' || _chanId == 'public' || _chanId.startsWith('b')) {
+      return true;
+    }
+    final c = ChannelRegistry.channels
+        .where((x) => x.id == _chanId)
+        .toList();
+    if (c.isEmpty) return true;
+    final ch = c.first;
+    if (ch.kind != 'channel') return true;
+    return Session.isAdmin ||
+        ch.managerId == Session.myId ||
+        ch.councilId == Session.myId;
   }
 
   Widget _channelExtras() {
@@ -413,160 +449,268 @@ class _ChatScreenState extends State<ChatScreen> {
                     onRefresh: _load,
                     child: ListView.builder(
                       controller: scroll,
-                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                      reverse: true,
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
                       itemCount: items.length,
                       itemBuilder: (ctx, i) {
                         final m = items[i];
                         final mine = m['i'] == Session.myId;
                         final ts = ((m['t'] ?? 0) as num).toInt();
-                        final time = ts > 0
+                        final dt = ts > 0
                             ? DateTime.fromMillisecondsSinceEpoch(ts)
-                                .toString()
-                                .substring(5, 16)
-                                .replaceAll('T', ' ')
-                            : ('${m['ts'] ?? ''}');
+                            : null;
+                        final time = dt != null
+                            ? '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+                            : '';
                         final text = '${m['x'] ?? m['body'] ?? ''}';
                         final sender = '${m['n'] ?? ''}';
-                        return Align(
-                          alignment:
-                              mine ? Alignment.centerRight : Alignment.centerLeft,
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
-                            constraints: BoxConstraints(
-                                maxWidth:
-                                    MediaQuery.of(context).size.width * 0.75),
-                            decoration: BoxDecoration(
-                              color: mine ? Brand.teal : Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: mine
-                                  ? null
-                                  : Border.all(color: const Color(0xFFE0DAD2)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (!mine && sender.isNotEmpty)
-                                  Text(sender,
-                                      style: const TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: Brand.navy)),
-                                if ('${m['img'] ?? ''}'.isNotEmpty) ...[
-                                  _MediaImage(
-                                      name: '${m['img']}',
-                                      url: '${m['aurl'] ?? ''}'),
-                                  const SizedBox(height: 4),
-                                ],
-                                if ('${m['aud'] ?? ''}'.isNotEmpty) ...[
-                                  _AudioBubble(
-                                      name: '${m['aud']}',
-                                      url: '${m['aurl'] ?? ''}',
-                                      mine: mine),
-                                  const SizedBox(height: 4),
-                                ],
-                                Text(text,
-                                    style: TextStyle(
-                                        fontSize: 12.5,
-                                        height: 1.7,
-                                        color:
-                                            mine ? Colors.white : Colors.black87)),
-                                const SizedBox(height: 2),
-                                Text(time,
-                                    style: TextStyle(
-                                        fontSize: 8.5,
+                        final isChannelPost = _currentKind == 'channel';
+                        final data = AppData.instance;
+                        final senderP = data.byId('${m['i'] ?? ''}');
+                        bool newDay = true;
+                        if (i + 1 < items.length) {
+                          final ts2 = ((items[i + 1]['t'] ?? 0) as num).toInt();
+                          final dt2 = ts2 > 0
+                              ? DateTime.fromMillisecondsSinceEpoch(ts2)
+                              : null;
+                          newDay = dt == null ||
+                              dt2 == null ||
+                              dt.year != dt2.year ||
+                              dt.month != dt2.month ||
+                              dt.day != dt2.day;
+                        }
+                        return Column(
+                          children: [
+                            if (newDay)
+                              Container(
+                                margin:
+                                    const EdgeInsets.symmetric(vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 4),
+                                decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.18),
+                                    borderRadius: BorderRadius.circular(12)),
+                                child: Text(
+                                  dt == null
+                                      ? ''
+                                      : '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')}',
+                                  style: const TextStyle(
+                                      fontSize: 10.5, color: Colors.white),
+                                ),
+                              ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisAlignment: mine
+                                    ? MainAxisAlignment.start
+                                    : MainAxisAlignment.end,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (!mine) ...[
+                                    CircleAvatar(
+                                      radius: 14,
+                                      backgroundColor:
+                                          Brand.teal.withOpacity(0.15),
+                                      child: Text(
+                                          (senderP?.displayName.characters
+                                                  .first ??
+                                              sender.characters.first),
+                                          style: const TextStyle(
+                                              fontSize: 11,
+                                              color: Brand.navy)),
+                                    ),
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          11, 7, 11, 5),
+                                      constraints: BoxConstraints(
+                                          maxWidth: MediaQuery.of(context)
+                                                  .size
+                                                  .width *
+                                              0.74),
+                                      decoration: BoxDecoration(
                                         color: mine
-                                            ? Colors.white70
-                                            : Brand.textMuted)),
-                              ],
+                                            ? const Color(0xFFEFFDDE)
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.only(
+                                          topLeft: const Radius.circular(14),
+                                          topRight: const Radius.circular(14),
+                                          bottomLeft: Radius.circular(
+                                              mine ? 14 : 4),
+                                          bottomRight: Radius.circular(
+                                              mine ? 4 : 14),
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                              color:
+                                                  Colors.black.withOpacity(0.05),
+                                              blurRadius: 3,
+                                              offset: const Offset(0, 1)),
+                                        ],
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (!mine && sender.isNotEmpty)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.only(bottom: 3),
+                                              child: Text(
+                                                  isChannelPost
+                                                      ? sender
+                                                      : sender,
+                                                  style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: Brand.teal
+                                                          .withBlue(160))),
+                                            ),
+                                          if ('${m['img'] ?? ''}'.isNotEmpty) ...[
+                                            _MediaImage(
+                                                name: '${m['img']}',
+                                                url: '${m['aurl'] ?? ''}'),
+                                            const SizedBox(height: 4),
+                                          ],
+                                          if ('${m['aud'] ?? ''}'.isNotEmpty) ...[
+                                            _AudioBubble(
+                                                name: '${m['aud']}',
+                                                url: '${m['aurl'] ?? ''}',
+                                                mine: mine),
+                                            const SizedBox(height: 4),
+                                          ],
+                                          if (text.isNotEmpty)
+                                            Text(text,
+                                                style: const TextStyle(
+                                                    fontSize: 14.5,
+                                                    height: 1.55,
+                                                    color: Color(0xFF1F2226))),
+                                          const SizedBox(height: 2),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(time,
+                                                  style: const TextStyle(
+                                                      fontSize: 9.5,
+                                                      color: Color(0xFF8A9096))),
+                                              if (mine) ...[
+                                                const SizedBox(width: 3),
+                                                const Icon(Icons.done_all_rounded,
+                                                    size: 13,
+                                                    color: Color(0xFF4FAE5A)),
+                                              ],
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (mine) const SizedBox(width: 22),
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
                         );
                       },
                     ),
                   ),
           ),
-          SafeArea(
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: input,
-                      minLines: 1,
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        hintText: _chanId == 'local'
-                            ? 'یادداشت جدید بنویسید…'
-                            : 'پیام بنویسید…',
-                        filled: true,
-                        fillColor: Colors.white,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFE0DAD2)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFE0DAD2)),
+          if (!_canPost)
+            Container(
+              width: double.infinity,
+              color: const Color(0xFFF0EDE7),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: const Text(
+                'فقط مدیران کانال می‌توانند پیام بفرستند',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Brand.textMuted),
+              ),
+            )
+          else
+            SafeArea(
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withOpacity(0.06),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2)),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: input,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: _chanId == 'local'
+                              ? 'یادداشت…'
+                              : 'پیام…',
+                          hintStyle: const TextStyle(
+                              fontSize: 14, color: Color(0xFF9AA0A6)),
+                          filled: true,
+                          fillColor: Colors.white,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 9),
+                          border: InputBorder.none,
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  GestureDetector(
-                    onTap: _sendImage,
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                          color: Brand.teal.withOpacity(0.15),
-                          shape: BoxShape.circle),
-                      child: const Icon(Icons.photo_rounded,
-                          color: Brand.teal, size: 20),
+                    GestureDetector(
+                      onTap: _sendImage,
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(Icons.attach_file_rounded,
+                            size: 21, color: Color(0xFF8A9096)),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  GestureDetector(
-                    onTap: _toggleRecord,
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                          color: recording
-                              ? Brand.coral
-                              : Brand.teal.withOpacity(0.15),
-                          shape: BoxShape.circle),
-                      child: Icon(
-                          recording ? Icons.stop_rounded : Icons.mic_rounded,
-                          color: recording ? Colors.white : Brand.teal,
-                          size: 20),
+                    GestureDetector(
+                      onTap: _toggleRecord,
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                            recording
+                                ? Icons.stop_circle_rounded
+                                : Icons.mic_none_rounded,
+                            size: 22,
+                            color:
+                                recording ? Brand.coral : const Color(0xFF8A9096)),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: _send,
-                    child: Container(
-                      padding: const EdgeInsets.all(11),
-                      decoration: const BoxDecoration(
-                          color: Brand.navy, shape: BoxShape.circle),
-                      child: sending
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.send_rounded,
-                              color: Colors.white, size: 19),
+                    const SizedBox(width: 2),
+                    GestureDetector(
+                      onTap: _send,
+                      child: Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: const BoxDecoration(
+                            color: Brand.navy, shape: BoxShape.circle),
+                        child: sending
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.send_rounded,
+                                color: Colors.white, size: 18),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

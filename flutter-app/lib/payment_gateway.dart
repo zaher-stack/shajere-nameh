@@ -55,6 +55,17 @@ class Gateway {
     }
   }
 
+  /// درگاه اختصاصی شورا: لینک مستقیم برای هر صندوق
+  static Future<Map<String, String>?> requestViaLink(
+      {required String link,
+      required int amountToman,
+      required String orderId}) async {
+    if (link.isEmpty) return null;
+    var url = link;
+    if (!url.contains('://')) url = 'https://$url';
+    return {'url': url, 'ref': 'LINK-$orderId'};
+  }
+
   /// returns {'url': payUrl, 'ref': authority/trackId} or null
   static Future<Map<String, String>?> request(
       {required int amountToman,

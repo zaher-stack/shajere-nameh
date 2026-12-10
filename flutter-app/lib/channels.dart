@@ -9,6 +9,7 @@ class ChannelDef {
   String name;
   String desc;
   String mode; // 'private' | 'open'
+  String kind; // 'channel' | 'group'
   String anchorId; // زیرمجموعه‌ی خونی این شخص، عضو خودکار
   List<String> excluded; // افراد حذف‌شده (تیک‌خورده)
   List<String> excludedSubtrees; // کل زیرمجموعه‌ی این افراد حذف می‌شود
@@ -24,6 +25,7 @@ class ChannelDef {
     required this.name,
     this.desc = '',
     this.mode = 'private',
+    this.kind = 'group',
     this.anchorId = '',
     List<String>? excluded,
     List<String>? excludedSubtrees,
@@ -43,6 +45,7 @@ class ChannelDef {
         'name': name,
         'desc': desc,
         'mode': mode,
+        'kind': kind,
         'anchor': anchorId,
         'ex': excluded,
         'exs': excludedSubtrees,
@@ -59,6 +62,7 @@ class ChannelDef {
         name: '${j['name'] ?? ''}',
         desc: '${j['desc'] ?? ''}',
         mode: '${j['mode'] ?? 'private'}',
+        kind: '${j['kind'] ?? 'group'}',
         anchorId: '${j['anchor'] ?? ''}',
         excluded: List<String>.from((j['ex'] as List?)?.map((e) => '$e') ?? []),
         excludedSubtrees:
@@ -178,6 +182,16 @@ class ChannelRegistry {
 
   static bool isCouncilMember(String pid, bool isAdmin) {
     return isAdmin || allCouncilIds().contains(pid);
+  }
+
+  /// شورا فقط برای زیرمجموعه‌ی خودش مجوز دیدن کامل دارد
+  static bool isCouncilOf(String viewerId, String targetId) {
+    if (viewerId.isEmpty || targetId.isEmpty) return false;
+    for (final c in channels) {
+      if (c.councilId != viewerId) continue;
+      if (isMember(c, targetId)) return true;
+    }
+    return false;
   }
 
   static ChannelDef councilChannel() {

@@ -101,14 +101,42 @@ class _FundsScreenState extends State<FundsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(f.title,
-                style:
-                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(f.title,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13)),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFEAF4F2),
+                      borderRadius: BorderRadius.circular(10)),
+                  child: Text(
+                      f.kind == 'monthly'
+                          ? 'ماهیانه'
+                          : f.kind == 'occasion'
+                              ? 'مناسبتی'
+                              : 'سفارشی',
+                      style: const TextStyle(fontSize: 9.5)),
+                ),
+              ],
+            ),
             if (f.desc.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(f.desc,
                   style: const TextStyle(fontSize: 11, height: 1.7)),
             ],
+            if (f.minAmount > 0 || f.maxAmount > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                    'مبلغ: ${f.minAmount > 0 ? 'از ${f.minAmount}' : ''} ${f.maxAmount > 0 ? 'تا ${f.maxAmount}' : ''} تومان',
+                    style:
+                        const TextStyle(fontSize: 10, color: Brand.textMuted)),
+              ),
             const SizedBox(height: 8),
             if (!eligible)
               const Text('شما واجد شرایط پرداخت در این صندوق نیستید.',
@@ -156,8 +184,74 @@ class _FundsScreenState extends State<FundsScreen> {
   }
 
   Future<void> _pay(FundDef f, PaymentReq r) async {
-    final amount = r.amount > 0 ? r.amount : f.amount;
+    var amount = r.amount > 0 ? r.amount : f.amount;
+    final minA = r.minAmount > 0 ? r.minAmount : f.minAmount;
+    final maxA = r.maxAmount > 0 ? r.maxAmount : f.maxAmount;
+    if (amount == 0 && (minA > 0 || maxA > 0)) {
+      final ctrl = TextEditingController(text: '${minA > 0 ? minA : ''}');
+      final entered = await showDialog<int>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('مبلغ پرداخت (تومان)'),
+          content: TextField(
+            controller: ctrl,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+                hintText: minA > 0 && maxA > 0
+                    ? 'بین $minA و $maxA'
+                    : minA > 0
+                        ? 'حداقل $minA'
+                        : 'مبلغ دلخواه'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('انصراف')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(
+                    ctx, int.tryParse(ctrl.text.trim()) ?? 0),
+                child: const Text('تأیید')),
+          ],
+        ),
+      );
+      if (entered == null || entered <= 0) return;
+      if ((minA > 0 && entered < minA) || (maxA > 0 && entered > maxA)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('مبلغ خارج از بازه‌ی مجاز است')));
+        return;
+      }
+      amount = entered;
+    }
+    if (amount <= 0) amount = 1000;
     final orderId = newId('ord');
+    if (f.gatewayLink.isNotEmpty) {
+      final res = await Gateway.requestViaLink(
+          link: f.gatewayLink, amountToman: amount, orderId: orderId);
+      if (res == null) return;
+      await launchUrl(Uri.parse(res['url']!),
+          mode: LaunchMode.externalApplication);
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('پرداخت انجام شد؟'),
+          content:
+              const Text('پس از پرداخت در درگاه، «تأیید» را بزنید.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('انصراف')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('تأیید')),
+          ],
+        ),
+      );
+      if (confirmed == true) {
+        await _record(f, r, amount, res['ref']!, true);
+      }
+      return;
+    }
     if (Gateway.config.provider == 'mock') {
       final ok = await showDialog<bool>(
         context: context,

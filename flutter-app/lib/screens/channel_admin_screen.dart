@@ -80,12 +80,16 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
     setState(() {
       if (val) {
         def.excluded.remove(id);
-        def.included.remove(id);
-        if (!descendsFrom(id, def.anchorId)) def.included.add(id);
+        if (!def.included.contains(id)) def.included.add(id);
       } else {
-        def.included.remove(id);
+        def.included
+            .removeWhere((x) => x == id || descendsFrom(x, id));
         if (descendsFrom(id, def.anchorId)) {
-          def.excluded.add(id);
+          if (!def.excluded.contains(id)) def.excluded.add(id);
+          final kids = childMap[id] ?? const <String>[];
+          if (kids.isNotEmpty && !def.excludedSubtrees.contains(id)) {
+            def.excludedSubtrees.add(id); // کل زیرمجموعه هم حذف شود
+          }
         }
       }
     });
@@ -305,7 +309,25 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                     decoration:
                         const InputDecoration(hintText: 'توضیح کوتاه…')),
                 const SizedBox(height: 12),
-                _label('نوع کانال'),
+                _label('نوع'),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    _chip('کانال', def.kind == 'channel',
+                        () => setState(() => def.kind = 'channel')),
+                    const SizedBox(width: 8),
+                    _chip('گروه', def.kind == 'group',
+                        () => setState(() => def.kind = 'group')),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                    def.kind == 'channel'
+                        ? 'در کانال فقط مدیر/شورا پیام می‌فرستد'
+                        : 'در گروه همه‌ی اعضا می‌توانند پیام بفرستند',
+                    style: const TextStyle(fontSize: 9.5, color: Brand.textMuted)),
+                const SizedBox(height: 12),
+                _label('دسترسی'),
                 const SizedBox(height: 6),
                 Row(
                   children: [

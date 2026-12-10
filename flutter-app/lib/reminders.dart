@@ -50,6 +50,30 @@ class Reminders {
     return dt.difference(today).inDays;
   }
 
+  static Future<void> notifyNow(
+      {required int id, required String title, required String body}) async {
+    await init();
+    await _plugin.show(
+      id,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails('alerts', 'اعلان‌های برنامه',
+            importance: Importance.high, priority: Priority.high),
+      ),
+    );
+  }
+
+  static Future<void> at(
+      {required int id,
+      required String title,
+      required String body,
+      required DateTime when}) async {
+    await init();
+    final tehran = tz.getLocation('Asia/Tehran');
+    await _zoned(id, title, body, when, tehran);
+  }
+
   static Future<void> scheduleList(List<Map<String, dynamic>> events) async {
     await init();
     await _plugin.cancelAll();

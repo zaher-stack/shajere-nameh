@@ -217,6 +217,24 @@ class _MembersScreen extends StatefulWidget {
 }
 
 class _MembersScreenState extends State<_MembersScreen> {
+  bool selectMode = false;
+  final Set<String> selected = {};
+
+  Future<void> _remove(Iterable<String> ids) async {
+    final c = widget.channel;
+    setState(() {
+      for (final id in ids) {
+        c.excluded.add(id);
+        c.included.remove(id);
+        c.joined.remove(id);
+        c.excludedSubtrees.add(id);
+      }
+      selected.clear();
+    });
+    await ChannelRegistry.save(c);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.channel;
@@ -233,6 +251,14 @@ class _MembersScreenState extends State<_MembersScreen> {
         ),
         title: Text('اعضای ${c.name}'),
         actions: [
+          TextButton(
+            onPressed: () => setState(() {
+              selectMode = !selectMode;
+              selected.clear();
+            }),
+            child: Text(selectMode ? 'لغو انتخاب' : 'انتخاب',
+                style: const TextStyle(fontSize: 11)),
+          ),
           IconButton(
             icon: const Icon(Icons.person_add_rounded),
             onPressed: () async {
@@ -259,38 +285,90 @@ class _MembersScreenState extends State<_MembersScreen> {
               : id == c.managerId
                   ? 'مدیر'
                   : 'عضو';
+          final isSel = selected.contains(id);
           return Card(
             margin: const EdgeInsets.only(bottom: 6),
+            color: isSel ? const Color(0xFFEAF4F2) : null,
             child: ListTile(
               dense: true,
-              leading: CircleAvatar(
-                backgroundColor: Brand.teal.withOpacity(0.13),
-                child: Text(p?.displayName.characters.first ?? '؟',
-                    style: const TextStyle(color: Brand.navy)),
-              ),
+              leading: selectMode
+                  ? Checkbox(
+                      value: isSel,
+                      onChanged: (v) => setState(() {
+                        if (v == true) {
+                          selected.add(id);
+                        } else {
+                          selected.remove(id);
+                        }
+                      }),
+                    )
+                  : CircleAvatar(
+                      backgroundColor: Brand.teal.withOpacity(0.13),
+                      child: Text(p?.displayName.characters.first ?? '؟',
+                          style: const TextStyle(color: Brand.navy)),
+                    ),
               title: Text(
-                  displayNameFor(p ?? Person(
-                      id: id, name: id, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
-                      myId: Session.myId, isAdmin: Session.isAdmin),
+                  displayNameFor(
+                      p ??
+                          Person(
+                              id: id,
+                              name: id,
+                              given: '',
+                              surnameNow: '',
+                              surnameAtBirth: '',
+                              nickname: '',
+                              gender: '',
+                              deceased: false,
+                              fatherId: '',
+                              motherId: '',
+                              partnerId: '',
+                              partnerName: '',
+                              birthYear: '',
+                              birthPlace: '',
+                              bio: '',
+                              mobile: '',
+                              address: '',
+                              profession: ''),
+                      myId: Session.myId,
+                      isAdmin: Session.isAdmin),
                   style: const TextStyle(
                       fontSize: 12.5, fontWeight: FontWeight.bold)),
               subtitle: Text(role, style: const TextStyle(fontSize: 10)),
-              trailing: IconButton(
-                icon: const Icon(Icons.remove_circle_outline_rounded,
-                    size: 18, color: Brand.coral),
-                onPressed: () async {
-                  setState(() {
-                    c.excluded.add(id);
-                    c.included.remove(id);
-                    c.joined.remove(id);
-                  });
-                  await ChannelRegistry.save(c);
-                },
-              ),
+              trailing: selectMode
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.remove_circle_outline_rounded,
+                          size: 18, color: Brand.coral),
+                      onPressed: () => _remove([id]),
+                    ),
+              onTap: selectMode
+                  ? () => setState(() {
+                        if (isSel) {
+                          selected.remove(id);
+                        } else {
+                          selected.add(id);
+                        }
+                      })
+                  : null,
             ),
           );
         },
       ),
+      bottomNavigationBar: selectMode && selected.isNotEmpty
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Brand.coral,
+                      padding: const EdgeInsets.symmetric(vertical: 12)),
+                  icon: const Icon(Icons.delete_rounded),
+                  label: Text('حذف ${selected.length} نفر از کانال'),
+                  onPressed: () => _remove([...selected]),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }
@@ -436,6 +514,10 @@ class _FundEditScreenState extends State<_FundEditScreen> {
   final titleCtrl = TextEditingController();
   final descCtrl = TextEditingController();
   final amountCtrl = TextEditingController();
+  final minCtrl = TextEditingController();
+  final maxCtrl = TextEditingController();
+  final linkCtrl = TextEditingController();
+  int deadlineDays = 30;
 
   @override
   void initState() {
@@ -449,6 +531,9 @@ class _FundEditScreenState extends State<_FundEditScreen> {
     titleCtrl.text = fund.title;
     descCtrl.text = fund.desc;
     amountCtrl.text = fund.amount == 0 ? '' : '${fund.amount}';
+    minCtrl.text = fund.minAmount == 0 ? '' : '${fund.minAmount}';
+    maxCtrl.text = fund.maxAmount == 0 ? '' : '${fund.maxAmount}';
+    linkCtrl.text = fund.gatewayLink;
   }
 
   @override
@@ -456,7 +541,28 @@ class _FundEditScreenState extends State<_FundEditScreen> {
     titleCtrl.dispose();
     descCtrl.dispose();
     amountCtrl.dispose();
+    minCtrl.dispose();
+    maxCtrl.dispose();
+    linkCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _kindChip(String label, String value) {
+    final sel = fund.kind == value;
+    return GestureDetector(
+      onTap: () => setState(() => fund.kind = value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+            color: sel ? Brand.teal : const Color(0xFFF0EDE7),
+            borderRadius: BorderRadius.circular(16)),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 11,
+                color: sel ? Colors.white : Colors.black87,
+                fontWeight: sel ? FontWeight.bold : FontWeight.normal)),
+      ),
+    );
   }
 
   @override
@@ -482,11 +588,62 @@ class _FundEditScreenState extends State<_FundEditScreen> {
               maxLines: 2,
               decoration: const InputDecoration(labelText: 'توضیحات')),
           const SizedBox(height: 10),
+          const SizedBox(height: 10),
+          const Text('نوع صندوق:', style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: [
+              _kindChip('ماهیانه', 'monthly'),
+              _kindChip('مناسبتی', 'occasion'),
+              _kindChip('سفارشی', 'custom'),
+            ],
+          ),
+          const SizedBox(height: 10),
           TextField(
               controller: amountCtrl,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
-                  labelText: 'مبلغ پیشنهادی (تومان) — خالی = آزاد')),
+                  labelText: 'مبلغ پیشنهادی (تومان) — خالی = دلخواه')),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                    controller: minCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'کف مبلغ (تومان)')),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                    controller: maxCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'سقف مبلغ (تومان)')),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Text('مهلت:', style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 10),
+              DropdownButton<int>(
+                value: deadlineDays,
+                items: const [
+                  DropdownMenuItem(value: 7, child: Text('۷ روز')),
+                  DropdownMenuItem(value: 30, child: Text('۳۰ روز')),
+                  DropdownMenuItem(value: 90, child: Text('۹۰ روز')),
+                ],
+                onChanged: (v) => setState(() => deadlineDays = v ?? 30),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+              controller: linkCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'لینک درگاه پرداخت اختصاصی (اختیاری)')),
           const SizedBox(height: 14),
           SwitchListTile(
             value: fund.allMembers,
@@ -516,6 +673,12 @@ class _FundEditScreenState extends State<_FundEditScreen> {
               fund.title = titleCtrl.text.trim();
               fund.desc = descCtrl.text.trim();
               fund.amount = int.tryParse(amountCtrl.text.trim()) ?? 0;
+              fund.minAmount = int.tryParse(minCtrl.text.trim()) ?? 0;
+              fund.maxAmount = int.tryParse(maxCtrl.text.trim()) ?? 0;
+              fund.gatewayLink = linkCtrl.text.trim();
+              fund.deadlineTs = DateTime.now()
+                  .add(Duration(days: deadlineDays))
+                  .millisecondsSinceEpoch;
               if (!fund.channelIds.contains(widget.channel.id)) {
                 fund.channelIds.add(widget.channel.id);
               }
@@ -550,6 +713,9 @@ class _ReqEditScreenState extends State<_ReqEditScreen> {
     titleCtrl.dispose();
     descCtrl.dispose();
     amountCtrl.dispose();
+    minCtrl.dispose();
+    maxCtrl.dispose();
+    linkCtrl.dispose();
     super.dispose();
   }
 

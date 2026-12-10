@@ -1,3 +1,4 @@
+import 'channels.dart';
 import 'data.dart';
 import 'engine.dart';
 
@@ -36,9 +37,15 @@ bool canViewFull(Person target, String? myId, bool isAdmin) {
   if (isAdmin) return true;
   if (myId == null || myId.isEmpty) return false;
   if (myId == target.id) return true;
+  if (ChannelRegistry.isCouncilOf(myId, target.id)) return true;
   final me = AppData.instance.byId(myId);
   if (me == null) return false;
-  return relationDistance(me, target) <= 4;
+  final d = relationDistance(me, target);
+  if (target.gender == 'Female') {
+    // حریم خصوصی بانوان تا درجه‌ی ۳: فقط درجه ۱ و ۲ (فاصله‌ی حداکثر ۲)
+    return d <= 2;
+  }
+  return d <= 4;
 }
 
 String? commonAncestorName(Person a, Person b) {

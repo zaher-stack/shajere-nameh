@@ -1,10 +1,16 @@
 import 'chat.dart';
+import 'reminders.dart';
 
 class FundDef {
   String id;
   String title;
   String desc;
+  String kind; // monthly | occasion | custom
   int amount; // مبلغ پیشنهادی (تومان) — ۰ = آزاد
+  int minAmount; // کف مبلغ (برای پرداخت دلخواه)
+  int maxAmount; // سقف مبلغ
+  int deadlineTs; // مهلت (برای مناسبتی) یا سررسید ماهانه
+  String gatewayLink; // لینک درگاه پرداخت اختصاصی شورا
   List<String> channelIds; // کانال‌های هدف
   List<String> memberIds; // اعضای واجد شرایط (در صورت allMembers=false)
   bool allMembers; // همه‌ی اعضای کانال‌ها واجد شرایط‌اند
@@ -17,7 +23,12 @@ class FundDef {
     required this.id,
     required this.title,
     this.desc = '',
+    this.kind = 'custom',
     this.amount = 0,
+    this.minAmount = 0,
+    this.maxAmount = 0,
+    this.deadlineTs = 0,
+    this.gatewayLink = '',
     List<String>? channelIds,
     List<String>? memberIds,
     this.allMembers = true,
@@ -32,7 +43,12 @@ class FundDef {
         'id': id,
         'title': title,
         'desc': desc,
+        'kind': kind,
         'amount': amount,
+        'min': minAmount,
+        'max': maxAmount,
+        'dl': deadlineTs,
+        'gwlink': gatewayLink,
         'chs': channelIds,
         'mem': memberIds,
         'all': allMembers,
@@ -46,7 +62,12 @@ class FundDef {
         id: '${j['id'] ?? ''}',
         title: '${j['title'] ?? ''}',
         desc: '${j['desc'] ?? ''}',
+        kind: '${j['kind'] ?? 'custom'}',
         amount: ((j['amount'] ?? 0) as num).toInt(),
+        minAmount: ((j['min'] ?? 0) as num).toInt(),
+        maxAmount: ((j['max'] ?? 0) as num).toInt(),
+        deadlineTs: ((j['dl'] ?? 0) as num).toInt(),
+        gatewayLink: '${j['gwlink'] ?? ''}',
         channelIds:
             List<String>.from((j['chs'] as List?)?.map((e) => '$e') ?? []),
         memberIds:
@@ -74,7 +95,12 @@ class PaymentReq {
     required this.fundId,
     required this.title,
     this.desc = '',
+    this.kind = 'custom',
     this.amount = 0,
+    this.minAmount = 0,
+    this.maxAmount = 0,
+    this.deadlineTs = 0,
+    this.gatewayLink = '',
     this.dueTs = 0,
     this.by = '',
     this.t = 0,
@@ -85,7 +111,12 @@ class PaymentReq {
         'fund': fundId,
         'title': title,
         'desc': desc,
+        'kind': kind,
         'amount': amount,
+        'min': minAmount,
+        'max': maxAmount,
+        'dl': deadlineTs,
+        'gwlink': gatewayLink,
         'due': dueTs,
         'by': by,
         't': t,
@@ -96,7 +127,12 @@ class PaymentReq {
         fundId: '${j['fund'] ?? ''}',
         title: '${j['title'] ?? ''}',
         desc: '${j['desc'] ?? ''}',
+        kind: '${j['kind'] ?? 'custom'}',
         amount: ((j['amount'] ?? 0) as num).toInt(),
+        minAmount: ((j['min'] ?? 0) as num).toInt(),
+        maxAmount: ((j['max'] ?? 0) as num).toInt(),
+        deadlineTs: ((j['dl'] ?? 0) as num).toInt(),
+        gatewayLink: '${j['gwlink'] ?? ''}',
         dueTs: ((j['due'] ?? 0) as num).toInt(),
         by: '${j['by'] ?? ''}',
         t: ((j['t'] ?? 0) as num).toInt(),
@@ -166,6 +202,33 @@ class FundRegistry {
         .where((m) => '${m['ty'] ?? ''}' == 'pay')
         .map(PaymentRecord.fromJson)
         .toList();
+    await _notifyNew();
+  }
+
+  static final Set<String> _seenReqIds = {};
+
+  static Future<void> _notifyNew() async {
+    for (final r in reqs) {
+      if (_seenReqIds.contains(r.id)) continue;
+      _seenReqIds.add(r.id);
+      if (r.by.isEmpty) continue;
+      await Reminders.notifyNow(
+          id: 4000 + (r.id.hashCode & 0x7fff),
+          title: 'درخواست پرداخت جدید',
+          body: '${r.title} — ${r.amount > 0 ? '${r.amount} تومان' : 'مبلغ دلخواه'}');
+      if (r.dueTs > 0) {
+        final due = DateTime.fromMillisecondsSinceEpoch(r.dueTs);
+        final dayBefore =
+            DateTime(due.year, due.month, due.day - 1, 18);
+        if (dayBefore.isAfter(DateTime.now())) {
+          await Reminders.at(
+              id: 5000 + (r.id.hashCode & 0x7fff),
+              title: 'یادآوری پرداخت',
+              body: 'فردا آخرین مهلت: ${r.title}',
+              when: dayBefore);
+        }
+      }
+    }
   }
 
   static Future<bool> saveFund(FundDef f) async {
