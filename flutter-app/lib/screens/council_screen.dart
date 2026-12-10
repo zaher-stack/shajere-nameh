@@ -707,6 +707,8 @@ class _ReqEditScreenState extends State<_ReqEditScreen> {
   final titleCtrl = TextEditingController();
   final descCtrl = TextEditingController();
   final amountCtrl = TextEditingController();
+  final minCtrl = TextEditingController();
+  final maxCtrl = TextEditingController();
 
   @override
   void dispose() {
@@ -715,7 +717,6 @@ class _ReqEditScreenState extends State<_ReqEditScreen> {
     amountCtrl.dispose();
     minCtrl.dispose();
     maxCtrl.dispose();
-    linkCtrl.dispose();
     super.dispose();
   }
 
