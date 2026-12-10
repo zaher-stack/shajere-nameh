@@ -83,6 +83,8 @@ class Reminders {
             importance: Importance.high, priority: Priority.high),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
     );
   }
 }
