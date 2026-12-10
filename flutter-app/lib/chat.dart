@@ -49,7 +49,7 @@ class ChatService {
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 12);
       final req = await client.getUrl(Uri.parse(
-          'https://ntfy.sh/${chatTopic(channel)}/json?poll=1&since=$since'));
+          'https://ntfy.sh/${await chatTopic(channel)}/json?poll=1&since=$since'));
       final resp = await req.close().timeout(const Duration(seconds: 20));
       if (resp.statusCode != 200) {
         client.close();
