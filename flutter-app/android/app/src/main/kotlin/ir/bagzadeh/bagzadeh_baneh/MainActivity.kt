@@ -18,6 +18,15 @@ class MainActivity : FlutterFragmentActivity() {
                     "getApkPath" -> {
                         result.success(applicationInfo.sourceDir)
                     }
+                    "getInstaller" -> {
+                        try {
+                            result.success(
+                                packageManager.getInstallerPackageName(packageName) ?: ""
+                            )
+                        } catch (e: Exception) {
+                            result.success("")
+                        }
+                    }
                     "installApk" -> {
                         val path = call.argument<String>("path") ?: ""
                         // Silent self-update: PackageInstaller session installs

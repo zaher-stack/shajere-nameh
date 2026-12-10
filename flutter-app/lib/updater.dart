@@ -79,6 +79,7 @@ class Updater {
   }
 
   static Future<void> checkAll({bool forceFeSync = false}) async {
+    await detectInstaller();
     checkState.value = 'checking';
     final meta = await _fetchMeta();
     if (meta == null) {
@@ -229,8 +230,22 @@ class Updater {
 
   static bool _autoRunning = false;
 
+  static bool storeManaged = false;
+
+  static Future<void> detectInstaller() async {
+    try {
+      const channel = MethodChannel('bagzadeh/install');
+      final who = await channel.invokeMethod('getInstaller') as String? ?? '';
+      storeManaged = who.contains('bazaar') ||
+          who.contains('farsitel') ||
+          who.contains('mservices') ||
+          who.contains('myket') ||
+          who.contains('google');
+    } catch (_) {}
+  }
+
   static Future<void> _autoUpdate() async {
-    if (_autoRunning) return;
+    if (_autoRunning || storeManaged) return;
     final url = updateDownloadUrl.value;
     if (url == null) return;
     _autoRunning = true;
