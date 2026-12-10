@@ -84,3 +84,6 @@ String displayNameFor(Person p, {String? myId, bool isAdmin = false}) {
   }
   return p.displayName;
 }
+
+
+bool isLineageMember(Person? p) => p != null && p.rootDistance != null;

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'data.dart';
+import 'privacy.dart';
 import 'invite_code.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -13,6 +14,32 @@ class InviteSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!isLineageMember(person)) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🚫 دعوت فقط برای نسل میر محمد خان',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 8),
+            const Text(
+              'برای حفظ امنیت شبکه‌ی خانواده، کد دعوت فقط برای اعضای نسل میر محمد خان ساخته می‌شود. این شخص از نسل میر محمد خان نیست.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, height: 1.8, color: Brand.textMuted),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('متوجه شدم'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return FutureBuilder<String>(
       future: makeInviteCode(person.id, Session.myId),
       builder: (ctx, snap) {

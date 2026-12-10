@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
+import '../privacy.dart';
 import '../engine.dart';
 import '../questions.dart';
 import '../session.dart';
@@ -211,6 +212,12 @@ class _IdentityScreenState extends State<IdentityScreen> {
             ? 'متأسفانه هویت شما تأیید نشد. با مدیر برنامه تماس بگیرید.'
             : 'برخی پاسخ‌ها صحیح نبود. دوباره بررسی کنید (تلاش باقی‌مانده: ${3 - attempts}).';
         if (attempts >= 3) Navigator.pop(context);
+      });
+      return;
+    }
+    if (!isLineageMember(target)) {
+      setState(() {
+        message = 'فقط اعضای نسل میر محمد خان می‌توانند وارد برنامه شوند.';
       });
       return;
     }

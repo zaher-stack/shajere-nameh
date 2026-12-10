@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
+import 'privacy.dart';
 import 'data.dart';
 import 'family_echo.dart';
 import 'session.dart';
@@ -68,9 +69,15 @@ class _SplashGateState extends State<SplashGate> {
     }
     final prefs = await SharedPreferences.getInstance();
     await Session.load();
+    final storedUnlock = prefs.getBool('unlocked') ?? false;
+    final mePerson = AppData.instance.byId(Session.myId);
+    final member = isLineageMember(mePerson);
+    if (storedUnlock && !member) {
+      await prefs.setBool('unlocked', false);
+    }
     setState(() {
       ready = true;
-      unlocked = prefs.getBool('unlocked') ?? false;
+      unlocked = storedUnlock && member;
       status = '';
     });
     final lastRun = prefs.getString('last_run_version') ?? '';

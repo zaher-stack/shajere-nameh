@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
+import '../privacy.dart';
 import '../engine.dart';
 import '../questions.dart';
 import '../session.dart';
@@ -125,6 +126,13 @@ class _WizardScreenState extends State<WizardScreen> {
         if (attempts >= 3) {
           Navigator.pop(context);
         }
+      });
+      return;
+    }
+    final me = AppData.instance.byId(widget.personId);
+    if (!isLineageMember(me)) {
+      setState(() {
+        message = 'فقط اعضای نسل میر محمد خان می‌توانند وارد برنامه شوند.';
       });
       return;
     }

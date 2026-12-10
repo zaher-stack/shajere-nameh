@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
+import '../privacy.dart';
 import '../invite_code.dart';
 import '../notify_admin.dart';
 import '../report_store.dart';
@@ -66,6 +67,16 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       setState(() {
         busy = false;
         message = 'کد دعوت معتبر نیست. بررسی کنید یا کد جدید بگیرید.';
+      });
+      return;
+    }
+
+    final checkTarget = AppData.instance.byId(parsed.targetId);
+    if (!isLineageMember(checkTarget)) {
+      setState(() {
+        busy = false;
+        message =
+            'فقط اعضای نسل میر محمد خان می‌توانند وارد برنامه شوند. این کد پذیرفته نشد.';
       });
       return;
     }
