@@ -86,6 +86,8 @@ class PaymentReq {
   String title;
   String desc;
   int amount;
+  int minAmount;
+  int maxAmount;
   int dueTs;
   String by;
   int t;
@@ -95,12 +97,9 @@ class PaymentReq {
     required this.fundId,
     required this.title,
     this.desc = '',
-    this.kind = 'custom',
     this.amount = 0,
     this.minAmount = 0,
     this.maxAmount = 0,
-    this.deadlineTs = 0,
-    this.gatewayLink = '',
     this.dueTs = 0,
     this.by = '',
     this.t = 0,
@@ -111,12 +110,9 @@ class PaymentReq {
         'fund': fundId,
         'title': title,
         'desc': desc,
-        'kind': kind,
         'amount': amount,
         'min': minAmount,
         'max': maxAmount,
-        'dl': deadlineTs,
-        'gwlink': gatewayLink,
         'due': dueTs,
         'by': by,
         't': t,
@@ -127,12 +123,9 @@ class PaymentReq {
         fundId: '${j['fund'] ?? ''}',
         title: '${j['title'] ?? ''}',
         desc: '${j['desc'] ?? ''}',
-        kind: '${j['kind'] ?? 'custom'}',
         amount: ((j['amount'] ?? 0) as num).toInt(),
         minAmount: ((j['min'] ?? 0) as num).toInt(),
         maxAmount: ((j['max'] ?? 0) as num).toInt(),
-        deadlineTs: ((j['dl'] ?? 0) as num).toInt(),
-        gatewayLink: '${j['gwlink'] ?? ''}',
         dueTs: ((j['due'] ?? 0) as num).toInt(),
         by: '${j['by'] ?? ''}',
         t: ((j['t'] ?? 0) as num).toInt(),
