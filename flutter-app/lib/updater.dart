@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.13.0';
+const String kAppVersion = '1.13.1';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -34,8 +34,18 @@ class Updater {
   static String dataInfo = '—';
   static final ValueNotifier<String> updateStatus = ValueNotifier('');
 
+  static bool _metaNewer(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final da = (a['dataVersion'] ?? 0) as num;
+    final db = (b['dataVersion'] ?? 0) as num;
+    if (da != db) return da > db;
+    final va = (a['apkVersion'] ?? '') as String;
+    final vb = (b['apkVersion'] ?? '') as String;
+    return _isNewer(va, vb);
+  }
+
   static Future<Map<String, dynamic>?> _fetchMeta() async {
     final urls = [kPrimaryVersionUrl, ...kVersionMirrorUrls];
+    Map<String, dynamic>? best;
     for (final u in urls) {
       for (var attempt = 0; attempt < 2; attempt++) {
         HttpClient? client;
@@ -52,7 +62,8 @@ class Updater {
             client.close();
             final j = jsonDecode(body);
             if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
-              return j;
+              if (best == null || _metaNewer(j, best)) best = j;
+              break;
             }
           } else {
             client.close();
@@ -62,7 +73,7 @@ class Updater {
         }
       }
     }
-    return null;
+    return best;
   }
 
   static Future<void> checkAll({bool forceFeSync = false}) async {

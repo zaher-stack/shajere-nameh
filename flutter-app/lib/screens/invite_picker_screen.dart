@@ -67,7 +67,7 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'نام بسته‌ای را که می‌خواهید دعوت کنید جستجو کنید و برایش کد دعوت بسازید',
+                  'نام بستگانی را که می‌خواهید دعوت کنید جستجو کنید و برایش کد دعوت بسازید',
                   style: TextStyle(color: Colors.white70, fontSize: 11),
                 ),
                 const SizedBox(height: 10),
