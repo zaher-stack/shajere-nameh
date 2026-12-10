@@ -1,7 +1,8 @@
 package ir.bagzadeh.bagzadeh_baneh
 
+import android.app.PendingIntent
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageInstaller
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,18 +22,44 @@ class MainActivity : FlutterFragmentActivity() {
                         val path = call.argument<String>("path") ?: ""
                         try {
                             val file = File(path)
-                            val uri: Uri =
-                                FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-                            val intent = Intent(Intent.ACTION_VIEW)
-                            intent.setDataAndType(uri, "application/vnd.android.package-archive")
-                            intent.addFlags(
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                    Intent.FLAG_ACTIVITY_NEW_TASK
+                            val installer = packageManager.packageInstaller
+                            val params = PackageInstaller.SessionParams(
+                                PackageInstaller.SessionParams.MODE_FULL_INSTALL
                             )
-                            startActivity(intent)
+                            val sessionId = installer.createSession(params)
+                            val session = installer.openSession(sessionId)
+                            session.openWrite("app.apk", 0L, file.length()).use { out ->
+                                file.inputStream().use { input -> input.copyTo(out) }
+                                session.fsync(out)
+                            }
+                            val intent = Intent(this, InstallResultReceiver::class.java)
+                            val pending = PendingIntent.getBroadcast(
+                                this,
+                                sessionId,
+                                intent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                            )
+                            session.commit(pending.intentSender)
+                            session.close()
                             result.success(true)
                         } catch (e: Exception) {
-                            result.error("ERR", e.message, null)
+                            // fallback to the classic installer UI
+                            try {
+                                val file = File(path)
+                                val uri = FileProvider.getUriForFile(
+                                    this, "$packageName.fileprovider", file
+                                )
+                                val intent = Intent(Intent.ACTION_VIEW)
+                                intent.setDataAndType(uri, "application/vnd.android.package-archive")
+                                intent.addFlags(
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_ACTIVITY_NEW_TASK
+                                )
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (e2: Exception) {
+                                result.error("ERR", e2.message, null)
+                            }
                         }
                     }
                     else -> result.notImplemented()
