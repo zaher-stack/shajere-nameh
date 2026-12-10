@@ -298,7 +298,7 @@ Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   }
   final commons = commonLinks(a, b);
   if (commons.isEmpty) {
-    return const Kinship(
+    return Kinship(
       'خویشاوند از راه ازدواج',
       'نیای مشترک ثبت‌شده‌ای بین $you و ${_name(b)} نیست؛ نسبت احتمالاً از راه ازدواج است.',
     );
