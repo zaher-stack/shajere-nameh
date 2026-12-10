@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -22,7 +23,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.14.2';
+const String kAppVersion = '1.14.3';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -235,7 +236,10 @@ class Updater {
     _autoRunning = true;
     try {
       await Future.delayed(const Duration(seconds: 2));
-      await downloadPatchAndInstall(url);
+      await downloadPatchAndInstall(url)
+          .timeout(const Duration(minutes: 8));
+    } catch (_) {
+      updateStatus.value = 'به‌روزرسانی بعداً دوباره تلاش می‌شود';
     } finally {
       _autoRunning = false;
     }
@@ -253,7 +257,7 @@ class Updater {
 
   static Future<Uint8List?> _fetchWithResume(String u) async {
     final bytes = <int>[];
-    for (var attempt = 0; attempt < 5; attempt++) {
+    for (var attempt = 0; attempt < 6; attempt++) {
       try {
         final client = HttpClient()
           ..connectionTimeout = const Duration(seconds: 30);
@@ -261,7 +265,8 @@ class Updater {
         if (bytes.isNotEmpty) {
           req.headers.set('Range', 'bytes=${bytes.length}-');
         }
-        final resp = await req.close();
+        final resp =
+            await req.close().timeout(const Duration(seconds: 30));
         final resumed = resp.statusCode == 206;
         if (!resumed && resp.statusCode != 200) {
           client.close();
@@ -270,20 +275,21 @@ class Updater {
         if (!resumed) bytes.clear();
         final expected = resp.contentLength;
         final startLen = bytes.length;
-        await for (final chunk in resp) {
-          bytes.addAll(chunk);
-        }
+        await resp
+            .timeout(const Duration(seconds: 25))
+            .forEach(bytes.addAll);
         client.close();
         if (expected > 0 && bytes.length < startLen + expected) {
-          continue; // truncated -> resume
+          continue;
         }
         return Uint8List.fromList(bytes);
+      } on TimeoutException {
+        // stalled -> keep partial, resume next attempt
       } catch (_) {
-        if (bytes.isEmpty) continue; // retry fresh
-        // partial kept -> resume with Range
+        if (bytes.isEmpty) continue;
       }
     }
-    return bytes.isNotEmpty ? Uint8List.fromList(bytes) : null;
+    return null;
   }
 
   static Future<Uint8List?> _fetchBytes(String url) async {
@@ -370,8 +376,15 @@ class Updater {
         if (patch == null) break;
         final nextVer = nextAfter(curVer) ?? target;
         updateStatus.value = 'در حال دانلود بسته‌ی به‌روزرسانی…';
-        final patchBytes = await _fetchBytes(patch['url'] as String);
-        if (patchBytes == null) break;
+        var patchBytes = await _fetchBytes(patch['url'] as String);
+        final expSize = ((patch['size'] ?? 0) as num).toInt();
+        if (patchBytes != null && expSize > 0 && patchBytes.length != expSize) {
+          patchBytes = await _fetchBytes(patch['url'] as String);
+        }
+        if (patchBytes == null ||
+            (expSize > 0 && patchBytes.length != expSize)) {
+          break;
+        }
         final patchFile = File('${dir.path}/update_$hops.bsdiff');
         await patchFile.writeAsBytes(patchBytes);
         updateStatus.value = 'در حال ساخت نسخه‌ی جدید…';
