@@ -16,6 +16,8 @@ import '../profile_photos.dart';
 import 'package:file_picker/file_picker.dart';
 import 'channel_admin_screen.dart';
 import 'channel_sheet.dart';
+import '../view_scope.dart';
+import 'person_screen.dart';
 import '../reminders.dart';
 import 'funds_screen.dart';
 import '../data.dart';

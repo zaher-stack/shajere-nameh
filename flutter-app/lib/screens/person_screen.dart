@@ -579,6 +579,275 @@ class _FamilyGroup extends StatelessWidget {
   }
 }
 
+class _ActionBar extends StatelessWidget {
+  final Person person;
+  const _ActionBar({required this.person});
+
+  @override
+  Widget build(BuildContext context) {
+    final full = canViewFull(person, Session.myId, Session.isAdmin);
+    final hiddenFemale = person.gender == 'Female' && !full;
+    return SafeArea(
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
+        ),
+          child: Row(
+            children: [
+              if (!hiddenFemale) ...[
+                _action(context, '🎁', 'دعوت', Brand.coral,
+                    () => showInviteSheet(context, person)),
+                _sep(),
+              ],
+              _action(context, '⚠️', 'گزارش', const Color(0xFFB07D62), () {
+                final note = TextEditingController();
+                showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text(
+                        'گزارش مشکل: ${displayNameFor(person, myId: Session.myId, isAdmin: Session.isAdmin)}'),
+                    content: TextField(
+                      controller: note,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                          hintText: 'مشکل یا اصلاح صحیح را بنویسید…'),
+                    ),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('انصراف')),
+                      ElevatedButton(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          final ok = await reportPersonProblem(
+                              person, note.text.trim());
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(ok
+                                  ? 'گزارش برای مدیر ارسال شد ✓'
+                                  : 'ارسال ممکن نشد')));
+                        },
+                        child: const Text('ارسال گزارش'),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              _sep(),
+              if (full) ...[
+                _action(context, '🪪', 'شناسنامه', Brand.plum, () {
+                  openView(context, CardScreen(personId: person.id));
+                }),
+                _sep(),
+              ],
+              _action(context, '🔗', 'نسبت', Brand.teal, () {
+                openView(context, RelationScreen(initialA: person.id));
+              }),
+            ],
+          ),
+      ),
+    );
+  }
+
+  Widget _sep() => Container(
+      width: 1, height: 30, color: const Color(0xFFE8E2D9));
+
+  Widget _action(BuildContext context, String emoji, String label, Color color,
+      VoidCallback onTap) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 19)),
+            const SizedBox(height: 2),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _LimitedHeader extends StatelessWidget {
+  final Person p;
+  const _LimitedHeader({required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    final isFemale = p.gender == 'Female';
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: Brand.gradient,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+          12, MediaQuery.of(context).padding.top + 2, 12, 11),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.arrow_forward_rounded,
+                    color: Colors.white, size: 21),
+                onPressed: () => backView(context),
+              ),
+            ],
+          ),
+          CircleAvatar(
+            radius: 23,
+            backgroundColor: Colors.white.withOpacity(0.2),
+            child: Text(
+              isFemale ? '👩' : (p.displayName.characters.first),
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isFemale ? 17 : 18,
+                  fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            isFemale ? 'بانوی خانواده' : p.displayName,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            isFemale
+                ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ و ۲ نمایش داده می‌شود'
+                : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ و ۲',
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 10.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IdentityCard extends StatelessWidget {
+  final Person p;
+  const _IdentityCard({required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppData.instance;
+    final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
+    final isFemale = p.gender == 'Female';
+    final rows = <Widget>[];
+    if (!isFemale) {
+      if (father != null && father.name.isNotEmpty) {
+        rows.add(_row('نام پدر', father.name));
+      }
+      final brothers = data
+          .siblingsIds(p.id)
+          .map((e) => data.byId(e))
+          .whereType<Person>()
+          .where((s) => s.gender == 'Male' && s.name.isNotEmpty)
+          .map((s) => shortName(s.name))
+          .toList();
+      if (brothers.isNotEmpty) {
+        rows.add(_row('نام برادران', brothers.join('، ')));
+      }
+    }
+    if (p.surnameAtBirth.isNotEmpty) {
+      rows.add(_row('اهل', p.surnameAtBirth));
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.badge_rounded, size: 18, color: Brand.navy),
+                SizedBox(width: 8),
+                Text('اطلاعات شناسایی',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (rows.isEmpty)
+              const Text('اطلاعاتی ثبت نشده است',
+                  style: TextStyle(color: Brand.textMuted))
+            else
+              ...rows,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+              width: 90,
+              child: Text(k,
+                  style:
+                      const TextStyle(color: Brand.textMuted, fontSize: 12))),
+          Expanded(child: Text(v, style: const TextStyle(fontSize: 13))),
+        ],
+      ),
+    );
+  }
+}
+
+class _RelationCard extends StatelessWidget {
+  final Person target;
+  const _RelationCard({required this.target});
+
+  @override
+  Widget build(BuildContext context) {
+    final myId = Session.myId;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.link_rounded, size: 18, color: Brand.teal),
+                SizedBox(width: 8),
+                Text('نقطه‌ی اشتراک شما',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (myId.isEmpty)
+              const Text('برای مشاهده‌ی نسبت، وارد حساب خود شوید.',
+                  style: TextStyle(color: Brand.textMuted, fontSize: 12))
+            else
+              RelationPathsCard(aId: myId, bId: target.id),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _LineageCard extends StatelessWidget {
   final Person p;
   const _LineageCard({required this.p});
