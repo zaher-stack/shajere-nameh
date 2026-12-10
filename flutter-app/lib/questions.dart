@@ -26,6 +26,17 @@ List<QuizItem> buildIdentityQuestions(Person p,
     list.add(QuizItem(q, candsOf(x), 'q'));
   }
 
+  void addMultiQ(List<QuizItem> list, String q, List<Person> xs) {
+    final names = <String>[];
+    for (final x in xs) {
+      if (!usableName(x)) continue;
+      for (final c in candsOf(x)) {
+        if (!names.contains(c)) names.add(c);
+      }
+    }
+    if (names.isNotEmpty) list.add(QuizItem(q, names, 'q'));
+  }
+
   final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
   final mother = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
   if (!exclude.contains('father')) {
@@ -45,8 +56,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
         .where(usableName)
         .toList();
     if (kids.isNotEmpty) {
-      addPersonQ(first, 'نام یکی از فرزندان خود را بنویسید.',
-          kids[rnd.nextInt(kids.length)]);
+      addMultiQ(first, 'نام یکی از فرزندان خود را بنویسید.', kids);
     }
   }
   if (!exclude.contains('sibling')) {
@@ -57,8 +67,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
         .where(usableName)
         .toList();
     if (sibs.isNotEmpty) {
-      addPersonQ(first, 'نام یکی از برادران یا خواهران خود را بنویسید.',
-          sibs[rnd.nextInt(sibs.length)]);
+      addMultiQ(first, 'نام یکی از برادران یا خواهران خود را بنویسید.', sibs);
     }
   }
 
@@ -71,8 +80,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Male')
           .toList();
       if (uncles.isNotEmpty) {
-        addPersonQ(paternal, 'نام یکی از عموهای خود را بنویسید.',
-            uncles[rnd.nextInt(uncles.length)]);
+        addMultiQ(paternal, 'نام یکی از عموهای خود را بنویسید.', uncles);
       }
       final aunts = data
           .siblingsIds(father.id)
@@ -81,8 +89,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Female')
           .toList();
       if (aunts.isNotEmpty) {
-        addPersonQ(paternal, 'نام یکی از عمه‌های خود را بنویسید.',
-            aunts[rnd.nextInt(aunts.length)]);
+        addMultiQ(paternal, 'نام یکی از عمه‌های خود را بنویسید.', aunts);
       }
     }
     if (!exclude.contains('gf')) {
@@ -100,8 +107,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Male')
           .toList();
       if (uncles.isNotEmpty) {
-        addPersonQ(maternal, 'نام یکی از دایی‌های خود را بنویسید.',
-            uncles[rnd.nextInt(uncles.length)]);
+        addMultiQ(maternal, 'نام یکی از دایی‌های خود را بنویسید.', uncles);
       }
     }
     if (!exclude.contains('mgf')) {
@@ -116,8 +122,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Female')
           .toList();
       if (aunts.isNotEmpty) {
-        addPersonQ(maternal, 'نام یکی از خاله‌های خود را بنویسید.',
-            aunts[rnd.nextInt(aunts.length)]);
+        addMultiQ(maternal, 'نام یکی از خاله‌های خود را بنویسید.', aunts);
       }
     }
   }
