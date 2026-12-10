@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
@@ -165,10 +166,39 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int index = 0;
   final List<Widget> _stack = [];
   final List<int> _tabHistory = [0];
+  Timer? _updateTimer;
+  DateTime _lastUpdateCheck = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _updateTimer = Timer.periodic(
+        const Duration(hours: 6), (_) => _maybeCheckUpdate());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _updateTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _maybeCheckUpdate();
+  }
+
+  void _maybeCheckUpdate() {
+    final now = DateTime.now();
+    if (now.difference(_lastUpdateCheck).inMinutes < 30) return;
+    _lastUpdateCheck = now;
+    Updater.checkAll();
+  }
 
   void _pushView(Widget view) {
     setState(() => _stack.add(view));

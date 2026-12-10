@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.13.6';
+const String kAppVersion = '1.13.7';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -110,6 +110,7 @@ class Updater {
       _autoUpdate();
     } else if (apkVersion.isNotEmpty) {
       updateDownloadUrl.value = null;
+      _autoRunning = false;
     }
 
     final remoteVersion = (meta['dataVersion'] as num).toInt();
@@ -228,8 +229,7 @@ class Updater {
   static Future<void> _autoUpdate() async {
     if (_autoRunning) return;
     final url = updateDownloadUrl.value;
-    final patch = patchForCurrent();
-    if (url == null || patch == null) return;
+    if (url == null) return;
     _autoRunning = true;
     try {
       await Future.delayed(const Duration(seconds: 2));
