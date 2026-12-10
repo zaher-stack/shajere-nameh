@@ -25,7 +25,7 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> items = [];
   bool sending = false;
   bool recording = false;
-  final recorder = Record();
+  final recorder = AudioRecorder();
   Timer? timer;
 
   static const channelNames = ['عمومی طایفه', 'شاخه‌ی من', 'یادداشت‌های من'];
@@ -93,7 +93,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (!await recorder.hasPermission()) return;
     final ts = DateTime.now().millisecondsSinceEpoch;
-    final path = await ChatService.mediaPath('aud_\${ts}_\${Session.myId}.m4a');
+    final path = await ChatService.mediaPath('aud_${ts}_${Session.myId}.m4a');
     await recorder.start(const RecordConfig(), path: path);
     setState(() => recording = true);
   }
@@ -104,11 +104,11 @@ class _ChatScreenState extends State<ChatScreen> {
     final me = AppData.instance.byId(Session.myId);
     final ts = DateTime.now().millisecondsSinceEpoch;
     final ext = kind == 'img' ? 'jpg' : 'm4a';
-    final name = '\${kind}_\${ts}_\${Session.myId}.\$ext';
+    final name = '${kind}_${ts}_${Session.myId}.$ext';
     final dest = await ChatService.mediaPath(name);
     await file.copy(dest);
     final payload = <String, dynamic>{
-      'k': '\${Session.myId}-\$ts',
+      'k': '${Session.myId}-$ts',
       'i': Session.myId,
       'n': me?.displayName ?? 'عضو',
       't': ts,

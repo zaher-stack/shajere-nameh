@@ -45,11 +45,11 @@ class ChatService {
     try {
       final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
       final encBlob = await encryptBundle(clear, kAppSecret);
-      final body = 'BGB1:\${base64Encode(encBlob)}';
+      final body = 'BGB1:${base64Encode(encBlob)}';
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 12);
       final req = await client
-          .postUrl(Uri.parse('https://ntfy.sh/\${await chatTopic(channel)}'));
+          .postUrl(Uri.parse('https://ntfy.sh/${await chatTopic(channel)}'));
       req.headers.set('Title', 'BGB');
       req.headers.set('Filename', filename);
       req.headers.set('Message', body);
@@ -66,9 +66,9 @@ class ChatService {
 
   static Future<String> mediaPath(String name) async {
     final dir = await getApplicationDocumentsDirectory();
-    final media = Directory('\${dir.path}/media');
+    final media = Directory('${dir.path}/media');
     if (!media.existsSync()) media.createSync(recursive: true);
-    return '\${media.path}/\$name';
+    return '${media.path}/$name';
   }
 
   static Future<String?> ensureMedia(String? localName, String? url) async {
@@ -130,7 +130,7 @@ class ChatService {
               jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
           final att = j['attachment'];
           if (att is Map && att['url'] != null) {
-            meta['aurl'] = '\${att['url']}';
+            meta['aurl'] = '${att['url']}';
           }
           out.add(meta);
         } catch (_) {}
