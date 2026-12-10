@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../chat.dart';
 import '../data.dart';
@@ -20,6 +24,8 @@ class _ChatScreenState extends State<ChatScreen> {
   final scroll = ScrollController();
   List<Map<String, dynamic>> items = [];
   bool sending = false;
+  bool recording = false;
+  final recorder = Record();
   Timer? timer;
 
   static const channelNames = ['عمومی طایفه', 'شاخه‌ی من', 'یادداشت‌های من'];
@@ -44,7 +50,90 @@ class _ChatScreenState extends State<ChatScreen> {
     timer?.cancel();
     input.dispose();
     scroll.dispose();
+    recorder.dispose();
     super.dispose();
+  }
+
+  Future<void> _sendImage() async {
+    final src = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: const Text('انتخاب از گالری'),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_rounded),
+              title: const Text('گرفتن عکس با دوربین'),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (src == null) return;
+    final picked = await ImagePicker().pickImage(
+        source: src == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 1280,
+        imageQuality: 72);
+    if (picked == null) return;
+    await _sendMedia(File(picked.path), 'img');
+  }
+
+  Future<void> _toggleRecord() async {
+    if (recording) {
+      final path = await recorder.stop();
+      setState(() => recording = false);
+      if (path != null) await _sendMedia(File(path), 'aud');
+      return;
+    }
+    if (!await recorder.hasPermission()) return;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final path = await ChatService.mediaPath('aud_\${ts}_\${Session.myId}.m4a');
+    await recorder.start(const RecordConfig(), path: path);
+    setState(() => recording = true);
+  }
+
+  Future<void> _sendMedia(File file, String kind) async {
+    if (sending) return;
+    setState(() => sending = true);
+    final me = AppData.instance.byId(Session.myId);
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final ext = kind == 'img' ? 'jpg' : 'm4a';
+    final name = '\${kind}_\${ts}_\${Session.myId}.\$ext';
+    final dest = await ChatService.mediaPath(name);
+    await file.copy(dest);
+    final payload = <String, dynamic>{
+      'k': '\${Session.myId}-\$ts',
+      'i': Session.myId,
+      'n': me?.displayName ?? 'عضو',
+      't': ts,
+      'x': input.text.trim().isEmpty
+          ? (kind == 'img' ? '[تصویر]' : '[پیام صوتی]')
+          : input.text.trim(),
+      if (kind == 'img') 'img': name,
+      if (kind == 'aud') 'aud': name,
+    };
+    input.clear();
+    if (channel == 2) {
+      items = [payload, ...items];
+      await ChatService.saveLocal('local_notes', items);
+    } else {
+      final bytes = await file.readAsBytes();
+      final ok =
+          await ChatService.postWithFile(_chanId, payload, bytes, name);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
+      }
+    }
+    if (!mounted) return;
+    setState(() => sending = false);
+    await _load();
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -214,6 +303,19 @@ class _ChatScreenState extends State<ChatScreen> {
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.bold,
                                           color: Brand.navy)),
+                                if ('${m['img'] ?? ''}'.isNotEmpty) ...[
+                                  _MediaImage(
+                                      name: '${m['img']}',
+                                      url: '${m['aurl'] ?? ''}'),
+                                  const SizedBox(height: 4),
+                                ],
+                                if ('${m['aud'] ?? ''}'.isNotEmpty) ...[
+                                  _AudioBubble(
+                                      name: '${m['aud']}',
+                                      url: '${m['aurl'] ?? ''}',
+                                      mine: mine),
+                                  const SizedBox(height: 4),
+                                ],
                                 Text(text,
                                     style: TextStyle(
                                         fontSize: 12.5,
@@ -266,6 +368,34 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: _sendImage,
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                          color: Brand.teal.withOpacity(0.15),
+                          shape: BoxShape.circle),
+                      child: const Icon(Icons.photo_rounded,
+                          color: Brand.teal, size: 20),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: _toggleRecord,
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                          color: recording
+                              ? Brand.coral
+                              : Brand.teal.withOpacity(0.15),
+                          shape: BoxShape.circle),
+                      child: Icon(
+                          recording ? Icons.stop_rounded : Icons.mic_rounded,
+                          color: recording ? Colors.white : Brand.teal,
+                          size: 20),
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   GestureDetector(
                     onTap: _send,
@@ -286,6 +416,126 @@ class _ChatScreenState extends State<ChatScreen> {
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class _MediaImage extends StatelessWidget {
+  final String name;
+  final String url;
+  const _MediaImage({required this.name, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: ChatService.ensureMedia(name, url),
+      builder: (ctx, snap) {
+        final path = snap.data;
+        if (path == null) {
+          return Container(
+            height: 90,
+            width: 180,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.black12,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: snap.connectionState == ConnectionState.waiting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('تصویر در دسترس نیست',
+                    style: TextStyle(fontSize: 10.5)),
+          );
+        }
+        return GestureDetector(
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => Dialog(
+              backgroundColor: Colors.black,
+              insetPadding: const EdgeInsets.all(8),
+              child: GestureDetector(
+                onTap: () => Navigator.pop(ctx),
+                child: InteractiveViewer(
+                  child: Image.file(File(path), fit: BoxFit.contain),
+                ),
+              ),
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.file(File(path),
+                height: 160, width: 200, fit: BoxFit.cover),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AudioBubble extends StatefulWidget {
+  final String name;
+  final String url;
+  final bool mine;
+  const _AudioBubble(
+      {required this.name, required this.url, required this.mine});
+
+  @override
+  State<_AudioBubble> createState() => _AudioBubbleState();
+}
+
+class _AudioBubbleState extends State<_AudioBubble> {
+  final player = AudioPlayer();
+  bool playing = false;
+
+  @override
+  void dispose() {
+    player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggle() async {
+    if (playing) {
+      await player.stop();
+      setState(() => playing = false);
+      return;
+    }
+    final path = await ChatService.ensureMedia(widget.name, widget.url);
+    if (path == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('فایل صوتی در دسترس نیست')));
+      }
+      return;
+    }
+    await player.play(DeviceFileSource(path));
+    setState(() => playing = true);
+    player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => playing = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: _toggle,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(playing ? Icons.pause_circle_rounded : Icons.play_circle_rounded,
+              size: 30,
+              color: widget.mine ? Colors.white : Brand.teal),
+          const SizedBox(width: 6),
+          Text(
+            playing ? 'در حال پخش…' : 'پیام صوتی',
+            style: TextStyle(
+                fontSize: 11.5,
+                color: widget.mine ? Colors.white : Brand.navy),
           ),
         ],
       ),

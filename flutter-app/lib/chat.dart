@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'crypto.dart';
@@ -39,6 +40,60 @@ class ChatService {
     }
   }
 
+  static Future<bool> postWithFile(String channel, Map<String, dynamic> payload,
+      List<int> bytes, String filename) async {
+    try {
+      final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+      final encBlob = await encryptBundle(clear, kAppSecret);
+      final body = 'BGB1:\${base64Encode(encBlob)}';
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 12);
+      final req = await client
+          .postUrl(Uri.parse('https://ntfy.sh/\${await chatTopic(channel)}'));
+      req.headers.set('Title', 'BGB');
+      req.headers.set('Filename', filename);
+      req.headers.set('Message', body);
+      req.headers.contentLength = bytes.length;
+      req.add(bytes);
+      final resp = await req.close().timeout(const Duration(seconds: 30));
+      await resp.drain().catchError((_) {});
+      client.close();
+      return resp.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String> mediaPath(String name) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final media = Directory('\${dir.path}/media');
+    if (!media.existsSync()) media.createSync(recursive: true);
+    return '\${media.path}/\$name';
+  }
+
+  static Future<String?> ensureMedia(String? localName, String? url) async {
+    if (localName == null || localName.isEmpty) return null;
+    final path = await mediaPath(localName);
+    if (File(path).existsSync()) return path;
+    if (url == null || url.isEmpty) return null;
+    try {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+      final req = await client.getUrl(Uri.parse(url));
+      final resp = await req.close().timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) {
+        client.close();
+        return null;
+      }
+      final bytes = await resp.fold<List<int>>(
+          <int>[], (acc, chunk) => acc..addAll(chunk));
+      client.close();
+      await File(path).writeAsBytes(bytes);
+      return path;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<List<Map<String, dynamic>>> poll(String channel,
       {int sinceHours = 24 * 30}) async {
     try {
@@ -71,7 +126,13 @@ class ChatService {
           final blob = base64Decode(msg.substring(5));
           final clear = await decryptBundle(Uint8List.fromList(blob), kAppSecret);
           if (clear == null) continue;
-          out.add(jsonDecode(utf8.decode(clear)) as Map<String, dynamic>);
+          final meta =
+              jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+          final att = j['attachment'];
+          if (att is Map && att['url'] != null) {
+            meta['aurl'] = '\${att['url']}';
+          }
+          out.add(meta);
         } catch (_) {}
       }
       return out;
