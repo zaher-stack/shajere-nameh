@@ -220,7 +220,7 @@ class _AdminShellState extends State<_AdminShell> {
               icon: Icon(Icons.people_rounded), label: 'کاربران'),
           BottomNavigationBarItem(
               icon: Icon(Icons.campaign_rounded), label: 'کانال‌ها'),
-          Tab(
+          BottomNavigationBarItem(
               icon: Icon(Icons.groups_rounded), label: 'گروه‌ها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.event_rounded), label: 'رویدادها'),
@@ -870,6 +870,55 @@ class _SettingsTab extends StatefulWidget {
 }
 
 class _SettingsTabState extends State<_SettingsTab> {
+  Widget _gwCard() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE8E2D8))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('درگاه پرداخت صندوق‌ها',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          const SizedBox(height: 8),
+          DropdownButton<String>(
+            value: Gateway.config.provider,
+            isExpanded: true,
+            items: const [
+              DropdownMenuItem(value: 'mock', child: Text('درگاه آزمایشی')),
+              DropdownMenuItem(value: 'zarinpal', child: Text('زرین‌پال')),
+              DropdownMenuItem(value: 'idpay', child: Text('آیدی‌پی')),
+              DropdownMenuItem(value: 'zibal', child: Text('زیبال')),
+            ],
+            onChanged: (v) =>
+                setState(() => Gateway.config.provider = v ?? 'mock'),
+          ),
+          TextField(
+            decoration: const InputDecoration(
+                labelText: 'شناسه‌ی پذیرنده (Merchant ID)'),
+            onChanged: (v) => Gateway.config.merchantId = v.trim(),
+            controller: TextEditingController(text: Gateway.config.merchantId),
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.save_rounded, size: 16),
+            label: const Text('ذخیره‌ی تنظیمات درگاه'),
+            onPressed: () async {
+              await Gateway.save();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تنظیمات درگاه ذخیره شد')));
+                setState(() {});
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   final oldCtrl = TextEditingController();
   final newCtrl = TextEditingController();
   final new2Ctrl = TextEditingController();
@@ -1011,55 +1060,6 @@ class _SettingsTabState extends State<_SettingsTab> {
   }
 }
 
-
-  Widget _gwCard() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFE8E2D8))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('درگاه پرداخت صندوق‌ها',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-          const SizedBox(height: 8),
-          DropdownButton<String>(
-            value: Gateway.config.provider,
-            isExpanded: true,
-            items: const [
-              DropdownMenuItem(value: 'mock', child: Text('درگاه آزمایشی')),
-              DropdownMenuItem(value: 'zarinpal', child: Text('زرین‌پال')),
-              DropdownMenuItem(value: 'idpay', child: Text('آیدی‌پی')),
-              DropdownMenuItem(value: 'zibal', child: Text('زیبال')),
-            ],
-            onChanged: (v) =>
-                setState(() => Gateway.config.provider = v ?? 'mock'),
-          ),
-          TextField(
-            decoration: const InputDecoration(
-                labelText: 'شناسه‌ی پذیرنده (Merchant ID)'),
-            onChanged: (v) => Gateway.config.merchantId = v.trim(),
-            controller: TextEditingController(text: Gateway.config.merchantId),
-          ),
-          const SizedBox(height: 8),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.save_rounded, size: 16),
-            label: const Text('ذخیره‌ی تنظیمات درگاه'),
-            onPressed: () async {
-              await Gateway.save();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تنظیمات درگاه ذخیره شد')));
-                setState(() {});
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
 
 class _EventsTab extends StatefulWidget {
   const _EventsTab();

@@ -67,7 +67,7 @@ class _CouncilScreenState extends State<CouncilScreen> {
                     icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
                     label: const Text('کانال جدید', style: TextStyle(fontSize: 11)),
                     onPressed: () async {
-                      await openView(context, const ChannelAdminScreen());
+                      openView(context, const ChannelAdminScreen());
                       _refresh();
                     },
                   ),
@@ -174,7 +174,7 @@ class _CouncilScreenState extends State<CouncilScreen> {
                     icon: const Icon(Icons.edit_rounded,
                         size: 17, color: Brand.textMuted),
                     onPressed: () async {
-                      await openView(context,
+                      openView(context,
                           ChannelAdminScreen(existing: c));
                       _refresh();
                     },
@@ -329,7 +329,7 @@ class _FundsScreenState extends State<_FundsScreen> {
             icon: const Icon(Icons.add_card_rounded),
             label: const Text('صندوق مالی جدید'),
             onPressed: () async {
-              await openView(context, _FundEditScreen(channel: c));
+              openView(context, _FundEditScreen(channel: c));
               setState(() {});
             },
           ),
@@ -693,10 +693,10 @@ class _VotingScreenState extends State<_VotingScreen> {
             style: ElevatedButton.styleFrom(
                 backgroundColor: Brand.navy,
                 padding: const EdgeInsets.symmetric(vertical: 12)),
-            icon: const Icon(Icons.add_how_to_vote_rounded),
+            icon: const Icon(Icons.how_to_vote_rounded),
             label: const Text('انتخابات جدید (تعیین شورا)'),
             onPressed: () async {
-              await openView(
+              openView(
                   context, _ElectionEditScreen(channel: widget.channel));
               setState(() {});
             },
