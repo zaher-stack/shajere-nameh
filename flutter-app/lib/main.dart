@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'privacy.dart';
+import 'profile_photo.dart';
+import 'reminders.dart';
 import 'data.dart';
 import 'family_echo.dart';
 import 'session.dart';
@@ -69,6 +71,9 @@ class _SplashGateState extends State<SplashGate> {
     }
     final prefs = await SharedPreferences.getInstance();
     await Session.load();
+    try {
+      await Reminders.scheduleList(AppData.instance.events);
+    } catch (_) {}
     final storedUnlock = prefs.getBool('unlocked') ?? false;
     final mePerson = AppData.instance.byId(Session.myId);
     final member = isLineageMember(mePerson);
@@ -440,10 +445,31 @@ class _HomeScreenState extends State<HomeScreen> {
         if (me != null)
           Card(
             child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: Brand.teal,
-                child: Text(me!.displayName.characters.first,
-                    style: const TextStyle(color: Colors.white)),
+              leading: GestureDetector(
+                onTap: () async {
+                  final p = await ProfilePhoto.pickAndSave();
+                  if (p != null && mounted) setState(() {});
+                },
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    MyAvatar(
+                        radius: 20,
+                        letter: me!.displayName.characters.first,
+                        letterSize: 16),
+                    Positioned(
+                      left: -4,
+                      bottom: -4,
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: const BoxDecoration(
+                            color: Brand.coral, shape: BoxShape.circle),
+                        child: const Icon(Icons.camera_alt_rounded,
+                            size: 11, color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               title: Text(me!.displayName,
                   style: const TextStyle(fontWeight: FontWeight.bold)),

@@ -492,7 +492,26 @@ class AppData {
     return set.toList();
   }
 
+  int bloodCount(String anchorId) {
+    if (anchorId.isEmpty || !persons.containsKey(anchorId)) return 0;
+    final seen = <String>{anchorId};
+    final q = <String>[anchorId];
+    while (q.isNotEmpty) {
+      final cur = q.removeAt(0);
+      for (final ch in childrenIds(cur)) {
+        if (seen.add(ch)) q.add(ch);
+      }
+    }
+    return seen.length;
+  }
+
   int memberCount(int clanId) {
+    for (final c in clans) {
+      if (c.id == clanId && c.anchor.isNotEmpty) {
+        final n = bloodCount(c.anchor);
+        if (n > 0) return n;
+      }
+    }
     var n = 0;
     for (final p in persons.values) {
       if (p.subClanId == clanId) n++;

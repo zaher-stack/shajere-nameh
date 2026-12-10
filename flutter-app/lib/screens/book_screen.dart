@@ -60,7 +60,7 @@ class BookScreen extends StatelessWidget {
                     Row(
                       children: [
                         Chip(
-                          label: Text('${data.memberCount(c.id)} نفر ثبت‌شده'),
+                          label: Text('${data.memberCount(c.id)} نفر زیرمجموعه‌ی خونی'),
                           visualDensity: VisualDensity.compact,
                         ),
                         const SizedBox(width: 8),

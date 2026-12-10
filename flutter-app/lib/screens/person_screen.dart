@@ -4,6 +4,7 @@ import '../data.dart';
 import '../engine.dart';
 import '../invite_sheet.dart';
 import '../privacy.dart';
+import '../profile_photo.dart';
 import '../relation_paths.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -75,17 +76,22 @@ class PersonScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                CircleAvatar(
-                  radius: 23,
-                  backgroundColor: Colors.white.withOpacity(0.2),
-                  child: Text(
-                    p.displayName.characters.first,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold),
-                  ),
-                ),
+                p.id == Session.myId
+                    ? MyAvatar(
+                        radius: 23,
+                        letter: p.displayName.characters.first,
+                        letterSize: 18)
+                    : CircleAvatar(
+                        radius: 23,
+                        backgroundColor: Colors.white.withOpacity(0.2),
+                        child: Text(
+                          p.displayName.characters.first,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ),
                 const SizedBox(height: 5),
                 Text(
                   p.displayName,

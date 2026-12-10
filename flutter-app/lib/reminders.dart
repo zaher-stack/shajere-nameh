@@ -1,0 +1,88 @@
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+import 'data.dart';
+import 'jalali.dart';
+
+class Reminders {
+  static final _plugin = FlutterLocalNotificationsPlugin();
+  static bool _inited = false;
+
+  static Future<void> init() async {
+    if (_inited) return;
+    _inited = true;
+    tzdata.initializeTimeZones();
+    const settings = InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+    await _plugin.initialize(settings);
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+  }
+
+  static DateTime? parseWhen(String s) {
+    var t = s;
+    const fa = '۰۱۲۳۴۵۶۷۸۹';
+    for (var i = 0; i < fa.length; i++) {
+      t = t.replaceAll(fa[i], '$i');
+    }
+    t = t.replaceAll('-', '/');
+    final m = RegExp(r'(\d{4})/(\d{1,2})/(\d{1,2})').firstMatch(t);
+    if (m == null) return null;
+    final y = int.parse(m.group(1)!);
+    final mo = int.parse(m.group(2)!);
+    final d = int.parse(m.group(3)!);
+    if (y < 1700) {
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      final g = Jalali(y, mo, d).toGregorian();
+      return DateTime(g[0], g[1], g[2]);
+    }
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    return DateTime(y, mo, d);
+  }
+
+  static int? daysUntil(String whenText) {
+    final dt = parseWhen(whenText);
+    if (dt == null) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return dt.difference(today).inDays;
+  }
+
+  static Future<void> scheduleList(List<Map<String, dynamic>> events) async {
+    await init();
+    await _plugin.cancelAll();
+    final now = DateTime.now();
+    final tehran = tz.getLocation('Asia/Tehran');
+    var id = 1000;
+    for (final e in events) {
+      final when = parseWhen('${e['wh'] ?? e['date'] ?? ''}');
+      if (when == null) continue;
+      final title = '${e['ti'] ?? e['title'] ?? 'رویداد'}';
+      final dayBefore = DateTime(when.year, when.month, when.day - 1, 9);
+      if (dayBefore.isAfter(now)) {
+        await _zoned(id++, 'یادآوری رویداد', 'فردا: $title', dayBefore, tehran);
+      }
+      final sameDay = DateTime(when.year, when.month, when.day, 8);
+      if (sameDay.isAfter(now)) {
+        await _zoned(id++, 'رویداد امروز', title, sameDay, tehran);
+      }
+    }
+  }
+
+  static Future<void> _zoned(int id, String title, String body, DateTime dt,
+      tz.Location loc) async {
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      tz.TZDateTime.from(dt, loc),
+      const NotificationDetails(
+        android: AndroidNotificationDetails('reminders', 'یادآوری‌های رویدادها',
+            importance: Importance.high, priority: Priority.high),
+      ),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+}

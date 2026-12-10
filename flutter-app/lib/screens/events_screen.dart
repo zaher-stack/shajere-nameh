@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../chat.dart';
 import '../data.dart';
+import '../reminders.dart';
 import '../theme.dart';
 import '../view_scope.dart';
 
@@ -49,6 +50,7 @@ class _EventsScreenState extends State<EventsScreen> {
       });
     }
     merged.sort((a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
+    Reminders.scheduleList(merged);
     if (!mounted) return;
     setState(() {
       events = merged;
@@ -114,6 +116,8 @@ class _EventsScreenState extends State<EventsScreen> {
                             final e = events[i];
                             final poster =
                                 AppData.instance.byId('${e['i'] ?? ''}');
+                            final dd =
+                                Reminders.daysUntil('${e['wh'] ?? ''}');
                             return Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(14),
@@ -147,6 +151,31 @@ class _EventsScreenState extends State<EventsScreen> {
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 13.5)),
                                       ),
+                                      if (dd != null && dd >= 0 && dd <= 30)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 9, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: dd <= 2
+                                                ? Brand.coral
+                                                : const Color(0xFFEAF4F2),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            dd == 0
+                                                ? 'امروز'
+                                                : dd == 1
+                                                    ? 'فردا'
+                                                    : '$dd روز دیگر',
+                                            style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: dd <= 2
+                                                    ? Colors.white
+                                                    : Brand.navy),
+                                          ),
+                                        ),
                                     ],
                                   ),
                                   const SizedBox(height: 8),

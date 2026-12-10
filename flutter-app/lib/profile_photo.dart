@@ -1,0 +1,63 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class ProfilePhoto {
+  static Future<String?> path() async {
+    final prefs = await SharedPreferences.getInstance();
+    final p = prefs.getString('my_photo');
+    if (p != null && File(p).existsSync()) return p;
+    return null;
+  }
+
+  static Future<String?> pickAndSave() async {
+    final x = await ImagePicker().pickImage(
+        source: ImageSource.gallery, maxWidth: 1024, imageQuality: 85);
+    if (x == null) return null;
+    final dir = await getApplicationDocumentsDirectory();
+    final dest = File('${dir.path}/my_photo.jpg');
+    await File(x.path).copy(dest.path);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('my_photo', dest.path);
+    return dest.path;
+  }
+}
+
+class MyAvatar extends StatelessWidget {
+  final double radius;
+  final String letter;
+  final double letterSize;
+  const MyAvatar(
+      {super.key,
+      required this.radius,
+      required this.letter,
+      this.letterSize = 18});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: ProfilePhoto.path(),
+      builder: (ctx, snap) {
+        final p = snap.data;
+        if (p != null) {
+          return CircleAvatar(
+            radius: radius,
+            backgroundColor: Colors.white.withOpacity(0.25),
+            backgroundImage: FileImage(File(p)),
+          );
+        }
+        return CircleAvatar(
+          radius: radius,
+          backgroundColor: Colors.white.withOpacity(0.2),
+          child: Text(letter,
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: letterSize,
+                  fontWeight: FontWeight.bold)),
+        );
+      },
+    );
+  }
+}
