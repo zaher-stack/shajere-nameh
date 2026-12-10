@@ -84,7 +84,19 @@ class _ChatScreenState extends State<ChatScreen> {
     await _sendMedia(File(picked.path), 'img');
   }
 
+  bool _recBusy = false;
+
   Future<void> _toggleRecord() async {
+    if (_recBusy || sending) return;
+    _recBusy = true;
+    try {
+      await _toggleRecordInner();
+    } finally {
+      _recBusy = false;
+    }
+  }
+
+  Future<void> _toggleRecordInner() async {
     if (recording) {
       final path = await recorder.stop();
       setState(() => recording = false);
