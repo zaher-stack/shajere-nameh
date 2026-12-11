@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto.dart';
 import '../chat.dart';
+import '../sessions.dart';
 import '../session.dart';
 import '../data.dart';
 import '../family_echo.dart';
@@ -192,6 +193,7 @@ class _AdminShellState extends State<_AdminShell> {
       const _GroupsTab(),
       const _EventsTab(),
       const _MessagesTab(),
+      const _SessionsTab(),
       const _SettingsTab(),
     ];
     return Scaffold(
@@ -226,6 +228,8 @@ class _AdminShellState extends State<_AdminShell> {
               icon: Icon(Icons.event_rounded), label: 'رویدادها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.mark_unread_chat_alt_rounded), label: 'پیام‌ها'),
+          Tab(
+              icon: Icon(Icons.phonelink_lock_rounded), label: 'نشست‌ها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.settings_rounded), label: 'تنظیمات'),
         ],
@@ -859,6 +863,114 @@ class _MessagesTabState extends State<_MessagesTab> {
         ),
       ],
     );
+  }
+}
+
+class _SessionsTab extends StatefulWidget {
+  const _SessionsTab();
+  @override
+  State<_SessionsTab> createState() => _SessionsTabState();
+}
+
+class _SessionsTabState extends State<_SessionsTab> {
+  List<UserSession> all = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final l = await Sessions.all();
+    if (!mounted) return;
+    setState(() {
+      all = l..sort((a, b) => b.t.compareTo(a.t));
+      loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // هشدارها: کاربرانی که در ۷ روز اخیر با چند دستگاه وارد شده‌اند
+    final weekAgo =
+        DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
+    final byUser = <String, List<UserSession>>{};
+    for (final s in all) {
+      if (s.t > weekAgo) byUser.putIfAbsent(s.uid, () => []).add(s);
+    }
+    final alerts = <String, List<UserSession>>{};
+    byUser.forEach((uid, list) {
+      if (list.map((e) => e.device).toSet().length > 1) alerts[uid] = list;
+    });
+    return loading
+        ? const Center(child: CircularProgressIndicator())
+        : ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              if (alerts.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFFFE9E5),
+                      borderRadius: BorderRadius.circular(12)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded,
+                              color: Brand.coral),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                                '⚠️ ${alerts.length} کاربر با چند دستگاه وارد شده‌اند',
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Brand.coral)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      for (final e in alerts.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                              '• ${e.value.first.name.isEmpty ? e.key : e.value.first.name} — ${e.value.map((s) => s.device).toSet().length} دستگاه',
+                              style: const TextStyle(fontSize: 11)),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 12),
+              const Text('آخرین ورودها',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              const SizedBox(height: 8),
+              for (final s in all.take(60))
+                Card(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.devices_rounded,
+                        size: 18,
+                        color: s.t > weekAgo ? Brand.teal : Brand.textMuted),
+                    title: Text(
+                        '${s.name.isEmpty ? s.uid : s.name} — ${s.device}',
+                        style: const TextStyle(fontSize: 11)),
+                    subtitle: Text(
+                        '${s.city.isEmpty ? s.ip : '${s.city} (${s.ip})'} · ${_fmt(s.t)}',
+                        style: const TextStyle(fontSize: 9.5)),
+                  ),
+                ),
+            ],
+          );
+  }
+
+  String _fmt(int t) {
+    final d = DateTime.fromMillisecondsSinceEpoch(t);
+    return '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 }
 

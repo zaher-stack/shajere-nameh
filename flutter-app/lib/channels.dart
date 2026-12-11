@@ -17,6 +17,8 @@ class ChannelDef {
   List<String> joined; // عضوهای اختیاری (کانال باز)
   String managerId; // مدیر کانال
   String councilId; // شورا
+  List<String> admins; // ادمین‌های تعیین‌شده توسط شورا
+  bool deleted;
   int t;
   String by;
 
@@ -33,9 +35,12 @@ class ChannelDef {
     List<String>? joined,
     this.managerId = '',
     this.councilId = '',
+    List<String>? admins,
+    this.deleted = false,
     this.t = 0,
     this.by = '',
-  })  : excluded = excluded ?? [],
+  })  : admins = admins ?? [],
+        excluded = excluded ?? [],
         excludedSubtrees = excludedSubtrees ?? [],
         included = included ?? [],
         joined = joined ?? [];
@@ -53,6 +58,8 @@ class ChannelDef {
         'join': joined,
         'mgr': managerId,
         'cnc': councilId,
+        'adm': admins,
+        'del': deleted,
         't': t,
         'by': by,
       };
@@ -72,6 +79,8 @@ class ChannelDef {
         joined: List<String>.from((j['join'] as List?)?.map((e) => '$e') ?? []),
         managerId: '${j['mgr'] ?? ''}',
         councilId: '${j['cnc'] ?? ''}',
+        admins: List<String>.from((j['adm'] as List?)?.map((e) => '$e') ?? []),
+        deleted: j['del'] == true,
         t: ((j['t'] ?? 0) as num).toInt(),
         by: '${j['by'] ?? ''}',
       );
@@ -111,6 +120,20 @@ class ChannelRegistry {
     loadedOnce = true;
   }
 
+  static Future<bool> remove(ChannelDef def) async {
+    def.deleted = true;
+    def.t = DateTime.now().millisecondsSinceEpoch;
+    final ok = await ChatService.post('channels', {
+      'ty': 'channel',
+      ...def.toJson(),
+    });
+    if (ok) {
+      channels.removeWhere((c) => c.id == def.id);
+      channels.add(def);
+    }
+    return ok;
+  }
+
   static Future<bool> save(ChannelDef def) async {
     def.t = DateTime.now().millisecondsSinceEpoch;
     final ok = await ChatService.post('channels', {
@@ -129,6 +152,18 @@ class ChannelRegistry {
       if (c.id == id) return c;
     }
     return null;
+  }
+
+  static bool isPoster(ChannelDef c, String pid, bool isAdmin) {
+    if (isAdmin) return true;
+    if (c.kind == 'group') return true;
+    return c.managerId == pid ||
+        c.councilId == pid ||
+        c.admins.contains(pid);
+  }
+
+  static bool canManage(ChannelDef c, String pid, bool isAdmin) {
+    return isAdmin || c.managerId == pid || c.councilId == pid;
   }
 
   static bool isMember(ChannelDef c, String pid) {
@@ -180,13 +215,15 @@ class ChannelRegistry {
   }
 
   static List<ChannelDef> visibleFor(String pid, bool isAdmin) {
-    if (isAdmin) return [...channels];
-    return channels.where((c) => isMember(c, pid)).toList();
+    final live = channels.where((c) => !c.deleted).toList();
+    if (isAdmin) return live;
+    return live.where((c) => isMember(c, pid)).toList();
   }
 
   static List<ChannelDef> joinableFor(String pid) {
     return channels
         .where((c) =>
+            !c.deleted &&
             c.mode == 'open' &&
             !isMember(c, pid) &&
             (c.anchorId.isEmpty || descendsFrom(pid, c.anchorId)))

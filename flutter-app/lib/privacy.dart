@@ -41,10 +41,7 @@ bool canViewFull(Person target, String? myId, bool isAdmin) {
   final me = AppData.instance.byId(myId);
   if (me == null) return false;
   final d = relationDistance(me, target);
-  if (target.gender == 'Female') {
-    // جزئیات کامل بانوان برای بستگان درجه ۱ و ۲ و ۳
-    return d <= 3;
-  }
+  // جزئیات کامل برای بستگان درجه ۱ تا ۴
   return d <= 4;
 }
 

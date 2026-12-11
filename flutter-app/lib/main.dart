@@ -6,6 +6,8 @@ import 'privacy.dart';
 import 'profile_photo.dart';
 import 'profile_photos.dart';
 import 'reminders.dart';
+import 'notif.dart';
+import 'sessions.dart';
 import 'channels.dart';
 import 'funds.dart';
 import 'payment_gateway.dart';
@@ -90,6 +92,14 @@ class _SplashGateState extends State<SplashGate> {
     });
     // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
     Future(() async {
+      try {
+        await Sessions.recordLogin(
+            uid: Session.myId,
+            name: AppData.instance.byId(Session.myId)?.displayName ?? '');
+      } catch (_) {}
+      try {
+        await NotifService.start();
+      } catch (_) {}
       try {
         await Reminders.scheduleList(AppData.instance.events);
       } catch (_) {}
@@ -300,7 +310,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               BottomNavigationBarItem(
                   icon: Icon(Icons.link_rounded), label: 'نسبت'),
               BottomNavigationBarItem(
-                  icon: Icon(Icons.forum_rounded), label: 'گفتگو'),
+                  icon: FutureBuilder<int>(
+                    future: Unread.total(),
+                    builder: (ctx, snap) {
+                      final n = snap.data ?? 0;
+                      return Badge(
+                        isLabelVisible: n > 0,
+                        label: Text('$n'),
+                        child: const Icon(Icons.forum_rounded),
+                      );
+                    },
+                  ),
+                  label: 'گفتگو'),
               BottomNavigationBarItem(
                   icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
             ],

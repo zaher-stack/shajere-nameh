@@ -13,6 +13,8 @@ import '../funds.dart';
 import '../voting.dart';
 import '../privacy.dart';
 import '../profile_photos.dart';
+import '../notif.dart';
+import '../person_pick.dart';
 import 'package:file_picker/file_picker.dart';
 import 'channel_admin_screen.dart';
 import 'channel_sheet.dart';
@@ -25,7 +27,8 @@ import '../session.dart';
 import '../theme.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  final String? dmPerson;
+  const ChatScreen({super.key, this.dmPerson});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -39,32 +42,21 @@ class _ChatScreenState extends State<ChatScreen> {
   bool sending = false;
   bool recording = false;
   String? editingId;
+  String? dmWith;
+  List<String> myDms = [];
   final recorder = AudioRecorder();
   Timer? timer;
 
   List<Map<String, String>> chans = [];
 
   Future<void> _loadChannels() async {
-    if (!ChannelRegistry.loadedOnce) {
-      await ChannelRegistry.ensureFresh();
-    } else {
-      ChannelRegistry.ensureFresh().then((_) {
-        if (mounted) setState(() => _fillChans());
-      });
-    }
-    _fillChans();
-  }
-
-  void _fillChans() {
-    final me = AppData.instance.byId(Session.myId);
+    await ChannelRegistry.ensureFresh();
+    myDms = await DmStore.list();
     final list = <Map<String, String>>[
       {'id': 'public', 'name': 'عمومی طایفه'},
-      {'id': 'b${me?.subClanId ?? 0}', 'name': 'شاخه‌ی من'},
-      {'id': 'local', 'name': 'یادداشت‌های من'},
     ];
     if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin)) {
-      list.add(
-          {'id': ChannelRegistry.councilChannelId, 'name': 'شوراها'});
+      list.add({'id': ChannelRegistry.councilChannelId, 'name': 'شوراها'});
     }
     for (final c in ChannelRegistry.visibleFor(
         Session.myId, Session.isAdmin)) {
@@ -75,9 +67,9 @@ class _ChatScreenState extends State<ChatScreen> {
     chans = list;
   }
 
-
-  String get _chanId =>
-      chans.isEmpty ? 'public' : chans[channel]['id'] ?? 'public';
+  String get _chanId => dmWith != null
+      ? dmChannelId(Session.myId, dmWith!)
+      : (chans.isEmpty ? 'public' : chans[channel]['id'] ?? 'public');
 
   String get _chanKey =>
       _chanId == 'local' ? 'local_notes' : 'chat_${_chanId}';
@@ -85,6 +77,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    dmWith = widget.dmPerson;
+    if (dmWith != null) DmStore.add(dmWith!);
     _loadChannels().then((_) => _load());
     timer = Timer.periodic(const Duration(seconds: 25), (_) => _load(silent: true));
   }
@@ -213,6 +207,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _load({bool silent = false}) async {
+    Unread.markRead(_chanId);
     if (!silent && _chanId != 'local') {
       final cached = await ChatService.loadLocal(_chanKey);
       if (mounted && cached.isNotEmpty) {
@@ -405,7 +400,22 @@ class _ChatScreenState extends State<ChatScreen> {
     return 'group';
   }
 
+  void _openDm(String pid) {
+    setState(() {
+      dmWith = pid;
+    });
+    DmStore.add(pid);
+    _load();
+  }
+
   bool get _canPost {
+    if (dmWith != null) return true;
+    final c = _currentChannelDef;
+    if (c == null) return true;
+    return ChannelRegistry.isPoster(c, Session.myId, Session.isAdmin);
+  }
+
+  bool get _unusedPost {
     if (_chanId == 'local' || _chanId == 'public' || _chanId.startsWith('b')) {
       return true;
     }
@@ -418,6 +428,76 @@ class _ChatScreenState extends State<ChatScreen> {
     return Session.isAdmin ||
         ch.managerId == Session.myId ||
         ch.councilId == Session.myId;
+  }
+
+  Widget _dmChipAdd() {
+    return GestureDetector(
+      onTap: () async {
+        final id = await showPersonPicker(context, title: 'چت شخصی با چه کسی؟');
+        if (id != null) _openDm(id);
+      },
+      child: Container(
+        width: 54,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE0DAD2))),
+        child: const Icon(Icons.add_comment_rounded,
+            size: 20, color: Brand.navy),
+      ),
+    );
+  }
+
+  Widget _dmChip(String pid) {
+    final p = AppData.instance.byId(pid);
+    final name = displayNameFor(
+        p ??
+            Person(
+                id: pid,
+                name: pid,
+                given: '',
+                surnameNow: '',
+                surnameAtBirth: '',
+                nickname: '',
+                gender: '',
+                deceased: false,
+                fatherId: '',
+                motherId: '',
+                partnerId: '',
+                partnerName: '',
+                birthYear: '',
+                birthPlace: '',
+                bio: '',
+                mobile: '',
+                address: '',
+                profession: ''),
+        myId: Session.myId,
+        isAdmin: Session.isAdmin);
+    return GestureDetector(
+      onTap: () => _openDm(pid),
+      child: Container(
+        width: 118,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+            color: dmWith == pid ? const Color(0xFFEAF4F2) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE0DAD2))),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            UserAvatar(pid: pid, name: name, radius: 13),
+            const SizedBox(height: 3),
+            Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 10, color: Brand.navy)),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _channelExtras() {
@@ -608,6 +688,54 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
           ),
+          if (dmWith != null)
+            Container(
+              color: const Color(0xFFEAF4F2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock_rounded, size: 13, color: Brand.teal),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                        'پیام خصوصی با ${displayNameFor(AppData.instance.byId(dmWith!) ?? Person(id: dmWith!, name: dmWith!, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''), myId: Session.myId, isAdmin: Session.isAdmin)}',
+                        style: const TextStyle(fontSize: 11, color: Brand.navy)),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                        MuteStore.isMuted(_chanId)
+                            ? Icons.notifications_off_rounded
+                            : Icons.notifications_active_rounded,
+                        size: 17,
+                        color: MuteStore.isMuted(_chanId)
+                            ? Brand.textMuted
+                            : Brand.teal),
+                    onPressed: () async {
+                      await MuteStore.toggle(_chanId);
+                      setState(() {});
+                    },
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded, size: 17),
+                    onPressed: () => setState(() => dmWith = null),
+                  ),
+                ],
+              ),
+            ),
+          if (myDms.isNotEmpty && dmWith == null)
+            SizedBox(
+              height: 64,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                children: [
+                  _dmChipAdd(),
+                  for (final pid in myDms) _dmChip(pid),
+                ],
+              ),
+            ),
           _channelExtras(),
           Expanded(
             child: items.isEmpty

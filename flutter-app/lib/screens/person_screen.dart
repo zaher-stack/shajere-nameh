@@ -12,6 +12,7 @@ import '../theme.dart';
 import 'admin_panel_screen.dart' show reportPersonProblem;
 import 'card_screen.dart';
 import 'relation_screen.dart';
+import 'chat_screen.dart';
 
 class PersonScreen extends StatelessWidget {
   final String personId;
@@ -874,6 +875,10 @@ class _ActionBar extends StatelessWidget {
                 }),
                 _sep(),
               ],
+              _action(context, '💬', 'پیام', Brand.teal, () {
+                openView(context, ChatScreen(dmPerson: person.id));
+              }),
+              _sep(),
               _action(context, '🔗', 'نسبت', Brand.teal, () {
                 openView(context, RelationScreen(initialA: person.id));
               }),
@@ -959,8 +964,8 @@ class _LimitedHeader extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             isFemale
-                ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ و ۲ و ۳ نمایش داده می‌شود'
-                : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ و ۲ و ۳',
+                ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ تا ۴ نمایش داده می‌شود'
+                : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ تا ۴',
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,

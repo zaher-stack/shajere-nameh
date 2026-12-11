@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../channels.dart';
+import '../notif.dart';
 import '../data.dart';
 import '../person_pick.dart';
 import '../privacy.dart';
@@ -100,6 +101,25 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 20),
               children: [
+                _box([
+                  _title('اعلان‌ها'),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: !MuteStore.isMuted(c.id),
+                    title: Text(
+                        MuteStore.isMuted(c.id)
+                            ? 'سکوت (اعلان دریافت نکن)'
+                            : 'با صدا و اعلان',
+                        style: const TextStyle(fontSize: 12)),
+                    onChanged: (v) async {
+                      await MuteStore.toggle(c.id);
+                      setState(() {});
+                    },
+                  ),
+                ]),
+                const SizedBox(height: 10),
                 if (_canManage) ...[
                   _box([
                     _title('نوع کانال'),
@@ -208,6 +228,87 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
                             style: const TextStyle(
                                 fontSize: 10, color: Brand.textMuted)),
                       ),
+                  ]),
+                  const SizedBox(height: 10),
+                  _box([
+                    _title('ادمین‌های کانال (تعیین‌شده توسط شورا/مدیر)'),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final id in c.admins)
+                          Chip(
+                            label: Text(
+                                displayNameFor(data.byId(id) ?? Person(
+                                    id: id, name: id, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
+                                    myId: Session.myId,
+                                    isAdmin: Session.isAdmin),
+                                style: const TextStyle(fontSize: 10.5)),
+                            onDeleted: () async {
+                              setState(() => c.admins.remove(id));
+                              await _save();
+                            },
+                          ),
+                        ActionChip(
+                          avatar: const Icon(Icons.person_add_rounded,
+                              size: 15),
+                          label: const Text('افزودن ادمین',
+                              style: TextStyle(fontSize: 10.5)),
+                          onPressed: () async {
+                            final id = await showPersonPicker(context,
+                                title: 'تعیین ادمین کانال');
+                            if (id != null && !c.admins.contains(id)) {
+                              setState(() => c.admins.add(id));
+                              await _save();
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                        'در کانال فقط شورا، ادمین‌ها و مدیر می‌توانند پیام بفرستند؛ در گروه همه می‌توانند.',
+                        style: TextStyle(fontSize: 10, color: Brand.textMuted)),
+                  ]),
+                  const SizedBox(height: 10),
+                  _box([
+                    _title('حذف کانال'),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.delete_forever_rounded,
+                            size: 18, color: Brand.coral),
+                        label: const Text('حذف کامل کانال/گروه',
+                            style:
+                                TextStyle(fontSize: 11.5, color: Brand.coral)),
+                        onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('حذف کامل کانال؟'),
+                              content: const Text(
+                                  'کانال برای همه‌ی اعضا حذف می‌شود و قابل بازگشت نیست.'),
+                              actions: [
+                                TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('انصراف')),
+                                ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                        backgroundColor: Brand.coral),
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('حذف')),
+                              ],
+                            ),
+                          );
+                          if (ok == true) {
+                            await ChannelRegistry.remove(c);
+                            if (context.mounted) Navigator.pop(context);
+                          }
+                        },
+                      ),
+                    ),
                   ]),
                 ] else
                   _box([

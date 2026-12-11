@@ -5,6 +5,7 @@ import '../privacy.dart';
 import '../engine.dart';
 import '../questions.dart';
 import '../session.dart';
+import '../sessions.dart';
 import '../theme.dart';
 
 class _Spec {
@@ -225,6 +226,10 @@ class _IdentityScreenState extends State<IdentityScreen> {
       prefs.setBool('unlocked', true);
       prefs.setString('my_id', target!.id);
       await Session.load();
+      try {
+        await Sessions.recordLogin(
+            uid: target!.id, name: target!.displayName);
+      } catch (_) {}
       if (!mounted) return;
       Navigator.pop(context, true);
     });

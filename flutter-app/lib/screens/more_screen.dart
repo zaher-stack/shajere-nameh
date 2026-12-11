@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../view_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
+import '../channels.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../updater.dart';
@@ -13,6 +14,7 @@ import 'relation_screen.dart';
 import 'person_screen.dart';
 import 'profile_screen.dart';
 import 'council_screen.dart';
+import 'security_screens.dart';
 import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart';
@@ -59,9 +61,16 @@ class MoreScreen extends StatelessWidget {
         _item(context, Icons.account_tree_rounded, 'شاخه‌های طایفه',
             const Color(0xFF2A9D8F),
             () => openView(context, const BranchesScreen())),
-        _item(context, Icons.account_balance_rounded, 'داشبورد شورا',
-            const Color(0xFF457B9D),
-            () => openView(context, const CouncilScreen())),
+        if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin))
+          _item(context, Icons.account_balance_rounded, 'داشبورد شورا',
+              const Color(0xFF457B9D),
+              () => openView(context, const CouncilScreen())),
+        _item(context, Icons.notifications_active_rounded, 'صدا و نوتیفیکیشن',
+            const Color(0xFFE76F51),
+            () => openView(context, const NotifSettingsScreen())),
+        _item(context, Icons.phonelink_lock_rounded, 'نشست‌های فعال (امنیت)',
+            const Color(0xFF6D597A),
+            () => openView(context, const SessionsScreen())),
         _item(context, Icons.payments_rounded, 'صندوق‌های مالی',
             const Color(0xFF2A9D8F),
             () => openView(context, const FundsScreen())),
@@ -189,7 +198,7 @@ void showAboutSheet(BuildContext context) {
           'اطلاعات شجره داخل برنامه نگهداری می‌شود و به‌روزرسانی آن '
           'خودکار است. گفتگو و برنامه‌ها برای دریافت پیام به اینترنت '
           'نیاز دارند.\n\n'
-          '🔒 حریم خصوصی: نام و جزئیات بانوان فقط برای بستگان درجه ۱ و ۲ و ۳ '
+          '🔒 حریم خصوصی: نام و جزئیات بانوان فقط برای بستگان درجه ۱ تا ۴ '
           'نمایش داده می‌شود و اطلاعات تماس محرمانه است.',
           style: TextStyle(height: 1.9, fontSize: 12.5),
         ),
