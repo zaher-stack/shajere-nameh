@@ -302,7 +302,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               : BottomNavigationBar(
             currentIndex: index,
             onTap: _selectTab,
-            items: const [
+            items: [
               BottomNavigationBarItem(
                   icon: Icon(Icons.home_rounded), label: 'خانه'),
               BottomNavigationBarItem(

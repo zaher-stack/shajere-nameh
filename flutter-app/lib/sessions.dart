@@ -110,8 +110,8 @@ class Sessions {
   }
 
   static Future<List<UserSession>> of(String uid) async {
-    final all = await all();
-    return all.where((s) => s.uid == uid).toList()
+    final list = await Sessions.all();
+    return list.where((s) => s.uid == uid).toList()
       ..sort((a, b) => b.t.compareTo(a.t));
   }
 

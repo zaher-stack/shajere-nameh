@@ -228,7 +228,7 @@ class _AdminShellState extends State<_AdminShell> {
               icon: Icon(Icons.event_rounded), label: 'رویدادها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.mark_unread_chat_alt_rounded), label: 'پیام‌ها'),
-          Tab(
+          BottomNavigationBarItem(
               icon: Icon(Icons.phonelink_lock_rounded), label: 'نشست‌ها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.settings_rounded), label: 'تنظیمات'),

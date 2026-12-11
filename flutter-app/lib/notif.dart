@@ -122,7 +122,6 @@ class NotifService {
           android: AndroidNotificationDetails('chat', 'پیام‌ها',
               importance: Importance.high,
               priority: Priority.high,
-              enableSound: sound,
               playSound: sound),
         ),
       );
