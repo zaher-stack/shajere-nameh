@@ -213,13 +213,13 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _load({bool silent = false}) async {
-    await _loadChannels();
     if (!silent && _chanId != 'local') {
       final cached = await ChatService.loadLocal(_chanKey);
       if (mounted && cached.isNotEmpty) {
         setState(() => items = cached);
       }
     }
+    await _loadChannels();
     List<Map<String, dynamic>> list;
     if (_chanId == 'local') {
       list = await ChatService.loadLocal('local_notes');

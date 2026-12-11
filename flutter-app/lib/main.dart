@@ -77,19 +77,6 @@ class _SplashGateState extends State<SplashGate> {
     }
     final prefs = await SharedPreferences.getInstance();
     await Session.load();
-    try {
-      await Reminders.scheduleList(AppData.instance.events);
-    } catch (_) {}
-    try {
-      await ProfilePhotos.load();
-    } catch (_) {}
-    try {
-      await ChannelRegistry.load();
-      await FundRegistry.load();
-      await Gateway.load();
-      await VotingRegistry.load();
-      await VotingRegistry.autoCloseDue();
-    } catch (_) {}
     final storedUnlock = prefs.getBool('unlocked') ?? false;
     final mePerson = AppData.instance.byId(Session.myId);
     final member = isLineageMember(mePerson);
@@ -100,6 +87,22 @@ class _SplashGateState extends State<SplashGate> {
       ready = true;
       unlocked = storedUnlock && member;
       status = '';
+    });
+    // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
+    Future(() async {
+      try {
+        await Reminders.scheduleList(AppData.instance.events);
+      } catch (_) {}
+      try {
+        await ProfilePhotos.load();
+      } catch (_) {}
+      try {
+        await ChannelRegistry.load();
+        await FundRegistry.load();
+        await Gateway.load();
+        await VotingRegistry.load();
+        await VotingRegistry.autoCloseDue();
+      } catch (_) {}
     });
     final lastRun = prefs.getString('last_run_version') ?? '';
     if (lastRun.isNotEmpty && lastRun != kAppVersion) {

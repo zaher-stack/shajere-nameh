@@ -144,11 +144,38 @@ class ChannelRegistry {
     return false;
   }
 
+  static Set<String> _descendantsOf(String anchorId) {
+    final out = <String>{anchorId};
+    final q = <String>[anchorId];
+    while (q.isNotEmpty) {
+      final cur = q.removeAt(0);
+      for (final ch in AppData.instance.childrenIds(cur)) {
+        if (out.add(ch)) q.add(ch);
+      }
+    }
+    return out;
+  }
+
   static Set<String> memberIds(ChannelDef c) {
     final out = <String>{};
-    for (final p in AppData.instance.persons.values) {
-      if (isMember(c, p.id)) out.add(p.id);
+    if (c.anchorId.isNotEmpty) {
+      out.addAll(_descendantsOf(c.anchorId));
     }
+    out.addAll(c.included);
+    out.addAll(c.joined);
+    if (c.excluded.isNotEmpty) {
+      out.removeAll(c.excluded.toSet());
+    }
+    if (c.excludedSubtrees.isNotEmpty) {
+      final exAll = <String>{};
+      for (final x in c.excludedSubtrees) {
+        exAll.addAll(_descendantsOf(x));
+      }
+      out.removeAll(exAll);
+    }
+    out.add(c.managerId);
+    out.add(c.councilId);
+    out.removeWhere((e) => e.isEmpty);
     return out;
   }
 
