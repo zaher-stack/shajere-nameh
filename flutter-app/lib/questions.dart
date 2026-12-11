@@ -84,6 +84,41 @@ List<QuizItem> buildIdentityQuestions(Person p,
       addMultiQ(first, 'نام یکی از دختران خود را بنویسید.', daughters,
           female: true);
     }
+    // دخترعمو/عمه‌زاده و دخترخاله/دایی‌زاده (امنیت بیشتر: نام‌های زنانه)
+    final fSibs = data
+        .siblingsIds(p.fatherId)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .toList();
+    final mSibs = data
+        .siblingsIds(p.motherId)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .toList();
+    final patCousins = <Person>[];
+    for (final s in fSibs) {
+      for (final c in data.childrenIds(s)) {
+        final x = data.byId(c);
+        if (x != null && x.gender == 'Female') patCousins.add(x);
+      }
+    }
+    final matCousins = <Person>[];
+    for (final s in mSibs) {
+      for (final c in data.childrenIds(s)) {
+        final x = data.byId(c);
+        if (x != null && x.gender == 'Female') matCousins.add(x);
+      }
+    }
+    if (patCousins.isNotEmpty) {
+      addMultiQ(first, 'نام یکی از دخترعمو یا عمه‌زاده‌های خود را بنویسید.',
+          patCousins,
+          female: true);
+    }
+    if (matCousins.isNotEmpty) {
+      addMultiQ(first, 'نام یکی از دخترخاله یا دایی‌زاده‌های خود را بنویسید.',
+          matCousins,
+          female: true);
+    }
   }
 
   if (father != null) {
@@ -165,8 +200,18 @@ List<QuizItem> buildIdentityQuestions(Person p,
   takeOne(paternal);
   takeOne(maternal);
   final rest = [...first, ...paternal, ...maternal];
-  while (picked.length < 6 && rest.isNotEmpty) {
-    picked.add(rest.removeAt(rnd.nextInt(rest.length)));
+  // اولویت با سوال‌های زنانه (نام خانم‌ها در شجره‌ی عمومی نیست = امنیت بیشتر)
+  final restF = rest.where((q) => q.difficulty == 'qF').toList();
+  final restM = rest.where((q) => q.difficulty != 'qF').toList();
+  while (picked.length < 6 && (restF.isNotEmpty || restM.isNotEmpty)) {
+    final nF = picked.where((q) => q.difficulty == 'qF').length;
+    if (restF.isNotEmpty && (nF < 4 || restM.isEmpty)) {
+      picked.add(restF.removeAt(rnd.nextInt(restF.length)));
+    } else if (restM.isNotEmpty) {
+      picked.add(restM.removeAt(rnd.nextInt(restM.length)));
+    } else {
+      picked.add(restF.removeAt(rnd.nextInt(restF.length)));
+    }
   }
   return picked;
 }

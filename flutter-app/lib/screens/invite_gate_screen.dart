@@ -39,6 +39,11 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
   }
 
   Future<void> _submit() async {
+    if (await Sessions.deviceBlocked()) {
+      setState(() =>
+          message = 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.');
+      return;
+    }
     final code = ctrl.text.trim();
     if (code.isEmpty) {
       setState(() => message = 'کد دعوت را وارد کنید.');

@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto.dart';
 import '../chat.dart';
 import '../sessions.dart';
+import '../notif.dart';
 import '../session.dart';
 import '../data.dart';
 import '../family_echo.dart';
@@ -194,6 +195,7 @@ class _AdminShellState extends State<_AdminShell> {
       const _EventsTab(),
       const _MessagesTab(),
       const _SessionsTab(),
+      const _FamilyReportsTab(),
       const _SettingsTab(),
     ];
     return Scaffold(
@@ -230,6 +232,8 @@ class _AdminShellState extends State<_AdminShell> {
               icon: Icon(Icons.mark_unread_chat_alt_rounded), label: 'پیام‌ها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.phonelink_lock_rounded), label: 'نشست‌ها'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.fact_check_rounded), label: 'شجره‌نامه'),
           BottomNavigationBarItem(
               icon: Icon(Icons.settings_rounded), label: 'تنظیمات'),
         ],
@@ -883,6 +887,7 @@ class _SessionsTabState extends State<_SessionsTab> {
   }
 
   Future<void> _load() async {
+    await Blocklist.load();
     final l = await Sessions.all();
     if (!mounted) return;
     setState(() {
@@ -945,6 +950,8 @@ class _SessionsTabState extends State<_SessionsTab> {
                   ),
                 ),
               const SizedBox(height: 12),
+              _blockBox(),
+              const SizedBox(height: 12),
               const Text('آخرین ورودها',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
               const SizedBox(height: 8),
@@ -968,9 +975,195 @@ class _SessionsTabState extends State<_SessionsTab> {
           );
   }
 
+  Widget _blockBox() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: const Color(0xFFF3F0FF),
+          borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('🚫 لیست سیاه دستگاه‌ها',
+              style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: Brand.navy)),
+          const SizedBox(height: 6),
+          if (Blocklist.devices.isEmpty)
+            const Text('دستگاهی مسدود نشده است.',
+                style: TextStyle(fontSize: 11, color: Brand.textMuted))
+          else
+            for (final d in Blocklist.devices)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.block_rounded,
+                    size: 16, color: Brand.coral),
+                title: Text(d, style: const TextStyle(fontSize: 11)),
+                trailing: TextButton(
+                  child: const Text('خروج از لیست سیاه',
+                      style: TextStyle(fontSize: 10.5)),
+                  onPressed: () async {
+                    await Blocklist.unblock(d);
+                    setState(() {});
+                  },
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   String _fmt(int t) {
     final d = DateTime.fromMillisecondsSinceEpoch(t);
     return '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _FamilyReportsTab extends StatefulWidget {
+  const _FamilyReportsTab();
+  @override
+  State<_FamilyReportsTab> createState() => _FamilyReportsTabState();
+}
+
+class _FamilyReportsTabState extends State<_FamilyReportsTab> {
+  List<Map<String, dynamic>> reports = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final list =
+        await ChatService.syncLatest('family_reports', 'famrep_cache', 'id');
+    if (!mounted) return;
+    setState(() {
+      reports = list
+          .where((m) => '${m['ty']}' == 'famrep')
+          .toList()
+        ..sort((a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
+      loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return loading
+        ? const Center(child: CircularProgressIndicator())
+        : RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                Text('گزارش‌های شجره‌نامه (${reports.length} مورد)',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 8),
+                if (reports.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('هنوز گزارشی ثبت نشده است.',
+                        style: TextStyle(color: Brand.textMuted)),
+                  ),
+                for (final r in reports) _reportCard(r),
+              ],
+            ),
+          );
+  }
+
+  Widget _reportCard(Map<String, dynamic> r) {
+    final items = <Map<String, dynamic>>[];
+    final raw = r['items'];
+    if (raw is List) {
+      for (final e in raw) {
+        if (e is Map) items.add(Map<String, dynamic>.from(e));
+      }
+    }
+    final ts = ((r['t'] ?? 0) as num).toInt();
+    final d = DateTime.fromMillisecondsSinceEpoch(ts);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.person_rounded, size: 16, color: Brand.teal),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('${r['name'] ?? r['uid'] ?? ''}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 12.5)),
+                ),
+                Text(
+                    '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}',
+                    style:
+                        const TextStyle(fontSize: 9.5, color: Brand.textMuted)),
+              ],
+            ),
+            const Divider(height: 12),
+            for (final it in items) _itemRow(it),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _itemRow(Map<String, dynamic> it) {
+    final st = '${it['st'] ?? 'ok'}';
+    final role = '${it['role'] ?? ''}';
+    final name = '${it['name'] ?? ''}';
+    final fix = '${it['fix'] ?? ''}';
+    final bagz = it['bagzadeh'] == true;
+    final father = '${it['father'] ?? ''}';
+    if (st == 'add') {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(children: [
+          const Icon(Icons.person_add_rounded,
+              size: 15, color: Color(0xFF2E9E5B)),
+          const SizedBox(width: 6),
+          Expanded(
+              child: Text('افزودن عضو: $name — $role',
+                  style: const TextStyle(fontSize: 11.5))),
+        ]),
+      );
+    }
+    if (st == 'spouseinfo') {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(children: [
+          const Icon(Icons.favorite_rounded, size: 15, color: Brand.coral),
+          const SizedBox(width: 6),
+          Expanded(
+              child: Text(
+                  'اطلاعات مادر/همسر: $name${bagz ? ' — از طایفه‌ی بگ‌زاده‌ها (پدرش: $father)' : ''}',
+                  style: const TextStyle(fontSize: 11.5))),
+        ]),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(st == 'fix' ? Icons.cancel_rounded : Icons.check_circle_rounded,
+              size: 16, color: st == 'fix' ? Brand.coral : const Color(0xFF2E9E5B)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+                '$role ${it['pid'] ?? ''} ${st == 'fix' ? '— مغایرت: $fix' : '— تأیید شد'}',
+                style: const TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
+    );
   }
 }
 

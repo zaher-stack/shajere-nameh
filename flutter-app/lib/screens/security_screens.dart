@@ -3,6 +3,7 @@ import '../notif.dart';
 import '../privacy.dart';
 import '../session.dart';
 import '../sessions.dart';
+import '../notify_admin.dart';
 import '../theme.dart';
 import '../view_scope.dart';
 
@@ -165,6 +166,30 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         style: TextStyle(fontSize: 11, height: 1.8)),
                   ),
                   const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: Brand.navy,
+                        padding: const EdgeInsets.symmetric(vertical: 12)),
+                    icon: const Icon(Icons.campaign_rounded, size: 18),
+                    label: const Text('اطلاع به مدیر درباره‌ی نشست‌های من',
+                        style: TextStyle(fontSize: 12)),
+                    onPressed: () async {
+                      final det = mine
+                          .take(5)
+                          .map((s) =>
+                              '• ${s.device} — ${s.city.isEmpty ? s.ip : s.city} (${_fmt(s.t)})')
+                          .join('\n');
+                      final ok = await sendToAdmin(
+                          'گزارش نشست‌های ${mine.isNotEmpty ? mine.first.name : Session.myId}',
+                          'کاربر درخواست بررسی نشست‌هایش را دارد:\n$det');
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(ok
+                              ? 'گزارش برای مدیر ارسال شد ✓'
+                              : 'ارسال ممکن نشد')));
+                    },
+                  ),
+                  const SizedBox(height: 12),
                   for (final s in mine)
                     Card(
                       margin: const EdgeInsets.only(bottom: 8),
@@ -186,7 +211,32 @@ class _SessionsScreenState extends State<SessionsScreen> {
                             ? const Text('دستگاه فعلی',
                                 style:
                                     TextStyle(fontSize: 10, color: Brand.teal))
-                            : null,
+                            : PopupMenuButton<String>(
+                                icon: const Icon(Icons.more_vert_rounded,
+                                    size: 18),
+                                onSelected: (v) async {
+                                  if (v == 'block') {
+                                    await Blocklist.block(
+                                        s.device, Session.myId);
+                                    await sendToAdmin(
+                                        'بلاک دستگاه توسط کاربر',
+                                        '${s.name} دستگاه «${s.device}» را مسدود کرد.');
+                                  }
+                                  if (v == 'del') {
+                                    await Blocklist.block(
+                                        s.device, Session.myId);
+                                  }
+                                  if (mounted) setState(() {});
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                      value: 'block',
+                                      child: Text('بلاک این دستگاه')),
+                                  PopupMenuItem(
+                                      value: 'del',
+                                      child: Text('حذف و بلاک نشست')),
+                                ],
+                              ),
                       ),
                     ),
                   if (mine.isEmpty)

@@ -20,6 +20,7 @@ import 'screens/admin_panel_screen.dart';
 import 'theme.dart';
 import 'updater.dart';
 import 'screens/invite_gate_screen.dart';
+import 'screens/family_review.dart';
 import 'screens/search_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/more_screen.dart';
@@ -79,9 +80,14 @@ class _SplashGateState extends State<SplashGate> {
     }
     final prefs = await SharedPreferences.getInstance();
     await Session.load();
-    final storedUnlock = prefs.getBool('unlocked') ?? false;
+    var storedUnlock = prefs.getBool('unlocked') ?? false;
     final mePerson = AppData.instance.byId(Session.myId);
-    final member = isLineageMember(mePerson);
+    var member = isLineageMember(mePerson);
+    if (storedUnlock && await Sessions.deviceBlocked()) {
+      storedUnlock = false;
+      member = false;
+      await prefs.setBool('unlocked', false);
+    }
     if (storedUnlock && !member) {
       await prefs.setBool('unlocked', false);
     }
@@ -90,6 +96,25 @@ class _SplashGateState extends State<SplashGate> {
       unlocked = storedUnlock && member;
       status = '';
     });
+    if (storedUnlock && member) {
+      Future.delayed(const Duration(seconds: 3), () async {
+        try {
+          final prefs2 = await SharedPreferences.getInstance();
+          if (prefs2.getBool('fam_review_done') == true) return;
+          final me = AppData.instance.byId(Session.myId);
+          if (me == null) return;
+          final fk = FamilyReviewScreen.familyKeyOf(me);
+          if (await FamilyReviewScreen.familyAlreadyDone(fk)) {
+            await prefs2.setBool('fam_review_done', true);
+            return;
+          }
+          if (!mounted) return;
+          await Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const FamilyReviewScreen()));
+          setState(() {});
+        } catch (_) {}
+      });
+    }
     // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
     Future(() async {
       try {

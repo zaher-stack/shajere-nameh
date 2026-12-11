@@ -201,7 +201,12 @@ class _IdentityScreenState extends State<IdentityScreen> {
     questionsPhase = true;
   }
 
-  void _submitAnswers() {
+  void _submitAnswers() async {
+    if (await Sessions.deviceBlocked()) {
+      setState(() =>
+          message = 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.');
+      return;
+    }
     var allOk = true;
     for (var i = 0; i < questions.length; i++) {
       if (!matchAnswer(qInputs[i].text, questions[i].accepted)) allOk = false;

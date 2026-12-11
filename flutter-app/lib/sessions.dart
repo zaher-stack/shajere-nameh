@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
+import 'notif.dart';
 import 'notify_admin.dart';
 
 class UserSession {
@@ -72,16 +73,26 @@ class Sessions {
     }
   }
 
+  static Future<bool> deviceBlocked() async {
+    try {
+      await Blocklist.load();
+      return Blocklist.isBlocked(deviceLabel());
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// ثبت نشست جدید هنگام ورود + هشدار چنددستگاهی به مدیر
-  static Future<void> recordLogin(
+  static Future<bool> recordLogin(
       {required String uid, required String name}) async {
+    if (await deviceBlocked()) return false;
     final prefs = await SharedPreferences.getInstance();
     final old = prefs.getString('session_id');
     final oldUid = prefs.getString('session_uid');
     if (old != null && old.isNotEmpty && oldUid == uid) {
       currentId = old;
       await checkMultiDevice(uid: uid, name: name);
-      return;
+      return true;
     }
     final geo = await _geo();
     final id = 'sn${DateTime.now().millisecondsSinceEpoch}';
@@ -99,6 +110,7 @@ class Sessions {
     );
     await ChatService.post('sessions', {'ty': 'sess', ...s.toJson()});
     await checkMultiDevice(uid: uid, name: name);
+    return true;
   }
 
   static Future<List<UserSession>> all() async {

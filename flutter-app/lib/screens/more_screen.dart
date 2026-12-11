@@ -15,6 +15,7 @@ import 'person_screen.dart';
 import 'profile_screen.dart';
 import 'council_screen.dart';
 import 'security_screens.dart';
+import 'family_review.dart';
 import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart';
@@ -74,6 +75,9 @@ class MoreScreen extends StatelessWidget {
         _item(context, Icons.payments_rounded, 'صندوق‌های مالی',
             const Color(0xFF2A9D8F),
             () => openView(context, const FundsScreen())),
+        _item(context, Icons.fact_check_rounded, 'بازبینی اطلاعات خانوادگی',
+            const Color(0xFF2A9D8F),
+            () => openView(context, const FamilyReviewScreen())),
         _item(context, Icons.card_giftcard_rounded, 'دعوت عضو جدید',
             const Color(0xFFE76F51),
             () => openView(context, const InvitePickerScreen())),
