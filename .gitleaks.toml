@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Secrets intentionally embedded in the app (release-obfuscated) - reviewed manually"
+paths = ['''flutter-app/lib/app_secret\.dart''']

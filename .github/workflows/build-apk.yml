@@ -52,6 +52,23 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk ../bagzadeh-baneh.apk
           echo "APK size: $(stat -c%s ../bagzadeh-baneh.apk) bytes" >> $GITHUB_STEP_SUMMARY
 
+      - name: APK size difference
+        run: |
+          NEW=$(stat -c%s bagzadeh-baneh.apk)
+          NEW_MB=$(python3 -c "print(round($NEW/1048576,2))")
+          echo "## 📦 حجم APK" >> $GITHUB_STEP_SUMMARY
+          echo "- نسخه جدید: **${NEW_MB} MB** ($NEW bytes)" >> $GITHUB_STEP_SUMMARY
+          if [ -f old.apk ]; then
+            OLD=$(stat -c%s old.apk)
+            OLD_MB=$(python3 -c "print(round($OLD/1048576,2))")
+            DIFF=$((NEW-OLD))
+            echo "- نسخه قبلی: ${OLD_MB} MB — تفاضل: $((DIFF/1024)) KB" >> $GITHUB_STEP_SUMMARY
+            if [ "$DIFF" -gt 15728640 ]; then
+              echo "- ⚠️ **رشد بیش از ۱۵ مگابایت!** حجم را بررسی کنید." >> $GITHUB_STEP_SUMMARY
+              echo "::warning::APK size grew by more than 15MB"
+            fi
+          fi
+
       - name: Make delta patch
         if: steps.prev.outputs.has_old == 'true'
         run: |
@@ -113,3 +130,37 @@ jobs:
           git push -q origin HEAD
           cp data/version.json version.json
           gh release upload v1.0 version.json --repo rezaa2544/bagzadeh-apk --clobber
+
+
+  ui-tests:
+    name: Android UI Tests (Emulator)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run integration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            cd flutter-app
+            flutter pub get
+            flutter test integration_test -d emulator
