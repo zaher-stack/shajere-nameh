@@ -21,12 +21,14 @@ List<QuizItem> buildIdentityQuestions(Person p,
   final paternal = <QuizItem>[];
   final maternal = <QuizItem>[];
 
-  void addPersonQ(List<QuizItem> list, String q, Person? x) {
+  void addPersonQ(List<QuizItem> list, String q, Person? x,
+      {bool female = false}) {
     if (x == null || !usableName(x)) return;
-    list.add(QuizItem(q, candsOf(x), 'q'));
+    list.add(QuizItem(q, candsOf(x), female ? 'qF' : 'q'));
   }
 
-  void addMultiQ(List<QuizItem> list, String q, List<Person> xs) {
+  void addMultiQ(List<QuizItem> list, String q, List<Person> xs,
+      {bool female = false}) {
     final names = <String>[];
     for (final x in xs) {
       if (!usableName(x)) continue;
@@ -34,7 +36,9 @@ List<QuizItem> buildIdentityQuestions(Person p,
         if (!names.contains(c)) names.add(c);
       }
     }
-    if (names.isNotEmpty) list.add(QuizItem(q, names, 'q'));
+    if (names.isNotEmpty) {
+      list.add(QuizItem(q, names, female ? 'qF' : 'q'));
+    }
   }
 
   final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
@@ -43,7 +47,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
     addPersonQ(first, 'نام پدر شما چیست؟', father);
   }
   if (!exclude.contains('mother')) {
-    addPersonQ(first, 'نام مادر شما چیست؟', mother);
+    addPersonQ(first, 'نام مادر شما چیست؟', mother, female: true);
   }
   if (!exclude.contains('spouse') && p.partnerName.isNotEmpty) {
     first.add(QuizItem('نام همسر شما چیست؟', [p.partnerName], 'q'));
@@ -68,6 +72,17 @@ List<QuizItem> buildIdentityQuestions(Person p,
         .toList();
     if (sibs.isNotEmpty) {
       addMultiQ(first, 'نام یکی از برادران یا خواهران خود را بنویسید.', sibs);
+      final sisters =
+          sibs.where((x) => x.gender == 'Female').toList();
+      if (sisters.isNotEmpty) {
+        addMultiQ(first, 'نام یکی از خواهران خود را بنویسید.', sisters,
+            female: true);
+      }
+    }
+    final daughters = kids.where((x) => x.gender == 'Female').toList();
+    if (daughters.isNotEmpty) {
+      addMultiQ(first, 'نام یکی از دختران خود را بنویسید.', daughters,
+          female: true);
     }
   }
 
@@ -89,7 +104,8 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Female')
           .toList();
       if (aunts.isNotEmpty) {
-        addMultiQ(paternal, 'نام یکی از عمه‌های خود را بنویسید.', aunts);
+        addMultiQ(paternal, 'نام یکی از عمه‌های خود را بنویسید.', aunts,
+            female: true);
       }
     }
     if (!exclude.contains('gf')) {
@@ -122,21 +138,34 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Female')
           .toList();
       if (aunts.isNotEmpty) {
-        addMultiQ(maternal, 'نام یکی از خاله‌های خود را بنویسید.', aunts);
+        addMultiQ(maternal, 'نام یکی از خاله‌های خود را بنویسید.', aunts,
+            female: true);
       }
     }
   }
 
   final picked = <QuizItem>[];
-  if (first.isNotEmpty) picked.add(first.removeAt(rnd.nextInt(first.length)));
-  if (paternal.isNotEmpty) {
-    picked.add(paternal.removeAt(rnd.nextInt(paternal.length)));
+  void takeOne(List<QuizItem> list) {
+    if (list.isNotEmpty) {
+      picked.add(list.removeAt(rnd.nextInt(list.length)));
+    }
   }
-  if (maternal.isNotEmpty) {
-    picked.add(maternal.removeAt(rnd.nextInt(maternal.length)));
+
+  // اجباری: حداقل یک سوال از بستگان زن (امنیت بیشتر)
+  final all = <QuizItem>[...first, ...paternal, ...maternal];
+  final femaleQs = all.where((q) => q.difficulty == 'qF').toList();
+  if (femaleQs.isNotEmpty) {
+    final f = femaleQs[rnd.nextInt(femaleQs.length)];
+    picked.add(f);
+    first.removeWhere((e) => identical(e, f));
+    paternal.removeWhere((e) => identical(e, f));
+    maternal.removeWhere((e) => identical(e, f));
   }
+  takeOne(first);
+  takeOne(paternal);
+  takeOne(maternal);
   final rest = [...first, ...paternal, ...maternal];
-  while (picked.length < 3 && rest.isNotEmpty) {
+  while (picked.length < 6 && rest.isNotEmpty) {
     picked.add(rest.removeAt(rnd.nextInt(rest.length)));
   }
   return picked;

@@ -232,7 +232,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final total = specs.length + 3;
+    final total = specs.length + 6;
     final current = questionsPhase ? specs.length + 1 : stepIndex + 1;
     final st = (!questionsPhase && stepIndex < specs.length)
         ? specs[stepIndex]
