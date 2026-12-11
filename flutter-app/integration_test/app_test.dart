@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bagzadeh_baneh/main.dart' as app;
 
 Future<void> wait(WidgetTester t, int sec) async {
@@ -28,6 +29,36 @@ Future<void> tryLogin(WidgetTester t) async {
     await t.tap(btn.first);
     await wait(t, 10);
   }
+}
+
+// ===== role tests helpers =====
+Future<void> freshInstall(WidgetTester t) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.clear();
+  await prefs.setBool('fam_review_done', true);
+  app.main();
+  await waitFor(t, () => find.byType(TextField).evaluate().isNotEmpty,
+      maxSec: 60);
+}
+
+Future<void> loginWith(WidgetTester t, String code) async {
+  final fields = find.byType(TextField);
+  await t.enterText(fields.first, code);
+  await wait(t, 1);
+  final btn = find.textContaining('ورود با کد دعوت');
+  if (btn.evaluate().isNotEmpty) {
+    await t.tap(btn.first);
+    await wait(t, 8);
+  }
+}
+
+Future<bool> waitForHome(WidgetTester t) {
+  return waitFor(
+      t,
+      () =>
+          find.textContaining('درود').evaluate().isNotEmpty ||
+          find.textContaining('دسترسی سریع').evaluate().isNotEmpty,
+      maxSec: 45);
 }
 
 void main() {
@@ -97,4 +128,56 @@ void main() {
           reason: 'صفحه‌ی جستجو باید باز شود');
     }
   });
+
+  testWidgets('نقش مدیر: ورود با کد مدیر، دسترسی به پنل و شورا', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'I9I3B-8MHMKX');
+    final home = await waitForHome(t);
+    expect(home, isTrue, reason: 'خانه باید بعد از ورود مدیر دیده شود');
+    expect(find.textContaining('رضا'), findsWidgets,
+        reason: 'سلام باید نام مدیر را نشان دهد');
+    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
+    await wait(t, 3);
+    expect(find.textContaining('پنل مدیریت'), findsWidgets,
+        reason: 'مدیر باید به پنل مدیریت دسترسی داشته باشد');
+    expect(find.textContaining('داشبورد شورا'), findsWidgets,
+        reason: 'مدیر باید داشبورد شورا را ببیند');
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('نقش عضو: ورود احمد بگ بدون دسترسی به پنل مدیریت',
+      (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'MUG2Y-V5TBV7');
+    final home = await waitForHome(t);
+    expect(home, isTrue, reason: 'خانه باید بعد از ورود عضو دیده شود');
+    expect(find.textContaining('احمد'), findsWidgets,
+        reason: 'سلام باید نام عضو را نشان دهد');
+    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
+    await wait(t, 3);
+    expect(find.textContaining('پنل مدیریت'), findsNothing,
+        reason: 'عضو عادی نباید پنل مدیریت ببیند');
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('نقش غیرعضو: کد فرد خارج از نسل رد می‌شود', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'MVDU1-W2E8C9');
+    final rejected = await waitFor(
+        t,
+        () => find.textContaining('فقط اعضای نسل').evaluate().isNotEmpty,
+        maxSec: 30);
+    expect(rejected, isTrue,
+        reason: 'کد غیرنسلی باید با پیام رد شدن مواجه شود');
+    expect(find.byType(BottomNavigationBar).evaluate(), isEmpty,
+        reason: 'با کد ردشده نباید وارد خانه شد');
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('کد دعوت نامعتبر رد می‌شود', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'AAAAA-AAAAAA');
+    final bad = await waitFor(
+        t,
+        () => find.textContaining('کد دعوت معتبر نیست').evaluate().isNotEmpty,
+        maxSec: 30);
+    expect(bad, isTrue, reason: 'کد نامعتبر باید پیام خطا نشان دهد');
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }

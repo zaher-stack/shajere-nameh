@@ -138,6 +138,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Free disk space (emulator images fill the runner)
+        run: |
+          echo "== df BEFORE =="; df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af > /dev/null 2>&1 || true
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/ndk-bundle || true
+          echo "== df AFTER =="; df -h /
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -170,4 +178,27 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: cd flutter-app && flutter pub get && flutter devices && flutter test integration_test
+          emulator-boot-timeout: 900
+          script: |
+            set -o pipefail
+            cd flutter-app
+            flutter pub get
+            flutter devices
+            flutter test integration_test --timeout 600s 2>&1 | tee /tmp/ui-test.log
+
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          mkdir -p ui-logs
+          cp /tmp/ui-test.log ui-logs/ 2>/dev/null || true
+          ADB=$(command -v adb || echo "$ANDROID_HOME/platform-tools/adb")
+          "$ADB" devices > ui-logs/adb-devices.txt 2>&1 || true
+          "$ADB" logcat -d 2>&1 | tail -n 4000 > ui-logs/logcat.txt || true
+          df -h / > ui-logs/df.txt 2>&1 || true
+          echo "== df at end =="; cat ui-logs/df.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-test-logs
+          path: ui-logs/
+          if-no-files-found: ignore
