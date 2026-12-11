@@ -347,7 +347,9 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
           color: const Color(0xFFFFF6EC),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: const Color(0xFFFFE0BD))),
-      child: Column(
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('🌹 اطلاعات مادر یا همسر',
@@ -378,6 +380,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
                   border: OutlineInputBorder()),
             ),
         ],
+      ),
       ),
     );
   }

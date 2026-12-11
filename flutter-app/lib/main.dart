@@ -91,6 +91,7 @@ class _SplashGateState extends State<SplashGate> {
     if (storedUnlock && !member) {
       await prefs.setBool('unlocked', false);
     }
+    if (!mounted) return;
     setState(() {
       ready = true;
       unlocked = storedUnlock && member;
@@ -111,6 +112,7 @@ class _SplashGateState extends State<SplashGate> {
           if (!mounted) return;
           await Navigator.of(context).push(MaterialPageRoute(
               builder: (_) => const FamilyReviewScreen()));
+          if (!mounted) return;
           setState(() {});
         } catch (_) {}
       });

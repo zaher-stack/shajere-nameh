@@ -64,7 +64,9 @@ Future<bool> waitForHome(WidgetTester t) {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('fam_review_done', true);
     final prev = FlutterError.onError;
     FlutterError.onError = (details) {
       final msg = details.exception.toString();
