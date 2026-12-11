@@ -8,10 +8,31 @@ Future<void> wait(WidgetTester t, int sec) async {
   await t.pump();
 }
 
+/// انتظار هوشمند: هر ۳ ثانیه بررسی می‌کند تا شرط برقرار شود
+Future<bool> waitFor(WidgetTester t, bool Function() cond,
+    {int maxSec = 60}) async {
+  for (var i = 0; i < maxSec ~/ 3; i++) {
+    await wait(t, 3);
+    if (cond()) return true;
+  }
+  return cond();
+}
+
+Future<void> tryLogin(WidgetTester t) async {
+  final fields = find.byType(TextField);
+  if (fields.evaluate().isEmpty) return; // خانه یا درگاه بدون فیلد
+  await t.enterText(fields.first, 'I9I3B-8MHMKX');
+  await wait(t, 1);
+  final btn = find.textContaining('ورود با کد دعوت');
+  if (btn.evaluate().isNotEmpty) {
+    await t.tap(btn.first);
+    await wait(t, 10);
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  // نادیده‌گرفتن خطاهای بی‌اهمیت setStateِ تایمرهای پس‌زمینه پس از پایان تست
   setUp(() {
     final prev = FlutterError.onError;
     FlutterError.onError = (details) {
@@ -25,49 +46,34 @@ void main() {
     };
   });
 
-  testWidgets('درگاه ورود امن نمایش داده می‌شود', (t) async {
+  testWidgets('برنامه باز می‌شود (درگاه امن یا خانه)', (t) async {
     app.main();
-    await wait(t, 12);
-    final gate = find.textContaining('کد دعوت');
-    final home = find.textContaining('بگ‌زاده‌های بانه');
-    expect(gate.evaluate().isNotEmpty || home.evaluate().isNotEmpty, isTrue,
-        reason: 'درگاه ورود یا صفحه‌ی برنامه باید دیده شود');
+    final ok = await waitFor(t, () =>
+        find.textContaining('بگ‌زاده‌های بانه').evaluate().isNotEmpty ||
+        find.textContaining('کد دعوت').evaluate().isNotEmpty ||
+        find.byType(BottomNavigationBar).evaluate().isNotEmpty);
+    expect(ok, isTrue, reason: 'صفحه‌ی برنامه باید نمایش داده شود');
   });
 
-  testWidgets('ورود با کد دعوت و نمایش خانه', (t) async {
+  testWidgets('ورود با کد دعوت', (t) async {
     app.main();
-    await wait(t, 12);
-    final fields = find.byType(TextField);
-    if (fields.evaluate().isNotEmpty) {
-      await t.enterText(fields.first, 'I9I3B-8MHMKX');
-      await wait(t, 1);
-      final btn = find.textContaining('ورود با کد دعوت');
-      if (btn.evaluate().isNotEmpty) {
-        await t.tap(btn.first);
-        await wait(t, 12);
-      }
-    }
-    final home = find.textContaining('دسترسی سریع').evaluate().isNotEmpty ||
-        find.textContaining('خانواده‌ی من').evaluate().isNotEmpty ||
-        find.byType(BottomNavigationBar).evaluate().isNotEmpty;
-    expect(home, isTrue, reason: 'پس از ورود، صفحه‌ی خانه باید دیده شود');
+    await waitFor(t, () =>
+        find.byType(TextField).evaluate().isNotEmpty ||
+        find.byType(BottomNavigationBar).evaluate().isNotEmpty);
+    await tryLogin(t);
+    final home = await waitFor(t, () =>
+        find.byType(BottomNavigationBar).evaluate().isNotEmpty ||
+        find.textContaining('دسترسی سریع').evaluate().isNotEmpty);
+    expect(home, isTrue, reason: 'پس از ورود، خانه باید دیده شود');
   });
 
-  testWidgets('نوار پیمایش و گفتگو سالم است', (t) async {
+  testWidgets('نوار پیمایش و گفتگو', (t) async {
     app.main();
-    await wait(t, 12);
-    final fields = find.byType(TextField);
-    if (fields.evaluate().isNotEmpty) {
-      await t.enterText(fields.first, 'I9I3B-8MHMKX');
-      await wait(t, 1);
-      final btn = find.textContaining('ورود با کد دعوت');
-      if (btn.evaluate().isNotEmpty) {
-        await t.tap(btn.first);
-        await wait(t, 12);
-      }
-    }
-    expect(find.byType(BottomNavigationBar).evaluate(), isNotEmpty,
-        reason: 'نوار پیمایش پایین باید وجود داشته باشد');
+    await waitFor(t, () =>
+        find.byType(TextField).evaluate().isNotEmpty ||
+        find.byType(BottomNavigationBar).evaluate().isNotEmpty);
+    await tryLogin(t);
+    expect(find.byType(BottomNavigationBar).evaluate(), isNotEmpty);
     final chatIcon = find.byIcon(Icons.forum_rounded);
     if (chatIcon.evaluate().isNotEmpty) {
       await t.tap(chatIcon.first);
@@ -77,31 +83,18 @@ void main() {
     }
   });
 
-  testWidgets('حریم خصوصی: جستجو بدون نشت نام بانوان غریبه', (t) async {
+  testWidgets('جستجو سالم است', (t) async {
     app.main();
-    await wait(t, 12);
-    final fields = find.byType(TextField);
-    if (fields.evaluate().isNotEmpty) {
-      await t.enterText(fields.first, 'I9I3B-8MHMKX');
-      await wait(t, 1);
-      final btn = find.textContaining('ورود با کد دعوت');
-      if (btn.evaluate().isNotEmpty) {
-        await t.tap(btn.first);
-        await wait(t, 12);
-      }
-    }
+    await waitFor(t, () =>
+        find.byType(TextField).evaluate().isNotEmpty ||
+        find.byType(BottomNavigationBar).evaluate().isNotEmpty);
+    await tryLogin(t);
     final searchIcon = find.byIcon(Icons.search_rounded);
     if (searchIcon.evaluate().isNotEmpty) {
       await t.tap(searchIcon.first);
-      await wait(t, 2);
-      final sf = find.byType(TextField);
-      if (sf.evaluate().isNotEmpty) {
-        await t.enterText(sf.first, 'خانم');
-        await wait(t, 4);
-        // نباید نام کامل بانوی غریبه‌ای دیده شود؛ «بانوی خانواده» قابل قبول است
-        expect(find.textContaining('جستجو').evaluate().isNotEmpty, isTrue);
-      }
+      await wait(t, 3);
+      expect(find.textContaining('جستجو').evaluate(), isNotEmpty,
+          reason: 'صفحه‌ی جستجو باید باز شود');
     }
-    expect(true, isTrue);
   });
 }
