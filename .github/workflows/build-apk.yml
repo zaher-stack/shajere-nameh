@@ -40,12 +40,17 @@ jobs:
             echo "has_old=false" >> $GITHUB_OUTPUT
           fi
 
+      - name: Static analysis (compile errors gate)
+        working-directory: flutter-app
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
       - name: Build Flutter APK
         working-directory: flutter-app
         run: |
           flutter pub get
           flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk ../bagzadeh-baneh.apk
+          echo "APK size: $(stat -c%s ../bagzadeh-baneh.apk) bytes" >> $GITHUB_STEP_SUMMARY
 
       - name: Make delta patch
         if: steps.prev.outputs.has_old == 'true'
