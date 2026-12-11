@@ -45,7 +45,17 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, String>> chans = [];
 
   Future<void> _loadChannels() async {
-    await ChannelRegistry.ensureFresh();
+    if (!ChannelRegistry.loadedOnce) {
+      await ChannelRegistry.ensureFresh();
+    } else {
+      ChannelRegistry.ensureFresh().then((_) {
+        if (mounted) setState(() => _fillChans());
+      });
+    }
+    _fillChans();
+  }
+
+  void _fillChans() {
     final me = AppData.instance.byId(Session.myId);
     final list = <Map<String, String>>[
       {'id': 'public', 'name': 'عمومی طایفه'},
@@ -64,6 +74,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (channel >= list.length) channel = 0;
     chans = list;
   }
+
 
   String get _chanId =>
       chans.isEmpty ? 'public' : chans[channel]['id'] ?? 'public';

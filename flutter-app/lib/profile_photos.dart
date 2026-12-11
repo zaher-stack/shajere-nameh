@@ -9,6 +9,7 @@ import 'theme.dart';
 class ProfilePhotos {
   static final Map<String, String> _urls = {};
   static final Map<String, String> _local = {};
+  static final Map<String, Future<String?>> _futures = {};
   static bool loaded = false;
 
   static Future<void> load() async {
@@ -23,7 +24,15 @@ class ProfilePhotos {
     } catch (_) {}
   }
 
-  static Future<String?> pathFor(String pid, {bool fetch = true}) async {
+  static Future<String?> pathFor(String pid, {bool fetch = true}) {
+    final cached = _futures[pid];
+    if (cached != null) return cached;
+    final fut = _pathFor(pid, fetch: fetch);
+    _futures[pid] = fut;
+    return fut;
+  }
+
+  static Future<String?> _pathFor(String pid, {bool fetch = true}) async {
     if (pid.isEmpty) return null;
     if (_local.containsKey(pid)) {
       final p = _local[pid]!;
@@ -54,6 +63,7 @@ class ProfilePhotos {
     final dest = await ChatService.mediaPath(name);
     await File(dest).writeAsBytes(bytes);
     _local[pid] = dest;
+    _futures.remove(pid);
     final meta = {
       'id': 'photo_$pid',
       'pid': pid,

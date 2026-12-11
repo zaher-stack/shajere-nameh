@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
@@ -137,6 +138,25 @@ class _SearchEntry {
       this.nameKey, this.givenKey, this.ownToks, this.relToks, this.fullJoined);
 }
 
+class _ParsedBundle {
+  final Map<String, Person> persons;
+  final List<dynamic> clansJson;
+  final List<dynamic> eventsJson;
+  _ParsedBundle(this.persons, this.clansJson, this.eventsJson);
+}
+
+_ParsedBundle _parseBundle(Uint8List gz) {
+  final map =
+      jsonDecode(utf8.decode(gzip.decode(gz))) as Map<String, dynamic>;
+  final persons = <String, Person>{};
+  for (final p in map['persons'] as List) {
+    final per = Person.fromJson(p as Map<String, dynamic>);
+    persons[per.id] = per;
+  }
+  return _ParsedBundle(
+      persons, map['clans'] as List, map['events'] as List);
+}
+
 class AppData {
   AppData._();
   static final AppData instance = AppData._();
@@ -173,7 +193,7 @@ class AppData {
       ensureLoaded();
       throw Exception('decrypt-failed');
     }
-    _populate(gz);
+    await _populate(gz);
   }
 
   Future<Uint8List?> _loadBundled(String passphrase) async {
@@ -192,15 +212,10 @@ class AppData {
     }
   }
 
-  void _populate(Uint8List gz) {
+  Future<void> _populate(Uint8List gz) async {
     lastGz = gz;
-    final map =
-        jsonDecode(utf8.decode(gzip.decode(gz))) as Map<String, dynamic>;
-    persons = {};
-    for (final p in map['persons'] as List) {
-      final per = Person.fromJson(p as Map<String, dynamic>);
-      persons[per.id] = per;
-    }
+    final parsed = await Isolate.run(() => _parseBundle(gz));
+    persons = parsed.persons;
     children = {};
     for (final per in persons.values) {
       if (per.fatherId.isNotEmpty) {
@@ -210,10 +225,10 @@ class AppData {
         children.putIfAbsent(per.motherId, () => []).add(per.id);
       }
     }
-    clans = (map['clans'] as List)
+    clans = parsed.clansJson
         .map((c) => SubClan.fromJson(c as Map<String, dynamic>))
         .toList();
-    events = (map['events'] as List)
+    events = parsed.eventsJson
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
     _buildSearchIndex();
@@ -244,7 +259,7 @@ class AppData {
     try {
       final dir = await getApplicationDocumentsDirectory();
       await File('${dir.path}/data.enc').writeAsBytes(encBlob);
-      _populate(gz);
+      await _populate(gz);
       return true;
     } catch (_) {
       return false;
