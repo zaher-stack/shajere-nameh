@@ -180,19 +180,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           script: |
-            set -o pipefail
-            cd flutter-app
-            flutter pub get
-            flutter devices
-            TEST_EXIT=0
-            flutter test integration_test --timeout 600s 2>&1 | tee /tmp/ui-test.log || TEST_EXIT=$?
-            {
-              echo "### نتیجه تست‌های امولاتور"
-              echo '```'
-              tail -n 150 /tmp/ui-test.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit $TEST_EXIT
+            cd flutter-app && flutter pub get && flutter devices && flutter test integration_test --timeout 600s > /tmp/ui-test.log 2>&1; TEST_EXIT=$?; cat /tmp/ui-test.log; { echo "### نتیجه تست‌های امولاتور"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit $TEST_EXIT
 
       - name: Collect diagnostics
         if: always()
