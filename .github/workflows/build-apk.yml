@@ -184,7 +184,15 @@ jobs:
             cd flutter-app
             flutter pub get
             flutter devices
-            flutter test integration_test --timeout 600s 2>&1 | tee /tmp/ui-test.log
+            TEST_EXIT=0
+            flutter test integration_test --timeout 600s 2>&1 | tee /tmp/ui-test.log || TEST_EXIT=$?
+            {
+              echo "### نتیجه تست‌های امولاتور"
+              echo '```'
+              tail -n 150 /tmp/ui-test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit $TEST_EXIT
 
       - name: Collect diagnostics
         if: always()
@@ -192,8 +200,8 @@ jobs:
           mkdir -p ui-logs
           cp /tmp/ui-test.log ui-logs/ 2>/dev/null || true
           ADB=$(command -v adb || echo "$ANDROID_HOME/platform-tools/adb")
-          "$ADB" devices > ui-logs/adb-devices.txt 2>&1 || true
-          "$ADB" logcat -d 2>&1 | tail -n 4000 > ui-logs/logcat.txt || true
+          timeout 30 "$ADB" devices > ui-logs/adb-devices.txt 2>&1 || true
+          timeout 45 "$ADB" logcat -d 2>&1 | tail -n 4000 > ui-logs/logcat.txt || true
           df -h / > ui-logs/df.txt 2>&1 || true
           echo "== df at end =="; cat ui-logs/df.txt || true
       - uses: actions/upload-artifact@v4
