@@ -182,4 +182,63 @@ void main() {
         maxSec: 30);
     expect(bad, isTrue, reason: 'کد نامعتبر باید پیام خطا نشان دهد');
   }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('احراز هویت پله‌به‌پله: از نام تا فاز سؤالات', (t) async {
+    await freshInstall(t);
+    final entry = find.text('احراز هویت پله‌به‌پله (بدون کد)');
+    final hasEntry = await waitFor(t, () => entry.evaluate().isNotEmpty);
+    expect(hasEntry, isTrue, reason: 'دکمهٔ احراز هویت باید در درگاه باشد');
+    await t.ensureVisible(entry.first);
+    await wait(t, 1);
+    await t.tap(entry.first);
+    await wait(t, 2);
+    expect(find.text('🪪 احراز هویت پله‌به‌پله'), findsOneWidget,
+        reason: 'صفحهٔ احراز هویت باید باز شود');
+    expect(find.text('نام شما چیست؟'), findsOneWidget,
+        reason: 'گام اول (نام) باید نمایش داده شود');
+    expect(find.textContaining('گام 1 از'), findsOneWidget);
+
+    // توجه: فیلد درگاه هم در درخت هست — از آخرین TextField استفاده می‌شود
+    await t.enterText(find.byType(TextField).last, 'رضا');
+    await t.tap(find.text('تأیید و ادامه'));
+    await wait(t, 1);
+    expect(find.text('فامیلی شما چیست؟'), findsOneWidget,
+        reason: 'گام دوم (فامیلی) باید باز شود');
+    expect(find.textContaining('افراد منطبق'), findsOneWidget);
+    expect(find.text('عراقی هستم و فامیلی ندارم (رد شود)'), findsOneWidget);
+
+    await t.enterText(find.byType(TextField).last, 'احمدی');
+    await t.tap(find.text('تأیید و ادامه'));
+    await wait(t, 1);
+    expect(find.text('نام پدر شما چیست؟'), findsOneWidget,
+        reason: 'گام سوم (نام پدر) باید باز شود');
+
+    await t.enterText(find.byType(TextField).last, 'ظاهر بگ احمدی');
+    await t.tap(find.text('تأیید و ادامه'));
+    await wait(t, 1);
+    expect(find.textContaining('یافت نشد').evaluate(), isEmpty,
+        reason: 'نام پدر باید با داده منطبق باشد');
+    final atGf = find.text('نام پدربزرگ پدری شما چیست؟').evaluate().isNotEmpty;
+    final skipped = find.textContaining('این مورد در شجره ثبت نشده').evaluate().isNotEmpty;
+    expect(atGf || skipped, isTrue,
+        reason: 'گام پدربزرگ یا پیام ردگیری باید بیاید');
+    if (atGf && find.byType(TextField).evaluate().isNotEmpty) {
+      await t.enterText(find.byType(TextField).last, 'محمد بگ دارینه');
+      await t.tap(find.text('تأیید و ادامه'));
+      await wait(t, 1);
+      expect(find.textContaining('یافت نشد').evaluate(), isEmpty,
+          reason: 'نام پدربزرگ باید با داده منطبق باشد');
+    } else if (skipped) {
+      await t.tap(find.text('گام بعد'));
+      await wait(t, 1);
+    }
+    final beyond = await waitFor(t, () =>
+        find.textContaining('هویت شما پیدا شد').evaluate().isNotEmpty ||
+        find.textContaining('نام مادر شما چیست؟').evaluate().isNotEmpty ||
+        find.textContaining('نام همسر شما چیست؟').evaluate().isNotEmpty ||
+        find.textContaining('اصلیت یا محله‌ی شما چیست؟').evaluate().isNotEmpty ||
+        find.textContaining('این مورد در شجره ثبت نشده').evaluate().isNotEmpty);
+    expect(beyond, isTrue,
+        reason: 'بعد از گام پدربزرگ باید به سؤالات یا گام تکمیلی برسیم');
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }
