@@ -959,8 +959,8 @@ class _LimitedHeader extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             isFemale
-                ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ و ۲ نمایش داده می‌شود'
-                : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ و ۲',
+                ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ و ۲ و ۳ نمایش داده می‌شود'
+                : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ و ۲ و ۳',
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,

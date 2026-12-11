@@ -42,10 +42,34 @@ bool canViewFull(Person target, String? myId, bool isAdmin) {
   if (me == null) return false;
   final d = relationDistance(me, target);
   if (target.gender == 'Female') {
-    // حریم خصوصی بانوان تا درجه‌ی ۳: فقط درجه ۱ و ۲ (فاصله‌ی حداکثر ۲)
-    return d <= 2;
+    // جزئیات کامل بانوان برای بستگان درجه ۱ و ۲ و ۳
+    return d <= 3;
   }
   return d <= 4;
+}
+
+/// عمق نسل از پایین (تعداد نسل‌های ثبت‌شده زیر این شخص)
+final Map<String, int> _depthCache = {};
+int generationsFromBottom(Person p) {
+  final cached = _depthCache[p.id];
+  if (cached != null) return cached;
+  var best = 0;
+  for (final k in AppData.instance.childrenIds(p.id)) {
+    final c = AppData.instance.byId(k);
+    if (c != null) {
+      final d = generationsFromBottom(c) + 1;
+      if (d > best) best = d;
+    }
+  }
+  _depthCache[p.id] = best;
+  return best;
+}
+
+/// بانوان «نسل فعلی» (زنده یا تا سه نسل از پایین) = خصوصی
+bool isProtectedWoman(Person p) {
+  if (p.gender != 'Female') return false;
+  if (!p.deceased) return true;
+  return generationsFromBottom(p) <= 2;
 }
 
 String? commonAncestorName(Person a, Person b) {
@@ -85,11 +109,16 @@ String describeFor(Person p, {String? myId, bool isAdmin = false}) {
 }
 
 
-String displayNameFor(Person p, {String? myId, bool isAdmin = false}) {
-  if (p.gender == 'Female' && !canViewFull(p, myId, isAdmin)) {
-    return 'بانوی خانواده';
-  }
-  return p.displayName;
+/// نام نمایشی؛ comparison=true فقط برای صحنه‌های نسبت/مقایسه
+/// (بانوان نسل‌های قدیمی فقط در آن صحنه‌ها نمایش داده می‌شوند)
+String displayNameFor(Person p,
+    {String? myId, bool isAdmin = false, bool comparison = false}) {
+  if (p.gender != 'Female') return p.displayName;
+  if (isAdmin) return p.displayName;
+  if (myId != null && myId == p.id) return p.displayName;
+  if (canViewFull(p, myId, isAdmin)) return p.displayName;
+  if (isProtectedWoman(p)) return 'بانوی خانواده';
+  return comparison ? p.displayName : 'بانوی خانواده';
 }
 
 

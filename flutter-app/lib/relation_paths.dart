@@ -8,7 +8,20 @@ import 'theme.dart';
 String _nameOf(String id) {
   final per = AppData.instance.byId(id);
   if (per == null) return id;
-  return displayNameFor(per, myId: Session.myId, isAdmin: Session.isAdmin);
+  return displayNameFor(per,
+      myId: Session.myId, isAdmin: Session.isAdmin, comparison: true);
+}
+
+/// نزدیک‌ترین مسیر: از خط پدریِ مادر (مادر ← پدر) و با حداقل فاصله
+bool _isMotherPaternal(List<String> path) {
+  if (path.length < 3) return false;
+  return sideOfPath([path[0], path[1]]) == 'M' &&
+      sideOfPath([path[1], path[2]]) == 'P';
+}
+
+int _prefScore(CommonLink c) {
+  final mp = (_isMotherPaternal(c.pathA) && _isMotherPaternal(c.pathB)) ? 0 : 1;
+  return (c.dA + c.dB) * 2 + mp;
 }
 
 class RelationPathsCard extends StatelessWidget {
@@ -38,23 +51,9 @@ class RelationPathsCard extends StatelessWidget {
         ],
       );
     }
+    commons.sort((x, y) => _prefScore(x).compareTo(_prefScore(y)));
     final primary = commons.first;
-    CommonLink? secondary;
-    if (primary.type != 'M') {
-      for (final c in commons) {
-        if (c.id != primary.id && c.type == 'M') {
-          secondary = c;
-          break;
-        }
-      }
-    } else {
-      for (final c in commons) {
-        if (c.id != primary.id && c.type == 'P') {
-          secondary = c;
-          break;
-        }
-      }
-    }
+    final others = commons.skip(1).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -88,9 +87,9 @@ class RelationPathsCard extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         _Section(a: a, b: b, link: primary, primary: true),
-        if (secondary != null) ...[
-          const SizedBox(height: 14),
-          _Section(a: a, b: b, link: secondary, primary: false),
+        if (others.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _OtherPaths(a: a, b: b, others: others),
         ],
       ],
     );
@@ -359,6 +358,79 @@ class _ChainBar extends StatelessWidget {
       runSpacing: 5,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: children,
+    );
+  }
+}
+
+
+class _OtherPaths extends StatefulWidget {
+  final Person a;
+  final Person b;
+  final List<CommonLink> others;
+  const _OtherPaths(
+      {required this.a, required this.b, required this.others});
+
+  @override
+  State<_OtherPaths> createState() => _OtherPathsState();
+}
+
+class _OtherPathsState extends State<_OtherPaths> {
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7F4EF),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE5DED2)),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(() => open = !open),
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(
+                children: [
+                  const Icon(Icons.account_tree_rounded,
+                      size: 17, color: Brand.navy),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'سایر مسیرهای ارتباط (${widget.others.length} مسیر)',
+                      style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: Brand.navy),
+                    ),
+                  ),
+                  Icon(
+                      open
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 20),
+                ],
+              ),
+            ),
+          ),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              child: Column(
+                children: [
+                  for (final c in widget.others)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _Section(
+                          a: widget.a, b: widget.b, link: c, primary: false),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
