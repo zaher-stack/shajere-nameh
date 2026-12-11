@@ -12,6 +12,32 @@ String _nameOf(String id) {
       myId: Session.myId, isAdmin: Session.isAdmin, comparison: true);
 }
 
+/// مسیرهای واقعی: هر نیایی که روی مسیر نیای دیگر است، جداگانه حساب نمی‌شود
+/// (نقطه‌ی اشتراک پدری همیشه یک مسیر است؛ مسیرهای مادری ممکن است چند مسیر مستقل باشند)
+List<CommonLink> distinctCommons(List<CommonLink> commons) {
+  final data = AppData.instance;
+  final ids = commons.map((c) => c.id).toList();
+  final ancOf = <String, Set<String>>{};
+  for (final id in ids) {
+    final per = data.byId(id);
+    ancOf[id] = per == null ? <String>{} : ancestorMap(per).keys.toSet();
+  }
+  final keep = <CommonLink>[];
+  for (final c in commons) {
+    var redundant = false;
+    for (final o in commons) {
+      if (o.id == c.id) continue;
+      // اگر c نیای o باشد (o پایین‌تر از همان مسیر است) → c تکراری است
+      if (ancOf[o.id]!.contains(c.id)) {
+        redundant = true;
+        break;
+      }
+    }
+    if (!redundant) keep.add(c);
+  }
+  return keep;
+}
+
 /// نزدیک‌ترین مسیر: از خط پدریِ مادر (مادر ← پدر) و با حداقل فاصله
 bool _isMotherPaternal(List<String> path) {
   if (path.length < 3) return false;
@@ -40,7 +66,22 @@ class RelationPathsCard extends StatelessWidget {
     if (a.id == b.id) {
       return _note('هر دو نفر یک شخص هستید.');
     }
-    final commons = commonLinks(a, b);
+    var commons = distinctCommons(commonLinks(a, b));
+    commons.sort((x, y) => _prefScore(x).compareTo(_prefScore(y)));
+    // پدر/مادر/خواهر/برادر/فرزند: فقط نسبت گفته می‌شود — مسیر و نقطه‌ی اشتراک لازم نیست
+    if (commons.isNotEmpty) {
+      final p0 = commons.first;
+      if (p0.dA <= 1 && p0.dB <= 1 && (p0.dA + p0.dB) <= 2) {
+        final meLabel = a.id == Session.myId ? 'شما' : _nameOf(a.id);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _note(
+                'نسبت $meLabel با ${_nameOf(b.id)}: ${relationship(a, b)} — این نسبت واضح است و نیازی به توضیح مسیر ندارد.'),
+          ],
+        );
+      }
+    }
     if (commons.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -51,7 +92,6 @@ class RelationPathsCard extends StatelessWidget {
         ],
       );
     }
-    commons.sort((x, y) => _prefScore(x).compareTo(_prefScore(y)));
     final primary = commons.first;
     final others = commons.skip(1).toList();
 

@@ -567,10 +567,24 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    MyAvatar(
-                        radius: 20,
-                        letter: me!.displayName.characters.first,
-                        letterSize: 16),
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border:
+                            Border.all(color: Colors.white, width: 2.2),
+                        boxShadow: [
+                          BoxShadow(
+                              color: Colors.black.withOpacity(0.18),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2)),
+                        ],
+                      ),
+                      child: MyAvatar(
+                          radius: 27,
+                          letter: me!.displayName.characters.first,
+                          letterSize: 21),
+                    ),
                     Positioned(
                       left: -4,
                       bottom: -4,
