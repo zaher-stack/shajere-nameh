@@ -153,6 +153,16 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Ensure Android SDK packages (retry on corrupt downloads)
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          for i in 1 2 3 4; do
+            sdkmanager "emulator" "platform-tools" "platforms;android-34" "system-images;android-34;google_apis;x86_64" && break
+            echo "retry sdkmanager ($i)..."
+            sleep 15
+          done
+          emulator -version | head -1
+
       - name: Run integration tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
