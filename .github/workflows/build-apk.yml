@@ -75,7 +75,7 @@ jobs:
           pip install bsdiff4 --quiet
           python3 -c "import bsdiff4; bsdiff4.file_diff('old.apk', 'bagzadeh-baneh.apk', 'patch.bsdiff'); import os; print('patch size:', os.path.getsize('patch.bsdiff'))"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bagzadeh-baneh-apk
           path: |
@@ -204,7 +204,7 @@ jobs:
           timeout 45 "$ADB" logcat -d 2>&1 | tail -n 4000 > ui-logs/logcat.txt || true
           df -h / > ui-logs/df.txt 2>&1 || true
           echo "== df at end =="; cat ui-logs/df.txt || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ui-test-logs
