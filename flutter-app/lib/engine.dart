@@ -95,6 +95,19 @@ bool matchAnswer(String answer, List<String> candidates, {double threshold = 0.7
   return best >= threshold;
 }
 
+/// جنسیت واقعی بر اساس نام (رفع جابه‌جایی‌های احتمالی در داده)
+String smartGender(Person p) {
+  final n = p.name + ' ' + p.nickname;
+  if (n.contains('خانم') || n.contains('بیگم') || n.contains('سیده')) {
+    return 'Female';
+  }
+  const maleTokens = ['بگ', 'خان', 'آقا', 'میرزا', 'ملا', 'سرهنگ', 'نایب'];
+  for (final t in maleTokens) {
+    if (n.contains(t)) return 'Male';
+  }
+  return p.gender;
+}
+
 class QuizItem {
   final String q;
   final List<String> accepted;
@@ -291,21 +304,38 @@ String relationship(Person a, Person b) {
     return '$m/$f';
   }
 
+  String childWord(Person child, int gens) {
+    final g = smartGender(child);
+    if (gens == 1) {
+      return g == 'Male' ? 'پسر' : g == 'Female' ? 'دختر' : 'فرزند';
+    }
+    if (gens == 2) {
+      return g == 'Male' ? 'نوه‌ی پسری' : g == 'Female' ? 'نوه‌ی دختری' : 'نوه';
+    }
+    return g == 'Male'
+        ? 'نواده‌ی پسری'
+        : g == 'Female'
+            ? 'نواده‌ی دختری'
+            : 'نواده‌ی $gens نسلی';
+  }
+
   if (da == 0) {
+    final g = smartGender(b);
     final lbl = db == 1
-        ? 'پدر/مادر'
+        ? (g == 'Male' ? 'پدر' : g == 'Female' ? 'مادر' : 'والد')
         : db == 2
-            ? 'پدربزرگ/مادربزرگ'
-            : 'جدّ مستقیم $db نسلی';
-    return '$lbl ${b.displayName} — یعنی ${b.displayName} نواده‌ی ${a.displayName} است';
+            ? (g == 'Male' ? 'پدربزرگ' : g == 'Female' ? 'مادربزرگ' : 'جد')
+            : 'جدّ $db نسلی';
+    return '$lbl ${b.displayName} — یعنی ${a.displayName} ${childWord(a, db)} ${b.displayName} است';
   }
   if (db == 0) {
+    final g = smartGender(a);
     final lbl = da == 1
-        ? 'پدر/مادر'
+        ? (g == 'Male' ? 'پدر' : g == 'Female' ? 'مادر' : 'والد')
         : da == 2
-            ? 'پدربزرگ/مادربزرگ'
-            : 'نواده‌ی $da نسلی';
-    return '$lbl ${b.displayName} — یعنی ${a.displayName} نواده‌ی ${b.displayName} است';
+            ? (g == 'Male' ? 'پدربزرگ' : g == 'Female' ? 'مادربزرگ' : 'جد')
+            : 'جدّ $da نسلی';
+    return '$lbl ${a.displayName} — یعنی ${b.displayName} ${childWord(b, da)} ${a.displayName} است';
   }
   if (da == 1 && db == 1) return label(gb, 'برادر', 'خواهر');
   if (da == 1 && db == 2) return label(gb, 'برادرزاده', 'خواهرزاده');

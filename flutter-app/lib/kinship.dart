@@ -119,6 +119,32 @@ List<String> fullChain(Person p, String throughId) {
   return [...up, ...tail.skip(1)];
 }
 
+/// برچسب دقیق پدر/مادر: اول جنسیت واقعی، سپس نوع پیوند (تشخیص داده‌ی جابه‌جا)
+String parentNounOf(Person child, String parentId) {
+  final p = AppData.instance.byId(parentId);
+  final g = p?.gender ?? '';
+  if (g == 'Female') return 'مادر';
+  if (g == 'Male') return 'پدر';
+  return child.fatherId == parentId ? 'پدر' : 'مادر';
+}
+
+/// جمله‌ی ساده‌ی مسیر: «شما فرزند X، X فرزند Y است»
+String routeSentence(List<String> path, String you) {
+  final data = AppData.instance;
+  final names = <String>[];
+  for (var i = 1; i < path.length; i++) {
+    final per = data.byId(path[i]);
+    if (per != null) names.add(_name(per));
+  }
+  if (names.isEmpty) return '';
+  if (names.length == 1) return '$you فرزندِ ${names[0]} است.';
+  final parts = <String>['$you فرزندِ ${names.first}'];
+  for (var i = 0; i < names.length - 1; i++) {
+    parts.add('${names[i]} فرزندِ ${names[i + 1]}');
+  }
+  return parts.join('، ') + ' است.';
+}
+
 class Kinship {
   final String term;
   final String explanation;
@@ -201,20 +227,35 @@ _Answer _solve(Person a, Person b, CommonLink c, String you) {
   final X = data.byId(pathB[dB > 0 ? dB - 1 : 0])!;
 
   if (dA == 0) {
+    final rev = pathB.reversed.toList();
     return _Answer(
       _descTerm(dB, b.gender),
       [
         '${_name(b)} ${_descPhrase(dB, b.gender)} ${_name(a)} است؛ '
             'یعنی ${_descTerm(dB, b.gender)} ${_is(you)}',
+        'مسیر اتصال: ${routeSentence(rev, _name(b))}',
       ],
     );
   }
   if (dB == 0) {
+    final isMom = b.gender == 'Female' ||
+        (b.gender != 'Male' && sideOfPath(pathA) == 'M');
+    String term;
+    if (dA == 1) {
+      term = isMom ? 'مادر' : 'پدر';
+    } else if (dA == 2) {
+      final midSide = sideOfEdge(pathA[0], pathA[1]) == 'M' ? 'مادری' : 'پدری';
+      term = '${isMom ? 'مادربزرگ' : 'پدربزرگ'} $midSide';
+    } else if (dA == 3) {
+      term = isMom ? 'جدّه' : 'جدّ';
+    } else {
+      term = 'نیای $dA نسلی';
+    }
     return _Answer(
-      _ancTerm(dA, b.gender),
+      term,
       [
-        '${_name(b)} ${_ancTerm(dA, b.gender)} ${_is(you)} '
-            '($dA نسل بالاتر از $you).',
+        '${_name(b)} $term ${_is(you)}',
+        'مسیر اتصال: ${routeSentence(pathA, you)}',
       ],
     );
   }

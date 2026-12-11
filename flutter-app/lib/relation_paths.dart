@@ -69,20 +69,6 @@ class RelationPathsCard extends StatelessWidget {
     }
     var commons = distinctCommons(commonLinks(a, b));
     commons.sort((x, y) => _prefScore(x).compareTo(_prefScore(y)));
-    // پدر/مادر/خواهر/برادر/فرزند: فقط نسبت گفته می‌شود — مسیر و نقطه‌ی اشتراک لازم نیست
-    if (commons.isNotEmpty) {
-      final p0 = commons.first;
-      if (p0.dA <= 1 && p0.dB <= 1 && (p0.dA + p0.dB) <= 2) {
-        final meLabel = a.id == Session.myId ? 'شما' : _nameOf(a.id);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _note(
-                'نسبت $meLabel با ${_nameOf(b.id)}: ${relationship(a, b)} — این نسبت واضح است و نیازی به توضیح مسیر ندارد.'),
-          ],
-        );
-      }
-    }
     if (commons.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -160,10 +146,21 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final commonName = _nameOf(link.id);
+    final common = AppData.instance.byId(link.id);
+    final sa = sideOfPath(link.pathA);
+    final sb = sideOfPath(link.pathB);
+    final secA =
+        link.pathA.length > 2 ? sideOfPath(link.pathA.sublist(1)) : '';
+    final secB =
+        link.pathB.length > 2 ? sideOfPath(link.pathB.sublist(1)) : '';
+    final mothersPaternal =
+        sa == 'M' && sb == 'M' && secA == 'P' && secB == 'P';
     final sideLabel = link.type == 'P'
         ? 'از طرف پدری'
         : link.type == 'M'
-            ? 'از طرف مادری'
+            ? (mothersPaternal
+                ? 'از طرف مادری (از خط پدری مادر)'
+                : 'از طرف مادری')
             : 'ترکیبی (پدری و مادری)';
     final accent = primary ? Brand.coral : Brand.plum;
 
@@ -212,6 +209,36 @@ class _Section extends StatelessWidget {
                 style: const TextStyle(fontSize: 10.5, color: Brand.textMuted),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE5DED2)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'نحوه‌ی اتصال: ${_nameOf(a.id)} از راه ${sa == 'M' ? 'مادرش' : 'پدرش'} و ${_nameOf(b.id)} از راه ${sb == 'M' ? 'مادرش' : 'پدرش'} — هر دو به ${commonName} می‌رسند.',
+                  style: const TextStyle(fontSize: 11, height: 1.9),
+                ),
+                if (common != null && common.gender == 'Female') ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'این اشتراک از طریق یک بانو (${commonName}) است؛ نَسَب از طریق ${secA == 'P' || secB == 'P' ? 'پدر' : 'خانواده'} او ادامه می‌یابد.',
+                    style: const TextStyle(
+                        fontSize: 11,
+                        height: 1.9,
+                        color: Brand.coral,
+                        fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           _PersonBlock(
