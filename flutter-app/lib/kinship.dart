@@ -1,4 +1,6 @@
 import 'data.dart';
+import 'privacy.dart';
+import 'session.dart';
 import 'engine.dart' show bestLineage;
 
 List<String>? upwardPathTo(Person from, String toId) {
@@ -123,7 +125,8 @@ class Kinship {
   const Kinship(this.term, this.explanation);
 }
 
-String _name(Person p) => p.displayName;
+String _name(Person p) => displayNameFor(p,
+    myId: Session.myId, isAdmin: Session.isAdmin, comparison: true);
 
 String _sibWord(String g) {
   if (g == 'Male') return 'برادر';
