@@ -97,14 +97,14 @@ List<QuizItem> buildIdentityQuestions(Person p,
         .toList();
     final patCousins = <Person>[];
     for (final s in fSibs) {
-      for (final c in data.childrenIds(s)) {
+      for (final c in data.childrenIds(s.id)) {
         final x = data.byId(c);
         if (x != null && x.gender == 'Female') patCousins.add(x);
       }
     }
     final matCousins = <Person>[];
     for (final s in mSibs) {
-      for (final c in data.childrenIds(s)) {
+      for (final c in data.childrenIds(s.id)) {
         final x = data.byId(c);
         if (x != null && x.gender == 'Female') matCousins.add(x);
       }
