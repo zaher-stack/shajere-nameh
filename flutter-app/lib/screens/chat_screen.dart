@@ -49,9 +49,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
   List<Map<String, String>> chans = [];
 
+  final Map<String, List<Map<String, dynamic>>> _dmMsgs = {};
+
   Future<void> _loadChannels() async {
     await ChannelRegistry.ensureFresh();
     myDms = await DmStore.list();
+    for (final pid in myDms) {
+      final key = 'chat_${dmChannelId(Session.myId, pid)}';
+      try {
+        _dmMsgs[key] = await ChatService.loadLocal(key);
+      } catch (_) {}
+    }
     final list = <Map<String, String>>[
       {'id': 'public', 'name': 'عمومی طایفه'},
     ];
@@ -63,9 +71,13 @@ class _ChatScreenState extends State<ChatScreen> {
       if (c.id == ChannelRegistry.councilChannelId) continue;
       list.add({'id': c.id, 'name': c.name});
     }
+    list.add({'id': '__dm__', 'name': 'چت شخصی'});
     if (channel >= list.length) channel = 0;
     chans = list;
   }
+
+  bool get _dmTab =>
+      chans.isNotEmpty && chans[channel]['id'] == '__dm__';
 
   String get _chanId => dmWith != null
       ? dmChannelId(Session.myId, dmWith!)
@@ -78,7 +90,6 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     dmWith = widget.dmPerson;
-    if (dmWith != null) DmStore.add(dmWith!);
     _loadChannels().then((_) => _load());
     timer = Timer.periodic(const Duration(seconds: 25), (_) => _load(silent: true));
   }
@@ -206,8 +217,12 @@ class _ChatScreenState extends State<ChatScreen> {
     await _load();
   }
 
+  int _otherSeen = 0;
+  int _otherActive = 0;
+
   Future<void> _load({bool silent = false}) async {
     Unread.markRead(_chanId);
+    SeenReceipts.post(_chanId);
     if (!silent && _chanId != 'local') {
       final cached = await ChatService.loadLocal(_chanKey);
       if (mounted && cached.isNotEmpty) {
@@ -235,7 +250,22 @@ class _ChatScreenState extends State<ChatScreen> {
         break;
       }
     }
-    setState(() => items = list);
+    var oSeen = 0, oAct = 0;
+    for (final m in list) {
+      final who = '${m['i'] ?? m['pid'] ?? ''}';
+      if (who == Session.myId) continue;
+      final t = ((m['t'] ?? 0) as num).toInt();
+      if ('${m['ty'] ?? ''}' == 'seen') {
+        if (t > oSeen) oSeen = t;
+      } else if (t > oAct) {
+        oAct = t;
+      }
+    }
+    setState(() {
+      items = list.where((m) => '${m['ty'] ?? ''}' != 'seen').toList();
+      _otherSeen = oSeen;
+      _otherActive = oAct;
+    });
   }
 
   Future<void> _deleteMsg(Map<String, dynamic> m) async {
@@ -347,6 +377,7 @@ class _ChatScreenState extends State<ChatScreen> {
         await ChatService.saveLocal('local_notes', items);
       } else {
         await ChatService.post(_chanId, updated);
+      await _afterSend();
       }
       if (!mounted) return;
       setState(() => sending = false);
@@ -374,6 +405,7 @@ class _ChatScreenState extends State<ChatScreen> {
       'x': text,
     };
     final ok = await ChatService.post(_chanId, payload);
+    await _afterSend();
     input.clear();
     if (!mounted) return;
     setState(() => sending = false);
@@ -404,8 +436,13 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       dmWith = pid;
     });
-    DmStore.add(pid);
     _load();
+  }
+
+  Future<void> _afterSend() async {
+    if (dmWith != null) {
+      await DmStore.add(dmWith!);
+    }
   }
 
   bool get _canPost {
@@ -498,6 +535,106 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+  }
+
+  String _dmName(String pid) {
+    final p = AppData.instance.byId(pid);
+    return displayNameFor(
+        p ??
+            Person(
+                id: pid,
+                name: pid,
+                given: '',
+                surnameNow: '',
+                surnameAtBirth: '',
+                nickname: '',
+                gender: '',
+                deceased: false,
+                fatherId: '',
+                motherId: '',
+                partnerId: '',
+                partnerName: '',
+                birthYear: '',
+                birthPlace: '',
+                bio: '',
+                mobile: '',
+                address: '',
+                profession: ''),
+        myId: Session.myId,
+        isAdmin: Session.isAdmin);
+  }
+
+  Widget _dmListView() {
+    final partners = <String>[];
+    for (final pid in myDms) {
+      // فقط گفتگوهایی که حداقل یک پیام دارند نمایش داده می‌شوند
+      final key = 'chat_${dmChannelId(Session.myId, pid)}';
+      final items = _dmMsgs[key] ?? const <Map<String, dynamic>>[];
+      if (items.isNotEmpty) partners.add(pid);
+    }
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Row(
+          children: [
+            const Expanded(
+                child: Text('چت‌های شخصی',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: Brand.navy))),
+            TextButton.icon(
+              icon: const Icon(Icons.add_comment_rounded, size: 18),
+              label: const Text('چت جدید', style: TextStyle(fontSize: 11)),
+              onPressed: () async {
+                final id =
+                    await showPersonPicker(context, title: 'چت شخصی با چه کسی؟');
+                if (id != null) _openDm(id);
+              },
+            ),
+          ],
+        ),
+        if (partners.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+                'هنوز چت شخصی‌ای ندارید. از پروفایل هر شخص «پیام» را بزنید یا «چت جدید» را انتخاب کنید.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Brand.textMuted, height: 1.8)),
+          ),
+        for (final pid in partners)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading:
+                  UserAvatar(pid: pid, name: _dmName(pid), radius: 18),
+              title: Text(_dmName(pid),
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.bold)),
+              subtitle: Text(_dmPreview(pid),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5)),
+              trailing: MuteStore.isMuted(dmChannelId(Session.myId, pid))
+                  ? const Icon(Icons.notifications_off_rounded,
+                      size: 16, color: Brand.textMuted)
+                  : null,
+              onTap: () => _openDm(pid),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _dmPreview(String pid) {
+    final key = 'chat_${dmChannelId(Session.myId, pid)}';
+    final items = _dmMsgs[key] ?? const <Map<String, dynamic>>[];
+    if (items.isEmpty) return '';
+    final m = items.first;
+    final x = '${m['x'] ?? ''}';
+    return x.isEmpty
+        ? ('${m['img'] ?? ''}'.isNotEmpty ? '[تصویر]' : 'پیام جدید')
+        : x;
   }
 
   Widget _channelExtras() {
@@ -688,18 +825,40 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
           ),
-          if (dmWith != null)
+          if (_dmTab && dmWith != null)
             Container(
               color: const Color(0xFFEAF4F2),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
                 children: [
-                  const Icon(Icons.lock_rounded, size: 13, color: Brand.teal),
-                  const SizedBox(width: 6),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    onPressed: () => setState(() => dmWith = null),
+                  ),
+                  UserAvatar(
+                      pid: dmWith!,
+                      name: _dmName(dmWith!),
+                      radius: 14),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                        'پیام خصوصی با ${displayNameFor(AppData.instance.byId(dmWith!) ?? Person(id: dmWith!, name: dmWith!, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''), myId: Session.myId, isAdmin: Session.isAdmin)}',
-                        style: const TextStyle(fontSize: 11, color: Brand.navy)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_dmName(dmWith!),
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Brand.navy)),
+                        FutureBuilder<int>(
+                          future: Presence.lastSeenOf(dmWith!),
+                          builder: (ctx, s) => Text(
+                              'آخرین بازدید: ${Presence.fmt(s.data ?? 0)}',
+                              style: const TextStyle(
+                                  fontSize: 9.5, color: Brand.textMuted)),
+                        ),
+                      ],
+                    ),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
@@ -716,27 +875,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       setState(() {});
                     },
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close_rounded, size: 17),
-                    onPressed: () => setState(() => dmWith = null),
-                  ),
-                ],
-              ),
-            ),
-          if (myDms.isNotEmpty && dmWith == null)
-            SizedBox(
-              height: 64,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                children: [
-                  _dmChipAdd(),
-                  for (final pid in myDms) _dmChip(pid),
                 ],
               ),
             ),
           _channelExtras(),
+          if (_dmTab && dmWith == null)
+            Expanded(child: _dmListView())
+          else
           Expanded(
             child: items.isEmpty
                 ? Center(
@@ -928,6 +1073,23 @@ class _ChatScreenState extends State<ChatScreen> {
                                           Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              if (mine) ...[
+                                                Icon(
+                                                    (_otherSeen > 0 &&
+                                                            _otherSeen >= ts)
+                                                        ? Icons.done_all_rounded
+                                                        : (_otherActive >= ts &&
+                                                                _otherActive > 0
+                                                            ? Icons
+                                                                .done_all_rounded
+                                                            : Icons.done_rounded),
+                                                    size: 13,
+                                                    color: (_otherSeen > 0 &&
+                                                            _otherSeen >= ts)
+                                                        ? const Color(0xFF2E86FF)
+                                                        : const Color(0xFF4FAE5A)),
+                                                const SizedBox(width: 3),
+                                              ],
                                               if ('${m['ed'] ?? 0}' == '1')
                                                 const Text('ویرایش‌شده ',
                                                     style: TextStyle(
@@ -939,12 +1101,6 @@ class _ChatScreenState extends State<ChatScreen> {
                                                   style: const TextStyle(
                                                       fontSize: 9.5,
                                                       color: Color(0xFF8A9096))),
-                                              if (mine) ...[
-                                                const SizedBox(width: 3),
-                                                const Icon(Icons.done_all_rounded,
-                                                    size: 13,
-                                                    color: Color(0xFF4FAE5A)),
-                                              ],
                                             ],
                                           ),
                                         ],

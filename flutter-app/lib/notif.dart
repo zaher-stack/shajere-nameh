@@ -190,3 +190,126 @@ class Unread {
     return n;
   }
 }
+
+
+/// حضور/آخرین بازدید + رسید خوانده‌شدن + بلاک دستگاه
+class Presence {
+  static int lastPost = 0;
+
+  static Future<void> heartbeat() async {
+    final me = Session.myId;
+    if (me.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - lastPost < 3 * 60 * 1000) return;
+    lastPost = now;
+    await ChatService.post('presence', {
+      'ty': 'pres',
+      'id': 'pres_${me}_$now',
+      'pid': me,
+      't': now,
+    });
+  }
+
+  static Future<int> lastSeenOf(String pid) async {
+    try {
+      final list = await ChatService.syncLatest('presence', 'presence_cache', 'id');
+      var best = 0;
+      for (final m in list) {
+        if ('${m['ty']}' == 'pres' && '${m['pid']}' == pid) {
+          final t = ((m['t'] ?? 0) as num).toInt();
+          if (t > best) best = t;
+        }
+      }
+      return best;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static String fmt(int t) {
+    if (t == 0) return 'نامشخص';
+    final d = DateTime.fromMillisecondsSinceEpoch(t);
+    final now = DateTime.now();
+    final hm = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    if (d.year == now.year && d.month == now.month && d.day == now.day) {
+      return 'امروز $hm';
+    }
+    return '${d.year}/${d.month}/${d.day} — $hm';
+  }
+}
+
+/// رسید «خوانده شد» برای تیک آبی
+class SeenReceipts {
+  static Future<void> post(String chanId) async {
+    final me = Session.myId;
+    if (me.isEmpty || chanId == 'local') return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await ChatService.post(chanId, {
+      'ty': 'seen',
+      'id': 'seen_${me}_$chanId',
+      'pid': me,
+      't': now,
+    });
+  }
+
+  /// آخرین زمان خوانده‌شدن توسط دیگران در این گفتگو
+  static Future<int> lastSeenByOther(
+      String chanId, List<Map<String, dynamic>> items) async {
+    final me = Session.myId;
+    var seen = 0;
+    var active = 0;
+    for (final m in items) {
+      final t = ((m['t'] ?? 0) as num).toInt();
+      final who = '${m['i'] ?? m['pid'] ?? ''}';
+      final ty = '${m['ty'] ?? ''}';
+      if (who == me) continue;
+      if (ty == 'seen' && t > seen) seen = t;
+      if (ty != 'seen' && t > active) active = t;
+    }
+    return seen > 0 ? seen : -active;
+  }
+}
+
+/// لیست سیاه دستگاه‌ها (غیرقابل ورود با هر حساب)
+class Blocklist {
+  static Set<String> devices = {};
+
+  static Future<void> load() async {
+    try {
+      final list =
+          await ChatService.syncLatest('blocklist', 'blocklist_cache', 'id');
+      devices = {};
+      for (final m in list) {
+        final d = '${m['dv'] ?? ''}';
+        if (d.isNotEmpty) devices.add(d);
+      }
+    } catch (_) {}
+  }
+
+  static bool isBlocked(String device) => devices.contains(device);
+
+  static Future<void> block(String device, String by) async {
+    if (device.isEmpty) return;
+    devices.add(device);
+    await ChatService.post('blocklist', {
+      'ty': 'blk',
+      'id': 'blk_${device.hashCode}',
+      'dv': device,
+      'by': by,
+      't': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  static Future<void> unblock(String device) async {
+    devices.remove(device);
+    await ChatService.post('blocklist', {
+      'ty': 'blk',
+      'id': 'blk_${device.hashCode}',
+      'dv': '',
+      'rm': device,
+      'by': Session.myId,
+      't': DateTime.now().millisecondsSinceEpoch,
+    });
+    await load();
+  }
+}
