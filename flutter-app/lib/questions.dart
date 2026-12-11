@@ -52,13 +52,13 @@ List<QuizItem> buildIdentityQuestions(Person p,
   if (!exclude.contains('spouse') && p.partnerName.isNotEmpty) {
     first.add(QuizItem('نام همسر شما چیست؟', [p.partnerName], 'q'));
   }
+  final kids = data
+      .childrenIds(p.id)
+      .map((e) => data.byId(e))
+      .whereType<Person>()
+      .where(usableName)
+      .toList();
   if (!exclude.contains('child')) {
-    final kids = data
-        .childrenIds(p.id)
-        .map((e) => data.byId(e))
-        .whereType<Person>()
-        .where(usableName)
-        .toList();
     if (kids.isNotEmpty) {
       addMultiQ(first, 'نام یکی از فرزندان خود را بنویسید.', kids);
     }

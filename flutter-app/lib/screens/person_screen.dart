@@ -51,7 +51,7 @@ class PersonScreen extends StatelessWidget {
     final clan = p.subClanId != null ? data.clanById(p.subClanId!) : null;
     final purePaternal = lineageToRootPaternal(p);
     final line = purePaternal ?? bestLineage(p);
-    final maternal = purePaternal == null ? lineageToRootMaternal(p) : null;
+    final maternal = lineageToRootMaternal(p);
     final momLinks = line != null ? maternalLinksIn(line) : 0;
 
     return Scaffold(
@@ -228,36 +228,38 @@ class PersonScreen extends StatelessWidget {
                 ),
               ),
             ),
-          if (maternal != null && maternal.length > 1)
+          if (maternal != null &&
+              maternal.length > 1 &&
+              '$maternal' != '$line')
             Card(
               color: const Color(0xFFFFF6E5),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Row(
                       children: [
                         Icon(Icons.family_restroom_rounded,
-                            size: 15, color: Brand.coral),
-                        SizedBox(width: 6),
+                            size: 18, color: Brand.coral),
+                        SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            'اتصال مادری به میر محمد خان (فقط برای اطلاع):',
-                            style: TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
+                          child: Text('🌳 شجره‌ی مادری تا میر محمد خان',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
+                        Text('خط مادری',
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: Brand.coral)),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      maternal
-                          .map((id) => data.byId(id)?.displayName ?? id)
-                          .join(' ← '),
-                      style:
-                          const TextStyle(fontSize: 10.5, color: Colors.black54),
-                    ),
+                    const SizedBox(height: 4),
+                    const Text('مسیر از طرف مادر تا میر محمد خان',
+                        style:
+                            TextStyle(fontSize: 10.5, color: Brand.textMuted)),
+                    const SizedBox(height: 12),
+                    _LineageTree(path: maternal),
                   ],
                 ),
               ),
@@ -440,16 +442,149 @@ class _LineageRow extends StatelessWidget {
   }
 }
 
-class _FamilyGroup extends StatelessWidget {
+
+class _FamilyProse extends StatelessWidget {
   final Person p;
-  const _FamilyGroup({required this.p});
+  const _FamilyProse({required this.p});
 
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
-    final boxes = <Widget>[];
+    final buf = StringBuffer();
+    final name = displayNameFor(p, myId: Session.myId, isAdmin: Session.isAdmin);
+    final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
+    buf.write(name);
+    if (father != null && father.name.isNotEmpty) {
+      buf.write(p.gender == 'Female'
+          ? ' دختر ${father.name} است'
+          : ' پسر ${father.name} است');
+    } else {
+      buf.write(' است');
+    }
 
-    Widget row(Person rel, String role, {String? badge}) {
+    final kids = data.childrenIds(p.id).map((e) => data.byId(e)).whereType<Person>().toList();
+    // همسران: از partnerId یا والدِ مقابل فرزندان
+    final spouseMap = <String, Person?>{};
+    if (p.partnerId.isNotEmpty) {
+      spouseMap[p.partnerId] = data.byId(p.partnerId);
+    }
+    for (final k in kids) {
+      final oid = p.gender == 'Male' ? k.motherId : k.fatherId;
+      if (oid.isNotEmpty && !spouseMap.containsKey(oid)) {
+        spouseMap[oid] = data.byId(oid);
+      }
+    }
+    final spouses = spouseMap.entries.toList();
+
+    String kidsProse(List<Person> ks) {
+      final boys =
+          ks.where((x) => x.gender != 'Female').map((x) => x.displayName).toList();
+      final girls =
+          ks.where((x) => x.gender == 'Female').map((x) => x.displayName).toList();
+      final parts = <String>[];
+      if (boys.isNotEmpty) {
+        parts.add('${boys.length} پسر به نام‌های ${boys.join('، ')}');
+      }
+      if (girls.isNotEmpty) {
+        parts.add('${girls.length} دختر به نام‌های ${girls.join('، ')}');
+      }
+      return parts.join(' و ');
+    }
+
+    if (spouses.length > 1) {
+      buf.write(' و دارای ${spouses.length} همسر به نام‌های ');
+      buf.write(spouses
+          .map((e) => e.value == null
+              ? 'نامشخص'
+              : '${e.value!.displayName} (${e.value!.gender == 'Female' ? 'دختر' : 'پسر'} ${e.value!.fatherId.isNotEmpty ? (data.byId(e.value!.fatherId)?.name ?? 'نامشخص') : 'نامشخص'})')
+          .join(' و '));
+      buf.write(' است');
+      for (var i = 0; i < spouses.length; i++) {
+        final ks = kids
+            .where((k) =>
+                (p.gender == 'Male' ? k.motherId : k.fatherId) == spouses[i].key)
+            .toList();
+        if (ks.isEmpty) continue;
+        buf.write('؛ از همسر ${i == 0 ? 'اول' : i == 1 ? 'دوم' : '${i + 1}'} ');
+        buf.write(
+            '${spouses[i].value?.displayName ?? 'نامشخص'} ${kidsProse(ks)} دارد');
+      }
+      buf.write('.');
+    } else {
+      final sp = spouses.isNotEmpty ? spouses.first.value : null;
+      if (sp != null) {
+        buf.write(' و همسرش ${sp.displayName} است');
+      }
+      if (kids.isNotEmpty) {
+        buf.write('؛ ${kidsProse(kids)} دارد');
+      }
+      buf.write('.');
+    }
+
+    final sibs = data
+        .siblingsIds(p.id)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .toList();
+    final bros = sibs.where((s) => s.gender != 'Female').toList();
+    final sis = sibs.where((s) => s.gender == 'Female').toList();
+    if (bros.isNotEmpty) {
+      buf.write(
+          ' ${bros.length} برادر به نام‌های ${bros.map((x) => x.displayName).join('، ')} دارد');
+    }
+    if (sis.isNotEmpty) {
+      buf.write(
+          '؛ ${sis.length} خواهر به نام‌های ${sis.map((x) => x.displayName).join('، ')} دارد');
+    }
+    buf.write('.');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: const Color(0xFFEFF7F3),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFD9EBE3))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.menu_book_rounded, size: 16, color: Brand.teal),
+              SizedBox(width: 6),
+              Text('شرح خانواده',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: Brand.navy)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(buf.toString(),
+              style: const TextStyle(fontSize: 12.5, height: 2)),
+        ],
+      ),
+    );
+  }
+}
+
+class _FamilyGroup extends StatefulWidget {
+  final Person p;
+  const _FamilyGroup({required this.p});
+
+  @override
+  State<_FamilyGroup> createState() => _FamilyGroupState();
+}
+
+class _FamilyGroupState extends State<_FamilyGroup> {
+  final Set<String> _open = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    final data = AppData.instance;
+
+    Widget row(Person rel, String role, {String? badge, bool boldName = false}) {
       return ListTile(
         dense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -460,8 +595,9 @@ class _FamilyGroup extends StatelessWidget {
               child: Text(
                   displayNameFor(rel,
                       myId: Session.myId, isAdmin: Session.isAdmin),
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 12.5)),
+                  style: TextStyle(
+                      fontWeight: boldName ? FontWeight.w900 : FontWeight.bold,
+                      fontSize: boldName ? 13.5 : 12.5)),
             ),
             if (badge != null)
               Container(
@@ -471,53 +607,74 @@ class _FamilyGroup extends StatelessWidget {
                     color: const Color(0xFFFFF3D6),
                     borderRadius: BorderRadius.circular(8)),
                 child: Text('🌳 $badge',
-                    style: const TextStyle(fontSize: 8.5, color: Color(0xFF8A6D1F))),
+                    style: const TextStyle(
+                        fontSize: 8.5, color: Color(0xFF8A6D1F))),
               ),
           ],
         ),
-        subtitle:
-            Text(role, style: const TextStyle(fontSize: 10)),
-        trailing:
-            const Icon(Icons.chevron_left_rounded, size: 18, color: Brand.textMuted),
+        subtitle: Text(role, style: const TextStyle(fontSize: 10)),
+        trailing: const Icon(Icons.chevron_left_rounded,
+            size: 18, color: Brand.textMuted),
         onTap: () => openView(context, PersonScreen(personId: rel.id)),
       );
     }
 
-    Widget box(String title, IconData icon, List<Widget> rows) {
-      if (rows.isEmpty) return const SizedBox.shrink();
+    Widget box(String title, IconData icon, List<Widget> rows,
+        {Color tint = const Color(0xFFFCFBF8),
+        Widget? trailing,
+        bool collapsible = false,
+        String key = ''}) {
+      if (rows.isEmpty && trailing == null) return const SizedBox.shrink();
+      final isOpen = !collapsible || _open.contains(key);
       return Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
         decoration: BoxDecoration(
-            color: Colors.white,
+            color: tint,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFEDE7DC))),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(icon, size: 16, color: Brand.teal),
-                const SizedBox(width: 6),
-                Text(title,
-                    style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: Brand.navy)),
-              ],
+            InkWell(
+              onTap: collapsible
+                  ? () => setState(() {
+                        _open.contains(key)
+                            ? _open.remove(key)
+                            : _open.add(key);
+                      })
+                  : null,
+              child: Row(
+                children: [
+                  Icon(icon, size: 16, color: Brand.teal),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(title,
+                        style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: Brand.navy)),
+                  ),
+                  if (trailing != null) trailing,
+                  if (collapsible)
+                    Icon(
+                        isOpen
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 18,
+                        color: Brand.textMuted),
+                ],
+              ),
             ),
             const Divider(height: 8),
-            ...rows,
+            if (isOpen) ...rows,
           ],
         ),
       );
     }
 
-    String? clanBadge(Person? x) {
-      if (x == null) return null;
-      if (x.rootDistance != null) return 'از نسل میر محمد خان';
-      return null;
-    }
+    String? clanBadge(Person? x) =>
+        x != null && x.rootDistance != null ? 'از نسل میر محمد خان' : null;
 
     // والدین
     final f = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
@@ -526,54 +683,127 @@ class _FamilyGroup extends StatelessWidget {
       if (f != null) row(f, 'پدر', badge: clanBadge(f)),
       if (m != null) row(m, 'مادر', badge: clanBadge(m)),
     ];
-    boxes.add(box('پدر و مادر', Icons.favorite_rounded, parentRows));
 
-    // همسر(ها) + فرزندان هر همسر (تفکیک چندهمسری)
-    final kids = data.childrenIds(p.id).map((e) => data.byId(e)).whereType<Person>().toList();
-    final spouseRows = <Widget>[];
-    final sp = p.partnerId.isNotEmpty ? data.byId(p.partnerId) : null;
-    if (sp != null) {
-      spouseRows.add(row(sp, 'همسر', badge: clanBadge(sp)));
+    // فرزندان
+    final kids = data
+        .childrenIds(p.id)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .toList();
+
+    // همسران: partnerId + والدِ مقابلِ فرزندان
+    final spouseMap = <String, Person?>{};
+    if (p.partnerId.isNotEmpty) {
+      spouseMap[p.partnerId] = data.byId(p.partnerId);
     }
-    boxes.add(box('همسر', Icons.favorite_border_rounded, spouseRows));
-
-    final grouped = <String, List<Person>>{};
     for (final k in kids) {
-      final key = p.gender == 'Male' ? k.motherId : k.fatherId;
-      grouped.putIfAbsent(key, () => []).add(k);
+      final oid = p.gender == 'Male' ? k.motherId : k.fatherId;
+      if (oid.isNotEmpty && !spouseMap.containsKey(oid)) {
+        spouseMap[oid] = data.byId(oid);
+      }
     }
-    if (grouped.length > 1) {
-      for (final e in grouped.entries) {
-        final other = e.key.isNotEmpty ? data.byId(e.key) : null;
+    final spouses = spouseMap.entries.toList();
+
+    final boxes = <Widget>[
+      box('پدر و مادر', Icons.favorite_rounded, parentRows,
+          tint: const Color(0xFFF6FBF8)),
+    ];
+
+    if (spouses.length > 1) {
+      // چندهمسری: هر همسر + فرزندانش در یک کادر
+      for (var i = 0; i < spouses.length; i++) {
+        final sp = spouses[i].value;
+        final ks = kids
+            .where((k) =>
+                (p.gender == 'Male' ? k.motherId : k.fatherId) == spouses[i].key)
+            .toList();
         final rows = <Widget>[
-          if (other != null && other.id != p.partnerId)
-            row(other, 'همسر', badge: clanBadge(other)),
-          ...e.value.map((k) => row(
+          if (sp != null)
+            row(sp, 'همسر ${i + 1}', badge: clanBadge(sp), boldName: true),
+          ...ks.map((k) => row(
               k, k.gender == 'Female' ? 'فرزند (دختر)' : 'فرزند (پسر)')),
         ];
         boxes.add(box(
-            other != null
-                ? 'فرزندان ${displayNameFor(other, myId: Session.myId, isAdmin: Session.isAdmin)}'
-                : 'فرزندان',
-            Icons.child_care_rounded,
-            rows));
+            sp != null
+                ? 'همسر: ${displayNameFor(sp, myId: Session.myId, isAdmin: Session.isAdmin)}'
+                : 'همسر ${i + 1}',
+            Icons.favorite_rounded,
+            rows,
+            tint: i.isEven
+                ? const Color(0xFFFDFAF4)
+                : const Color(0xFFF7F5FD)));
       }
+      final rest = kids
+          .where((k) =>
+              (p.gender == 'Male' ? k.motherId : k.fatherId).isEmpty ||
+              !spouseMap.containsKey(
+                  p.gender == 'Male' ? k.motherId : k.fatherId))
+          .toList();
+      boxes.add(box(
+          'سایر فرزندان',
+          Icons.child_care_rounded,
+          rest
+              .map((k) => row(k,
+                  k.gender == 'Female' ? 'فرزند (دختر)' : 'فرزند (پسر)'))
+              .toList(),
+          tint: const Color(0xFFFAFAF7)));
     } else {
-      final boys =
-          kids.where((k) => k.gender != 'Female').map((k) => row(k, 'فرزند (پسر)')).toList();
-      final girls =
-          kids.where((k) => k.gender == 'Female').map((k) => row(k, 'فرزند (دختر)')).toList();
-      boxes.add(box('پسران', Icons.boy_rounded, boys));
-      boxes.add(box('دختران', Icons.girl_rounded, girls));
+      final sp = spouses.isNotEmpty ? spouses.first.value : null;
+      if (sp != null) {
+        boxes.add(box(
+            'همسر',
+            Icons.favorite_rounded,
+            [row(sp, 'همسر', badge: clanBadge(sp))],
+            tint: const Color(0xFFFDFAF4)));
+      }
+      final boys = kids
+          .where((k) => k.gender != 'Female')
+          .map((k) => row(k, 'فرزند (پسر)'))
+          .toList();
+      final girls = kids
+          .where((k) => k.gender == 'Female')
+          .map((k) => row(k, 'فرزند (دختر)'))
+          .toList();
+      boxes.add(box('پسران', Icons.boy_rounded, boys,
+          tint: const Color(0xFFF7FBFD)));
+      boxes.add(box('دختران', Icons.girl_rounded, girls,
+          tint: const Color(0xFFFDF7FB)));
     }
 
-    // برادران و خواهران
-    final sibs =
-        data.siblingsIds(p.id).map((e) => data.byId(e)).whereType<Person>().toList();
-    boxes.add(box('برادران', Icons.male_rounded,
-        sibs.where((s) => s.gender == 'Male').map((s) => row(s, 'برادر')).toList()));
-    boxes.add(box('خواهران', Icons.female_rounded,
-        sibs.where((s) => s.gender == 'Female').map((s) => row(s, 'خواهر')).toList()));
+    // برادران و خواهران (کشویی برای افراد دارای همسر/فرزند)
+    final sibs = data
+        .siblingsIds(p.id)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .toList();
+    final bros = sibs.where((s) => s.gender != 'Female').toList();
+    final sis = sibs.where((s) => s.gender == 'Female').toList();
+    final hasOwnFamily = spouses.isNotEmpty || kids.isNotEmpty;
+
+    boxes.add(box(
+      'برادران',
+      Icons.male_rounded,
+      bros.map((s) => row(s, 'برادر')).toList(),
+      tint: const Color(0xFFF6FAF7),
+      collapsible: hasOwnFamily,
+      key: 'bros',
+      trailing: hasOwnFamily
+          ? Text('${bros.length} برادر',
+              style: const TextStyle(fontSize: 10, color: Brand.textMuted))
+          : null,
+    ));
+    boxes.add(box(
+      'خواهران',
+      Icons.female_rounded,
+      sis.map((s) => row(s, 'خواهر')).toList(),
+      tint: const Color(0xFFFAF6FA),
+      collapsible: hasOwnFamily,
+      key: 'sis',
+      trailing: hasOwnFamily
+          ? Text('${sis.length} خواهر',
+              style: const TextStyle(fontSize: 10, color: Brand.textMuted))
+          : null,
+    ));
 
     return Column(children: boxes);
   }
