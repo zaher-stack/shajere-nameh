@@ -14,11 +14,15 @@
 - بسته (Package): ir.bagzadeh.bagzadeh_baneh (فایل نمونه: bazaar/manifest-sample.txt)
 
 ## ۳) فایل‌های آماده (در پوشه‌ی bazaar)
-- `app-bazaar.apk` — نسخه‌ی بازار (بدون خودبه‌روزرسانی — توضیحات: README)
+- `app-bazaar.apk` — نسخه‌ی بازار (بدون خودبه‌روزرسانی — توضیحات: `bazaar/README.md`)
+  لینک دانلود: https://github.com/rezaa2544/bagzadeh-apk/releases/download/bazaar-1.16.0/app-bazaar.apk
+  (همچنین به‌صورت فایل در همین پوشه و در Release `bazaar-1.16.0` — 76,085,323 B، sha256 `3ce8c2c24d97926d734aea29e61e35e2f597d75447cd1a550affce0de4c596c6`)
+- `icon-512.png` — آیکون رسمی ۵۱۲×۵۱۲ (نسخه‌های ۱۹۲/۱۴۴/۹۶/۷۲/۴۸ هم هست)
 - `description.txt` — توضیحات فارسی آماده‌ی کپی
-- `privacy.html` — سیاست حریم خصوصی (میزبانی: آپلود در هاست یا GitHub Pages)
+- `privacy.html` — سیاست حریم خصوصی ← **میزبانی شده و زنده**:
+  https://rezaa2544.github.io/bagzadeh-apk/privacy.html
 - `screenshots/` — ۶ اسکرین‌شات آماده
-- `feature-graphic.png` — گرافیک معرفی (۱۰۲۴×۵۰۰)
+- `feature-graphic.png` — گرافیک معرفی (اصلی ۱۴۸۸×۷۲۰ + نسخهٔ `feature-graphic-1024x500.png` برای بازار)
 
 ## ۴) فرم‌هایی که بازار از شما می‌خواهد
 - اسکرین‌شات‌ها (۲ تا ۸ عدد) ← از پوشه‌ی screenshots
