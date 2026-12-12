@@ -107,7 +107,11 @@ class Updater {
         }
       });
     }
-    if (apkVersion.isNotEmpty &&
+    if (const bool.fromEnvironment('BAZAAR')) {
+      // نسخهٔ بازار: به‌روزرسانی فقط از طریق خود بازار انجام می‌شود
+      updateDownloadUrl.value = null;
+      _autoRunning = false;
+    } else if (apkVersion.isNotEmpty &&
         apkUrl.isNotEmpty &&
         _isNewer(apkVersion, kAppVersion)) {
       updateDownloadUrl.value = apkUrl;

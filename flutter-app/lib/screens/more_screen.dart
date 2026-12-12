@@ -84,6 +84,7 @@ class MoreScreen extends StatelessWidget {
         _item(context, Icons.event_rounded, 'برنامه‌ها و گردهمایی‌ها',
             Brand.teal,
             () => openView(context, const EventsScreen())),
+        if (!const bool.fromEnvironment('BAZAAR'))
         _item(context, Icons.system_update_rounded, 'به‌روزرسانی برنامه',
             const Color(0xFF457B9D), () async {
           await Updater.checkAll();
