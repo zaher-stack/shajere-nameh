@@ -52,16 +52,26 @@ void _startFrameWatchdog() {
     final binding = WidgetsBinding.instance;
     if (binding.lifecycleState != AppLifecycleState.resumed) return;
     final now = DateTime.now();
-    if (now.difference(lastFrame) < const Duration(seconds: 6)) return;
-    if (now.difference(lastKick) < const Duration(seconds: 10)) return;
-    // لرزش اول: درخواست فریم از موتور
-    binding.platformDispatcher.scheduleFrame();
+    if (now.difference(lastFrame) < const Duration(seconds: 4)) return;
+    if (now.difference(lastKick) < const Duration(seconds: 15)) return;
+    lastKick = DateTime.now();
+    // مرحله ۱: درخواست فریم از خودِ SchedulerBinding
+    binding.scheduleFrame();
     await Future<void>.delayed(const Duration(seconds: 2));
     if (DateTime.now().difference(lastFrame) < const Duration(seconds: 2)) {
-      return; // جواب داد
+      return;
     }
-    // لرزش دوم: بازسازی surface با چرخش کوتاه
-    lastKick = DateTime.now();
+    // مرحله ۲: تکان دادن system UI (بازسازی سطح بدون چرخش)
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (DateTime.now().difference(lastFrame) < const Duration(seconds: 2)) {
+      return;
+    }
+    // مرحله ۳: چرخش کوتاه (بازسازی کامل surface — قطعی)
     try {
       await SystemChrome.setPreferredOrientations(
           const [DeviceOrientation.landscapeRight]);
