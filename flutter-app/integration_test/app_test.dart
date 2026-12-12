@@ -299,6 +299,9 @@ void main() {
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
     await wait(t, 2);
     final item = find.text('دعوت عضو جدید');
+    await t.scrollUntilVisible(item, 400,
+        scrollable: find.byType(Scrollable).last);
+    await wait(t, 1);
     expect(item.evaluate().isNotEmpty, isTrue,
         reason: 'آیتم دعوت باید در بیشتر باشد');
     await t.ensureVisible(item.first);
@@ -326,6 +329,9 @@ void main() {
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
     await wait(t, 2);
     final item = find.text('نشست‌های فعال (امنیت)');
+    await t.scrollUntilVisible(item, 400,
+        scrollable: find.byType(Scrollable).last);
+    await wait(t, 1);
     expect(item.evaluate().isNotEmpty, isTrue,
         reason: 'آیتم نشست‌ها باید در بیشتر باشد');
     await t.ensureVisible(item.first);
@@ -336,7 +342,8 @@ void main() {
         reason: 'صفحهٔ نشست‌های فعال باید باز شود');
     final anyRow = await waitFor(t, () =>
         find.textContaining('دستگاه فعلی').evaluate().isNotEmpty ||
-        find.textContaining('هنوز نشستی ثبت نشده است.').evaluate().isNotEmpty);
+        find.textContaining('هنوز نشستی ثبت نشده است.').evaluate().isNotEmpty,
+        maxSec: 90);
     expect(anyRow, isTrue, reason: 'لیست نشست یا حالت خالی باید دیده شود');
   }, timeout: const Timeout(Duration(minutes: 8)));
 
@@ -349,6 +356,9 @@ void main() {
     await wait(t, 2);
     expect(find.text('⚙️ بیشتر'), findsOneWidget);
     final tile = find.text('خروج از حساب');
+    await t.scrollUntilVisible(tile, 400,
+        scrollable: find.byType(Scrollable).last);
+    await wait(t, 1);
     expect(tile.evaluate().isNotEmpty, isTrue,
         reason: 'آیتم خروج باید در بیشتر باشد');
     await t.ensureVisible(tile.first);

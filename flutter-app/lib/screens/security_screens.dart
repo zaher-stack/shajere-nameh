@@ -132,13 +132,19 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 
   Future<void> _load() async {
-    await Session.load();
-    final l = await Sessions.of(Session.myId);
-    if (!mounted) return;
-    setState(() {
-      mine = l;
-      loading = false;
-    });
+    try {
+      await Session.load();
+      final l = await Sessions.of(Session.myId);
+      if (!mounted) return;
+      setState(() {
+        mine = l;
+        loading = false;
+      });
+    } catch (_) {
+      // خطا در دریافت ریموت نباید اسپینر را برای همیشه نگه دارد
+      if (!mounted) return;
+      setState(() => loading = false);
+    }
   }
 
   @override

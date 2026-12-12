@@ -32,5 +32,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: app-bazaar-apk
-          path: flutter-app/app-bazaar.apk
+          path: app-bazaar.apk
           if-no-files-found: error
