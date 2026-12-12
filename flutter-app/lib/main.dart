@@ -50,17 +50,24 @@ void _startFrameWatchdog() {
   });
   Timer.periodic(const Duration(seconds: 2), (timer) async {
     final binding = WidgetsBinding.instance;
-    if (binding.lifecycleState != AppLifecycleState.resumed) return;
     final now = DateTime.now();
+    final stale = now.difference(lastFrame).inSeconds;
+    // ignore: avoid_print
+    print('[WATCHDOG] life=${binding.lifecycleState} stale=${stale}s kick=${now.difference(lastKick).inSeconds}s');
+    if (binding.lifecycleState != AppLifecycleState.resumed) return;
     if (now.difference(lastFrame) < const Duration(seconds: 4)) return;
     if (now.difference(lastKick) < const Duration(seconds: 15)) return;
     lastKick = DateTime.now();
+    // ignore: avoid_print
+    print('[WATCHDOG] -> stage1 scheduleFrame');
     // مرحله ۱: درخواست فریم از خودِ SchedulerBinding
     binding.scheduleFrame();
     await Future<void>.delayed(const Duration(seconds: 2));
     if (DateTime.now().difference(lastFrame) < const Duration(seconds: 2)) {
       return;
     }
+    // ignore: avoid_print
+    print('[WATCHDOG] -> stage2 systemUI');
     // مرحله ۲: تکان دادن system UI (بازسازی سطح بدون چرخش)
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -71,6 +78,8 @@ void _startFrameWatchdog() {
     if (DateTime.now().difference(lastFrame) < const Duration(seconds: 2)) {
       return;
     }
+    // ignore: avoid_print
+    print('[WATCHDOG] -> stage3 rotation');
     // مرحله ۳: چرخش کوتاه (بازسازی کامل surface — قطعی)
     try {
       await SystemChrome.setPreferredOrientations(
