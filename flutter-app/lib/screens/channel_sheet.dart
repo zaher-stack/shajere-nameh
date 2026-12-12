@@ -349,7 +349,11 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFE8E2D8))),
         child:
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+            Material(
+          color: Colors.transparent,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: children),
+        ),
       );
 
   Widget _title(String t) => Text(t,

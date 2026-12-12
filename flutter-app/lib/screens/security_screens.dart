@@ -105,8 +105,11 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFE8E2D8))),
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, children: children),
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: children),
+        ),
       );
 }
 

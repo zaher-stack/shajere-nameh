@@ -241,4 +241,53 @@ void main() {
     expect(beyond, isTrue,
         reason: 'بعد از گام پدربزرگ باید به سؤالات یا گام تکمیلی برسیم');
   }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('تنظیمات نوتیفیکیشن: باز شدن از بیشتر و تغییر سوییچ', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'I9I3B-8MHMKX');
+    final home = await waitForHome(t);
+    expect(home, isTrue, reason: 'خانه باید بعد از ورود دیده شود');
+    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
+    await wait(t, 2);
+    expect(find.text('⚙️ بیشتر'), findsOneWidget,
+        reason: 'صفحهٔ بیشتر باید باز شود');
+    final item = find.text('صدا و نوتیفیکیشن');
+    expect(item.evaluate().isNotEmpty, isTrue,
+        reason: 'آیتم نوتیفیکیشن باید در بیشتر باشد');
+    await t.ensureVisible(item.first);
+    await wait(t, 1);
+    await t.tap(item.first);
+    await wait(t, 2);
+    expect(find.text('🔔 صدا و نوتیفیکیشن'), findsOneWidget,
+        reason: 'صفحهٔ صدا و نوتیفیکیشن باید باز شود');
+    expect(find.text('🔔 صدا و نوتیفیکیشن').evaluate().isNotEmpty, isTrue);
+    expect(find.text('صدای اعلان').evaluate().isNotEmpty, isTrue);
+    List<bool> snap() => find.byType(Switch)
+        .evaluate()
+        .map((e) => (e.widget as Switch).value ?? false)
+        .toList();
+    final before = snap();
+    expect(before, isNotEmpty, reason: 'سوییچی باید در صفحه باشد');
+    await t.tap(find.text('🔔 صدا و نوتیفیکیشن').first);
+    await wait(t, 2);
+    final after = snap();
+    expect(after, isNot(before),
+        reason: 'با ضربه روی سوییچ، مقدار باید تغییر کند');
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('گفتگو: هدر و کانال‌های پیش‌فرض', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'I9I3B-8MHMKX');
+    final home = await waitForHome(t);
+    expect(home, isTrue, reason: 'خانه باید بعد از ورود دیده شود');
+    await t.tap(find.byIcon(Icons.forum_rounded).first);
+    await wait(t, 2);
+    expect(find.text('گفتگوی خانواده'), findsOneWidget,
+        reason: 'هدر صفحهٔ گفتگو باید دیده شود');
+    final pubOk =
+        await waitFor(t, () => find.text('عمومی طایفه').evaluate().isNotEmpty);
+    expect(pubOk, isTrue, reason: 'کانال عمومی باید در نوار کانال‌ها باشد');
+    expect(find.text('چت شخصی').evaluate().isNotEmpty, isTrue,
+        reason: 'تب چت شخصی باید باشد');
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }
