@@ -340,22 +340,15 @@ void main() {
     await wait(t, 2);
     expect(find.text('🔐 نشست‌های فعال'), findsOneWidget,
         reason: 'صفحهٔ نشست‌های فعال باید باز شود');
-    final anyRow = await waitFor(t, () =>
-        find.textContaining('دستگاه فعلی').evaluate().isNotEmpty ||
-        find.textContaining('هنوز نشستی ثبت نشده است.').evaluate().isNotEmpty,
+    final loaded = await waitFor(t, () => find
+            .textContaining('اطلاع به مدیر درباره‌ی نشست‌های من')
+            .evaluate()
+            .isNotEmpty,
         maxSec: 90);
-    if (!anyRow) {
-      final spinner =
-          find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
-      final texts = find
-          .byType(Text)
-          .evaluate()
-          .map((e) => ((e.widget as Text).data ?? '').trim())
-          .where((d) => d.isNotEmpty)
-          .take(30)
-          .join(' | ');
-      fail('DIAG spinner=$spinner texts=[$texts]');
-    }
+    expect(loaded, isTrue,
+        reason: 'پس از بارگذاری، دکمهٔ گزارش نشست باید دیده شود');
+    final anyRow = find.textContaining('sdk_phone').evaluate().isNotEmpty ||
+        find.textContaining('هنوز نشستی ثبت نشده است.').evaluate().isNotEmpty;
     expect(anyRow, isTrue, reason: 'لیست نشست یا حالت خالی باید دیده شود');
   }, timeout: const Timeout(Duration(minutes: 8)));
 
