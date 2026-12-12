@@ -134,7 +134,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Future<void> _load() async {
     try {
       await Session.load();
-      final l = await Sessions.of(Session.myId);
+      // رمزگشایی پیام‌های ریموت (PBKDF2 per-message) می‌تواند طولانی شود؛
+      // اسپینر نباید برای همیشه بماند — بعد از ۳۰ ثانیه حالت خالی نمایش داده می‌شود.
+      final l = await Sessions.of(Session.myId)
+          .timeout(const Duration(seconds: 30));
       if (!mounted) return;
       setState(() {
         mine = l;
