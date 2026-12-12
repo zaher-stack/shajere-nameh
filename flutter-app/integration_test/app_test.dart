@@ -290,4 +290,79 @@ void main() {
     expect(find.text('چت شخصی').evaluate().isNotEmpty, isTrue,
         reason: 'تب چت شخصی باید باشد');
   }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('دعوت عضو جدید: باز شدن و جستجوی فرد', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'I9I3B-8MHMKX');
+    final home = await waitForHome(t);
+    expect(home, isTrue, reason: 'خانه باید دیده شود');
+    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
+    await wait(t, 2);
+    final item = find.text('دعوت عضو جدید');
+    expect(item.evaluate().isNotEmpty, isTrue,
+        reason: 'آیتم دعوت باید در بیشتر باشد');
+    await t.ensureVisible(item.first);
+    await wait(t, 1);
+    await t.tap(item.first);
+    await wait(t, 2);
+    expect(find.textContaining('نام بستگانی را که می‌خواهید دعوت کنید جستجو کنید و برایش کد دعوت بسازید').evaluate().isNotEmpty, isTrue,
+        reason: 'راهنمای صفحهٔ دعوت باید دیده شود');
+    expect(find.textContaining('نام فرد مورد نظر را بنویسید').evaluate().isNotEmpty, isTrue,
+        reason: 'حالت خالی جستجو باید نمایش داده شود');
+    await t.enterText(find.byType(TextField).last, 'احمد بگ');
+    await wait(t, 1);
+    final found = await waitFor(t, () =>
+        find.textContaining('نام فرد مورد نظر را بنویسید').evaluate().isEmpty &&
+        find.textContaining('احمد بگ').evaluate().isNotEmpty);
+    expect(found, isTrue,
+        reason: 'جستجو باید فهرست نتیجه را جایگزین حالت خالی کند');
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('نشست‌های فعال: باز شدن از بیشتر و نمایش نشست', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'I9I3B-8MHMKX');
+    final home = await waitForHome(t);
+    expect(home, isTrue, reason: 'خانه باید دیده شود');
+    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
+    await wait(t, 2);
+    final item = find.text('نشست‌های فعال (امنیت)');
+    expect(item.evaluate().isNotEmpty, isTrue,
+        reason: 'آیتم نشست‌ها باید در بیشتر باشد');
+    await t.ensureVisible(item.first);
+    await wait(t, 1);
+    await t.tap(item.first);
+    await wait(t, 2);
+    expect(find.text('🔐 نشست‌های فعال'), findsOneWidget,
+        reason: 'صفحهٔ نشست‌های فعال باید باز شود');
+    final anyRow = await waitFor(t, () =>
+        find.textContaining('دستگاه فعلی').evaluate().isNotEmpty ||
+        find.textContaining('هنوز نشستی ثبت نشده است.').evaluate().isNotEmpty);
+    expect(anyRow, isTrue, reason: 'لیست نشست یا حالت خالی باید دیده شود');
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  testWidgets('خروج از حساب: دیالوگ و بازگشت به درگاه', (t) async {
+    await freshInstall(t);
+    await loginWith(t, 'I9I3B-8MHMKX');
+    final home = await waitForHome(t);
+    expect(home, isTrue, reason: 'خانه باید دیده شود');
+    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
+    await wait(t, 2);
+    expect(find.text('⚙️ بیشتر'), findsOneWidget);
+    final tile = find.text('خروج از حساب');
+    expect(tile.evaluate().isNotEmpty, isTrue,
+        reason: 'آیتم خروج باید در بیشتر باشد');
+    await t.ensureVisible(tile.first);
+    await wait(t, 1);
+    await t.tap(tile.first);
+    await wait(t, 2);
+    expect(find.text('خروج از حساب'), findsWidgets,
+        reason: 'دیالوگ تأیید خروج باید باز شود');
+    await t.tap(find.text('خروج'));
+    final back = await waitFor(t, () =>
+        find.text('احراز هویت پله‌به‌پله (بدون کد)').evaluate().isNotEmpty &&
+        find.byType(TextField).evaluate().isNotEmpty,
+        maxSec: 60);
+    expect(back, isTrue,
+        reason: 'بعد از خروج باید به درگاه ورود برگردیم');
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }
