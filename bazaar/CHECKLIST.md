@@ -15,8 +15,9 @@
 
 ## ۳) فایل‌های آماده (در پوشه‌ی bazaar)
 - `app-bazaar.apk` — نسخه‌ی بازار (بدون خودبه‌روزرسانی — توضیحات: `bazaar/README.md`)
-  لینک دانلود: https://github.com/rezaa2544/bagzadeh-apk/releases/download/bazaar-1.16.0/app-bazaar.apk
-  (همچنین به‌صورت فایل در همین پوشه و در Release `bazaar-1.16.0` — 76,085,323 B، sha256 `3ce8c2c24d97926d734aea29e61e35e2f597d75447cd1a550affce0de4c596c6`)
+  لینک دانلود (در Release `bazaar-1.16.0` — نسخهٔ محلی برای سبک‌کردن حذف شد):
+  https://github.com/rezaa2544/bagzadeh-apk/releases/download/bazaar-1.16.0/app-bazaar.apk
+  (76,085,323 B، sha256 `3ce8c2c24d97926d734aea29e61e35e2f597d75447cd1a550affce0de4c596c6`)
 - `icon-512.png` — آیکون رسمی ۵۱۲×۵۱۲ (نسخه‌های ۱۹۲/۱۴۴/۹۶/۷۲/۴۸ هم هست)
 - `description.txt` — توضیحات فارسی آماده‌ی کپی
 - `privacy.html` — سیاست حریم خصوصی ← **میزبانی شده و زنده**:
