@@ -14,7 +14,7 @@ dependencies:
   path_provider: ^2.1.0
   flutter_bspatch: ^0.0.1
   qr_flutter: ^4.1.0
-  share_plus: ^10.0.0
+  share_plus: ^12.0.2
   local_auth: ^2.3.0
   image_picker: ^1.1.2
   flutter_local_notifications: ^18.0.1
