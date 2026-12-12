@@ -1,0 +1,33 @@
+name: Build Debug APK (diagnostics)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build debug APK
+        working-directory: flutter-app
+        run: |
+          flutter pub get
+          flutter build apk --debug
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-apk
+          path: flutter-app/build/app/outputs/flutter-apk/app-debug.apk
