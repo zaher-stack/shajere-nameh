@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'privacy.dart';
@@ -32,6 +33,43 @@ import 'screens/book_screen.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const BagzadehApp());
+  _startFrameWatchdog();
+}
+
+/// نگهبان فریم: برخی دستگاه‌ها (شیائومی/MIUI با نمایشگر ۱۲۰ هرتز) پس از
+/// بارگذاری سنگین اولیه، تحویل vsync را متوقف می‌کنند و صفحه منجمد می‌شود
+/// (ورودی و منطق سالم‌اند ولی رندر نمی‌آید). این نگهبان اگر در حالت resumed
+/// بیش از ۶ ثانیه فریمی رندر نشد، ابتدا scheduleFrame می‌زند و اگر جواب
+/// نداد، یک چرخش مختصر (بازسازی surface) انجام می‌دهد که vsync دوباره وصل
+/// می‌شود.
+void _startFrameWatchdog() {
+  var lastFrame = DateTime.now();
+  var lastKick = DateTime.fromMillisecondsSinceEpoch(0);
+  WidgetsBinding.instance.addTimingsCallback((_) {
+    lastFrame = DateTime.now();
+  });
+  Timer.periodic(const Duration(seconds: 2), (timer) async {
+    final binding = WidgetsBinding.instance;
+    if (binding.lifecycleState != AppLifecycleState.resumed) return;
+    final now = DateTime.now();
+    if (now.difference(lastFrame) < const Duration(seconds: 6)) return;
+    if (now.difference(lastKick) < const Duration(seconds: 10)) return;
+    // لرزش اول: درخواست فریم از موتور
+    binding.platformDispatcher.scheduleFrame();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (DateTime.now().difference(lastFrame) < const Duration(seconds: 2)) {
+      return; // جواب داد
+    }
+    // لرزش دوم: بازسازی surface با چرخش کوتاه
+    lastKick = DateTime.now();
+    try {
+      await SystemChrome.setPreferredOrientations(
+          const [DeviceOrientation.landscapeRight]);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      await SystemChrome.setPreferredOrientations(
+          const [DeviceOrientation.portraitUp]);
+    } catch (_) {}
+  });
 }
 
 class BagzadehApp extends StatelessWidget {
