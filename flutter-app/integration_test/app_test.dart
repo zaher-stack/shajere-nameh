@@ -260,7 +260,7 @@ void main() {
     await wait(t, 2);
     expect(find.text('🔔 صدا و نوتیفیکیشن'), findsOneWidget,
         reason: 'صفحهٔ صدا و نوتیفیکیشن باید باز شود');
-    expect(find.text('🔔 صدا و نوتیفیکیشن').evaluate().isNotEmpty, isTrue);
+    expect(find.text('دریافت نوتیفیکیشن').evaluate().isNotEmpty, isTrue);
     expect(find.text('صدای اعلان').evaluate().isNotEmpty, isTrue);
     List<bool> snap() => find.byType(Switch)
         .evaluate()
@@ -268,7 +268,7 @@ void main() {
         .toList();
     final before = snap();
     expect(before, isNotEmpty, reason: 'سوییچی باید در صفحه باشد');
-    await t.tap(find.text('🔔 صدا و نوتیفیکیشن').first);
+    await t.tap(find.text('دریافت نوتیفیکیشن').first);
     await wait(t, 2);
     final after = snap();
     expect(after, isNot(before),
