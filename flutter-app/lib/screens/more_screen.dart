@@ -20,6 +20,7 @@ import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart';
 import '../session.dart';
+import '../changelog.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -98,6 +99,9 @@ class MoreScreen extends StatelessWidget {
                       ? 'نسخه‌ی جدید موجود است — از نشان نسخه بالای صفحه‌ی خانه به‌روزرسانی کنید.'
                       : 'شما از آخرین نسخه استفاده می‌کنید ✓')));
         }),
+        _item(context, Icons.history_rounded, 'تغییرات نسخه',
+            const Color(0xFF457B9D),
+            () => openView(context, const ChangelogScreen())),
         _item(context, Icons.info_rounded, 'درباره برنامه و راهنما',
             Brand.navy, () => showAboutSheet(context)),
         const SizedBox(height: 12),

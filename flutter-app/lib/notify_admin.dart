@@ -3,17 +3,45 @@ import 'dart:io';
 import 'app_secret.dart';
 
 Future<bool> sendToAdmin(String subject, String body) async {
+  // تلاش اول و دوم: POST (روش اصلی)
+  for (var attempt = 1; attempt <= 2; attempt++) {
+    try {
+      final client =
+          HttpClient()..connectionTimeout = const Duration(seconds: 12);
+      final req = await client.postUrl(Uri.parse('https://ntfy.sh/$kNtfyTopic'));
+      req.headers
+          .set('Title', '=?UTF-8?B?${base64Encode(utf8.encode(subject))}?=');
+      req.headers.set('Tags', 'bell');
+      req.write('$subject\n$body');
+      final resp = await req.close().timeout(const Duration(seconds: 15));
+      await resp.drain().catchError((_) {});
+      client.close();
+      // ignore: avoid_print
+      print('[NTFY] POST attempt=$attempt status=${resp.statusCode}');
+      if (resp.statusCode == 200) return true;
+    } catch (e) {
+      // ignore: avoid_print
+      print('[NTFY] POST attempt=$attempt error=$e');
+    }
+    await Future.delayed(const Duration(seconds: 2));
+  }
+  // تلاش سوم: GET publish (مسیری که روی مرورگر گوشی جواب می‌دهد)
   try {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-    final req = await client.postUrl(Uri.parse('https://ntfy.sh/$kNtfyTopic'));
-    req.headers.set('Title', '=?UTF-8?B?${base64Encode(utf8.encode(subject))}?=');
-    req.headers.set('Tags', 'bell');
-    req.write('$subject\n$body');
+    final client =
+        HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    final q = Uri.encodeComponent(subject);
+    final m = Uri.encodeComponent('$subject\n$body');
+    final req = await client
+        .getUrl(Uri.parse('https://ntfy.sh/$kNtfyTopic/publish?title=$q&message=$m'));
     final resp = await req.close().timeout(const Duration(seconds: 15));
     await resp.drain().catchError((_) {});
     client.close();
+    // ignore: avoid_print
+    print('[NTFY] GET status=${resp.statusCode}');
     return resp.statusCode == 200;
-  } catch (_) {
+  } catch (e) {
+    // ignore: avoid_print
+    print('[NTFY] GET error=$e');
     return false;
   }
 }

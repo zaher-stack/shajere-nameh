@@ -1,0 +1,132 @@
+import 'package:flutter/material.dart';
+import '../theme.dart';
+
+/// نسخهٔ جاری برنامه — با pubspec.yaml هماهنگ نگه داشته می‌شود.
+const String kCurrentVersion = '1.16.1';
+
+/// خلاصهٔ تغییرات هر نسخه؛ بعد از هر انتشار اینجا اضافه می‌شود
+/// تا کاربر بداند چه چیزی عوض شده و چه پیشرفتی کرده است.
+const List<Map<String, dynamic>> kChangelog = [
+  {
+    'version': '1.16.1',
+    'date': '۱۴۰۴/۰۹/۲۳',
+    'title': 'آیکون تازه، خلاصهٔ تغییرات و پایداری بیشتر',
+    'items': [
+      'لوگوی جدید درخت خانوادگی جایگزین تمام لوگوهای قبلی شد',
+      'آیکون لانچر برای نمایش دایره‌ای گوشی‌ها زوم شد تا گوشه‌های سفید محو شوند',
+      'بخش «تغییرات نسخه» به منوی بیشتر اضافه شد تا هر به‌روزرسانی را ببینید',
+      'ارسال اعلان‌ها به مدیر پایدارتر شد (تلاش مجدد خودکار)',
+      'ساخت خودکار نسخهٔ اندروید به Codemagic منتقل شد (کیفیت و سرعت ساخت)',
+    ],
+  },
+  {
+    'version': '1.16.0',
+    'date': '۱۴۰۴/۰۹/۲۲',
+    'title': 'نسخهٔ پایدار واچ‌دگ',
+    'items': [
+      'نسخهٔ پایدار فعلی با نظارت بر فریز صفحه (واچ‌دگ)',
+      'لوگوی جدید درخت خانوادگی در برنامه، صفحهٔ دعوت و فروشگاه‌ها',
+      'بررسی خودکار نسخه و دریافت به‌روزرسانی از سرور',
+      'بهبود پایداری نوتیفیکیشن و چت خانواده',
+    ],
+  },
+  {
+    'version': '۱٫۱۵ و قبل',
+    'date': 'پیشین',
+    'title': 'ساختار اصلی برنامه',
+    'items': [
+      'جستجوی خانواده، نسبت دو نفر، شجرهٔ کامل و کتاب شاخه‌ها',
+      'گفتگوی خانواده، برنامه‌ها و گردهمایی‌ها',
+      'دعوت با کد امن، شناسنامهٔ خانوادگی و پنل مدیریت',
+    ],
+  },
+];
+
+class ChangelogScreen extends StatelessWidget {
+  const ChangelogScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('📜 تغییرات نسخه'),
+        backgroundColor: Brand.teal,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Brand.teal.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              'نسخهٔ فعلی: $kCurrentVersion — بعد از هر به‌روزرسانی، خلاصهٔ '
+              'تغییرات اینجا اضافه می‌شود تا بدانید چه پیشرفتی کرده‌ایم.',
+              style: const TextStyle(fontSize: 12.5, height: 1.7),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...kChangelog.map((e) {
+            final items = (e['items'] as List).cast<String>();
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Brand.navy,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text('نسخه ${e['version']}',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('${e['date']}',
+                            style: TextStyle(
+                                fontSize: 11.5, color: Colors.grey[600])),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text('${e['title']}',
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    ...items.map((it) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('• ',
+                                  style: TextStyle(fontSize: 13)),
+                              Expanded(
+                                  child: Text(it,
+                                      style: const TextStyle(
+                                          fontSize: 12.5, height: 1.6))),
+                            ],
+                          ),
+                        )),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
