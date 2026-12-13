@@ -6,10 +6,6 @@ workflows:
     working_directory: flutter-app
     environment:
       flutter: stable
-      cache:
-        cache_paths:
-          - ~/.gradle/caches
-          - ~/.pub-cache
     triggering:
       events:
         - push
