@@ -1,5 +1,9 @@
 allprojects {
     repositories {
+        if (System.getenv("USE_GRADLE_MIRRORS") == "1") {
+            maven { url = uri("https://maven.aliyun.com/repository/google") }
+            maven { url = uri("https://maven.aliyun.com/repository/central") }
+        }
         google()
         mavenCentral()
     }

@@ -186,7 +186,7 @@ void showAboutSheet(BuildContext context) {
   showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('🌳 درباره‌ی برنامه'),
+      title: const Text('درباره‌ی برنامه'),
       content: const SingleChildScrollView(
         child: Text(
           'شجره‌نامه‌ی بگ‌زاده‌های بانه — شبکه‌ی خصوصی طایفه‌ی میر محمد خان\n\n'

@@ -228,7 +228,7 @@ class _SplashGateState extends State<SplashGate> {
                     color: Colors.white.withOpacity(0.15),
                     shape: BoxShape.circle,
                   ),
-                  child: const Text('🌳', style: TextStyle(fontSize: 54)),
+                  child: Image.asset('assets/icon.png', width: 56, height: 56),
                 ),
                 const SizedBox(height: 18),
                 const Text(
@@ -543,7 +543,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: Colors.white.withOpacity(0.18),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Text('🌳', style: TextStyle(fontSize: 26)),
+                    child: Image.asset('assets/icon.png', width: 28, height: 28),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

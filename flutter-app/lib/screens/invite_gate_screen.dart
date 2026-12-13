@@ -152,7 +152,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                       color: Colors.white.withOpacity(0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: const Text('🌳', style: TextStyle(fontSize: 46)),
+                    child: Image.asset('assets/icon.png', width: 48, height: 48),
                   ),
                   const SizedBox(height: 14),
                   const Text(

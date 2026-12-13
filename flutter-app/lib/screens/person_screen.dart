@@ -191,7 +191,7 @@ class PersonScreen extends StatelessWidget {
                             size: 18, color: Brand.navy),
                         const SizedBox(width: 8),
                         const Expanded(
-                          child: Text('🌳 شجره‌ی نیاکان تا میر محمد خان',
+                          child: Text('شجره‌ی نیاکان تا میر محمد خان',
                               style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
                         Container(
@@ -245,7 +245,7 @@ class PersonScreen extends StatelessWidget {
                             size: 18, color: Brand.coral),
                         SizedBox(width: 8),
                         Expanded(
-                          child: Text('🌳 شجره‌ی مادری تا میر محمد خان',
+                          child: Text('شجره‌ی مادری تا میر محمد خان',
                               style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
                         Text('خط مادری',
@@ -607,7 +607,7 @@ class _FamilyGroupState extends State<_FamilyGroup> {
                 decoration: BoxDecoration(
                     color: const Color(0xFFFFF3D6),
                     borderRadius: BorderRadius.circular(8)),
-                child: Text('🌳 $badge',
+                child: Text('$badge',
                     style: const TextStyle(
                         fontSize: 8.5, color: Color(0xFF8A6D1F))),
               ),
