@@ -166,7 +166,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
   List<List<UserSession>> _groups() {
     final map = <String, List<UserSession>>{};
     for (final s in mine) {
-      final key = s.du.isNotEmpty ? 'du:${s.du}' : 'dv:${s.device}';
+      // یک ردیف برای هر اسم دستگاه (نسخه‌های قدیمی du خالی/متفاوت دارند؛
+      // یک گوشی نباید دو ردیف شود — درخواست کاربر: اسم‌های مشابه یکی شوند)
+      final key = s.device;
       map.putIfAbsent(key, () => []).add(s);
     }
     final groups = map.values.toList();

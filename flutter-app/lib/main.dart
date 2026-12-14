@@ -259,6 +259,17 @@ class _SplashGateState extends State<SplashGate> {
             setState(() {
               unlocked = true;
             });
+            // اولین ورودِ تازه (بدون ری‌استارت): ویزارد خانوادگی — مثل مسیر بوت
+            Future.delayed(const Duration(seconds: 3), () async {
+              try {
+                if (await FamilyReviewScreen.personAlreadyDone()) return;
+                if (!mounted) return;
+                await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const FamilyReviewScreen()));
+                if (!mounted) return;
+                setState(() {});
+              } catch (_) {}
+            });
           }
         },
       );

@@ -161,9 +161,8 @@ class Sessions {
       final weekAgo =
           DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
       final recent = list.where((s) => s.t > weekAgo).toList();
-      final devices = recent
-          .map((s) => s.du.isNotEmpty ? s.du : s.device)
-          .toSet();
+      // اسم دستگاه = هویت دستگاه (ردیف‌های قدیمی و جدیدِ یک گوشی یکی شمرده شوند)
+      final devices = recent.map((s) => s.device).toSet();
       if (devices.length <= 1) return;
       final prefs = await SharedPreferences.getInstance();
       final key = 'md_alert_${uid}_${DateTime.now().day}';
