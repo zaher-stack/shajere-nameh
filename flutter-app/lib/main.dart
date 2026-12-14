@@ -158,21 +158,14 @@ class _SplashGateState extends State<SplashGate> {
       status = '';
     });
     if (storedUnlock && member) {
-      Future.delayed(const Duration(seconds: 3), () async {
-        try {
-          final prefs2 = await SharedPreferences.getInstance();
-          if (prefs2.getBool('fam_review_done') == true) return;
-          final me = AppData.instance.byId(Session.myId);
-          if (me == null) return;
-          final fk = FamilyReviewScreen.familyKeyOf(me);
-          if (await FamilyReviewScreen.familyAlreadyDone(fk)) {
-            await prefs2.setBool('fam_review_done', true);
-            return;
-          }
-          if (!mounted) return;
-          await Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => const FamilyReviewScreen()));
-          if (!mounted) return;
+        Future.delayed(const Duration(seconds: 3), () async {
+          try {
+            // اولین ورودِ خودِ این شخص (نه هر بار ورود، نه به‌ازای خانواده)
+            if (await FamilyReviewScreen.personAlreadyDone()) return;
+            if (!mounted) return;
+            await Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const FamilyReviewScreen()));
+            if (!mounted) return;
           setState(() {});
         } catch (_) {}
       });

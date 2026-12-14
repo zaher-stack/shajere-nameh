@@ -1029,6 +1029,8 @@ class _FamilyReportsTab extends StatefulWidget {
 
 class _FamilyReportsTabState extends State<_FamilyReportsTab> {
   List<Map<String, dynamic>> reports = [];
+  /// uid → زمان تأیید مدیر
+  final approvedAt = <String, int>{};
   bool loading = true;
 
   @override
@@ -1041,13 +1043,54 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
     final list =
         await ChatService.syncLatest('family_reports', 'famrep_cache', 'id');
     if (!mounted) return;
+    final done = <String, int>{};
+    for (final m in list) {
+      if ('${m['ty']}' == 'famrep_done') {
+        final uid = '${m['uid']}';
+        final t = ((m['t'] ?? 0) as num).toInt();
+        if (uid.isNotEmpty && (done[uid] == null || t > done[uid]!)) {
+          done[uid] = t;
+        }
+      }
+    }
     setState(() {
       reports = list
           .where((m) => '${m['ty']}' == 'famrep')
           .toList()
         ..sort((a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
+      approvedAt
+        ..clear()
+        ..addAll(done);
       loading = false;
     });
+  }
+
+  /// تأیید گزارش → ثبت در کانال + اطلاع «اطلاعات شما آپدیت شد» فقط به خود کاربر
+  Future<void> _approve(Map<String, dynamic> r) async {
+    final uid = '${r['uid']}';
+    final name = '${r['name'] ?? ''}';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await ChatService.post('family_reports', {
+      'ty': 'famrep_done',
+      'id': 'frd_${uid}_$now',
+      'uid': uid,
+      'name': name,
+      't': now,
+    });
+    await ChatService.post('public', {
+      'ty': 'msg',
+      'id': 'ap_$now',
+      'to': uid,
+      'n': '✅ اطلاعات شما آپدیت شد',
+      'x': 'گزارش شجره‌نامه شما توسط مدیر بررسی و تأیید شد. در بخش «اطلاعات خانوار» می‌توانید اطلاعات را ببینید.',
+      'i': 'admin',
+      't': now,
+    });
+    if (mounted) {
+      setState(() => approvedAt[uid] = now);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('گزارش تأیید شد و به کاربر اطلاع داده شد ✓')));
+    }
   }
 
   @override
@@ -1083,84 +1126,308 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
         if (e is Map) items.add(Map<String, dynamic>.from(e));
       }
     }
+    final uid = '${r['uid']}';
+    final okT = approvedAt[uid];
     final ts = ((r['t'] ?? 0) as num).toInt();
     final d = DateTime.fromMillisecondsSinceEpoch(ts);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.person_rounded, size: 16, color: Brand.teal),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text('${r['name'] ?? r['uid'] ?? ''}',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 12.5)),
-                ),
-                Text(
-                    '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}',
-                    style:
-                        const TextStyle(fontSize: 9.5, color: Brand.textMuted)),
-              ],
-            ),
-            const Divider(height: 12),
-            for (final it in items) _itemRow(it),
-          ],
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => FamilyReportDetailScreen(
+                report: r, approvedAt: okT, onApprove: () => _approve(r)))),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.person_rounded, size: 16, color: Brand.teal),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('${r['name'] ?? r['uid'] ?? ''}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12.5)),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                        color: okT != null
+                            ? const Color(0xFFE7F6EC)
+                            : const Color(0xFFFFF6EC),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                            color: okT != null
+                                ? const Color(0xFF2E9E5B)
+                                : Brand.coral)),
+                    child: Text(
+                        okT != null ? '✓ تأیید شد' : 'در انتظار تأیید',
+                        style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                            color: okT != null
+                                ? const Color(0xFF2E9E5B)
+                                : Brand.coral)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                      '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}',
+                      style:
+                          const TextStyle(fontSize: 9.5, color: Brand.textMuted)),
+                ],
+              ),
+              const Divider(height: 12),
+              for (final it in items.take(3)) _itemRow(it),
+              if (items.length > 3)
+                Text('… و ${items.length - 3} مورد دیگر (برای دیدن کامل بزنید)',
+                    style: const TextStyle(
+                        fontSize: 10, color: Brand.textMuted)),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => FamilyReportDetailScreen(
+                                report: r,
+                                approvedAt: okT,
+                                onApprove: () => _approve(r)))),
+                    icon: const Icon(Icons.visibility_rounded, size: 15),
+                    label: const Text('جزئیات نسبت‌ها',
+                        style: TextStyle(fontSize: 11)),
+                  ),
+                  if (okT == null)
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2E9E5B),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8)),
+                      onPressed: () => _approve(r),
+                      icon: const Icon(Icons.verified_rounded, size: 15),
+                      label: const Text('تأیید و اعمال + اطلاع به کاربر',
+                          style: TextStyle(fontSize: 10.5)),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _itemRow(Map<String, dynamic> it) {
-    final st = '${it['st'] ?? 'ok'}';
-    final role = '${it['role'] ?? ''}';
-    final name = '${it['name'] ?? ''}';
-    final fix = '${it['fix'] ?? ''}';
-    final bagz = it['bagzadeh'] == true;
-    final father = '${it['father'] ?? ''}';
-    if (st == 'add') {
-      return Padding(
+  Widget _itemRow(Map<String, dynamic> it) => familyReportItemRow(it);
+}
+
+/// نمایش حرفه‌ای یک ردیف گزارش — نسبت‌ها کاملاً واضح برای ورود دستی مدیر
+Widget familyReportItemRow(Map<String, dynamic> it) {
+  final st = '${it['st'] ?? 'ok'}';
+  final role = '${it['role'] ?? ''}';
+  final name = '${it['name'] ?? ''}';
+  final fix = '${it['fix'] ?? ''}';
+  final bagz = it['bagzadeh'] == true;
+  final father = '${it['father'] ?? ''}';
+  final mother = '${it['mother'] ?? ''}';
+  final tribe = it['tribe'] == true || bagz;
+  final pid = '${it['pid'] ?? ''}';
+
+  Widget line(IconData ic, Color c, String txt) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child: Row(children: [
-          const Icon(Icons.person_add_rounded,
-              size: 15, color: Color(0xFF2E9E5B)),
-          const SizedBox(width: 6),
-          Expanded(
-              child: Text('افزودن عضو: $name — $role',
-                  style: const TextStyle(fontSize: 11.5))),
-        ]),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(ic, size: 16, color: c),
+            const SizedBox(width: 6),
+            Expanded(
+                child: Text(txt,
+                    style: const TextStyle(fontSize: 11.5, height: 1.6))),
+          ],
+        ),
       );
+
+  final buf = StringBuffer();
+  if (st == 'add') {
+    buf.write('«$name»');
+    if (role.isNotEmpty) buf.write(' — $role');
+    if (father.isNotEmpty) buf.write(' — پدرش: $father');
+    if (mother.isNotEmpty) buf.write(' — مادرش: $mother');
+    return line(Icons.person_add_rounded, const Color(0xFF2E9E5B),
+        '➕ افزودن: $buf');
+  }
+  if (st == 'spouseinfo') {
+    buf.write(name);
+    if (bagz) buf.write(' — از طایفه (پدرش: $father)');
+    return line(
+        Icons.favorite_rounded, Brand.coral, '🌹 مادر/همسر: $buf');
+  }
+  // ok یا fix
+  final title = pid.isNotEmpty && name.isEmpty ? pid : (name.isNotEmpty ? name : pid);
+  if (st == 'fix') {
+    buf.write('«${title.isEmpty ? '—' : title}» ← نام درست: «$fix»');
+  } else {
+    buf.write('«${title.isEmpty ? '—' : title}» ✓ تأیید شد');
+  }
+  if (role.isNotEmpty) buf.insert(0, '$role: ');
+  final rows = <Widget>[
+    line(st == 'fix' ? Icons.cancel_rounded : Icons.check_circle_rounded,
+        st == 'fix' ? Brand.coral : const Color(0xFF2E9E5B), buf.toString())
+  ];
+  if (father.isNotEmpty || mother.isNotEmpty || tribe) {
+    final sub = StringBuffer();
+    if (father.isNotEmpty) sub.write('پدر: $father');
+    if (mother.isNotEmpty) {
+      if (sub.isNotEmpty) sub.write('  ·  ');
+      sub.write('مادر: $mother');
     }
-    if (st == 'spouseinfo') {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Row(children: [
-          const Icon(Icons.favorite_rounded, size: 15, color: Brand.coral),
-          const SizedBox(width: 6),
-          Expanded(
-              child: Text(
-                  'اطلاعات مادر/همسر: $name${bagz ? ' — از طایفه‌ی بگ‌زاده‌ها (پدرش: $father)' : ''}',
-                  style: const TextStyle(fontSize: 11.5))),
-        ]),
-      );
+    if (sub.isNotEmpty) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(right: 22, bottom: 6),
+        child: Text('👤 $sub',
+            style: const TextStyle(fontSize: 11, color: Brand.navy)),
+      ));
     }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    if (tribe) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(right: 22, bottom: 6),
+        child: Text('◆ ${role.isEmpty ? 'این نسبت' : role} از طایفه میرمحمدخان — وارد شجره‌نامه شود',
+            style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF2A9D8F))),
+      ));
+    }
+  }
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+}
+
+/// صفحهٔ جزئیات یک گزارش — همهٔ نسبت‌ها واضح + تأیید
+class FamilyReportDetailScreen extends StatelessWidget {
+  final Map<String, dynamic> report;
+  final int? approvedAt;
+  final Future<void> Function() onApprove;
+  const FamilyReportDetailScreen(
+      {super.key,
+      required this.report,
+      required this.approvedAt,
+      required this.onApprove});
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <Map<String, dynamic>>[];
+    final raw = report['items'];
+    if (raw is List) {
+      for (final e in raw) {
+        if (e is Map) items.add(Map<String, dynamic>.from(e));
+      }
+    }
+    final ts = ((report['t'] ?? 0) as num).toInt();
+    final d = DateTime.fromMillisecondsSinceEpoch(ts);
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text('گزارش: ${report['name'] ?? report['uid'] ?? ''}'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
         children: [
-          Icon(st == 'fix' ? Icons.cancel_rounded : Icons.check_circle_rounded,
-              size: 16, color: st == 'fix' ? Brand.coral : const Color(0xFF2E9E5B)),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-                '$role ${it['pid'] ?? ''} ${st == 'fix' ? '— مغایرت: $fix' : '— تأیید شد'}',
-                style: const TextStyle(fontSize: 11)),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE0DAD2))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${report['name'] ?? ''}  (${report['uid'] ?? ''})',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 4),
+                Text(
+                    'ارسال: ${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'
+                    '${approvedAt != null ? '  ·  ✓ تأیید شد' : '  ·  در انتظار تأیید'}',
+                    style: const TextStyle(
+                        fontSize: 11,
+                        color: Brand.textMuted)),
+              ],
+            ),
           ),
+          const SizedBox(height: 12),
+          const Text('نسبت‌ها:',
+              style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12.5,
+                  color: Brand.navy)),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE0DAD2))),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final it in items) familyReportItemRow(it),
+                ]),
+          ),
+          const SizedBox(height: 18),
+          if (approvedAt == null)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E9E5B),
+                    padding: const EdgeInsets.symmetric(vertical: 13)),
+                icon: const Icon(Icons.verified_rounded, size: 18),
+                label: const Text(
+                    'تأیید و اعمال + اطلاع «اطلاعات شما آپدیت شد» به کاربر',
+                    style: TextStyle(fontSize: 12)),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('تأیید گزارش'),
+                      content: const Text(
+                          'گزارش بررسی و اطلاعات شجره‌نامه اعمال شود و به کاربر اطلاع داده شود؟'),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('انصراف')),
+                        ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF2E9E5B)),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('تأیید')),
+                      ],
+                    ),
+                  );
+                  if (ok != true) return;
+                  await onApprove();
+                  if (context.mounted) Navigator.pop(context);
+                },
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                  color: const Color(0xFFE7F6EC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF2E9E5B))),
+              child: const Text('✓ این گزارش تأیید و اعمال شد و به کاربر اطلاع داده شد.',
+                  style: TextStyle(fontSize: 12, color: Brand.navy)),
+            ),
+          const SizedBox(height: 24),
         ],
       ),
     );

@@ -131,6 +131,9 @@ class NotifService {
           if (t <= floor) continue;
           final sender = '${m['i'] ?? ''}';
           if (sender == me) continue;
+          // پیام‌های هدف‌دار (مثلاً اطلاع تأیید مدیر) فقط به گیرنده نمایش داده شوند
+          final to = '${m['to'] ?? ''}';
+          if (to.isNotEmpty && to != me) continue;
           final body = '${m['x'] ?? ''}';
           final img = '${m['img'] ?? ''}';
           final aud = '${m['aud'] ?? ''}';
