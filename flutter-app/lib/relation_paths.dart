@@ -105,10 +105,24 @@ class RelationPathsCard extends StatelessWidget {
                     color: Brand.navy),
               ),
               const SizedBox(height: 6),
-              Text(
-                k.explanation,
-                style: const TextStyle(fontSize: 11.5, height: 2),
-              ),
+              ...k.explanation.split('\n').where((l) => l.trim().isNotEmpty).map(
+                    (line) => Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        line,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 2,
+                          fontWeight: k.bold.contains(line)
+                              ? FontWeight.w900
+                              : FontWeight.normal,
+                          color: k.bold.contains(line)
+                              ? Brand.navy
+                              : Colors.black87,
+                        ),
+                      ),
+                    ),
+                  ),
             ],
           ),
         ),
@@ -166,6 +180,12 @@ class _Section extends StatelessWidget {
 
     final chainA = fullChain(a, link.id);
     final chainB = fullChain(b, link.id);
+
+    // فرزندان نیای مشترک روی هر دو مسیر = پل ارتباطی (برادر/خواهر)
+    final sibIds = <String>{};
+    if (link.dA >= 1) sibIds.add(link.pathA[link.dA - 1]);
+    if (link.dB >= 1) sibIds.add(link.pathB[link.dB - 1]);
+    sibIds.remove(link.id);
 
     return Container(
       width: double.infinity,
@@ -226,6 +246,10 @@ class _Section extends StatelessWidget {
                   'نحوه‌ی اتصال: ${_nameOf(a.id)} از راه ${sa == 'M' ? 'مادرش' : 'پدرش'} و ${_nameOf(b.id)} از راه ${sb == 'M' ? 'مادرش' : 'پدرش'} — هر دو به ${commonName} می‌رسند.',
                   style: const TextStyle(fontSize: 11, height: 1.9),
                 ),
+                if (link.dA >= 1 && link.dB >= 1) ...[
+                  const SizedBox(height: 5),
+                  _bridgeLine(link),
+                ],
                 if (common != null && common.gender == 'Female') ...[
                   const SizedBox(height: 4),
                   Text(
@@ -245,6 +269,7 @@ class _Section extends StatelessWidget {
             title: 'شجره‌ی کامل ${_nameOf(a.id)}',
             chain: chainA,
             commonId: link.id,
+            sibIds: sibIds,
             accent: accent,
             strong: !primary,
           ),
@@ -255,11 +280,52 @@ class _Section extends StatelessWidget {
             title: 'شجره‌ی کامل ${_nameOf(b.id)}',
             chain: chainB,
             commonId: link.id,
+            sibIds: sibIds,
             accent: accent,
             strong: !primary,
           ),
         ],
       ),
+    );
+  }
+
+  /// جملهٔ بولدِ پل ارتباطی: «X و Y برادر/خواهر بودند»
+  Widget _bridgeLine(CommonLink link) {
+    final data = AppData.instance;
+    final y = data.byId(link.pathA[link.dA - 1]);
+    final x = data.byId(link.pathB[link.dB - 1]);
+    if (y == null || x == null || y.id == x.id) return const SizedBox.shrink();
+    final sw = (y.gender == 'Male' && x.gender == 'Male')
+        ? 'برادر'
+        : (y.gender == 'Female' && x.gender == 'Female')
+            ? 'خواهر'
+            : 'خواهر و برادر';
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '${_nameOf(y.id)} و ${_nameOf(x.id)} ',
+            style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.9,
+                fontWeight: FontWeight.w900,
+                color: Brand.navy),
+          ),
+          TextSpan(
+            text: '$sw بودند',
+            style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.9,
+                fontWeight: FontWeight.w900,
+                color: Brand.coral),
+          ),
+          TextSpan(
+            text: ' — همین دو نفر، پل ارتباطی خانوادهٔ شما هستند.',
+            style: const TextStyle(fontSize: 11, height: 1.9),
+          ),
+        ],
+      ),
+      textDirection: TextDirection.rtl,
     );
   }
 
@@ -289,12 +355,14 @@ class _PersonBlock extends StatelessWidget {
   final String title;
   final List<String> chain;
   final String commonId;
+  final Set<String> sibIds;
   final Color accent;
   final bool strong;
   const _PersonBlock(
       {required this.title,
       required this.chain,
       required this.commonId,
+      this.sibIds = const {},
       required this.accent,
       required this.strong});
 
@@ -317,28 +385,40 @@ class _PersonBlock extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   color: Brand.navy)),
           const SizedBox(height: 8),
-          _ChainBar(chain: chain, commonId: commonId, accent: accent, strong: strong),
+          _ChainBar(
+              chain: chain,
+              commonId: commonId,
+              sibIds: sibIds,
+              accent: accent,
+              strong: strong),
           const SizedBox(height: 8),
-          _prose(chain, commonId, accent),
+          _prose(chain, commonId, sibIds, accent),
         ],
       ),
     );
   }
 
-  Widget _prose(List<String> chain, String commonId, Color accent) {
+  Widget _prose(List<String> chain, String commonId, Set<String> sibIds,
+      Color accent) {
     final data = AppData.instance;
     final spans = <TextSpan>[];
     for (var i = 0; i < chain.length; i++) {
       final per = data.byId(chain[i]);
       final isCommon = chain[i] == commonId;
+      final isSib = sibIds.contains(chain[i]) && !isCommon;
       final isEnd = i == chain.length - 1;
       spans.add(TextSpan(
         text: _nameOf(chain[i]),
         style: TextStyle(
           fontSize: 11.5,
           height: 2,
-          fontWeight: isCommon ? FontWeight.w900 : FontWeight.normal,
-          color: isCommon ? accent : (isEnd ? Brand.navy : Colors.black87),
+          fontWeight:
+              (isCommon || isSib) ? FontWeight.w900 : FontWeight.normal,
+          color: isCommon
+              ? accent
+              : isSib
+                  ? Brand.navy
+                  : (isEnd ? Brand.navy : Colors.black87),
         ),
       ));
       if (!isEnd) {
@@ -359,11 +439,13 @@ class _PersonBlock extends StatelessWidget {
 class _ChainBar extends StatelessWidget {
   final List<String> chain;
   final String commonId;
+  final Set<String> sibIds;
   final Color accent;
   final bool strong;
   const _ChainBar(
       {required this.chain,
       required this.commonId,
+      this.sibIds = const {},
       required this.accent,
       required this.strong});
 
@@ -376,6 +458,7 @@ class _ChainBar extends StatelessWidget {
             style: TextStyle(color: Brand.coral, fontSize: 11)));
       }
       final isCommon = chain[i] == commonId;
+      final isSib = sibIds.contains(chain[i]) && !isCommon;
       final isHead = i == 0;
       final isRoot = i == chain.length - 1 && chain.length > 1;
       Color bg = Colors.white;
@@ -389,6 +472,13 @@ class _ChainBar extends StatelessWidget {
         bold = FontWeight.w900;
         border = Border.all(color: accent, width: strong ? 2.5 : 1.5);
         size = strong ? 12.5 : 11.5;
+      } else if (isSib) {
+        // پل ارتباطی (برادر/خواهرِ نیای مشترک) — متمایز و بولد
+        bg = Brand.navy;
+        fg = Colors.white;
+        bold = FontWeight.w900;
+        border = Border.all(color: Brand.navy, width: 1.5);
+        size = 11;
       } else if (isRoot) {
         bg = const Color(0xFFE8EEF8);
         fg = Brand.navy;

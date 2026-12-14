@@ -223,7 +223,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
     }
     if (!isLineageMember(target)) {
       setState(() {
-        message = 'فقط اعضای نسل میر محمد خان می‌توانند وارد برنامه شوند.';
+        message =
+            'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد.';
       });
       return;
     }

@@ -82,7 +82,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       setState(() {
         busy = false;
         message =
-            'فقط اعضای نسل میر محمد خان می‌توانند وارد برنامه شوند. این کد پذیرفته نشد.';
+            'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد. این کد پذیرفته نشد.';
       });
       return;
     }

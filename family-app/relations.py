@@ -24,6 +24,7 @@ def ancestor_map(conn, pid, max_depth=40):
 
 
 def lineage_to_root(conn, pid, root_id="START"):
+    """زنجیرهٔ نسل تا ریشه — فقط از خط پدری (معیار ورود به برنامه)."""
     q = deque([(pid, [pid])])
     seen = {pid}
     while q:
@@ -33,10 +34,10 @@ def lineage_to_root(conn, pid, root_id="START"):
         r = _row(conn, cur)
         if not r:
             continue
-        for p in (r["father_id"], r["mother_id"]):
-            if p and p not in seen:
-                seen.add(p)
-                q.append((p, path + [p]))
+        f = r["father_id"]
+        if f and f not in seen:
+            seen.add(f)
+            q.append((f, path + [f]))
     return None
 
 
@@ -132,5 +133,6 @@ def family_card(conn, pid):
         "children": kids,
         "sub_clan": sub,
         "lineage": chain,
-        "root_distance": anc.get("START"),
+        # فقط خط پدری (نسل تا میر محمد خان)
+        "root_distance": (len(line) - 1) if line else None,
     }

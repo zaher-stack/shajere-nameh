@@ -1,7 +1,7 @@
 import 'data.dart';
 import 'privacy.dart';
 import 'session.dart';
-import 'engine.dart' show bestLineage;
+import 'engine.dart' show bestLineage, ancestorMap;
 
 List<String>? upwardPathTo(Person from, String toId) {
   if (from.id == toId) return [from.id];
@@ -148,7 +148,10 @@ String routeSentence(List<String> path, String you) {
 class Kinship {
   final String term;
   final String explanation;
-  const Kinship(this.term, this.explanation);
+
+  /// خطوطی که باید بولد و واضح نمایش داده شوند (مثل جملهٔ برادری نیاها)
+  final List<String> bold;
+  const Kinship(this.term, this.explanation, [this.bold = const []]);
 }
 
 String _name(Person p) => displayNameFor(p,
@@ -204,7 +207,15 @@ String _sibPhrase(String g1, String g2) {
 class _Answer {
   final String term;
   final List<String> lines;
-  _Answer(this.term, this.lines);
+  final List<String> bold;
+  _Answer(this.term, this.lines, [this.bold = const []]);
+}
+
+/// نسبت حاصل از یک پیوند ازدواج (عروس/داماد/زن پسرعمو/پدرزن ...)
+class _Hit {
+  final String term;
+  final String line;
+  _Hit(this.term, this.line);
 }
 
 String _is(String you) => you == 'شما' ? 'شماست' : '$you است';
@@ -321,15 +332,20 @@ _Answer _solve(Person a, Person b, CommonLink c, String you) {
 
   final yRel = _ancTerm(dA - 1, Y.gender);
   final xRel = _ancTerm(dB - 1, X.gender);
+  final siblingLine =
+      '${_name(Y)} ($yRel $you) و ${_name(X)} ($xRelِ ${_name(b)}) '
+      '${_sibPhrase(Y.gender, X.gender)} هستند.';
+  final conclusion =
+      '${_name(b)} ${_descPhrase(dB - 1, b.gender)} ${_name(X)} است، '
+      'یعنی $term $you.';
   return _Answer(
     term,
     [
-      '${_name(Y)} ($yRel $you) و ${_name(X)} ($xRelِ ${_name(b)}) '
-          '${_sibPhrase(Y.gender, X.gender)} هستند.',
+      siblingLine,
       '${_name(X)} $uncleForA ${_is(you)}',
-      '${_name(b)} ${_descPhrase(dB - 1, b.gender)} ${_name(X)} است، '
-          'یعنی $term $you.',
+      conclusion,
     ],
+    [siblingLine, conclusion],
   );
 }
 
@@ -337,17 +353,146 @@ Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   if (a.id == b.id) {
     return Kinship('خود شخص', 'هر دو نفر یک شخص هستید.');
   }
-  if (a.partnerId == b.id || b.partnerId == a.id) {
-    return Kinship('همسر', '${_name(b)} همسر ${_is(you)}');
-  }
   final commons = commonLinks(a, b);
-  if (commons.isEmpty) {
-    return Kinship(
-      'خویشاوند از راه ازدواج',
-      'نیای مشترک ثبت‌شده‌ای بین $you و ${_name(b)} نیست؛ نسبت احتمالاً از راه ازدواج است.',
-    );
+  _Answer? blood;
+  if (commons.isNotEmpty) {
+    blood = _solve(a, b, commons.first, you);
   }
-  final c = commons.first;
-  final ans = _solve(a, b, c, you);
-  return Kinship(ans.term, ans.lines.join('\n'));
+
+  // ازدواج مستقیم
+  if (a.partnerId == b.id || b.partnerId == a.id) {
+    if (blood != null) {
+      // خویشاوند خونی + ازدواج (مثلاً پسرعمو/دخترعمویی که با هم ازدواج کرده‌اند)
+      final m = '${_name(a)} و ${_name(b)} با هم ازدواج کرده‌اند؛ '
+          'نسبت خونی آن‌ها «${blood.term}» است.';
+      final bLines =
+          blood.bold.isNotEmpty ? blood.bold : [blood.lines.first];
+      return Kinship(
+          blood.term, [m, ...blood.lines].join('\n'), [m, ...bLines]);
+    }
+    final line = '${_name(b)} همسر ${_is(you)}.';
+    return Kinship('همسر', line, [line]);
+  }
+
+  // پیوند ازدواج با یکی از خویشاوندان خونی (عروس/داماد/زن پسرعمو/شوهر دخترخاله ...)
+  final into = _marriedIntoBlood(a, b, you);
+  // خویشاوند خونی همسر (پدرزن/مادرشوهر/برادرزن ...)
+  final via = _marriedViaSpouse(a, b, you);
+
+  if (blood != null) {
+    final extra = into ?? via;
+    if (extra != null) {
+      final bLines =
+          blood.bold.isNotEmpty ? blood.bold : [blood.lines.first];
+      return Kinship(
+        blood.term,
+        [...blood.lines, extra.line].join('\n'),
+        [...bLines, extra.line],
+      );
+    }
+    final bLines =
+        blood.bold.isNotEmpty ? blood.bold : [blood.lines.first];
+    return Kinship(blood.term, blood.lines.join('\n'), bLines);
+  }
+  if (into != null) {
+    return Kinship(into.term, into.line, [into.line]);
+  }
+  if (via != null) {
+    return Kinship(via.term, via.line, [via.line]);
+  }
+  return Kinship(
+    'خویشاوند از راه ازدواج',
+    'نیای مشترک ثبت‌شده‌ای بین $you و ${_name(b)} نیست؛ نسبت احتمالاً از راه ازدواج است.',
+  );
+}
+
+/// آیا b با یکی از خویشاوندان خونی a ازدواج کرده است؟
+_Hit? _marriedIntoBlood(Person a, Person b, String you) {
+  final data = AppData.instance;
+  // کاندیدا: خویشاوندان خونی a (نیاها + فرزندان هر نیا + فرزندان و نوه‌های a)
+  final anc = ancestorMap(a);
+  final cands = <String>{...anc.keys};
+  for (final id in anc.keys) {
+    cands.addAll(data.childrenIds(id));
+  }
+  for (final k in data.childrenIds(a.id)) {
+    cands.add(k);
+    cands.addAll(data.childrenIds(k));
+  }
+  for (final u in cands) {
+    if (u == a.id) continue;
+    final up = data.byId(u);
+    if (up == null) continue;
+    if (!(up.partnerId == b.id || b.partnerId == u.id)) continue;
+    return _hitFor(a, up, b, you);
+  }
+  return null;
+}
+
+_Hit _hitFor(Person a, Person u, Person b, String you) {
+  final data = AppData.instance;
+  // فرزند مستقیم a → عروس / داماد
+  if (u.fatherId == a.id || u.motherId == a.id) {
+    final son = u.gender == 'Male';
+    final term = son
+        ? (b.gender == 'Female' ? 'عروس' : 'داماد')
+        : (b.gender == 'Male' ? 'داماد' : 'عروس');
+    final kin = son ? 'پسر' : 'دختر';
+    final line = '${_name(b)} همسرِ ${_name(u)} است؛ ${_name(u)} $kinِ $you است، '
+        'پس ${_name(b)} $termِ $you است.';
+    return _Hit(term, line);
+  }
+  // والدین a → نامادری / پدرخوانده
+  if (u.id == a.fatherId || u.id == a.motherId) {
+    final isF = u.id == a.fatherId;
+    final term = isF
+        ? (b.gender == 'Female' ? 'نامادری' : 'پدرخوانده')
+        : (b.gender == 'Male' ? 'پدرخوانده' : 'نامادری');
+    final line = '${_name(b)} همسرِ ${_name(u)} (${isF ? 'پدر' : 'مادر'}ِ $you) است؛ '
+        'یعنی $termِ $you است.';
+    return _Hit(term, line);
+  }
+  // خویشاوند فرعی a (برادر، پسرعمو، دخترخاله، عمو ...) با b ازدواج کرده
+  String t = 'خویشاوند';
+  final cs = commonLinks(a, u);
+  if (cs.isNotEmpty) {
+    t = _solve(a, u, cs.first, you).term;
+  }
+  final term = b.gender == 'Female' ? 'زنِ $t' : 'شوهرِ $t';
+  final line = '${_name(b)} همسرِ ${_name(u)} است؛ ${_name(u)} ${t}ِ $you است، '
+      'پس ${_name(b)} ${term}ِ $you است.';
+  return _Hit(term, line);
+}
+
+/// b خویشاوند خونی همسر a است (پدرزن، برادرشوهر، پسرعموی همسر ...)
+_Hit? _marriedViaSpouse(Person a, Person b, String you) {
+  final data = AppData.instance;
+  final spId = a.partnerId;
+  if (spId.isEmpty || spId == b.id) return null;
+  final sp = data.byId(spId);
+  if (sp == null) return null;
+  final cs = commonLinks(sp, b);
+  if (cs.isEmpty) return null;
+  final t = _solve(sp, b, cs.first, you).term;
+  final male = a.gender == 'Male';
+  final String term;
+  switch (t) {
+    case 'پدر':
+      term = male ? 'پدرزن' : 'پدرشوهر';
+      break;
+    case 'مادر':
+      term = male ? 'مادرزن' : 'مادرشوهر';
+      break;
+    case 'برادر':
+      term = male ? 'برادرزن' : 'برادرشوهر';
+      break;
+    case 'خواهر':
+      term = male ? 'خواهرزن' : 'خواهرشوهر';
+      break;
+    default:
+      term = '$tِ همسر';
+  }
+  final line = '${_name(b)} ${t}ِ همسر شما (${_name(sp)}) است؛ '
+      'یعنی $termِ $you است.';
+  return _Hit(term, line);
 }

@@ -184,22 +184,22 @@ def compute_sub_clans_and_distances(conn):
         if sc["anchor_person_id"]:
             anchors[sc["anchor_person_id"]] = sc["id"]
     parent = {}
+    father = {}
     for r in conn.execute("SELECT id, father_id, mother_id FROM persons"):
         parent[r["id"]] = [p for p in (r["father_id"], r["mother_id"]) if p]
+        if r["father_id"]:
+            father[r["id"]] = r["father_id"]
     sub_of = {}
     dist = {}
     for pid in parent:
+        # زیر-شاخه: از هر دو خط پدر و مادر
         q = deque([(pid, 0)])
         seen = {pid}
         found_sub = None
-        found_root = None
         while q:
             cur, d = q.popleft()
-            if cur in anchors and found_sub is None:
+            if cur in anchors:
                 found_sub = anchors[cur]
-            if cur == "START" and found_root is None:
-                found_root = d
-            if found_sub is not None and found_root is not None:
                 break
             if d > 40:
                 continue
@@ -208,6 +208,21 @@ def compute_sub_clans_and_distances(conn):
                     seen.add(p)
                     q.append((p, d + 1))
         sub_of[pid] = found_sub
+        # نسل تا ریشه (ورود به برنامه): فقط خط پدری
+        q = deque([(pid, 0)])
+        seen = {pid}
+        found_root = None
+        while q:
+            cur, d = q.popleft()
+            if cur == "START":
+                found_root = d
+                break
+            if d > 40:
+                continue
+            f = father.get(cur)
+            if f and f not in seen:
+                seen.add(f)
+                q.append((f, d + 1))
         dist[pid] = found_root
     for pid, sc in sub_of.items():
         conn.execute("UPDATE persons SET sub_clan_id=? WHERE id=?", (sc, pid))

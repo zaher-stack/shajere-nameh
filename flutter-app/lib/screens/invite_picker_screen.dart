@@ -96,7 +96,7 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
-                        'نام فرد مورد نظر را بنویسید.\nفقط اعضای نسل میر محمد خان می‌توانند دعوت شوند.',
+                        'نام فرد مورد نظر را بنویسید.\nفقط فرزندان پدری طایفه‌ی میر محمد خان می‌توانند دعوت شوند.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             color: Brand.textMuted, height: 1.9, fontSize: 12.5),
@@ -141,7 +141,7 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                           content: Text(
-                                              'این شخص از نسل میر محمد خان نیست و امکان دعوت ندارد')));
+                                              'نسل پدری این شخص به طایفهی میر محمد خان نمی‌رسد؛ امکان دعوت ندارد')));
                                 },
                         ),
                       );

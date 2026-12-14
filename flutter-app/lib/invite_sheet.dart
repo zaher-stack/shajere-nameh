@@ -20,11 +20,11 @@ class InviteSheet extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('🚫 دعوت فقط برای نسل میر محمد خان',
+            const Text('🚫 دعوت فقط برای فرزندان پدری طایفه',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
             const Text(
-              'برای حفظ امنیت شبکه‌ی خانواده، کد دعوت فقط برای اعضای نسل میر محمد خان ساخته می‌شود. این شخص از نسل میر محمد خان نیست.',
+              'برای حفظ امنیت شبکه‌ی خانواده، کد دعوت فقط برای فرزندان پدری طایفهی میر محمد خان ساخته می‌شود. نسل این شخص از پدر، به طایفه نمی‌رسد.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, height: 1.8, color: Brand.textMuted),
             ),

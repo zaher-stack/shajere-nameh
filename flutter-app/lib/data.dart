@@ -231,6 +231,8 @@ class AppData {
     events = parsed.eventsJson
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+    // بازمحاسبهٔ نسل تا ریشه فقط از خط پدری (ورود فقط اعضای پدری طایفه)
+    recomputeLineageDistances();
     _buildSearchIndex();
     loaded = true;
   }
@@ -315,7 +317,6 @@ class AppData {
       if (c.anchor.isNotEmpty) anchors[c.anchor] = c.id;
     }
     final subOf = <String, int?>{};
-    final dist = <String, int?>{};
 
     void bfs(String source, void Function(String, int) visit) {
       final q = <List<dynamic>>[[source, 0]];
@@ -343,13 +344,41 @@ class AppData {
         if (id != e.key && !subOf.containsKey(id)) subOf[id] = e.value;
       });
     }
-    if (persons.containsKey('START')) {
-      bfs('START', (id, d) {
-        if (!dist.containsKey(id)) dist[id] = d;
-      });
-    }
     for (final p in persons.values) {
       p.subClanId = subOf[p.id] ?? (p.id == 'START' ? anchors['START'] : null);
+    }
+    recomputeLineageDistances();
+  }
+
+  /// نسل تا ریشه (میر محمد خان) — فقط از خط پدری.
+  /// ورود به برنامه صرفاً برای فرزندان پدری طایفه مجاز است؛
+  /// نسبت‌شناسی به‌وسیلهٔ مسیرهای مادری همچنان محاسبه می‌شود.
+  void recomputeLineageDistances() {
+    final pat = <String, List<String>>{};
+    for (final per in persons.values) {
+      if (per.fatherId.isNotEmpty) {
+        pat.putIfAbsent(per.fatherId, () => []).add(per.id);
+      }
+    }
+    final dist = <String, int>{};
+    if (persons.containsKey('START')) {
+      final q = <List<dynamic>>[['START', 0]];
+      final seen = <String>{'START'};
+      while (q.isNotEmpty) {
+        final cur = q.removeAt(0);
+        final id = cur[0] as String;
+        final d = cur[1] as int;
+        dist[id] = d;
+        if (d >= 45) continue;
+        for (final ch in pat[id] ?? const <String>[]) {
+          if (!seen.contains(ch)) {
+            seen.add(ch);
+            q.add([ch, d + 1]);
+          }
+        }
+      }
+    }
+    for (final p in persons.values) {
       p.rootDistance = dist[p.id];
     }
   }
