@@ -14,16 +14,16 @@ import 'data.dart';
 import 'family_echo.dart';
 
 const List<String> kVersionMirrorUrls = [
-  'https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json',
-  'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json',
-  'https://cdn.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
-  'https://testingcf.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
-  'https://gcore.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/version.json',
-  'https://cdn.statically.io/gh/rezaa2544/bagzadeh-apk/master/data/version.json',
+  'https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/version.json',
+  'https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/version.json',
+  'https://cdn.jsdelivr.net/gh/zaher-stack/bagzadeh-apk@master/data/version.json',
+  'https://testingcf.jsdelivr.net/gh/zaher-stack/bagzadeh-apk@master/data/version.json',
+  'https://gcore.jsdelivr.net/gh/zaher-stack/bagzadeh-apk@master/data/version.json',
+  'https://cdn.statically.io/gh/zaher-stack/bagzadeh-apk/master/data/version.json',
 ];
 const String kPrimaryVersionUrl =
-    'https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.16.1';
+    'https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/version.json';
+const String kAppVersion = '1.16.2';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -150,8 +150,8 @@ class Updater {
   static Future<bool> _downloadData(String dataUrl, SharedPreferences prefs) async {
     final urls = [
       dataUrl,
-      'https://cdn.jsdelivr.net/gh/rezaa2544/bagzadeh-apk@master/data/data.enc',
-      'https://cdn.statically.io/gh/rezaa2544/bagzadeh-apk/master/data/data.enc',
+      'https://cdn.jsdelivr.net/gh/zaher-stack/bagzadeh-apk@master/data/data.enc',
+      'https://cdn.statically.io/gh/zaher-stack/bagzadeh-apk/master/data/data.enc',
     ];
     for (final u in urls) {
       try {
