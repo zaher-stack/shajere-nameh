@@ -21,3 +21,17 @@ workflows:
         script: flutter build apk --debug
     artifacts:
       - "**/flutter-apk/*.apk"
+  android-release-apk:
+    name: Android Release APK
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    working_directory: flutter-app
+    environment:
+      flutter: stable
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Build release APK
+        script: flutter build apk --release
+    artifacts:
+      - "**/flutter-apk/*.apk"
