@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   build:
+    # بیلد فقط روی اکانت zaher-stack (مخزن mirror) اجرا می‌شود؛ اکانت قدیمی رد می‌کند
+    if: github.repository_owner == 'zaher-stack'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,13 +31,13 @@ jobs:
       - name: Fetch previous version info
         id: prev
         run: |
-          curl -s "https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/version.json?_=$(date +%s)" -o prev_version.json || echo '{}' > prev_version.json
+          curl -s "https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/version.json?_=$(date +%s)" -o prev_version.json || echo '{}' > prev_version.json
           PREV_VER=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkVersion',''))")
           NEW_VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
           echo "prev=$PREV_VER" >> $GITHUB_OUTPUT
           echo "new=$NEW_VER" >> $GITHUB_OUTPUT
           if [ -n "$PREV_VER" ] && [ "$PREV_VER" != "$NEW_VER" ]; then
-            curl -sL "https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk" -o old.apk && echo "has_old=true" >> $GITHUB_OUTPUT
+            curl -sL "https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk" -o old.apk && echo "has_old=true" >> $GITHUB_OUTPUT
           else
             echo "has_old=false" >> $GITHUB_OUTPUT
           fi
@@ -87,15 +89,14 @@ jobs:
           GH_TOKEN: ${{ secrets.APK_PUBLISH_TOKEN }}
         run: |
           gh release create v1.0 bagzadeh-baneh.apk \
-            --repo rezaa2544/bagzadeh-apk \
+            --repo zaher-stack/bagzadeh-apk \
             --title "نسخه نصبی اندروید" \
             --notes "دانلود مستقیم و بدون نیاز به ورود به گیت‌هاب" 2>/dev/null || true
-          gh release upload v1.0 bagzadeh-baneh.apk --repo rezaa2544/bagzadeh-apk --clobber
+          gh release upload v1.0 bagzadeh-baneh.apk --repo zaher-stack/bagzadeh-apk --clobber
           if [ -f patch.bsdiff ]; then
             cp patch.bsdiff "patch-${{ steps.prev.outputs.prev }}.bsdiff"
-            gh release upload v1.0 "patch-${{ steps.prev.outputs.prev }}.bsdiff" --repo rezaa2544/bagzadeh-apk --clobber
+            gh release upload v1.0 "patch-${{ steps.prev.outputs.prev }}.bsdiff" --repo zaher-stack/bagzadeh-apk --clobber
           fi
-          gh release upload v1.0 bagzadeh-baneh.apk --repo rezaa2544/shajere-nameh --clobber
 
       - name: Update version.json with patch info
         env:
@@ -104,9 +105,9 @@ jobs:
           NEW_VER="${{ steps.prev.outputs.new }}"
           PREV_VER="${{ steps.prev.outputs.prev }}"
           SHA=$(sha256sum bagzadeh-baneh.apk | cut -d' ' -f1)
-          PATCH_URL="https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/patch-${PREV_VER}.bsdiff"
+          PATCH_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/patch-${PREV_VER}.bsdiff"
           PATCH_SIZE=$(stat -c%s patch.bsdiff 2>/dev/null || echo 0)
-          git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/rezaa2544/bagzadeh-apk.git" push-repo
+          git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/zaher-stack/bagzadeh-apk.git" push-repo
           cd push-repo
           python3 - "$NEW_VER" "$SHA" "$PREV_VER" "$PATCH_URL" "$PATCH_SIZE" <<'PYEOF'
           import json, sys
@@ -123,16 +124,17 @@ jobs:
               json.dump(meta, f, ensure_ascii=False, indent=2)
           print('version.json updated:', new_ver, '| patches:', list(meta['apkPatches'].keys()))
           PYEOF
-          git config user.name "rezaa2544"
-          git config user.email "rezaa2544@users.noreply.github.com"
+          git config user.name "zaher-stack"
+          git config user.email "zaher-stack@users.noreply.github.com"
           git add -A
           git commit -q -m "apk ${{ steps.prev.outputs.new }} - delta patch info" || true
           git push -q origin HEAD
           cp data/version.json version.json
-          gh release upload v1.0 version.json --repo rezaa2544/bagzadeh-apk --clobber
+          gh release upload v1.0 version.json --repo zaher-stack/bagzadeh-apk --clobber
 
 
   ui-tests:
+    if: github.repository_owner == 'zaher-stack'
     name: Android UI Tests (Emulator)
     runs-on: ubuntu-latest
     steps:
