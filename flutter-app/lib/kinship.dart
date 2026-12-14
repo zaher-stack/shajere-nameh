@@ -423,14 +423,13 @@ _Hit? _marriedIntoBlood(Person a, Person b, String you) {
     if (u == a.id) continue;
     final up = data.byId(u);
     if (up == null) continue;
-    if (!(up.partnerId == b.id || b.partnerId == u.id)) continue;
+    if (!(up.partnerId == b.id || b.partnerId == u)) continue;
     return _hitFor(a, up, b, you);
   }
   return null;
 }
 
 _Hit _hitFor(Person a, Person u, Person b, String you) {
-  final data = AppData.instance;
   // فرزند مستقیم a → عروس / داماد
   if (u.fatherId == a.id || u.motherId == a.id) {
     final son = u.gender == 'Male';

@@ -1271,10 +1271,10 @@ Widget familyReportItemRow(Map<String, dynamic> it) {
   } else {
     buf.write('«${title.isEmpty ? '—' : title}» ✓ تأیید شد');
   }
-  if (role.isNotEmpty) buf.insert(0, '$role: ');
+  final txt = role.isNotEmpty ? '$role: $buf' : '$buf';
   final rows = <Widget>[
     line(st == 'fix' ? Icons.cancel_rounded : Icons.check_circle_rounded,
-        st == 'fix' ? Brand.coral : const Color(0xFF2E9E5B), buf.toString())
+        st == 'fix' ? Brand.coral : const Color(0xFF2E9E5B), txt)
   ];
   if (father.isNotEmpty || mother.isNotEmpty || tribe) {
     final sub = StringBuffer();
