@@ -17,6 +17,15 @@ class NotifSettingsScreen extends StatefulWidget {
 
 class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
   @override
+  void initState() {
+    super.initState();
+    // مقدار واقعی ذخیره‌شده را تازه بخوان تا وضعیت قبلی کاربر نمایش داده شود
+    NotifService.loadSettings().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F1EC),
@@ -124,6 +133,7 @@ class SessionsScreen extends StatefulWidget {
 class _SessionsScreenState extends State<SessionsScreen> {
   List<UserSession> mine = [];
   bool loading = true;
+  String myDu = '';
 
   @override
   void initState() {
@@ -135,6 +145,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
     try {
       await Session.load();
       if (Session.sessionId.isNotEmpty) Sessions.currentId = Session.sessionId;
+      myDu = await Sessions.deviceId();
       // رمزگشایی پیام‌های ریموت (PBKDF2 per-message) می‌تواند طولانی شود؛
       // اسپینر نباید برای همیشه بماند — بعد از ۳۰ ثانیه حالت خالی نمایش داده می‌شود.
       final l = await Sessions.of(Session.myId)
@@ -149,6 +160,27 @@ class _SessionsScreenState extends State<SessionsScreen> {
       if (!mounted) return;
       setState(() => loading = false);
     }
+  }
+
+  /// هر دستگاه = یک ردیف (رکوردهای هم‌شناسه گروه می‌شوند)
+  List<List<UserSession>> _groups() {
+    final map = <String, List<UserSession>>{};
+    for (final s in mine) {
+      final key = s.du.isNotEmpty ? 'du:${s.du}' : 'dv:${s.device}';
+      map.putIfAbsent(key, () => []).add(s);
+    }
+    final groups = map.values.toList();
+    for (final g in groups) {
+      g.sort((a, b) => b.t.compareTo(a.t));
+    }
+    groups.sort((a, b) => a.first.t.compareTo(b.first.t));
+    return groups;
+  }
+
+  bool _isCurrent(List<UserSession> g) {
+    if (g.any((s) => s.id == Sessions.currentId)) return true;
+    final du = g.first.du;
+    return du.isNotEmpty && du == myDu;
   }
 
   @override
@@ -203,53 +235,39 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  for (final s in mine)
+                  for (final g in _groups())
                     Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         leading: Icon(
-                            s.id == Sessions.currentId
+                            _isCurrent(g)
                                 ? Icons.phone_android_rounded
                                 : Icons.devices_other_rounded,
-                            color: s.id == Sessions.currentId
+                            color: _isCurrent(g)
                                 ? Brand.teal
                                 : Brand.textMuted),
-                        title: Text(s.device,
+                        title: Text(g.first.device,
                             style: const TextStyle(fontSize: 12)),
                         subtitle: Text(
-                            '${s.city.isEmpty ? s.ip : '${s.city} (${s.ip})'}\n${_fmt(s.t)}',
+                            'آخرین ورود: ${_fmt(g.first.t)}'
+                            '${g.length > 1 ? '  ·  ${g.length} ورود ثبت‌شده' : ''}',
                             style: const TextStyle(fontSize: 10.5)),
-                        isThreeLine: true,
-                        trailing: s.id == Sessions.currentId
-                            ? const Text('دستگاه فعلی',
+                        trailing: _isCurrent(g)
+                            ? const Text('دستگاه فعلی شما',
                                 style:
                                     TextStyle(fontSize: 10, color: Brand.teal))
-                            : PopupMenuButton<String>(
-                                icon: const Icon(Icons.more_vert_rounded,
-                                    size: 18),
-                                onSelected: (v) async {
-                                  if (v == 'block') {
-                                    await Blocklist.block(
-                                        s.device, Session.myId);
-                                    await sendToAdmin(
-                                        'بلاک دستگاه توسط کاربر',
-                                        '${s.name} دستگاه «${s.device}» را مسدود کرد.');
-                                  }
-                                  if (v == 'del') {
-                                    await Blocklist.block(
-                                        s.device, Session.myId);
-                                  }
-                                  if (mounted) setState(() {});
-                                },
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(
-                                      value: 'block',
-                                      child: Text('بلاک این دستگاه')),
-                                  PopupMenuItem(
-                                      value: 'del',
-                                      child: Text('حذف و بلاک نشست')),
-                                ],
-                              ),
+                            : const Icon(Icons.chevron_left_rounded,
+                                color: Brand.textMuted),
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                                builder: (_) => DeviceLoginsScreen(
+                                    records: g,
+                                    isCurrent: _isCurrent(g),
+                                    du: g.first.du)),
+                          );
+                          if (mounted) setState(() {});
+                        },
                       ),
                     ),
                   if (mine.isEmpty)
@@ -267,5 +285,141 @@ class _SessionsScreenState extends State<SessionsScreen> {
   String _fmt(int t) {
     final d = DateTime.fromMillisecondsSinceEpoch(t);
     return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} — ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+/// جزئیات یک دستگاه: همهٔ زمان‌های ورود + غیرفعال‌سازی (به‌جز دستگاه فعلی)
+class DeviceLoginsScreen extends StatelessWidget {
+  final List<UserSession> records;
+  final bool isCurrent;
+  final String du;
+  const DeviceLoginsScreen(
+      {super.key,
+      required this.records,
+      required this.isCurrent,
+      this.du = ''});
+
+  String _fmt(int t) {
+    final d = DateTime.fromMillisecondsSinceEpoch(t);
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} — ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final device = records.isNotEmpty ? records.first.device : 'دستگاه';
+    final who = records.isNotEmpty && records.first.name.isNotEmpty
+        ? records.first.name
+        : Session.myId;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('📱 جزئیات دستگاه'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: const Color(0xFFEAF4F2),
+                borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(device,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: Brand.navy)),
+                const SizedBox(height: 4),
+                Text(
+                    '${records.length} ورود ثبت شده — آخرین ورود: ${_fmt(records.first.t)}',
+                    style:
+                        const TextStyle(fontSize: 11, color: Brand.textMuted)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text('زمان‌های ورود:',
+              style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: Brand.navy)),
+          const SizedBox(height: 6),
+          for (final s in records)
+            Card(
+              margin: const EdgeInsets.only(bottom: 6),
+              child: ListTile(
+                dense: true,
+                leading:
+                    const Icon(Icons.login_rounded, size: 16, color: Brand.teal),
+                title: Text(_fmt(s.t),
+                    style: const TextStyle(fontSize: 11.5)),
+                subtitle: Text(s.city.isEmpty ? s.ip : '${s.city} (${s.ip})',
+                    style: const TextStyle(fontSize: 10)),
+              ),
+            ),
+          const SizedBox(height: 16),
+          if (isCurrent)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                  color: const Color(0xFFFFF6EC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Brand.coral.withOpacity(0.4))),
+              child: const Text(
+                  'این گوشیِ خود شماست؛ گزینهٔ غیرفعال‌سازی برای دستگاه فعلی در دسترس نیست.',
+                  style: TextStyle(
+                      fontSize: 11.5, height: 1.8, color: Brand.navy)),
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    padding: const EdgeInsets.symmetric(vertical: 12)),
+                icon: const Icon(Icons.block_rounded, size: 18),
+                label: const Text('غیرفعال کردن این گوشی',
+                    style: TextStyle(fontSize: 12)),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('غیرفعال کردن دستگاه'),
+                      content: Text(
+                          'گوشی «$device» از این پس امکان ورود نخواهد داشت. مطمئنید؟'),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('انصراف')),
+                        ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.red),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('غیرفعال شود')),
+                      ],
+                    ),
+                  );
+                  if (ok != true) return;
+                  await Blocklist.block(device, Session.myId,
+                      du: du.isNotEmpty ? du : device);
+                  await sendToAdmin('غیرفعال‌سازی دستگاه توسط کاربر',
+                      'کاربر «$who» دستگاه «$device» را غیرفعال کرد.');
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('دستگاه غیرفعال شد ✓')));
+                    Navigator.pop(context);
+                  }
+                },
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }

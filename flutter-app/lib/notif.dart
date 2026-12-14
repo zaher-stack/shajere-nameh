@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'channels.dart';
@@ -48,6 +49,22 @@ class NotifService {
     final prefs = await SharedPreferences.getInstance();
     enabled = prefs.getBool('notif_enabled') ?? true;
     sound = prefs.getBool('notif_sound') ?? true;
+    // پایدارسازی «آخرین اطلاع‌رسانی‌شدهٔ هر کانال» بین ورودها و اجراها
+    try {
+      final raw = prefs.getString('notified_map') ?? '{}';
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      _lastNotified.clear();
+      m.forEach((k, v) {
+        if (v is num) _lastNotified[k] = v.toInt();
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> _saveNotified() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('notified_map', jsonEncode(_lastNotified));
+    } catch (_) {}
   }
 
   static Future<void> saveSettings() async {
@@ -66,10 +83,14 @@ class NotifService {
             android: AndroidInitializationSettings('@mipmap/ic_launcher'));
         await _plugin.initialize(settings);
       } catch (_) {}
+      // با هر بازگشت برنامه به پس‌زمینه، بلافاصله پیام‌های جدید بررسی شود
+      try {
+        WidgetsBinding.instance.addObserver(_LifecycleWatcher());
+      } catch (_) {}
     }
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 50), (_) => pollOnce());
-    Future.delayed(const Duration(seconds: 8), pollOnce);
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) => pollOnce());
+    Future.delayed(const Duration(seconds: 5), pollOnce);
   }
 
   static Future<void> pollOnce() async {
@@ -77,6 +98,7 @@ class NotifService {
     try {
       final me = Session.myId;
       if (me.isEmpty) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       final chans = <String>['public'];
       for (final c in ChannelRegistry.channels) {
         if (!c.deleted && ChannelRegistry.isMember(c, me)) chans.add(c.id);
@@ -85,31 +107,53 @@ class NotifService {
       for (final d in dms) {
         chans.add(dmChannelId(me, d));
       }
+      final prefs = await SharedPreferences.getInstance();
+      var changed = false;
       for (final ch in chans) {
         if (MuteStore.isMuted(ch)) continue;
         final msgs = await ChatService.poll(ch, sinceHours: 6);
-        var newest = 0;
+        if (!_lastNotified.containsKey(ch)) {
+          // اولین دیدنِ کانال: پایه = حالا → پیام‌های قدیمی هرگز اعلان نمی‌شوند
+          _lastNotified[ch] = nowMs;
+          changed = true;
+          continue;
+        }
+        var floor = _lastNotified[ch]!;
+        final readAt = prefs.getInt('read_$ch') ?? 0;
+        if (readAt > floor) floor = readAt;
+        var newest = floor;
         for (final m in msgs) {
+          // فقط پیام واقعی — رسید «خوانده شد»، حضور و... اعلان نمی‌شوند
+          final ty = '${m['ty'] ?? ''}';
+          if (ty.isNotEmpty && ty != 'msg') continue;
           final t = ((m['t'] ?? 0) as num).toInt();
+          if (t > newest) newest = t;
+          if (t <= floor) continue;
           final sender = '${m['i'] ?? ''}';
           if (sender == me) continue;
-          if (t > (_lastNotified[ch] ?? 0)) {
-            if (t > newest) newest = t;
-            final body = '${m['x'] ?? ''}';
-            await _show(
-                '${m['n'] ?? 'پیام جدید'}',
-                body.isEmpty
-                    ? ('${m['img'] ?? ''}'.isNotEmpty
-                        ? 'تصویر فرستاد'
-                        : '${m['aud'] ?? ''}'.isNotEmpty
-                            ? 'پیام صوتی فرستاد'
-                            : 'پیام جدید')
-                    : body);
-          }
+          final body = '${m['x'] ?? ''}';
+          final img = '${m['img'] ?? ''}';
+          final aud = '${m['aud'] ?? ''}';
+          // بدون محتوا → بدون اعلان بی‌دلیل
+          if (body.isEmpty && img.isEmpty && aud.isEmpty) continue;
+          await _show(
+              '${m['n'] ?? 'پیام جدید'}',
+              body.isNotEmpty
+                  ? body
+                  : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد'));
         }
-        if (newest > 0) _lastNotified[ch] = newest;
+        if (newest != _lastNotified[ch]) {
+          _lastNotified[ch] = newest;
+          changed = true;
+        }
       }
+      if (changed) await _saveNotified();
     } catch (_) {}
+  }
+
+  static Future<void> _onResume() async {
+    await Future.delayed(const Duration(milliseconds: 600));
+    await pollOnce();
   }
 
   static Future<void> _show(String title, String body) async {
@@ -133,6 +177,16 @@ class NotifService {
 String dmChannelId(String a, String b) {
   final ids = [a, b]..sort();
   return 'dm_${ids[0]}_${ids[1]}';
+}
+
+/// با بازگشت برنامه از پس‌زمینه، بلافاصله پیام‌های جدید بررسی شوند
+class _LifecycleWatcher extends WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotifService._onResume();
+    }
+  }
 }
 
 /// فهرست چت‌های شخصی من
@@ -174,7 +228,14 @@ class Unread {
 
   static Future<void> markRead(String chanId) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('read_$chanId', DateTime.now().millisecondsSinceEpoch);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await prefs.setInt('read_$chanId', now);
+    // با باز شدن گفتگو، پایهٔ اطلاع‌رسانی هم بالا می‌رود تا پیام‌های
+    // دیده‌شده دوباره اعلان نشوند
+    if (now > (NotifService._lastNotified[chanId] ?? 0)) {
+      NotifService._lastNotified[chanId] = now;
+      await NotifService._saveNotified();
+    }
   }
 
   static Future<int> total() async {
@@ -288,13 +349,16 @@ class Blocklist {
 
   static bool isBlocked(String device) => devices.contains(device);
 
-  static Future<void> block(String device, String by) async {
-    if (device.isEmpty) return;
-    devices.add(device);
+  /// مسدودسازی دستگاه؛ اگر شناسهٔ پایدار (du) داده شود فقط همان
+  /// دستگاه مسدود می‌شود (نه همهٔ گوشی‌های هم‌مدل)
+  static Future<void> block(String device, String by, {String du = ''}) async {
+    final key = du.isNotEmpty ? du : device;
+    if (key.isEmpty) return;
+    devices.add(key);
     await ChatService.post('blocklist', {
       'ty': 'blk',
-      'id': 'blk_${device.hashCode}',
-      'dv': device,
+      'id': 'blk_${key.hashCode}',
+      'dv': key,
       'by': by,
       't': DateTime.now().millisecondsSinceEpoch,
     });

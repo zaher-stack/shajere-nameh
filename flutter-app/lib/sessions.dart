@@ -13,6 +13,9 @@ class UserSession {
   String ip;
   String city;
   int t;
+
+  /// شناسهٔ پایدار دستگاه (برای گروه‌بندی یک گوشی = یک ردیف)
+  String du;
   UserSession({
     required this.id,
     required this.uid,
@@ -21,6 +24,7 @@ class UserSession {
     this.ip = '',
     this.city = '',
     this.t = 0,
+    this.du = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -31,6 +35,7 @@ class UserSession {
         'ip': ip,
         'ct': city,
         't': t,
+        if (du.isNotEmpty) 'du': du,
       };
 
   static UserSession fromJson(Map<String, dynamic> j) => UserSession(
@@ -41,6 +46,7 @@ class UserSession {
         ip: '${j['ip'] ?? ''}',
         city: '${j['ct'] ?? ''}',
         t: ((j['t'] ?? 0) as num).toInt(),
+        du: '${j['du'] ?? ''}',
       );
 }
 
@@ -73,10 +79,28 @@ class Sessions {
     }
   }
 
+  static String? _deviceId;
+
+  /// شناسهٔ پایدار و یکتای همین دستگاه — یکبار ساخته می‌شود و با
+  /// نصب مجدد/تعویض حساب عوض نمی‌شود (هر گوشی یک ردیف در سشن‌ها)
+  static Future<String> deviceId() async {
+    if (_deviceId != null && _deviceId!.isNotEmpty) return _deviceId!;
+    final prefs = await SharedPreferences.getInstance();
+    var id = prefs.getString('device_uid') ?? '';
+    if (id.isEmpty) {
+      id = 'du${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+      await prefs.setString('device_uid', id);
+    }
+    _deviceId = id;
+    return id;
+  }
+
   static Future<bool> deviceBlocked() async {
     try {
       await Blocklist.load();
-      return Blocklist.isBlocked(deviceLabel());
+      if (Blocklist.isBlocked(deviceLabel())) return true;
+      final du = await deviceId();
+      return Blocklist.isBlocked(du);
     } catch (_) {
       return false;
     }
@@ -95,6 +119,7 @@ class Sessions {
       return true;
     }
     final geo = await _geo();
+    final du = await deviceId();
     final id = 'sn${DateTime.now().millisecondsSinceEpoch}';
     currentId = id;
     await prefs.setString('session_id', id);
@@ -107,6 +132,7 @@ class Sessions {
       ip: geo['ip'] ?? '',
       city: geo['city'] ?? '',
       t: DateTime.now().millisecondsSinceEpoch,
+      du: du,
     );
     await ChatService.post('sessions', {'ty': 'sess', ...s.toJson()});
     await checkMultiDevice(uid: uid, name: name);
@@ -135,7 +161,9 @@ class Sessions {
       final weekAgo =
           DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
       final recent = list.where((s) => s.t > weekAgo).toList();
-      final devices = recent.map((s) => s.device).toSet();
+      final devices = recent
+          .map((s) => s.du.isNotEmpty ? s.du : s.device)
+          .toSet();
       if (devices.length <= 1) return;
       final prefs = await SharedPreferences.getInstance();
       final key = 'md_alert_${uid}_${DateTime.now().day}';

@@ -32,6 +32,9 @@ import 'screens/book_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // خواندن زودهنگام تنظیمات اعلان تا قبل از اولین رندر اعمال شود
+  // (جلوگیری از نمایش/اعمال پیش‌فرض «روشن» با وجود تنظیم کاربر)
+  NotifService.loadSettings();
   runApp(const BagzadehApp());
   _startFrameWatchdog();
 }
@@ -177,12 +180,12 @@ class _SplashGateState extends State<SplashGate> {
     // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
     Future(() async {
       try {
+        await NotifService.start();
+      } catch (_) {}
+      try {
         await Sessions.recordLogin(
             uid: Session.myId,
             name: AppData.instance.byId(Session.myId)?.displayName ?? '');
-      } catch (_) {}
-      try {
-        await NotifService.start();
       } catch (_) {}
       try {
         await Reminders.scheduleList(AppData.instance.events);
