@@ -164,6 +164,8 @@ void main() {
     await tester.tap(ancestorResult);
     await tester.pumpAndSettle();
     expect(find.text('نیای مستقیم · فقط نام'), findsWidgets);
+    await tester.tap(find.byTooltip('مرکز کردن نمودار'));
+    await tester.pumpAndSettle();
 
     final ancestorLabel = find.descendant(
       of: find.byType(InteractiveViewer),

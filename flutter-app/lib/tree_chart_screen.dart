@@ -31,6 +31,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   final GlobalKey _captureKey = GlobalKey();
   final TransformationController _transform = TransformationController();
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
 
   TreeProgress? progress;
   TreeScope? scope;
@@ -58,6 +59,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     TreeStore.revision.removeListener(_onProgressChanged);
     _transform.dispose();
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -127,7 +129,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   void _focusPerson(Person p) {
-    FocusScope.of(context).unfocus();
+    _searchFocusNode.unfocus();
     setState(() {
       focusId = p.id;
       searchQuery = '';
@@ -1205,6 +1207,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         children: [
           TextField(
             controller: _searchController,
+            focusNode: _searchFocusNode,
             onChanged: (v) => setState(() => searchQuery = v),
             onSubmitted: (_) {
               if (results.isNotEmpty) _focusPerson(results.first);
@@ -1344,7 +1347,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (_needsCenter) {
+        if (_needsCenter && MediaQuery.of(context).viewInsets.bottom == 0) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted || !_needsCenter) return;
             final focus = graph.positions[focusId];
