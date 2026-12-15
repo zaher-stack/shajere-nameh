@@ -181,13 +181,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('نیای مستقیم · نمایش نامی'), findsOneWidget);
     expect(find.text('PrivateGivenFive'), findsNothing);
-    await tester.tap(find.text('مرکز کردن نمودار روی این فرد'));
+    await tester.pageBack();
     await tester.pumpAndSettle();
 
     await tester.enterText(search, 'Hidden Lateral Five');
     await tester.pumpAndSettle();
     expect(find.text('فردی در محدودهٔ قابل‌نمایش پیدا نشد'), findsOneWidget,
-        reason: 'شاخهٔ جانبی بیرون از درجهٔ چهار نباید پیدا شود');
+        reason:
+            'شاخهٔ جانبی بیرون از درجهٔ چهار نباید پیدا شود؛ جست‌وجو: ${tester.widget<TextField>(search).controller?.text}');
 
     await tester.tap(find.text('شجره پدری'));
     await tester.pumpAndSettle();
