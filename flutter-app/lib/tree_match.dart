@@ -176,19 +176,16 @@ class TreeMatcher {
     if (anchor != null) {
       switch (field) {
         case 'f':
-          occupant = anchor.fatherId.isNotEmpty
-              ? data.byId(anchor.fatherId)
-              : null;
+          occupant =
+              anchor.fatherId.isNotEmpty ? data.byId(anchor.fatherId) : null;
           break;
         case 'm':
-          occupant = anchor.motherId.isNotEmpty
-              ? data.byId(anchor.motherId)
-              : null;
+          occupant =
+              anchor.motherId.isNotEmpty ? data.byId(anchor.motherId) : null;
           break;
         case 'pid':
-          if (anchor.partnerId.isNotEmpty) {
-            occupant = data.byId(anchor.partnerId);
-          }
+          final partnerId = data.partnerIdOf(anchor.id);
+          if (partnerId != null) occupant = data.byId(partnerId);
           break;
       }
     }
@@ -244,7 +241,8 @@ class TreeMatcher {
       final cands = _candidates(typed, anchor: anchor, field: field);
       if (cands.isNotEmpty) {
         notes.add('احتمالاً منظور کاربر یکی از این افراد است: ' +
-            cands.take(3)
+            cands
+                .take(3)
                 .map((p) =>
                     '${p.name}${p.given.isNotEmpty && p.given != p.name ? ' (${p.given})' : ''}')
                 .join('، '));
@@ -287,6 +285,14 @@ class TreeMatcher {
     );
   }
 
+  /// Similar existing people for an explicit identity disambiguation prompt.
+  List<Person> similarCandidates(
+    String entered, {
+    Person? anchor,
+    required String field,
+  }) =>
+      _candidates(entered, anchor: anchor, field: field);
+
   /// انتخاب زنده/فوت برای یک شخصِ موجود → یادداشت مغایرت احتمالی
   List<String> aliveMismatch(Person occupant, bool chosenAlive) =>
       aliveNotes(occupant, chosenAlive);
@@ -311,7 +317,8 @@ class TreeMatcher {
     }
     if (occupant != null && want != null && occupant.gender.isNotEmpty) {
       if (occupant.gender != want) {
-        out.add('هشدار: جنسیت این شخص در شجره «${occupant.gender == 'm' ? 'مرد' : 'زن'}» است ولی این نقش '
+        out.add(
+            'هشدار: جنسیت این شخص در شجره «${occupant.gender == 'm' ? 'مرد' : 'زن'}» است ولی این نقش '
             '${want == 'm' ? 'مرد' : 'زن'} می‌خواهد');
       }
     }
@@ -331,7 +338,8 @@ class TreeMatcher {
       final cands = _candidates(typed, anchor: anchor, field: field);
       for (final c in cands.take(3)) {
         if (_isDescendantOf(c, anchor, data)) {
-          out.add('هشدار: «${c.name}» در نسل پایین‌تر همین خانواده است — ورودی کاربر ممکن است چرخه ایجاد کند');
+          out.add(
+              'هشدار: «${c.name}» در نسل پایین‌تر همین خانواده است — ورودی کاربر ممکن است چرخه ایجاد کند');
           break;
         }
       }

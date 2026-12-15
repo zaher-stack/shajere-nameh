@@ -382,11 +382,32 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
               const SizedBox(height: 8),
               ListTile(
                 leading: const Icon(Icons.edit_note_rounded, color: Brand.teal),
-                title: const Text('بررسی یا اصلاح در پیش‌نویس'),
+                title: const Text('بررسی یا اصلاح مشخصات'),
                 subtitle: const Text(
-                    'برای بررسی مدیر گزارش می‌شود؛ دادهٔ اصلی را مستقیم تغییر نمی‌دهد'),
+                    'تغییرها برای بررسی مدیر می‌روند؛ دادهٔ اصلی مستقیم عوض نمی‌شود'),
                 onTap: () => Navigator.of(ctx).pop('review'),
               ),
+              if (currentScope.canAddSibling(person.id))
+                ListTile(
+                  leading:
+                      const Icon(Icons.group_add_rounded, color: Brand.teal),
+                  title: const Text('افزودن یا ویرایش خواهر و برادر'),
+                  onTap: () => Navigator.of(ctx).pop('siblings'),
+                ),
+              if (currentScope.canAddSpouse(person.id))
+                ListTile(
+                  leading: const Icon(Icons.favorite_border_rounded,
+                      color: Brand.gold),
+                  title: const Text('افزودن یا ویرایش همسر'),
+                  onTap: () => Navigator.of(ctx).pop('spouse'),
+                ),
+              if (currentScope.canAddChild(person.id))
+                ListTile(
+                  leading:
+                      const Icon(Icons.child_care_rounded, color: Brand.plum),
+                  title: const Text('افزودن یا ویرایش فرزندان'),
+                  onTap: () => Navigator.of(ctx).pop('children'),
+                ),
               ListTile(
                 leading:
                     const Icon(Icons.center_focus_strong, color: Brand.navy),
@@ -403,7 +424,40 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       _focusPerson(person);
     } else if (choice == 'review') {
       await _openPersonReview(person);
+    } else if (choice == 'siblings') {
+      await _openRelationshipTask(person, 'siblings');
+    } else if (choice == 'spouse') {
+      await _openRelationshipTask(person, 'pid');
+    } else if (choice == 'children') {
+      await _openRelationshipTask(person, 'children');
     }
+  }
+
+  Future<void> _openRelationshipTask(Person person, String field) async {
+    final currentScope = scope;
+    final prog = progress;
+    if (currentScope == null || prog == null) return;
+    final relation = switch (field) {
+      'siblings' => 'خواهر/برادر',
+      'children' => 'فرزند',
+      _ => 'همسر',
+    };
+    final slot = _ChartNode.slot(
+      key: 'action:${person.id}:$field',
+      generation: 0,
+      relation: relation,
+      label: relation,
+      field: field,
+      anchorKey: person.id,
+    );
+    final task = _taskForSlot(slot, prog, currentScope);
+    if (task == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('این رابطه بیرون از محدودهٔ مجاز است.'),
+      ));
+      return;
+    }
+    await _openDraftTask(task);
   }
 
   Future<void> _openPersonReview(Person person) async {
@@ -689,8 +743,22 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
 
     void addEdge(String from, String to,
         {_ChartEdgeKind kind = _ChartEdgeKind.parent}) {
-      if (from == to || !nodes.containsKey(from) || !nodes.containsKey(to))
+      if (from == to || !nodes.containsKey(from) || !nodes.containsKey(to)) {
         return;
+      }
+      final fromPerson = nodes[from]?.person;
+      final toPerson = nodes[to]?.person;
+      // Whenever both endpoints are records from AppData, accept only the
+      // exact stored relation. Draft/slot endpoints are explicit user input
+      // and remain visually distinct until an administrator verifies them.
+      if (fromPerson != null && toPerson != null) {
+        final valid = switch (kind) {
+          _ChartEdgeKind.parent => data.isParentOf(from, to),
+          _ChartEdgeKind.partner => data.arePartners(from, to),
+          _ChartEdgeKind.sibling => data.areSiblings(from, to),
+        };
+        if (!valid) return;
+      }
       final key = '${kind.name}:$from>$to';
       if (edgeKeys.add(key)) edges.add(_ChartEdge(from, to, kind));
     }
@@ -776,29 +844,38 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     }
 
     final siblingIds = <String>[];
-    if (otherGenerations > 0 && currentScope.canSeeDetails(focus.id)) {
+    if (currentScope.canSeeDetails(focus.id)) {
       for (final id in data.siblingsIds(focus.id)) {
         if (id == focus.id || !currentScope.canSee(id)) continue;
         if (addPerson(id, 0, 'خواهر/برادر') != null) siblingIds.add(id);
       }
       for (final id in siblingIds) {
         var linked = false;
-        for (final parentId in <String>[focus.fatherId, focus.motherId]) {
-          if (parentId.isNotEmpty && nodes.containsKey(parentId)) {
+        for (final parentId in data.sharedParentIds(focus.id, id)) {
+          if (!data.isParentOf(parentId, focus.id) ||
+              !data.isParentOf(parentId, id)) {
+            continue;
+          }
+          if (nodes.containsKey(parentId)) {
             addEdge(parentId, id);
             linked = true;
           }
         }
-        if (!linked) addEdge(focus.id, id, kind: _ChartEdgeKind.sibling);
+        // If the common parent is outside this chart's visible generations,
+        // use a direct lateral sibling connector, never a parent connector.
+        if (!linked && data.areSiblings(focus.id, id)) {
+          addEdge(focus.id, id, kind: _ChartEdgeKind.sibling);
+        }
       }
     }
 
     // Known spouse is shown only if the relationship itself is within scope.
+    final partnerId = data.partnerIdOf(focus.id);
     if (otherGenerations > 0 &&
-        focus.partnerId.isNotEmpty &&
-        currentScope.canSee(focus.partnerId)) {
-      if (addPerson(focus.partnerId, 0, 'همسر') != null) {
-        addEdge(focus.id, focus.partnerId, kind: _ChartEdgeKind.partner);
+        partnerId != null &&
+        currentScope.canSee(partnerId)) {
+      if (addPerson(partnerId, 0, 'همسر') != null) {
+        addEdge(focus.id, partnerId, kind: _ChartEdgeKind.partner);
       }
     }
 
@@ -829,7 +906,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             sideBranchNodes.contains(parentId) ? sideDepth : childGenerations;
         if (level > allowedDepth) continue;
         for (final childId in data.childrenIds(parentId)) {
-          if (!currentScope.canSee(childId)) continue;
+          if (!data.isParentOf(parentId, childId) ||
+              !currentScope.canSee(childId)) {
+            continue;
+          }
           final childNode = addPerson(childId, level, 'فرزند');
           if (childNode == null) continue;
           addEdge(parentId, childId);
@@ -1040,56 +1120,54 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       }
     }
 
-    // One plus tile per permitted family action; the list interview supports
-    // any number of siblings/children without creating duplicate nodes.
-    if (section == 'family') {
-      if (otherGenerations > 0 && currentScope.canAddSibling(focus.id)) {
-        final listTask =
-            _findTask(prog, kind: 'siblist', anchor: focus.id, field: 'self');
-        final slot = _ChartNode.slot(
-          key: 'slot:${focus.id}:siblings',
-          generation: 0,
-          relation: 'خواهر/برادر',
-          label: 'افزودن خواهر یا برادر',
-          field: 'siblings',
-          anchorKey: focus.id,
-          unknown: listTask?.aux['unknown'] == '1',
-        )..task = listTask;
-        nodes[slot.key] = slot;
-        addEdge(focus.id, slot.key, kind: _ChartEdgeKind.sibling);
-      }
-      if (childGenerations > 0 && currentScope.canAddChild(focus.id)) {
-        final listTask = _findTask(prog,
-            kind: 'childrenlist', anchor: focus.id, field: 'self');
-        final slot = _ChartNode.slot(
-          key: 'slot:${focus.id}:children',
-          generation: 1,
-          relation: 'فرزند',
-          label: 'افزودن فرزند',
-          field: 'children',
-          anchorKey: focus.id,
-          unknown: listTask?.aux['unknown'] == '1',
-        )..task = listTask;
-        nodes[slot.key] = slot;
-        addEdge(focus.id, slot.key);
-      }
-      if (otherGenerations > 0 &&
-          focus.partnerId.isEmpty &&
-          currentScope.canAddSpouse(focus.id)) {
-        final partnerTask =
-            _findTask(prog, kind: 'marriedin', anchor: focus.id, field: 'pid');
-        final slot = _ChartNode.slot(
-          key: 'slot:${focus.id}:spouse',
-          generation: 0,
-          relation: 'همسر',
-          label: 'افزودن همسر',
-          field: 'pid',
-          anchorKey: focus.id,
-          unknown: partnerTask?.aux['unknown'] == '1',
-        )..task = partnerTask;
-        nodes[slot.key] = slot;
-        addEdge(focus.id, slot.key, kind: _ChartEdgeKind.partner);
-      }
+    // One plus tile per permitted family action; these are also available when
+    // the chart is centered on a person in a paternal/maternal section.
+    if (currentScope.canAddSibling(focus.id)) {
+      final listTask =
+          _findTask(prog, kind: 'siblist', anchor: focus.id, field: 'self');
+      final slot = _ChartNode.slot(
+        key: 'slot:${focus.id}:siblings',
+        generation: 0,
+        relation: 'خواهر/برادر',
+        label: 'افزودن خواهر یا برادر',
+        field: 'siblings',
+        anchorKey: focus.id,
+        unknown: listTask?.aux['unknown'] == '1',
+      )..task = listTask;
+      nodes[slot.key] = slot;
+      addEdge(focus.id, slot.key, kind: _ChartEdgeKind.sibling);
+    }
+    if (childGenerations > 0 && currentScope.canAddChild(focus.id)) {
+      final listTask = _findTask(prog,
+          kind: 'childrenlist', anchor: focus.id, field: 'self');
+      final slot = _ChartNode.slot(
+        key: 'slot:${focus.id}:children',
+        generation: 1,
+        relation: 'فرزند',
+        label: 'افزودن فرزند',
+        field: 'children',
+        anchorKey: focus.id,
+        unknown: listTask?.aux['unknown'] == '1',
+      )..task = listTask;
+      nodes[slot.key] = slot;
+      addEdge(focus.id, slot.key);
+    }
+    if (otherGenerations > 0 &&
+        data.partnerIdOf(focus.id) == null &&
+        currentScope.canAddSpouse(focus.id)) {
+      final partnerTask =
+          _findTask(prog, kind: 'marriedin', anchor: focus.id, field: 'pid');
+      final slot = _ChartNode.slot(
+        key: 'slot:${focus.id}:spouse',
+        generation: 0,
+        relation: 'همسر',
+        label: 'افزودن همسر',
+        field: 'pid',
+        anchorKey: focus.id,
+        unknown: partnerTask?.aux['unknown'] == '1',
+      )..task = partnerTask;
+      nodes[slot.key] = slot;
+      addEdge(focus.id, slot.key, kind: _ChartEdgeKind.partner);
     }
 
     final generations = nodes.values.map((n) => n.generation).toSet().toList()
@@ -1100,6 +1178,113 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       rows[generation] =
           nodes.values.where((n) => n.generation == generation).toList();
     }
+
+    // Keep siblings together and place the add-sibling tile immediately after
+    // the last known sibling. Other rows are ordered by their connected family
+    // members (barycentric ordering), reducing crossings between branches.
+    final focusRow = rows[0];
+    if (focusRow != null && focusRow.isNotEmpty) {
+      final ordered = <_ChartNode>[];
+      final used = <String>{};
+      void take(String key) {
+        for (final item in focusRow) {
+          if (item.key == key && used.add(key)) {
+            ordered.add(item);
+            break;
+          }
+        }
+      }
+
+      take(focus.id);
+      for (final id in siblingIds) {
+        take(id);
+      }
+      take('slot:${focus.id}:siblings');
+      for (final item in focusRow) {
+        if (used.add(item.key)) ordered.add(item);
+      }
+      rows[0] = ordered;
+    }
+
+    final initialOrder = <String, int>{};
+    for (final row in rows.values) {
+      for (var i = 0; i < row.length; i++) {
+        initialOrder[row[i].key] = i;
+      }
+    }
+    final negativeRows = generations.where((g) => g < 0).toList().reversed;
+    for (final generation in negativeRows) {
+      final neighborGeneration = generations
+          .where((g) => g > generation)
+          .fold<int?>(null, (best, g) => best == null || g < best ? g : best);
+      if (neighborGeneration == null || rows[neighborGeneration] == null) {
+        continue;
+      }
+      final neighborOrder = <String, int>{};
+      final neighbors = rows[neighborGeneration]!;
+      for (var i = 0; i < neighbors.length; i++) {
+        neighborOrder[neighbors[i].key] = i;
+      }
+      final row = rows[generation]!;
+      final scored = row.indexed.map((entry) {
+        final item = entry.$2;
+        final scores = <int>[];
+        for (final edge in edges) {
+          if (edge.kind == _ChartEdgeKind.parent &&
+              edge.from == item.key &&
+              neighborOrder.containsKey(edge.to)) {
+            scores.add(neighborOrder[edge.to]!);
+          }
+        }
+        final score = scores.isEmpty
+            ? (neighbors.length + (initialOrder[item.key] ?? entry.$1))
+                .toDouble()
+            : scores.reduce((a, b) => a + b) / scores.length;
+        return (item: item, score: score, order: entry.$1);
+      }).toList()
+        ..sort((a, b) {
+          final byFamily = a.score.compareTo(b.score);
+          return byFamily != 0 ? byFamily : a.order.compareTo(b.order);
+        });
+      rows[generation] = scored.map((entry) => entry.item).toList();
+    }
+
+    for (final generation in generations.where((g) => g > 0)) {
+      final neighborGeneration = generations
+          .where((g) => g < generation)
+          .fold<int?>(null, (best, g) => best == null || g > best ? g : best);
+      if (neighborGeneration == null || rows[neighborGeneration] == null) {
+        continue;
+      }
+      final neighborOrder = <String, int>{};
+      final neighbors = rows[neighborGeneration]!;
+      for (var i = 0; i < neighbors.length; i++) {
+        neighborOrder[neighbors[i].key] = i;
+      }
+      final row = rows[generation]!;
+      final scored = row.indexed.map((entry) {
+        final item = entry.$2;
+        final scores = <int>[];
+        for (final edge in edges) {
+          if (edge.kind == _ChartEdgeKind.parent &&
+              edge.to == item.key &&
+              neighborOrder.containsKey(edge.from)) {
+            scores.add(neighborOrder[edge.from]!);
+          }
+        }
+        final score = scores.isEmpty
+            ? (neighbors.length + (initialOrder[item.key] ?? entry.$1))
+                .toDouble()
+            : scores.reduce((a, b) => a + b) / scores.length;
+        return (item: item, score: score, order: entry.$1);
+      }).toList()
+        ..sort((a, b) {
+          final byFamily = a.score.compareTo(b.score);
+          return byFamily != 0 ? byFamily : a.order.compareTo(b.order);
+        });
+      rows[generation] = scored.map((entry) => entry.item).toList();
+    }
+
     final widest =
         rows.values.fold<int>(0, (m, row) => m > row.length ? m : row.length);
     const cardWidth = 154.0;
@@ -1836,27 +2021,54 @@ class _TreeLinksPainter extends CustomPainter {
       final rectB =
           Rect.fromLTWH(b.dx, b.dy, graph.cardWidth, graph.cardHeight);
       if (edge.kind == _ChartEdgeKind.partner) {
-        final y = rectA.center.dy;
-        canvas.drawLine(
-          Offset(rectA.right, y),
-          Offset(rectB.left, y),
-          partnerPaint,
-        );
+        final left = rectA.center.dx <= rectB.center.dx ? rectA : rectB;
+        final right = rectA.center.dx <= rectB.center.dx ? rectB : rectA;
+        if ((left.center.dy - right.center.dy).abs() < graph.cardHeight / 2) {
+          final y = (left.center.dy + right.center.dy) / 2;
+          canvas.drawLine(
+              Offset(left.right, y), Offset(right.left, y), partnerPaint);
+        } else {
+          final start = Offset(left.right, left.center.dy);
+          final end = Offset(right.left, right.center.dy);
+          final midX = (start.dx + end.dx) / 2;
+          final path = Path()
+            ..moveTo(start.dx, start.dy)
+            ..lineTo(midX, start.dy)
+            ..lineTo(midX, end.dy)
+            ..lineTo(end.dx, end.dy);
+          canvas.drawPath(path, partnerPaint);
+        }
       } else if (edge.kind == _ChartEdgeKind.sibling) {
-        final left = rectA.center.dx < rectB.center.dx ? rectA : rectB;
-        final right = rectA.center.dx < rectB.center.dx ? rectB : rectA;
-        final y = (left.center.dy + right.center.dy) / 2;
-        canvas.drawLine(
-            Offset(left.right, y), Offset(right.left, y), siblingPaint);
+        final left = rectA.center.dx <= rectB.center.dx ? rectA : rectB;
+        final right = rectA.center.dx <= rectB.center.dx ? rectB : rectA;
+        final start = Offset(left.right, left.center.dy);
+        final end = Offset(right.left, right.center.dy);
+        if ((start.dy - end.dy).abs() < 1) {
+          canvas.drawLine(start, end, siblingPaint);
+        } else {
+          final midX = (start.dx + end.dx) / 2;
+          final path = Path()
+            ..moveTo(start.dx, start.dy)
+            ..lineTo(midX, start.dy)
+            ..lineTo(midX, end.dy)
+            ..lineTo(end.dx, end.dy);
+          canvas.drawPath(path, siblingPaint);
+        }
       } else {
-        final upper = rectA.center.dy <= rectB.center.dy ? rectA : rectB;
-        final lower = rectA.center.dy <= rectB.center.dy ? rectB : rectA;
-        final middleY = (upper.bottom + lower.top) / 2;
+        // The edge direction is parent -> child, so attach it to the facing
+        // borders and curve directly between those two cards. Avoid the long
+        // shared horizontal trunks that made unrelated families look joined.
+        final parentAbove = rectA.center.dy <= rectB.center.dy;
+        final start = parentAbove
+            ? Offset(rectA.center.dx, rectA.bottom)
+            : Offset(rectA.center.dx, rectA.top);
+        final end = parentAbove
+            ? Offset(rectB.center.dx, rectB.top)
+            : Offset(rectB.center.dx, rectB.bottom);
+        final midY = (start.dy + end.dy) / 2;
         final path = Path()
-          ..moveTo(upper.center.dx, upper.bottom)
-          ..lineTo(upper.center.dx, middleY)
-          ..lineTo(lower.center.dx, middleY)
-          ..lineTo(lower.center.dx, lower.top);
+          ..moveTo(start.dx, start.dy)
+          ..cubicTo(start.dx, midY, end.dx, midY, end.dx, end.dy);
         canvas.drawPath(path, parentPaint);
       }
     }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 
 import 'data.dart';
+import 'kinship.dart' show kinship;
 import 'session.dart';
 import 'theme.dart';
 import 'tree_match.dart';
@@ -40,6 +42,7 @@ class _TreeScreenState extends State<TreeScreen> {
 
   Future<void> _load() async {
     final prog = await TreeStore.load();
+    unawaited(TreeStore.flushReports(prog));
     if (!mounted) return;
     setState(() {
       p = prog;
@@ -491,6 +494,12 @@ class _TreeScreenState extends State<TreeScreen> {
 // مصاحبهٔ قدم‌به‌قدم یک قسمت
 // ═══════════════════════════════════════════════════════════════════
 
+class _CandidateChoice {
+  final Person? person;
+  final bool continueWithTypedName;
+  const _CandidateChoice({this.person, this.continueWithTypedName = false});
+}
+
 class TreeInterviewScreen extends StatefulWidget {
   final String section;
   final String? startNodeId;
@@ -509,6 +518,7 @@ class TreeInterviewScreen extends StatefulWidget {
 class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   TreeProgress? p;
   TNode? node;
+  String? activeNodeId;
   TreeMatcher? matcher;
   TreeScope? scope;
   bool privacyBlocked = false;
@@ -532,8 +542,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
 
   Future<void> _load() async {
     final prog = await TreeStore.load();
+    unawaited(TreeStore.flushReports(prog));
     matcher = TreeMatcher(AppData.instance);
     scope = TreeScope(rootId: Session.myId, data: AppData.instance);
+    activeNodeId = widget.startNodeId;
     if (!mounted) return;
     setState(() {
       p = prog;
@@ -549,6 +561,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       final p = _byId(n.personId);
       if (p != null) return p;
     }
+    if (n.aux['ignoreSlotOccupant'] == '1') return null;
     final anchor = _byId(n.slotAnchor);
     if (anchor == null) return null;
     switch (n.slotField) {
@@ -557,8 +570,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       case 'm':
         return anchor.motherId.isNotEmpty ? _byId(anchor.motherId) : null;
       case 'pid':
-        if (anchor.partnerId.isNotEmpty) return _byId(anchor.partnerId);
-        return null;
+        final partnerId = AppData.instance.partnerIdOf(anchor.id);
+        return partnerId == null ? null : _byId(partnerId);
     }
     return null;
   }
@@ -619,14 +632,163 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     return _roleLabel();
   }
 
+  String _confirmationRole(TNode n) {
+    if (n.kind == 'chartperson') return 'این فرد';
+    if (n.slotField == 'self' && n.personId == Session.myId) {
+      return 'خودِ شما';
+    }
+    return _roleForField(n.slotField, _anchorPerson());
+  }
+
+  String _userName() =>
+      AppData.instance.byId(Session.myId)?.displayName ?? 'شما';
+
+  String _identityLabel(Person person) {
+    final currentScope = scope;
+    if (currentScope == null || !currentScope.canSee(person.id)) {
+      return 'اطلاعات محفوظ';
+    }
+    final name = currentScope.nameFor(person);
+    final father =
+        person.fatherId.isEmpty ? null : AppData.instance.byId(person.fatherId);
+    if (father != null && currentScope.canSee(father.id)) {
+      return '$name، فرزند ${currentScope.nameFor(father)}';
+    }
+    return name;
+  }
+
+  String _kinshipToUser(Person person) {
+    final me = AppData.instance.byId(Session.myId);
+    if (me == null) return 'نامشخص';
+    if (me.id == person.id) return 'خود شما';
+    try {
+      return kinship(me, person, you: 'شما').term;
+    } catch (_) {
+      return 'خویشاوند';
+    }
+  }
+
+  String _roleForField(String field, Person? anchor) {
+    String anchorName;
+    if (anchor != null) {
+      anchorName = scope?.nameFor(anchor) ?? anchor.displayName;
+    } else {
+      final current = node;
+      final isParentQuestion = current != null &&
+          <String>{'father', 'mother', 'spFather', 'spMother'}
+              .contains(current.step);
+      if (isParentQuestion && (field == 'f' || field == 'm')) {
+        anchorName = current.step.startsWith('sp')
+            ? (current.aux['spName']?.isNotEmpty == true
+                ? current.aux['spName']!
+                : 'همسر')
+            : _personName();
+      } else {
+        anchorName = _anchorName();
+      }
+    }
+    switch (field) {
+      case 'f':
+        return 'پدرِ $anchorName';
+      case 'm':
+        return 'مادرِ $anchorName';
+      case 'pid':
+        return 'همسرِ $anchorName';
+      case 'child':
+        return 'فرزندِ $anchorName';
+      case 'sib':
+        return 'خواهر یا برادرِ $anchorName';
+      case 'self':
+        if (node?.kind == 'chartperson') return 'این فرد';
+        if (node?.personId == Session.myId || anchor?.id == Session.myId) {
+          return 'خودِ شما';
+        }
+        return anchorName;
+      default:
+        return anchorName;
+    }
+  }
+
+  Future<_CandidateChoice?> _askSimilarCandidate({
+    required MatchResult match,
+    required String entered,
+    required String field,
+    required Person? anchor,
+  }) async {
+    final currentScope = scope;
+    if (currentScope == null || match.candidateIds.isEmpty) return null;
+    final candidates = match.candidateIds
+        .map((id) => AppData.instance.byId(id))
+        .whereType<Person>()
+        .where((person) => currentScope.canSee(person.id))
+        .toList();
+    if (candidates.isEmpty) {
+      return const _CandidateChoice(continueWithTypedName: true);
+    }
+    final role = _roleForField(field, anchor);
+    return showDialog<_CandidateChoice>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('نام مشابه در شجره پیدا شد'),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('شما «$entered» را برای $role وارد کردید.'),
+                const SizedBox(height: 6),
+                Text(
+                  'آیا یکی از افراد زیر همان شخص است و همین نسبت را با $role دارد؟ '
+                  'انتخاب شما فقط در پیش‌نویس ثبت و برای بررسی مدیر گزارش می‌شود.',
+                  style: const TextStyle(height: 1.6),
+                ),
+                const SizedBox(height: 8),
+                for (final person in candidates)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.person_search_rounded),
+                      title: Text(_identityLabel(person)),
+                      subtitle: Text(
+                        'نسبت با ${_userName()}: ${_kinshipToUser(person)}\n'
+                        'جایگاه مورد سؤال: $role',
+                      ),
+                      isThreeLine: true,
+                      onTap: () => Navigator.of(ctx).pop(
+                        _CandidateChoice(person: person),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(
+              const _CandidateChoice(continueWithTypedName: true),
+            ),
+            child: const Text('هیچ‌کدام؛ نام واردشده فرد دیگری است'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('برگشت و اصلاح'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _bindNode() {
     final prog = p;
     final privacy = scope;
     if (prog == null || privacy == null) return;
     TNode? n;
-    if (widget.startNodeId != null) {
+    final targetId = activeNodeId;
+    if (targetId != null) {
       for (final candidate in prog.queue) {
-        if (candidate.id == widget.startNodeId && !candidate.done) {
+        if (candidate.id == targetId && !candidate.done) {
           n = candidate;
           break;
         }
@@ -647,6 +809,18 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           !candidate.done &&
           !privacy.canInterview(candidate));
       node = null;
+      return;
+    }
+    if (n.step == '__pending_finish__') {
+      privacyBlocked = false;
+      node = n;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            node?.id == n!.id &&
+            node?.step == '__pending_finish__') {
+          _finishNode();
+        }
+      });
       return;
     }
     privacy.stampTask(n);
@@ -742,6 +916,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     // father/mother از دید خودِ نود
     final self = _occupantOf(n) ?? _byId(n.personId);
     if (self == null) {
+      // A typed draft has no stored parents. Never reuse the old occupant's
+      // parents just because the slot still points at an existing record.
+      if (n.name.isNotEmpty || n.aux['ignoreSlotOccupant'] == '1') return null;
       // نود هنوز اسم ندارد — والد از دید جایگاهش: anchor
       final anchor = _byId(n.slotAnchor);
       if (anchor == null) return null;
@@ -822,7 +999,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     List<String> notes = const [],
   }) {
     final n = node!;
-    TreeStore.enqueueReport(p!, {
+    final prog = p!;
+    TreeStore.enqueueReport(prog, {
       'kind': kind,
       'field': field,
       'treeValue': treeValue,
@@ -836,6 +1014,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       'section': n.section,
       'notes': notes,
     });
+    // A confirmed discrepancy is useful to the manager immediately; do not
+    // wait for the user to finish the rest of the branch.
+    unawaited(TreeStore.flushReports(prog));
   }
 
   bool _isRootPerson(Person? occ, String name) {
@@ -843,16 +1024,32 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     return matcher!.isRootName(name);
   }
 
-  void _advance() {
+  void _advance({TNode? followTask}) {
     final n = node;
     if (n == null) return;
-    final allowed = scope?.permittedSteps(n) ?? TreeStore.stepsFor(n);
+    var allowed = scope?.permittedSteps(n) ?? TreeStore.stepsFor(n);
+    if (n.kind == 'ancestry' && n.aux['nameAccepted'] == '1') {
+      final parentSteps = allowed
+          .where((step) => step == 'father' || step == 'mother')
+          .toList();
+      if (parentSteps.isNotEmpty) allowed = parentSteps;
+    }
     final current = allowed.indexOf(n.step);
     if (current < 0 || current + 1 >= allowed.length) {
-      _finishNode();
-      return;
+      if (followTask == null) {
+        _finishNode();
+        return;
+      }
+      // The current branch has no remaining prompts. Keep it suspended until
+      // the newly confirmed ancestor line has been explored.
+      n.step = '__pending_finish__';
+    } else {
+      n.step = allowed[current + 1];
     }
-    n.step = allowed[current + 1];
+    if (followTask != null) {
+      followTask.aux['resumeNodeId'] = n.id;
+      activeNodeId = followTask.id;
+    }
     _bindNode();
     _save();
   }
@@ -861,15 +1058,38 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final n = node;
     final prog = p;
     if (n == null || prog == null) return;
+    final resumeId = n.aux.remove('resumeNodeId');
     n.done = true;
     n.step = '__done__';
-    TreeStore.flushReports(prog); // گزارش‌های همین شاخه، لحظه‌ای ارسال شود
-    _save();
+    unawaited(TreeStore.flushReports(prog));
+
+    if (resumeId != null) {
+      TNode? resume;
+      for (final candidate in prog.queue) {
+        if (candidate.id == resumeId && !candidate.done) {
+          resume = candidate;
+          break;
+        }
+      }
+      if (resume != null && (scope?.canInterview(resume) ?? true)) {
+        activeNodeId = resume.id;
+        setState(_bindNode);
+        unawaited(TreeStore.save());
+        return;
+      }
+    }
+
+    // Chart-launched interviews return to the chart only after the entire
+    // nested parent line (and its suspended caller) is complete.
     if (widget.returnToChart) {
+      unawaited(TreeStore.save());
       Navigator.of(context).pop();
       return;
     }
+
+    activeNodeId = null;
     if (prog.firstOpenInSection(widget.section) == null) {
+      unawaited(TreeStore.save());
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content:
             Text('${TreeProgress.sectionTitle(widget.section)} تکمیل شد ✓'),
@@ -880,6 +1100,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       return;
     }
     setState(_bindNode);
+    unawaited(TreeStore.save());
   }
 
   void _save() {
@@ -956,7 +1177,11 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   }
 
   void _nameReject() {
+    final n = node;
+    if (n == null) return;
+    final occupant = _occupantOf(n);
     TreeStore.pushUndo(p!);
+    if (occupant != null) n.aux['rejectedTreePersonId'] = occupant.id;
     setState(() {
       nameShowTree = false;
       nameVal = '';
@@ -964,38 +1189,113 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     });
   }
 
-  void _nameNext() {
-    final n = node!;
+  Future<void> _nameNext() async {
+    final n = node;
+    if (n == null) return;
     final entered = nameVal.trim();
     if (entered.isEmpty) {
       setState(() => err = 'لطفاً نام را بنویسید یا از شجره تأیید کنید');
       return;
     }
     final m = _matchName(entered);
+    final rejectedId = n.aux['rejectedTreePersonId'] ?? '';
+    final rejectedSame = m.kind == 'confirmed' &&
+        rejectedId.isNotEmpty &&
+        rejectedId == m.occupantId;
+    var matchForDialog = m;
+    if (rejectedSame) {
+      final candidates = matcher!
+          .similarCandidates(
+            entered,
+            anchor: _anchorPerson(),
+            field: n.slotField,
+          )
+          .map((person) => person.id)
+          .toSet()
+        ..add(m.occupantId!);
+      matchForDialog = MatchResult(
+        kind: m.kind,
+        confidence: m.confidence,
+        occupantId: m.occupantId,
+        occupantName: m.occupantName,
+        notes: m.notes,
+        candidateIds: candidates.toList(),
+      );
+    }
+    Person? chosen;
+    if (matchForDialog.candidateIds.isNotEmpty) {
+      final choice = await _askSimilarCandidate(
+        match: matchForDialog,
+        entered: entered,
+        field: n.slotField,
+        anchor: _anchorPerson(),
+      );
+      if (!mounted || choice == null) return;
+      if (!choice.continueWithTypedName) {
+        chosen = choice.person;
+        if (chosen == null) return;
+      }
+    }
+
     TreeStore.pushUndo(p!);
-    if (m.kind == 'mismatch') {
+    if (chosen != null) {
+      final treePerson = _byId(m.occupantId ?? '');
       _report(
-        kind: 'mismatch',
+        kind: m.kind == 'mismatch' || rejectedSame ? 'mismatch' : 'newname',
         field: n.slotField,
-        treeValue: m.occupantName,
-        userValue: entered,
-        person: _byId(m.occupantId ?? ''),
-        notes: m.notes,
+        treeValue: m.kind == 'mismatch' || rejectedSame ? m.occupantName : '',
+        userValue: chosen.name,
+        person: treePerson ?? chosen,
+        notes: <String>[
+          ...m.notes,
+          'کاربر فرد «${_identityLabel(chosen)}» را برای جایگاه '
+              '«${_roleLabel()}» تأیید کرد؛ پیوند برای بررسی مدیر است.',
+        ],
       );
-    } else if (m.kind == 'newname') {
-      _report(
-        kind: 'newname',
-        field: n.slotField,
-        treeValue: '',
-        userValue: entered,
-        notes: m.notes,
-      );
+      n.name = chosen.name;
+      n.personId = chosen.id;
+      n.aux.remove('ignoreSlotOccupant');
+    } else {
+      if (m.kind == 'mismatch' || rejectedSame) {
+        _report(
+          kind: 'mismatch',
+          field: n.slotField,
+          treeValue: m.occupantName,
+          userValue: entered,
+          person: _byId(m.occupantId ?? ''),
+          notes: <String>[
+            ...m.notes,
+            if (rejectedSame)
+              'کاربر پس از دیدن مشخصات هویتی، این فرد ثبت‌شده را رد کرد.',
+          ],
+        );
+      } else if (m.kind == 'newname') {
+        _report(
+          kind: 'newname',
+          field: n.slotField,
+          treeValue: '',
+          userValue: entered,
+          notes: m.notes,
+        );
+      }
+      n.name = entered;
+      if (m.kind == 'confirmed' &&
+          !rejectedSame &&
+          (m.occupantId ?? '').isNotEmpty) {
+        n.personId = m.occupantId ?? '';
+        n.aux.remove('ignoreSlotOccupant');
+      } else if (n.personId.isEmpty) {
+        n.aux['ignoreSlotOccupant'] = '1';
+      }
     }
-    n.name = entered;
-    if (m.kind == 'confirmed' && (m.occupantId ?? '').isNotEmpty) {
-      n.personId = m.occupantId ?? '';
-    }
-    if (_isRootPerson(_occupantOf(n), entered)) {
+    n.aux.remove('rejectedTreePersonId');
+
+    final selectedPerson = chosen ??
+        (n.personId.isNotEmpty ? _byId(n.personId) : null) ??
+        (!rejectedSame && m.kind == 'confirmed'
+            ? _byId(m.occupantId ?? '')
+            : null);
+    if (_isRootPerson(selectedPerson, n.name)) {
       n.alive = 0;
       _finishNode();
       return;
@@ -1008,12 +1308,24 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final target = _parentOccupant(n, n.step);
     if (target == null) return;
     TreeStore.pushUndo(p!);
-    _spawnParent(n, n.step, target.name, target.id);
-    _advance();
+    if (_isRootPerson(target, target.name)) {
+      _advance();
+      return;
+    }
+    final child = _spawnParent(n, n.step, target.name, target.id);
+    if (child == null) {
+      _advance();
+    } else {
+      _advance(followTask: child);
+    }
   }
 
   void _parentReject() {
+    final n = node;
+    if (n == null) return;
+    final target = _parentOccupant(n, n.step);
     TreeStore.pushUndo(p!);
+    if (target != null) n.aux['rejected_${n.step}'] = target.id;
     setState(() {
       parentShowTree = false;
       parentVal = '';
@@ -1026,6 +1338,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final n = node!;
     TreeStore.pushUndo(p!);
     n.aux['unknown_${n.step}'] = '1';
+    n.aux.remove('rejected_${n.step}');
     _advance();
   }
 
@@ -1034,19 +1347,15 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     if (n == null) return;
     TreeStore.pushUndo(p!);
     TreeStore.closeAsUnknown(n);
-    _save();
-    if (widget.returnToChart) {
-      Navigator.of(context).pop();
-      return;
-    }
-    setState(_bindNode);
+    _finishNode();
   }
 
-  void _parentNext() {
-    final n = node!;
+  Future<void> _parentNext() async {
+    final n = node;
+    if (n == null) return;
     final entered = parentVal.trim();
     if (entered.isEmpty) {
-      setState(() => err = 'نام را بنویسید یا «نمیدانم» بزنید');
+      setState(() => err = 'نام را بنویسید یا «اطلاعی ندارم» بزنید');
       return;
     }
     Person? anchorForMatch;
@@ -1055,7 +1364,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       anchorForMatch = _byId(n.aux['spPersonId'] ?? '');
       fieldForMatch = n.step == 'spFather' ? 'f' : 'm';
     } else {
-      anchorForMatch = _occupantOf(n) ?? _byId(n.personId) ?? _anchorPerson();
+      anchorForMatch = n.aux['ignoreSlotOccupant'] == '1' && n.personId.isEmpty
+          ? null
+          : _occupantOf(n) ?? _byId(n.personId) ?? _anchorPerson();
       fieldForMatch = n.step == 'father' ? 'f' : 'm';
     }
     final m = matcher!.matchSlot(
@@ -1063,17 +1374,77 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       field: fieldForMatch,
       entered: entered,
     );
+    final rejectedKey = 'rejected_${n.step}';
+    final rejectedId = n.aux[rejectedKey] ?? '';
+    final rejectedSame = m.kind == 'confirmed' &&
+        rejectedId.isNotEmpty &&
+        rejectedId == m.occupantId;
+    var matchForDialog = m;
+    if (rejectedSame) {
+      final candidates = matcher!
+          .similarCandidates(
+            entered,
+            anchor: anchorForMatch,
+            field: fieldForMatch,
+          )
+          .map((person) => person.id)
+          .toSet()
+        ..add(m.occupantId!);
+      matchForDialog = MatchResult(
+        kind: m.kind,
+        confidence: m.confidence,
+        occupantId: m.occupantId,
+        occupantName: m.occupantName,
+        notes: m.notes,
+        candidateIds: candidates.toList(),
+      );
+    }
+    Person? chosen;
+    if (matchForDialog.candidateIds.isNotEmpty) {
+      final choice = await _askSimilarCandidate(
+        match: matchForDialog,
+        entered: entered,
+        field: fieldForMatch,
+        anchor: anchorForMatch,
+      );
+      if (!mounted || choice == null) return;
+      if (!choice.continueWithTypedName) {
+        chosen = choice.person;
+        if (chosen == null) return;
+      }
+    }
+
+    final confirmedName = chosen?.name ?? entered;
+    final personId = chosen?.id ??
+        (m.kind == 'confirmed' && !rejectedSame ? (m.occupantId ?? '') : '');
     TreeStore.pushUndo(p!);
-    if (m.kind == 'mismatch') {
+    if (chosen != null) {
+      _report(
+        kind: m.kind == 'mismatch' || rejectedSame ? 'mismatch' : 'newname',
+        field: fieldForMatch,
+        treeValue: m.kind == 'mismatch' || rejectedSame ? m.occupantName : '',
+        userValue: chosen.name,
+        person: _byId(m.occupantId ?? '') ?? chosen,
+        notes: <String>[
+          ...m.notes,
+          'کاربر «${_identityLabel(chosen)}» را برای «${_roleForField(fieldForMatch, anchorForMatch)}» '
+              'انتخاب کرد؛ این پیوند برای بررسی مدیر است.',
+        ],
+      );
+    } else if (chosen == null && (m.kind == 'mismatch' || rejectedSame)) {
       _report(
         kind: 'mismatch',
         field: fieldForMatch,
         treeValue: m.occupantName,
         userValue: entered,
         person: _byId(m.occupantId ?? ''),
-        notes: m.notes,
+        notes: <String>[
+          ...m.notes,
+          if (rejectedSame)
+            'کاربر پس از دیدن مشخصات هویتی، این فرد ثبت‌شده را رد کرد.',
+        ],
       );
-    } else if (m.kind == 'newname') {
+    } else if (chosen == null && m.kind == 'newname') {
       _report(
         kind: 'newname',
         field: fieldForMatch,
@@ -1082,11 +1453,27 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         notes: m.notes,
       );
     }
-    _spawnParent(n, n.step, entered, m.occupantId ?? '');
-    _advance();
+    n.aux.remove(rejectedKey);
+
+    if (_isRootPerson(
+        chosen ?? (personId.isEmpty ? null : _byId(personId)), confirmedName)) {
+      _advance();
+      return;
+    }
+    final child = _spawnParent(n, n.step, confirmedName, personId);
+    if (child == null) {
+      _advance();
+    } else {
+      _advance(followTask: child);
+    }
   }
 
-  void _spawnParent(TNode n, String step, String name, String personId) {
+  TNode? _spawnParent(TNode n, String step, String name, String personId) {
+    final knownPerson = personId.isEmpty ? null : _byId(personId);
+    if (matcher!.isRootName(name) ||
+        (knownPerson != null && matcher!.isRoot(knownPerson))) {
+      return null;
+    }
     final isSp = step == 'spFather' || step == 'spMother';
     final field = (step == 'father' || step == 'spFather') ? 'f' : 'm';
     final currentDegree = scope?.degreeForTask(n) ?? n.depth;
@@ -1094,6 +1481,36 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final anchorId = isSp
         ? (spouseId.isNotEmpty ? spouseId : 'draft-spouse:${n.id}')
         : (n.personId.isNotEmpty ? n.personId : 'draft:${n.id}');
+
+    for (final queued in p!.queue) {
+      if (queued.done ||
+          queued.kind != 'ancestry' ||
+          queued.slotAnchor != anchorId ||
+          queued.slotField != field) {
+        continue;
+      }
+      final samePerson = personId.isNotEmpty
+          ? queued.personId == personId
+          : queued.personId.isEmpty &&
+              (queued.name == name || queued.prefill == name);
+      if (!samePerson) continue;
+      queued.personId = personId;
+      queued.prefill = name;
+      queued.name = name;
+      if (personId.isEmpty) {
+        queued.aux['ignoreSlotOccupant'] = '1';
+      } else {
+        queued.aux.remove('ignoreSlotOccupant');
+      }
+      final allowed =
+          scope?.permittedSteps(queued) ?? TreeStore.stepsFor(queued);
+      final nameIndex = allowed.indexOf('name');
+      if (nameIndex >= 0 && nameIndex + 1 < allowed.length) {
+        queued.step = allowed[nameIndex + 1];
+      }
+      return queued;
+    }
+
     final child = TreeStore.newNode(
       kind: 'ancestry',
       section: n.section,
@@ -1103,14 +1520,28 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       prefill: name,
       depth: n.depth + 1,
     );
+    child.name = name;
+    child.aux['nameAccepted'] = '1';
+    if (personId.isEmpty) child.aux['ignoreSlotOccupant'] = '1';
     child.aux['scopeDegree'] = '${currentDegree + (isSp ? 2 : 1)}';
     if (!isSp &&
         (step == 'father' || step == 'mother') &&
         (scope?.taskOnDirectAncestorLine(n) ?? false)) {
       child.aux['ancestorLine'] = '1';
     }
-    // عمق‌به‌عمق: شاخهٔ تازه زودتر پرسیده شود
+    // The parent name was just confirmed/entered. Start with that person's
+    // own parents so the same family line is followed without an unrelated
+    // detour through life/surname questions.
+    final allowed = scope?.permittedSteps(child) ?? TreeStore.stepsFor(child);
+    final nameIndex = allowed.indexOf('name');
+    if (nameIndex >= 0 && nameIndex + 1 < allowed.length) {
+      child.step = allowed[nameIndex + 1];
+    } else if (allowed.isNotEmpty && allowed.first != 'name') {
+      child.step = allowed.first;
+    }
+    // Depth-first: immediately follow the newly confirmed parent's branch.
     p!.queue.insert(0, child);
+    return child;
   }
 
   void _surnameNext() {
@@ -1152,6 +1583,70 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     } else {
       n.surnameSkip = 1; // نداشت — نسل قدیمی
     }
+    _advance();
+  }
+
+  Future<void> _spouseNameNext() async {
+    final n = node;
+    if (n == null) return;
+    final entered = spVal.trim();
+    if (entered.isEmpty) {
+      setState(() => err = 'لطفاً نام همسر را بنویسید');
+      return;
+    }
+    final anchor = _byId(n.personId) ?? _occupantOf(n) ?? _anchorPerson();
+    final match =
+        matcher!.matchSlot(anchor: anchor, field: 'pid', entered: entered);
+    Person? chosen;
+    if (match.candidateIds.isNotEmpty) {
+      final choice = await _askSimilarCandidate(
+        match: match,
+        entered: entered,
+        field: 'pid',
+        anchor: anchor,
+      );
+      if (!mounted || choice == null) return;
+      if (!choice.continueWithTypedName) {
+        chosen = choice.person;
+        if (chosen == null) return;
+      }
+    }
+
+    TreeStore.pushUndo(p!);
+    if (chosen != null) {
+      _report(
+        kind: match.kind == 'mismatch' ? 'mismatch' : 'newname',
+        field: 'pid',
+        treeValue: match.kind == 'mismatch' ? match.occupantName : '',
+        userValue: chosen.name,
+        person: _byId(match.occupantId ?? '') ?? chosen,
+        notes: <String>[
+          ...match.notes,
+          'کاربر «${_identityLabel(chosen)}» را همسرِ ${_personName()} '
+              'دانست؛ پیوند برای بررسی مدیر است.',
+        ],
+      );
+    } else if (match.kind == 'mismatch') {
+      _report(
+        kind: 'mismatch',
+        field: 'pid',
+        treeValue: match.occupantName,
+        userValue: entered,
+        person: _byId(match.occupantId ?? ''),
+        notes: match.notes,
+      );
+    } else if (match.kind == 'newname') {
+      _report(
+        kind: 'newname',
+        field: 'pid',
+        treeValue: '',
+        userValue: entered,
+        notes: match.notes,
+      );
+    }
+    n.aux['spName'] = chosen?.name ?? entered;
+    n.aux['spPersonId'] = chosen?.id ??
+        (match.kind == 'confirmed' ? (match.occupantId ?? '') : '');
     _advance();
   }
 
@@ -1505,13 +2000,27 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   const Text('در شجره‌نامه ثبت شده:',
                       style: TextStyle(color: brandInkSub, fontSize: 12)),
                   const SizedBox(height: 4),
-                  Text(node!.prefill,
+                  Text(_identityLabel(_occupantOf(n)!),
+                      textAlign: TextAlign.center,
                       style: const TextStyle(
                           color: brandInkOn,
                           fontSize: 19,
                           fontWeight: FontWeight.bold)),
                 ],
               ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'نسبت با ${_userName()}: ${_kinshipToUser(_occupantOf(n)!)}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: brandInkSub, fontSize: 13),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'این پرسش دربارهٔ ${_confirmationRole(n)} است. آیا همین شخص منظور شماست؟',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkSub, fontSize: 13, height: 1.6),
             ),
             const SizedBox(height: 14),
             Row(
@@ -1722,13 +2231,30 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   const Text('در شجره‌نامه ثبت شده:',
                       style: TextStyle(color: brandInkSub, fontSize: 12)),
                   const SizedBox(height: 4),
-                  Text(parentVal,
-                      style: const TextStyle(
-                          color: brandInkOn,
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold)),
+                  Text(
+                    _identityLabel(_parentOccupant(n, n.step)!),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        color: brandInkOn,
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold),
+                  ),
                 ],
               ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'نسبت با ${_userName()}: '
+              '${_kinshipToUser(_parentOccupant(n, n.step)!)}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: brandInkSub, fontSize: 13),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'آیا همین شخص، $whoِ $ofWhom است؟',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkSub, fontSize: 13, height: 1.6),
             ),
             const SizedBox(height: 14),
             Row(
@@ -1754,6 +2280,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 4),
+            _ghostBtn('اطلاعی ندارم — از این شاخه عبور می‌کنم', _parentUnknown),
           ] else ...[
             _inputVal(parentVal, (v) => parentVal = v,
                 hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
@@ -1873,39 +2401,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           _inputVal(spVal, (v) => spVal = v,
               hint: 'نام و نام خانوادگی همسر', error: err.isNotEmpty),
           const SizedBox(height: 12),
-          _nextBtn(() {
-            final entered = spVal.trim();
-            if (entered.isEmpty) {
-              setState(() => err = 'لطفاً نام همسر را بنویسید');
-              return;
-            }
-            final n2 = node!;
-            final anchor = _byId(n2.personId) ?? _anchorPerson();
-            final m = matcher!
-                .matchSlot(anchor: anchor, field: 'pid', entered: entered);
-            TreeStore.pushUndo(p!);
-            if (m.kind == 'mismatch') {
-              _report(
-                kind: 'mismatch',
-                field: 'pid',
-                treeValue: m.occupantName,
-                userValue: entered,
-                person: _byId(m.occupantId ?? ''),
-                notes: m.notes,
-              );
-            } else if (m.kind == 'newname') {
-              _report(
-                kind: 'newname',
-                field: 'pid',
-                treeValue: '',
-                userValue: entered,
-                notes: m.notes,
-              );
-            }
-            n2.aux['spName'] = entered;
-            n2.aux['spPersonId'] = m.occupantId ?? '';
-            _advance();
-          }),
+          _nextBtn(_spouseNameNext),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
             if (!_back()) Navigator.of(context).pop();

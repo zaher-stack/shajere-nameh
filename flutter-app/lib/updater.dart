@@ -1,15 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-import 'package:cryptography/cryptography.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bspatch/flutter_bspatch.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
-import 'crypto.dart';
 import 'data.dart';
 import 'family_echo.dart';
 
@@ -23,7 +21,17 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.16.7';
+const String kAppVersion = '1.16.8';
+
+class _DigestResultSink implements Sink<crypto.Digest> {
+  crypto.Digest? digest;
+
+  @override
+  void add(crypto.Digest value) => digest = value;
+
+  @override
+  void close() {}
+}
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
@@ -31,18 +39,48 @@ class Updater {
   static final ValueNotifier<String> checkState = ValueNotifier('idle');
   static FamilyEchoConfig? feConfig;
   static String apkSha256 = '';
+  static int apkSizeBytes = 0;
   static String apkVersionLatest = '';
   static Map<String, Map<String, dynamic>> apkPatches = {};
+  static bool deltaUpdateFailed = false;
+  static bool _apkUpdateRunning = false;
   static String dataInfo = '—';
   static final ValueNotifier<String> updateStatus = ValueNotifier('');
 
   static bool _metaNewer(Map<String, dynamic> a, Map<String, dynamic> b) {
-    final da = (a['dataVersion'] ?? 0) as num;
-    final db = (b['dataVersion'] ?? 0) as num;
-    if (da != db) return da > db;
-    final va = (a['apkVersion'] ?? '') as String;
-    final vb = (b['apkVersion'] ?? '') as String;
-    return _isNewer(va, vb);
+    final va = a['apkVersion']?.toString() ?? '';
+    final vb = b['apkVersion']?.toString() ?? '';
+    final versionOrder = _vcmp(va, vb);
+    if (versionOrder != 0) return versionOrder > 0;
+
+    // Mirror/CDN copies can lag while carrying the same app version. Prefer
+    // the copy with a verified current delta before considering data freshness;
+    // otherwise stale app metadata can make every update fall back to a full APK.
+    int completeness(Map<String, dynamic> meta) {
+      final patches = meta['apkPatches'];
+      final patchCount = patches is Map ? patches.length : 0;
+      final currentPatch = patches is Map ? patches[kAppVersion] : null;
+      final usableCurrentPatch = currentPatch is Map &&
+          (currentPatch['url']?.toString().isNotEmpty ?? false) &&
+          currentPatch['size'] is num;
+      final verifiedCurrentPatch = usableCurrentPatch &&
+          (currentPatch['toVersion']?.toString().isNotEmpty ?? false) &&
+          (currentPatch['sha256']?.toString().isNotEmpty ?? false) &&
+          (currentPatch['toSha256']?.toString().isNotEmpty ?? false);
+      final hasSha = (meta['apkSha256']?.toString() ?? '').isNotEmpty;
+      final hasSize = meta['apkSizeBytes'] is num;
+      return (verifiedCurrentPatch ? 1000000 : 0) +
+          (usableCurrentPatch ? 100000 : 0) +
+          patchCount * 100 +
+          (hasSha ? 10 : 0) +
+          (hasSize ? 1 : 0);
+    }
+
+    final completenessOrder = completeness(a).compareTo(completeness(b));
+    if (completenessOrder != 0) return completenessOrder > 0;
+    final da = a['dataVersion'] is num ? (a['dataVersion'] as num) : 0;
+    final db = b['dataVersion'] is num ? (b['dataVersion'] as num) : 0;
+    return da > db;
   }
 
   static Future<Map<String, dynamic>?> _fetchMeta() async {
@@ -96,10 +134,13 @@ class Updater {
       await prefs.setString('server_url', serverUrl);
     }
 
-    final apkVersion = (meta['apkVersion'] ?? '') as String;
+    final apkVersion = meta['apkVersion']?.toString() ?? '';
     apkVersionLatest = apkVersion;
-    final apkUrl = (meta['apkUrl'] ?? '') as String;
-    apkSha256 = (meta['apkSha256'] ?? '') as String;
+    final apkUrl = meta['apkUrl']?.toString() ?? '';
+    apkSha256 = meta['apkSha256']?.toString() ?? '';
+    final apkSize = meta['apkSizeBytes'];
+    apkSizeBytes = apkSize is num ? apkSize.toInt() : 0;
+    deltaUpdateFailed = false;
     apkPatches = {};
     final patches = meta['apkPatches'];
     if (patches is Map) {
@@ -234,7 +275,107 @@ class Updater {
     return false;
   }
 
-  static Map<String, dynamic>? patchForCurrent() => apkPatches[kAppVersion];
+  /// Resolve a complete, strictly increasing chain of delta patches.
+  ///
+  /// New metadata declares `fromVersion`/`toVersion` explicitly. Old entries
+  /// are still accepted by inferring the next key, which keeps installed
+  /// versions from older releases upgradeable while the manifest is migrated.
+  @visibleForTesting
+  static List<Map<String, dynamic>>? buildPatchChain({
+    required String fromVersion,
+    required String targetVersion,
+    required Map<String, Map<String, dynamic>> patches,
+    int maxHops = 12,
+  }) {
+    if (fromVersion.isEmpty || targetVersion.isEmpty) return null;
+    if (_vcmp(fromVersion, targetVersion) >= 0) return const [];
+
+    final keys = patches.keys.toList()..sort(_vcmp);
+    final chain = <Map<String, dynamic>>[];
+    var current = fromVersion;
+    while (_vcmp(current, targetVersion) < 0 && chain.length < maxHops) {
+      final raw = patches[current];
+      if (raw == null) return null;
+      final entry = Map<String, dynamic>.from(raw);
+      final url = entry['url']?.toString() ?? '';
+      final size = entry['size'];
+      if (url.isEmpty || size is! num || size <= 0) return null;
+
+      final declaredFrom = entry['fromVersion']?.toString();
+      if (declaredFrom != null &&
+          declaredFrom.isNotEmpty &&
+          declaredFrom != current) {
+        return null;
+      }
+
+      var next = entry['toVersion']?.toString() ?? '';
+      if (next.isEmpty) {
+        for (final key in keys) {
+          if (_vcmp(key, current) > 0) {
+            next = key;
+            break;
+          }
+        }
+        if (next.isEmpty) next = targetVersion;
+      }
+      if (_vcmp(next, current) <= 0 || _vcmp(next, targetVersion) > 0) {
+        return null;
+      }
+      entry['fromVersion'] = current;
+      entry['toVersion'] = next;
+      chain.add(entry);
+      current = next;
+    }
+
+    if (_vcmp(current, targetVersion) < 0) return null;
+    return chain;
+  }
+
+  static List<Map<String, dynamic>>? _patchChainForCurrent() => buildPatchChain(
+        fromVersion: kAppVersion,
+        targetVersion: apkVersionLatest,
+        patches: apkPatches,
+      );
+
+  static bool _isSha256(String value) =>
+      RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(value);
+
+  static List<Map<String, dynamic>>? _verifiedPatchChainForCurrent() {
+    final chain = _patchChainForCurrent();
+    if (chain == null || chain.isEmpty) return null;
+
+    final targetSha = (chain.last['toSha256'] ?? apkSha256).toString().trim();
+    if (!_isSha256(targetSha)) return null;
+    for (final patch in chain) {
+      for (final field in const [
+        'sha256',
+        'patchSha256',
+        'fromSha256',
+        'toSha256',
+      ]) {
+        final hash = patch[field]?.toString().trim() ?? '';
+        if (hash.isNotEmpty && !_isSha256(hash)) return null;
+      }
+    }
+    return chain;
+  }
+
+  static bool get canDeltaUpdateFromCurrent =>
+      _verifiedPatchChainForCurrent() != null;
+
+  static int? deltaSizeForCurrent() {
+    final chain = _verifiedPatchChainForCurrent();
+    if (chain == null) return null;
+    return chain.fold<int>(
+      0,
+      (total, patch) => total + (patch['size'] as num).toInt(),
+    );
+  }
+
+  static Map<String, dynamic>? patchForCurrent() {
+    final chain = _verifiedPatchChainForCurrent();
+    return chain == null ? null : chain.first;
+  }
 
   static bool _autoRunning = false;
 
@@ -254,17 +395,30 @@ class Updater {
 
   static Future<void> _autoUpdate() async {
     if (_autoRunning || storeManaged) return;
-    final url = updateDownloadUrl.value;
-    if (url == null) return;
+    if (!canDeltaUpdateFromCurrent) {
+      _deltaFailure(
+        'بستهٔ تغییرات سازگار برای این نسخه موجود نیست؛ فایل کامل خودکار دانلود نشد.',
+      );
+      return;
+    }
+    if (updateDownloadUrl.value == null) return;
     _autoRunning = true;
     try {
       await Future.delayed(const Duration(seconds: 2));
-      await downloadPatchAndInstall(url).timeout(const Duration(minutes: 8));
-    } catch (_) {
-      updateStatus.value = 'به‌روزرسانی بعداً دوباره تلاش می‌شود';
+      await downloadPatchAndInstall().timeout(const Duration(minutes: 8));
+    } catch (error) {
+      debugPrint('Delta update failed: $error');
+      _deltaFailure(
+        'بستهٔ تغییرات دریافت یا اعمال نشد؛ فایل کامل خودکار دانلود نشد.',
+      );
     } finally {
       _autoRunning = false;
     }
+  }
+
+  static void _deltaFailure(String message) {
+    deltaUpdateFailed = true;
+    updateStatus.value = message;
   }
 
   static List<String> _mirrorUrls(String url) {
@@ -279,42 +433,73 @@ class Updater {
 
   static Future<Uint8List?> _fetchWithResume(String u) async {
     final bytes = <int>[];
+    int? expectedTotal;
     for (var attempt = 0; attempt < 6; attempt++) {
+      HttpClient? client;
       try {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 30);
-        final req = await client.getUrl(Uri.parse(u));
+        client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+        final req = await client
+            .getUrl(Uri.parse(u))
+            .timeout(const Duration(seconds: 30));
+        req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+        req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
         if (bytes.isNotEmpty) {
-          req.headers.set('Range', 'bytes=${bytes.length}-');
+          req.headers.set(HttpHeaders.rangeHeader, 'bytes=${bytes.length}-');
         }
         final resp = await req.close().timeout(const Duration(seconds: 30));
-        final resumed = resp.statusCode == 206;
-        if (!resumed && resp.statusCode != 200) {
-          client.close();
+        if (resp.statusCode != HttpStatus.ok &&
+            resp.statusCode != HttpStatus.partialContent) {
           return null;
         }
-        if (!resumed) bytes.clear();
-        final expected = resp.contentLength;
-        final startLen = bytes.length;
-        await resp.timeout(const Duration(seconds: 25)).forEach(bytes.addAll);
-        client.close();
-        if (expected > 0 && bytes.length < startLen + expected) {
-          continue;
+
+        if (resp.statusCode == HttpStatus.partialContent) {
+          final range = resp.headers.value(HttpHeaders.contentRangeHeader);
+          final match =
+              RegExp(r'^bytes (\d+)-(\d+)/(\d+|\*)$').firstMatch(range ?? '');
+          if (match == null || int.parse(match.group(1)!) != bytes.length) {
+            // A proxy resumed from the wrong offset. Discard these bytes and
+            // retry from byte zero rather than assembling a corrupt patch.
+            bytes.clear();
+            expectedTotal = null;
+            continue;
+          }
+          expectedTotal = int.tryParse(match.group(3) ?? '');
+        } else {
+          // Some CDNs ignore Range. A 200 response is the whole file, not the
+          // remainder; restart from it instead of appending it to partial data.
+          if (bytes.isNotEmpty) bytes.clear();
+          expectedTotal = resp.contentLength > 0 ? resp.contentLength : null;
         }
+
+        final startLength = bytes.length;
+        await resp.timeout(const Duration(seconds: 25)).forEach(bytes.addAll);
+        final received = bytes.length - startLength;
+        if (resp.contentLength > 0 && received < resp.contentLength) continue;
+        if (expectedTotal != null && bytes.length < expectedTotal) continue;
+        if (expectedTotal != null && bytes.length > expectedTotal) return null;
         return Uint8List.fromList(bytes);
       } on TimeoutException {
-        // stalled -> keep partial, resume next attempt
+        // Keep verified-prefix bytes and resume from their exact offset.
       } catch (_) {
         if (bytes.isEmpty) continue;
+      } finally {
+        client?.close(force: true);
       }
     }
     return null;
   }
 
-  static Future<Uint8List?> _fetchBytes(String url) async {
+  static Future<Uint8List?> _fetchBytes(
+    String url, {
+    int expectedSize = 0,
+    String expectedSha256 = '',
+  }) async {
     for (final u in _mirrorUrls(url)) {
       final bytes = await _fetchWithResume(u);
-      if (bytes != null && bytes.isNotEmpty) return bytes;
+      if (bytes == null || bytes.isEmpty) continue;
+      if (expectedSize > 0 && bytes.length != expectedSize) continue;
+      if (!await _verifyHash(bytes, expectedSha256)) continue;
+      return bytes;
     }
     return null;
   }
@@ -330,29 +515,41 @@ class Updater {
     return 0;
   }
 
-  static Future<bool> _verifySha(Uint8List bytes) async {
-    if (apkSha256.isEmpty) return true;
-    final digest = await Sha256().hash(bytes);
-    final hex =
-        digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return hex == apkSha256;
+  static Future<bool> _verifyHash(Uint8List bytes, String expected) async {
+    if (expected.isEmpty) return true;
+    return crypto.sha256.convert(bytes).toString().toLowerCase() ==
+        expected.toLowerCase();
+  }
+
+  static Future<bool> _verifyFileSha(File file, String expected) async {
+    if (!await file.exists()) return false;
+    if (expected.isEmpty) return true;
+    final result = _DigestResultSink();
+    final hashSink = crypto.sha256.startChunkedConversion(result);
+    await for (final chunk in file.openRead()) {
+      hashSink.add(chunk);
+    }
+    hashSink.close();
+    return result.digest?.toString().toLowerCase() == expected.toLowerCase();
   }
 
   static Future<bool> downloadAndInstall(String url) async {
+    if (_apkUpdateRunning) return false;
+    _apkUpdateRunning = true;
     try {
       updateStatus.value = 'در حال دانلود نسخه کامل…';
-      final bytes = await _fetchBytes(url);
+      final bytes = await _fetchBytes(
+        url,
+        expectedSize: apkSizeBytes,
+        expectedSha256: apkSha256,
+      );
       if (bytes == null) {
-        updateStatus.value = 'دانلود ممکن نشد';
-        return false;
-      }
-      if (!await _verifySha(bytes)) {
-        updateStatus.value = 'فایل معتبر نبود';
+        updateStatus.value = 'فایل کامل ناقص یا نامعتبر بود؛ نصب انجام نشد';
         return false;
       }
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/update.apk');
-      await file.writeAsBytes(bytes);
+      await file.writeAsBytes(bytes, flush: true);
       updateStatus.value = 'در حال نصب…';
       const channel = MethodChannel('bagzadeh/install');
       final ok = await channel.invokeMethod('installApk', {'path': file.path});
@@ -364,80 +561,172 @@ class Updater {
           'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
       _clearStatusLater();
       return true;
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Full APK installation failed: $error');
       updateStatus.value = 'به‌روزرسانی انجام نشد';
       return false;
+    } finally {
+      _apkUpdateRunning = false;
     }
   }
 
-  static Future<bool> downloadPatchAndInstall(String fullUrl) async {
+  static Future<bool> downloadPatchAndInstall() async {
+    if (_apkUpdateRunning) return false;
+    _apkUpdateRunning = true;
+    deltaUpdateFailed = false;
+    final temporaryFiles = <File>[];
+    String? installerApkToKeep;
     try {
-      const channel = MethodChannel('bagzadeh/install');
-      final dir = await getTemporaryDirectory();
-      var curVer = kAppVersion;
-      var curPath = await channel.invokeMethod('getApkPath') as String?;
-      if (curPath == null || curPath.isEmpty) {
-        return downloadAndInstall(fullUrl);
-      }
       final target = apkVersionLatest;
-      final keys = apkPatches.keys.toList()..sort(_vcmp);
-      String? nextAfter(String v) {
-        for (final k in keys) {
-          if (_vcmp(k, v) > 0) return k;
-        }
-        return target.isNotEmpty ? target : null;
+      final chain = _verifiedPatchChainForCurrent();
+      if (chain == null || chain.isEmpty) {
+        _deltaFailure(
+          'بستهٔ تغییرات سازگار برای این نسخه موجود نیست؛ فایل کامل دانلود نشد.',
+        );
+        return false;
       }
 
-      var hops = 0;
-      while (target.isNotEmpty && _vcmp(curVer, target) < 0 && hops < 12) {
-        final patch = apkPatches[curVer];
-        if (patch == null) break;
-        final nextVer = nextAfter(curVer) ?? target;
-        updateStatus.value = 'در حال دانلود بسته‌ی به‌روزرسانی…';
-        var patchBytes = await _fetchBytes(patch['url'] as String);
-        final expSize = ((patch['size'] ?? 0) as num).toInt();
-        if (patchBytes != null && expSize > 0 && patchBytes.length != expSize) {
-          patchBytes = await _fetchBytes(patch['url'] as String);
+      const channel = MethodChannel('bagzadeh/install');
+      final installedPath =
+          await channel.invokeMethod('getApkPath') as String? ?? '';
+      if (installedPath.isEmpty || !await File(installedPath).exists()) {
+        _deltaFailure(
+          'نسخهٔ نصب‌شده برای ساخت بستهٔ تغییرات در دسترس نیست؛ فایل کامل دانلود نشد.',
+        );
+        return false;
+      }
+
+      final dir = await getTemporaryDirectory();
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      var currentVersion = kAppVersion;
+      var currentPath = installedPath;
+      for (var i = 0; i < chain.length; i++) {
+        final patch = chain[i];
+        final fromVersion = patch['fromVersion']?.toString() ?? '';
+        final nextVersion = patch['toVersion']?.toString() ?? '';
+        if (fromVersion != currentVersion || nextVersion.isEmpty) {
+          _deltaFailure(
+            'زنجیرهٔ بسته‌های تغییرات معتبر نیست؛ فایل کامل دانلود نشد.',
+          );
+          return false;
         }
-        if (patchBytes == null ||
-            (expSize > 0 && patchBytes.length != expSize)) {
-          break;
+
+        final sourceSha = patch['fromSha256']?.toString() ?? '';
+        if (sourceSha.isNotEmpty &&
+            !await _verifyFileSha(File(currentPath), sourceSha)) {
+          _deltaFailure(
+            'نسخهٔ نصب‌شده با بستهٔ تغییرات سازگار نیست؛ فایل کامل دانلود نشد.',
+          );
+          return false;
         }
-        final patchFile = File('${dir.path}/update_$hops.bsdiff');
-        await patchFile.writeAsBytes(patchBytes);
-        updateStatus.value = 'در حال ساخت نسخه‌ی جدید…';
-        final newFile = File('${dir.path}/update_$hops.apk');
+
+        final patchUrl = patch['url']?.toString() ?? '';
+        final expectedSize = (patch['size'] as num).toInt();
+        final expectedPatchSha =
+            (patch['sha256'] ?? patch['patchSha256'] ?? '').toString();
+        updateStatus.value =
+            'در حال دریافت بستهٔ تغییرات (${(expectedSize + 1023) ~/ 1024} کیلوبایت)…';
+
+        Uint8List? patchBytes;
+        for (var attempt = 0; attempt < 2; attempt++) {
+          patchBytes = await _fetchBytes(
+            patchUrl,
+            expectedSize: expectedSize,
+            expectedSha256: expectedPatchSha,
+          );
+          if (patchBytes != null) break;
+        }
+        if (patchBytes == null) {
+          _deltaFailure(
+            'بستهٔ تغییرات ناقص یا نامعتبر بود؛ فایل کامل دانلود نشد.',
+          );
+          return false;
+        }
+
+        final safeVersion =
+            nextVersion.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+        final patchFile = File('${dir.path}/update-$stamp-$i.bsdiff');
+        final newFile = File('${dir.path}/update-$stamp-$safeVersion.apk');
+        temporaryFiles
+          ..add(patchFile)
+          ..add(newFile);
+        if (await patchFile.exists()) await patchFile.delete();
+        if (await newFile.exists()) await newFile.delete();
+        await patchFile.writeAsBytes(patchBytes, flush: true);
+
+        updateStatus.value = 'در حال ساخت نسخهٔ جدید…';
         await BsPatch.patch(
-          oldFile: curPath!,
+          oldFile: currentPath,
           patchFile: patchFile.path,
           newFile: newFile.path,
         );
-        await patchFile.delete().catchError((_) => File(''));
-        curVer = nextVer;
-        curPath = newFile.path;
-        hops++;
-      }
-
-      if (hops > 0 && _vcmp(curVer, target) >= 0 && curPath != null) {
-        final newBytes = await File(curPath).readAsBytes();
-        if (!await _verifySha(newBytes)) {
-          updateStatus.value = 'بسته معتبر نبود؛ دانلود کامل…';
-          return downloadAndInstall(fullUrl);
-        }
-        updateStatus.value = 'در حال نصب…';
-        final ok = await channel.invokeMethod('installApk', {'path': curPath});
-        if (ok != true) {
-          updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
+        if (!await newFile.exists() || await newFile.length() == 0) {
+          _deltaFailure(
+            'ساخت نسخه از بستهٔ تغییرات ناموفق بود؛ فایل کامل دانلود نشد.',
+          );
           return false;
         }
-        updateStatus.value =
-            'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
-        _clearStatusLater();
-        return true;
+
+        final targetSha =
+            (patch['toSha256'] ?? (nextVersion == target ? apkSha256 : ''))
+                .toString();
+        if (!await _verifyFileSha(newFile, targetSha)) {
+          _deltaFailure(
+            'نسخهٔ ساخته‌شده با کنترل‌جمع مقصد یکی نبود؛ فایل کامل دانلود نشد.',
+          );
+          return false;
+        }
+        if (nextVersion == target &&
+            apkSizeBytes > 0 &&
+            await newFile.length() != apkSizeBytes) {
+          _deltaFailure(
+            'اندازهٔ نسخهٔ ساخته‌شده با نسخهٔ منتشرشده یکی نبود؛ فایل کامل دانلود نشد.',
+          );
+          return false;
+        }
+
+        currentVersion = nextVersion;
+        currentPath = newFile.path;
       }
-      return downloadAndInstall(fullUrl);
-    } catch (_) {
-      return downloadAndInstall(fullUrl);
+
+      if (currentVersion != target ||
+          !await _verifyFileSha(File(currentPath), apkSha256)) {
+        _deltaFailure(
+          'بررسی نهایی بستهٔ تغییرات موفق نبود؛ فایل کامل دانلود نشد.',
+        );
+        return false;
+      }
+
+      updateStatus.value = 'در حال نصب…';
+      final ok =
+          await channel.invokeMethod('installApk', {'path': currentPath});
+      if (ok != true) {
+        _deltaFailure('نصب بستهٔ تغییرات شروع نشد؛ فایل کامل دانلود نشد.');
+        return false;
+      }
+      // The native PackageInstaller normally copies the APK into its session,
+      // but the FileProvider fallback still reads this file after the channel
+      // call returns. Keep the completed APK instead of deleting it here.
+      installerApkToKeep = currentPath;
+      deltaUpdateFailed = false;
+      updateStatus.value =
+          'در حال نصب… بستهٔ تغییرات نصب می‌شود؛ فایل کامل دریافت نشد ✓';
+      _clearStatusLater();
+      return true;
+    } catch (error) {
+      debugPrint('Delta patch application failed: $error');
+      _deltaFailure(
+        'بستهٔ تغییرات قابل اعمال نبود؛ فایل کامل دانلود نشد. می‌توانید دریافت کامل را جداگانه تأیید کنید.',
+      );
+      return false;
+    } finally {
+      for (final file in temporaryFiles) {
+        if (file.path == installerApkToKeep) continue;
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
+      _apkUpdateRunning = false;
     }
   }
 

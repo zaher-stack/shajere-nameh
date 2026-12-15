@@ -6,6 +6,7 @@ on:
     branches: [master]
     paths:
       - 'flutter-app/**'
+      - 'CHANGELOG.md'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -28,28 +29,94 @@ jobs:
         with:
           channel: stable
 
-      - name: Fetch previous version info
+      - name: Fetch and verify previous release APK
         id: prev
         run: |
-          curl -s "https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/version.json?_=$(date +%s)" -o prev_version.json || echo '{}' > prev_version.json
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors \
+            "https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/version.json?_=$(date +%s)" \
+            -o prev_version.json
           PREV_VER=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkVersion',''))")
+          PREV_SHA=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkSha256',''))")
+          OLD_URL=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkUrl',''))")
           NEW_VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
-          echo "prev=$PREV_VER" >> $GITHUB_OUTPUT
-          echo "new=$NEW_VER" >> $GITHUB_OUTPUT
-          if [ -n "$PREV_VER" ] && [ "$PREV_VER" != "$NEW_VER" ]; then
-            curl -sL "https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk" -o old.apk && echo "has_old=true" >> $GITHUB_OUTPUT
-          else
-            echo "has_old=false" >> $GITHUB_OUTPUT
+          if [ -z "$NEW_VER" ]; then echo "::error::pubspec.yaml has no version"; exit 1; fi
+          if [ -z "$PREV_VER" ]; then
+            echo "::error::No previous public APK version found; refusing to publish a release without a verified delta patch."
+            exit 1
           fi
+          python3 - "$PREV_VER" "$NEW_VER" <<'PY'
+          import re, sys
+          def version_key(value):
+              if not re.fullmatch(r'\d+(?:\.\d+){1,2}', value):
+                  sys.exit(f'Unsupported release version format: {value}')
+              return tuple(int(part) for part in value.split('.'))
+          previous, current = map(version_key, sys.argv[1:3])
+          if current <= previous:
+              sys.exit(f'New APK version {sys.argv[2]} must be greater than published version {sys.argv[1]}')
+          PY
+          if [ -z "$PREV_SHA" ]; then echo "::error::Previous APK SHA-256 is missing from version.json"; exit 1; fi
+          echo "prev=$PREV_VER" >> "$GITHUB_OUTPUT"
+          echo "prev_sha=$PREV_SHA" >> "$GITHUB_OUTPUT"
+          echo "new=$NEW_VER" >> "$GITHUB_OUTPUT"
+          if [ -z "$OLD_URL" ]; then
+            OLD_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk"
+          fi
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors "$OLD_URL" -o old.apk
+          printf '%s  old.apk\n' "$PREV_SHA" | sha256sum --check --status || {
+            echo "::error::Previous APK asset does not match version.json; refusing to build an unsafe delta patch."
+            exit 1
+          }
+          python3 - <<'PY'
+          import sys, zipfile
+          if not zipfile.is_zipfile('old.apk'):
+              sys.exit('Previous release is not a valid APK/ZIP file')
+          PY
+          echo "has_old=true" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare and validate release notes
+        run: |
+          python3 - "${{ steps.prev.outputs.new }}" <<'PY'
+          import re, sys
+          from pathlib import Path
+          version = sys.argv[1]
+          changelog = Path('CHANGELOG.md').read_text(encoding='utf-8')
+          headings = list(re.finditer(r'^## نسخه\s+([^\s—]+)', changelog, re.M))
+          start = next((m for m in headings if m.group(1) == version), None)
+          if start is None:
+              sys.exit(f'Missing CHANGELOG.md summary for {version}')
+          end = next((m.start() for m in headings if m.start() > start.start()), len(changelog))
+          notes = changelog[start.start():end].strip()
+          if not re.search(r'^[-*] ', notes, re.M):
+              sys.exit(f'CHANGELOG.md summary for {version} has no user-visible bullet points')
+          app_changelog = Path('flutter-app/lib/changelog.dart').read_text(encoding='utf-8')
+          if f"kCurrentVersion = '{version}'" not in app_changelog:
+              sys.exit(f'In-app kCurrentVersion does not match {version}')
+          if f"'version': '{version}'" not in app_changelog:
+              sys.exit(f'In-app changelog entry is missing for {version}')
+          Path('release-notes.md').write_text(notes + '\n', encoding='utf-8')
+          with open(Path.cwd() / 'release-notes.md', encoding='utf-8') as f:
+              summary = f.read()
+          with open(__import__('os').environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write('## Release notes\n\n' + summary + '\n')
+          print(f'Validated release summary for {version}')
+          PY
+
+      - name: Resolve Flutter dependencies
+        working-directory: flutter-app
+        run: flutter pub get
 
       - name: Static analysis (compile errors gate)
         working-directory: flutter-app
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Flutter unit tests
+        working-directory: flutter-app
+        run: flutter test --no-pub test
+
       - name: Build Flutter APK
         working-directory: flutter-app
         run: |
-          flutter pub get
           flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk ../bagzadeh-baneh.apk
           echo "APK size: $(stat -c%s ../bagzadeh-baneh.apk) bytes" >> $GITHUB_STEP_SUMMARY
@@ -71,11 +138,45 @@ jobs:
             fi
           fi
 
-      - name: Make delta patch
+      - name: Make and round-trip verify delta patch
         if: steps.prev.outputs.has_old == 'true'
         run: |
+          set -euo pipefail
           pip install bsdiff4 --quiet
-          python3 -c "import bsdiff4; bsdiff4.file_diff('old.apk', 'bagzadeh-baneh.apk', 'patch.bsdiff'); import os; print('patch size:', os.path.getsize('patch.bsdiff'))"
+          python3 - <<'PY'
+          import hashlib, os, sys, zipfile
+          from pathlib import Path
+          import bsdiff4
+
+          old = Path('old.apk')
+          new = Path('bagzadeh-baneh.apk')
+          patch = Path('patch.bsdiff')
+          rebuilt = Path('patch-roundtrip.apk')
+          if not zipfile.is_zipfile(old) or not zipfile.is_zipfile(new):
+              sys.exit('Refusing to publish a patch from a non-APK input')
+          bsdiff4.file_diff(str(old), str(new), str(patch))
+          bsdiff4.file_patch(str(old), str(rebuilt), str(patch))
+
+          def sha(path):
+              h = hashlib.sha256()
+              with path.open('rb') as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          patch_size = patch.stat().st_size
+          apk_size = new.stat().st_size
+          if patch_size <= 0 or sha(rebuilt) != sha(new):
+              sys.exit('Delta patch round-trip did not exactly reproduce the release APK')
+          if patch_size * 100 >= apk_size * 80:
+              sys.exit(f'Delta patch is not small enough ({patch_size}/{apk_size} bytes; limit is 80%)')
+          ratio = patch_size * 100 / apk_size
+          print(f'Patch SHA-256: {sha(patch)}')
+          print(f'Patch size: {patch_size} bytes ({ratio:.1f}% of full APK)')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write(f'\n## 🧩 Delta update\n- Patch: **{patch_size:,} bytes ({ratio:.1f}% of APK)**\n- Round-trip verification: **passed**\n')
+          rebuilt.unlink()
+          PY
 
       - uses: actions/upload-artifact@v7
         with:
@@ -88,46 +189,101 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.APK_PUBLISH_TOKEN }}
         run: |
-          gh release create v1.0 bagzadeh-baneh.apk \
-            --repo zaher-stack/bagzadeh-apk \
-            --title "نسخه نصبی اندروید" \
-            --notes "دانلود مستقیم و بدون نیاز به ورود به گیت‌هاب" 2>/dev/null || true
+          set -euo pipefail
+          if gh release view v1.0 --repo zaher-stack/bagzadeh-apk >/dev/null 2>&1; then
+            gh release edit v1.0 \
+              --repo zaher-stack/bagzadeh-apk \
+              --title "نسخه نصبی اندروید" \
+              --notes-file release-notes.md
+          else
+            gh release create v1.0 \
+              --repo zaher-stack/bagzadeh-apk \
+              --title "نسخه نصبی اندروید" \
+              --notes-file release-notes.md
+          fi
           gh release upload v1.0 bagzadeh-baneh.apk --repo zaher-stack/bagzadeh-apk --clobber
           if [ -f patch.bsdiff ]; then
             cp patch.bsdiff "patch-${{ steps.prev.outputs.prev }}.bsdiff"
             gh release upload v1.0 "patch-${{ steps.prev.outputs.prev }}.bsdiff" --repo zaher-stack/bagzadeh-apk --clobber
           fi
 
-      - name: Update version.json with patch info
+      - name: Publish verified delta metadata
         env:
           GH_TOKEN: ${{ secrets.APK_PUBLISH_TOKEN }}
         run: |
+          set -euo pipefail
           NEW_VER="${{ steps.prev.outputs.new }}"
           PREV_VER="${{ steps.prev.outputs.prev }}"
+          PREV_SHA="${{ steps.prev.outputs.prev_sha }}"
           SHA=$(sha256sum bagzadeh-baneh.apk | cut -d' ' -f1)
+          APK_SIZE=$(stat -c%s bagzadeh-baneh.apk)
           PATCH_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/patch-${PREV_VER}.bsdiff"
           PATCH_SIZE=$(stat -c%s patch.bsdiff 2>/dev/null || echo 0)
+          PATCH_SHA=$(sha256sum patch.bsdiff 2>/dev/null | cut -d' ' -f1 || true)
+          if [ -n "$PREV_VER" ] && { [ "$PATCH_SIZE" -le 0 ] || [ -z "$PATCH_SHA" ]; }; then
+            echo "::error::The previous release exists, but no verified delta patch was produced. Refusing to publish a full-only update."
+            exit 1
+          fi
           git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/zaher-stack/bagzadeh-apk.git" push-repo
           cd push-repo
-          python3 - "$NEW_VER" "$SHA" "$PREV_VER" "$PATCH_URL" "$PATCH_SIZE" <<'PYEOF'
+          python3 - "$NEW_VER" "$SHA" "$PREV_VER" "$PREV_SHA" "$PATCH_URL" "$PATCH_SIZE" "$PATCH_SHA" "$APK_SIZE" <<'PYEOF'
           import json, sys
-          new_ver, sha, prev_ver, patch_url, patch_size = sys.argv[1:6]
+          from pathlib import Path
+
+          new_ver, new_sha, prev_ver, prev_sha, patch_url, patch_size, patch_sha, apk_size = sys.argv[1:9]
           with open('data/version.json', encoding='utf-8') as f:
               meta = json.load(f)
-          meta['apkVersion'] = new_ver
-          meta['apkSha256'] = sha
+          if prev_ver and meta.get('apkSha256', '').lower() != prev_sha.lower():
+              sys.exit('Remote version.json changed while this release was being built; refusing to publish mismatched patches')
+
           patches = meta.get('apkPatches') or {}
+          hashes = meta.get('apkHashes') or {}
+          if prev_ver and prev_sha:
+              hashes[prev_ver] = prev_sha
+          hashes[new_ver] = new_sha
+
+          def version_key(value):
+              return tuple(int(part) if part.isdigit() else 0 for part in str(value).split('.'))
+
           if prev_ver and int(patch_size) > 0:
-              patches[prev_ver] = {'url': patch_url, 'size': int(patch_size)}
+              older = [key for key in patches if version_key(key) < version_key(prev_ver)]
+              if older:
+                  bridge_from = max(older, key=version_key)
+                  bridge = patches[bridge_from]
+                  if isinstance(bridge, dict):
+                      bridge.setdefault('fromVersion', bridge_from)
+                      bridge['toVersion'] = prev_ver
+                      bridge['toSha256'] = prev_sha
+                      if bridge_from in hashes:
+                          bridge.setdefault('fromSha256', hashes[bridge_from])
+              patches[prev_ver] = {
+                  'url': patch_url,
+                  'size': int(patch_size),
+                  'sha256': patch_sha,
+                  'fromVersion': prev_ver,
+                  'toVersion': new_ver,
+                  'fromSha256': prev_sha,
+                  'toSha256': new_sha,
+                  'format': 'BSDIFF40',
+              }
+
+          notes = Path('../release-notes.md').read_text(encoding='utf-8').strip()
+          meta['apkVersion'] = new_ver
+          meta['apkSha256'] = new_sha
+          meta['apkSizeBytes'] = int(apk_size)
+          meta['apkPatchFormat'] = 'BSDIFF40'
           meta['apkPatches'] = patches
-          with open('data/version.json', 'w', encoding='utf-8') as f:
-              json.dump(meta, f, ensure_ascii=False, indent=2)
-          print('version.json updated:', new_ver, '| patches:', list(meta['apkPatches'].keys()))
+          meta['apkHashes'] = hashes
+          meta['apkChangelog'] = {'version': new_ver, 'notes': notes}
+          tmp = Path('data/version.json.tmp')
+          tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          tmp.replace('data/version.json')
+          print('version.json updated:', new_ver, '| patch count:', len(patches))
           PYEOF
           git config user.name "zaher-stack"
           git config user.email "zaher-stack@users.noreply.github.com"
-          git add -A
-          git commit -q -m "apk ${{ steps.prev.outputs.new }} - delta patch info" || true
+          git add data/version.json
+          git commit -q -m "apk ${{ steps.prev.outputs.new }} - verified delta metadata"
           git push -q origin HEAD
           cp data/version.json version.json
           gh release upload v1.0 version.json --repo zaher-stack/bagzadeh-apk --clobber

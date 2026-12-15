@@ -57,7 +57,8 @@ void _startFrameWatchdog() {
     final now = DateTime.now();
     final stale = now.difference(lastFrame).inSeconds;
     // ignore: avoid_print
-    print('[WATCHDOG] life=${binding.lifecycleState} stale=${stale}s kick=${now.difference(lastKick).inSeconds}s');
+    print(
+        '[WATCHDOG] life=${binding.lifecycleState} stale=${stale}s kick=${now.difference(lastKick).inSeconds}s');
     if (binding.lifecycleState != AppLifecycleState.resumed) return;
     if (now.difference(lastFrame) < const Duration(seconds: 4)) return;
     if (now.difference(lastKick) < const Duration(seconds: 15)) return;
@@ -189,7 +190,8 @@ class _SplashGateState extends State<SplashGate> {
       Future.delayed(const Duration(seconds: 2), () {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('به‌روزرسانی به نسخه‌ی $kAppVersion با موفقیت اعمال شد ✓')));
+            content: Text(
+                'به‌روزرسانی به نسخه‌ی $kAppVersion با موفقیت اعمال شد ✓')));
       });
     }
     await prefs.setString('last_run_version', kAppVersion);
@@ -234,7 +236,8 @@ class _SplashGateState extends State<SplashGate> {
                 const CircularProgressIndicator(color: Colors.white),
                 const SizedBox(height: 14),
                 Text(status,
-                    style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                    style:
+                        const TextStyle(color: Colors.white70, fontSize: 13)),
               ],
             ),
           ),
@@ -275,8 +278,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _updateTimer = Timer.periodic(
-        const Duration(hours: 6), (_) => _maybeCheckUpdate());
+    _updateTimer =
+        Timer.periodic(const Duration(hours: 6), (_) => _maybeCheckUpdate());
   }
 
   @override
@@ -385,35 +388,35 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               : ValueListenableBuilder<bool>(
                   valueListenable: TreeStore.complete,
                   builder: (c, done, _) => BottomNavigationBar(
-            currentIndex: index,
-            onTap: _selectTab,
-            items: [
-              BottomNavigationBarItem(
-                  icon: Icon(Icons.home_rounded), label: 'خانه'),
-              BottomNavigationBarItem(
-                  icon: FutureBuilder<int>(
-                    future: Unread.total(),
-                    builder: (ctx, snap) {
-                      final n = snap.data ?? 0;
-                      return Badge(
-                        isLabelVisible: n > 0,
-                        label: Text('$n'),
-                        child: const Icon(Icons.forum_rounded),
-                      );
-                    },
+                    currentIndex: index,
+                    onTap: _selectTab,
+                    items: [
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.home_rounded), label: 'خانه'),
+                      BottomNavigationBarItem(
+                          icon: FutureBuilder<int>(
+                            future: Unread.total(),
+                            builder: (ctx, snap) {
+                              final n = snap.data ?? 0;
+                              return Badge(
+                                isLabelVisible: n > 0,
+                                label: Text('$n'),
+                                child: const Icon(Icons.forum_rounded),
+                              );
+                            },
+                          ),
+                          label: 'گفتگو'),
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.search_rounded), label: 'جستجو'),
+                      BottomNavigationBarItem(
+                          icon: Icon(done
+                              ? Icons.link_rounded
+                              : Icons.account_tree_rounded),
+                          label: done ? 'نسبت' : 'شجره‌نامه'),
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
+                    ],
                   ),
-                  label: 'گفتگو'),
-              BottomNavigationBarItem(
-                  icon: Icon(Icons.search_rounded), label: 'جستجو'),
-              BottomNavigationBarItem(
-                  icon: Icon(done
-                      ? Icons.link_rounded
-                      : Icons.account_tree_rounded),
-                  label: done ? 'نسبت' : 'شجره‌نامه'),
-              BottomNavigationBarItem(
-                  icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
-            ],
-          ),
                 ),
         ),
       ),
@@ -463,6 +466,44 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(content: Text(s.isEmpty ? 'بروزرسانی انجام شد ✓' : s)));
   }
 
+  String _sizeText(int bytes) {
+    if (bytes <= 0) return 'نامشخص';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).ceil()} کیلوبایت';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} مگابایت';
+  }
+
+  Future<void> _startUpdate(BuildContext ctx, String url) async {
+    if (Updater.canDeltaUpdateFromCurrent && !Updater.deltaUpdateFailed) {
+      await Updater.downloadPatchAndInstall();
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: ctx,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('بستهٔ تغییرات در دسترس نیست'),
+        content: Text(
+          'برای نسخهٔ نصب‌شده بستهٔ تغییرات معتبر در دسترس نیست یا اعمال آن ناموفق بوده است. برای جلوگیری از مصرف ناخواستهٔ اینترنت، فایل کامل خودکار دریافت نمی‌شود.\n\n'
+          'حجم فایل کامل: ${_sizeText(Updater.apkSizeBytes)}\n\n'
+          'آیا مایلید با تأیید خودتان نسخهٔ کامل را دانلود کنید؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('بعداً'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('تأیید و دانلود کامل'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && ctx.mounted) {
+      await Updater.downloadAndInstall(url);
+    }
+  }
+
   Future<void> _checkUpdates(BuildContext ctx) async {
     ScaffoldMessenger.of(ctx).showSnackBar(
         const SnackBar(content: Text('در حال بررسی به‌روزرسانی‌ها…')));
@@ -478,23 +519,25 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (url != null && url.isNotEmpty) {
-      final patch = Updater.patchForCurrent();
-      final label = patch != null
-          ? 'بسته‌ی به‌روزرسانی (${((patch['size'] ?? 0) as num) ~/ 1024} کیلوبایت)'
-          : 'دانلود نسخه‌ی جدید';
+      final deltaSize =
+          Updater.deltaUpdateFailed ? null : Updater.deltaSizeForCurrent();
+      final label = deltaSize != null
+          ? 'بستهٔ تغییرات (${_sizeText(deltaSize)}) آمادهٔ دریافت است.'
+          : 'بستهٔ تغییرات سازگار در دسترس نیست؛ فایل کامل فقط با تأیید شما دریافت می‌شود.';
       showDialog<void>(
         context: ctx,
-        builder: (dctx) => AlertDialog(
-          title: const Text('نسخه‌ی جدید موجود است'),
-          content: Text('$label آماده‌ی دریافت است.'),
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('نسخهٔ جدید موجود است'),
+          content: Text(label),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(dctx),
-                child: const Text('بعداً')),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('بعداً'),
+            ),
             ElevatedButton(
               onPressed: () async {
-                Navigator.pop(dctx);
-                await Updater.downloadPatchAndInstall(url);
+                Navigator.pop(dialogContext);
+                await _startUpdate(ctx, url);
               },
               child: const Text('به‌روزرسانی'),
             ),
@@ -548,7 +591,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: Colors.white.withOpacity(0.18),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Image.asset('assets/icon.png', width: 28, height: 28),
+                    child:
+                        Image.asset('assets/icon.png', width: 28, height: 28),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -597,7 +641,13 @@ class _HomeScreenState extends State<HomeScreen> {
             return ValueListenableBuilder<String>(
               valueListenable: Updater.updateStatus,
               builder: (ctx2, status, __) {
-                final busyNow = status.isNotEmpty;
+                final busyNow = status.startsWith('در حال');
+                final deltaSize = Updater.deltaSizeForCurrent();
+                final subtitle = status.isNotEmpty
+                    ? status
+                    : deltaSize != null
+                        ? 'بستهٔ تغییرات (${_sizeText(deltaSize)}) آماده است؛ لمس برای دریافت'
+                        : 'فایل کامل (${_sizeText(Updater.apkSizeBytes)}) فقط با تأیید شما دانلود می‌شود';
                 return Card(
                   color: const Color(0xFFFFF6E5),
                   child: ListTile(
@@ -613,21 +663,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         busyNow
                             ? 'در حال به‌روزرسانی…'
                             : 'نسخه‌ی جدید موجود است',
-                        style:
-                            const TextStyle(fontWeight: FontWeight.bold)),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
-                      busyNow
-                          ? status
-                          : 'به‌روزرسانی خودکار در حال انجام است؛ برای تلاش دوباره لمس کنید',
+                      subtitle,
                       style: const TextStyle(fontSize: 11.5),
                     ),
-                    onTap: busyNow
-                        ? null
-                        : () async {
-                            Updater.updateStatus.value =
-                                'در حال به‌روزرسانی…';
-                            await Updater.downloadPatchAndInstall(url);
-                          },
+                    onTap: busyNow ? null : () => _startUpdate(ctx2, url),
                   ),
                 );
               },
@@ -681,8 +722,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border:
-                            Border.all(color: Colors.white, width: 2.2),
+                        border: Border.all(color: Colors.white, width: 2.2),
                         boxShadow: [
                           BoxShadow(
                               color: Colors.black.withOpacity(0.18),
@@ -721,7 +761,8 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.fromLTRB(18, 10, 18, 2),
             child: Row(
               children: const [
-                Icon(Icons.family_restroom_rounded, size: 18, color: Brand.teal),
+                Icon(Icons.family_restroom_rounded,
+                    size: 18, color: Brand.teal),
                 SizedBox(width: 6),
                 Text('خانواده‌ی من',
                     style: TextStyle(
@@ -780,8 +821,7 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
           child: Row(
             children: const [
-              Icon(Icons.auto_awesome_rounded,
-                  size: 18, color: Brand.coral),
+              Icon(Icons.auto_awesome_rounded, size: 18, color: Brand.coral),
               SizedBox(width: 6),
               Text('دسترسی سریع',
                   style: TextStyle(
@@ -802,8 +842,8 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisSpacing: 10,
             childAspectRatio: 1.9,
             children: [
-              _quickTile('🔍', 'جستجوی خانواده',
-                  const Color(0xFF2A9D8F), () => _go(1)),
+              _quickTile('🔍', 'جستجوی خانواده', const Color(0xFF2A9D8F),
+                  () => _go(1)),
               _quickTile('🔗', 'نسبت دو نفر', const Color(0xFFE76F51), () {
                 openView(context, const RelationScreen());
               }),
@@ -835,8 +875,8 @@ class _HomeScreenState extends State<HomeScreen> {
           for (final e in data.events.take(3))
             Card(
               child: ListTile(
-                leading: const Icon(Icons.calendar_month_rounded,
-                    color: Brand.teal),
+                leading:
+                    const Icon(Icons.calendar_month_rounded, color: Brand.teal),
                 title: Text('${e['title']}'),
                 subtitle: Text('${e['date'] ?? ''} ${e['place'] ?? ''}',
                     style: const TextStyle(fontSize: 12)),
@@ -963,7 +1003,8 @@ class UpdatePill extends StatelessWidget {
             icon = const SizedBox(
                 width: 13,
                 height: 13,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white));
             break;
           case 'update':
             dot = Colors.orange;
@@ -986,8 +1027,7 @@ class UpdatePill extends StatelessWidget {
         return GestureDetector(
           onTap: onTap,
           child: Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: BoxDecoration(
               color: Colors.white.withOpacity(0.16),
               borderRadius: BorderRadius.circular(30),
@@ -999,8 +1039,7 @@ class UpdatePill extends StatelessWidget {
                 Container(
                   width: 9,
                   height: 9,
-                  decoration:
-                      BoxDecoration(color: dot, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 7),
                 Text(label,
@@ -1061,8 +1100,12 @@ class SiteSyncPill extends StatelessWidget {
                         fontSize: 11.5,
                         fontWeight: FontWeight.bold)),
                 const SizedBox(width: 5),
-                Icon(busy ? Icons.hourglass_top_rounded : Icons.cloud_sync_rounded,
-                    size: 15, color: Colors.white),
+                Icon(
+                    busy
+                        ? Icons.hourglass_top_rounded
+                        : Icons.cloud_sync_rounded,
+                    size: 15,
+                    color: Colors.white),
               ],
             ),
           ),

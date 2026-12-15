@@ -230,6 +230,10 @@ class TreeStore {
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
   static TreeProgress? _p;
   static String _uid = '';
+  static Future<void> _reportFlush = Future<void>.value();
+  @visibleForTesting
+  static Future<bool> Function(String, Map<String, dynamic>) reportSender =
+      ChatService.post;
 
   static String get _key =>
       'tree_prog_${Session.myId.isEmpty ? _uid : Session.myId}';
@@ -270,6 +274,7 @@ class TreeStore {
   static void reopen(TNode node) {
     node.done = false;
     node.aux.remove('unknown');
+    node.aux.remove('resumeNodeId');
     node.step = stepsFor(node).first;
   }
 
@@ -326,21 +331,30 @@ class TreeStore {
     return '';
   }
 
-  /// ارسال همهٔ گزارش‌های انباشته (بعد از بسته شدن هر شاخه)
-  static Future<void> flushReports(TreeProgress p) async {
+  /// Send discrepancies as soon as they are recorded. Calls are serialized so
+  /// rapid consecutive answers cannot race or lose an unsent report.
+  static Future<void> flushReports(TreeProgress p) {
+    final next = _reportFlush.then((_) => _flushReportsNow(p));
+    _reportFlush = next.catchError((_) {});
+    return next;
+  }
+
+  static Future<void> _flushReportsNow(TreeProgress p) async {
     if (p.reportQueue.isEmpty) return;
     final batch = List<Map<String, dynamic>>.from(p.reportQueue);
-    p.reportQueue.clear();
+    // Keep the queue persisted until the server confirms delivery.
     await save();
     for (final rep in batch) {
+      var sent = false;
       try {
-        await ChatService.post('tree_reports', {
+        sent = await reportSender('tree_reports', {
           'ty': 'treerep',
           ...rep,
         });
-      } catch (_) {
-        // در صورت شکست، دوباره در صف می‌ماند
-        p.reportQueue.add(rep);
+      } catch (_) {}
+      if (sent) {
+        final id = '${rep['id'] ?? ''}';
+        p.reportQueue.removeWhere((queued) => '${queued['id'] ?? ''}' == id);
       }
     }
     await save();
@@ -378,11 +392,14 @@ class TreeStore {
       case 'self':
         return ['childrenList'];
       case 'chartperson':
-        return ['name', 'alive', 'surname'];
+        return ['name', 'father', 'mother', 'alive', 'surname'];
       case 'marriedin':
         return ['name', 'alive', 'surname', 'tribe', 'father', 'mother'];
       case 'ancestry':
-        return ['name', 'alive', 'surname', 'father', 'mother', 'siblings'];
+        // First confirm the person, then follow each parent branch immediately.
+        // Personal details and lateral siblings come only after both parent
+        // lines have been explored.
+        return ['name', 'father', 'mother', 'alive', 'surname', 'siblings'];
       case 'sibling':
         return [
           'name',

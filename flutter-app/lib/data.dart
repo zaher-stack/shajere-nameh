@@ -114,14 +114,35 @@ class SubClan {
 }
 
 const titleWords = {
-  'حاج', 'حاجی', 'حاجیه', 'مام', 'ماما', 'وستا', 'میر', 'میرزا',
-  'خان', 'خانم', 'بیگم', 'بگ', 'آغا', 'آقا', 'شیخ', 'ملا', 'مولانا',
-  'سید', 'سیده', 'بابا', 'دکتر', 'مهندس', 'استاد', 'شازاده', 'سردار',
+  'حاج',
+  'حاجی',
+  'حاجیه',
+  'مام',
+  'ماما',
+  'وستا',
+  'میر',
+  'میرزا',
+  'خان',
+  'خانم',
+  'بیگم',
+  'بگ',
+  'آغا',
+  'آقا',
+  'شیخ',
+  'ملا',
+  'مولانا',
+  'سید',
+  'سیده',
+  'بابا',
+  'دکتر',
+  'مهندس',
+  'استاد',
+  'شازاده',
+  'سردار',
 };
 
 String shortName(String full) {
-  final parts =
-      full.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+  final parts = full.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
   final kept = parts.where((p) => !titleWords.contains(p)).toList();
   if (kept.isEmpty) return full;
   return kept.length <= 2 ? kept.join(' ') : kept.sublist(0, 2).join(' ');
@@ -146,15 +167,13 @@ class _ParsedBundle {
 }
 
 _ParsedBundle _parseBundle(Uint8List gz) {
-  final map =
-      jsonDecode(utf8.decode(gzip.decode(gz))) as Map<String, dynamic>;
+  final map = jsonDecode(utf8.decode(gzip.decode(gz))) as Map<String, dynamic>;
   final persons = <String, Person>{};
   for (final p in map['persons'] as List) {
     final per = Person.fromJson(p as Map<String, dynamic>);
     persons[per.id] = per;
   }
-  return _ParsedBundle(
-      persons, map['clans'] as List, map['events'] as List);
+  return _ParsedBundle(persons, map['clans'] as List, map['events'] as List);
 }
 
 class AppData {
@@ -321,7 +340,9 @@ class AppData {
     final subOf = <String, int?>{};
 
     void bfs(String source, void Function(String, int) visit) {
-      final q = <List<dynamic>>[[source, 0]];
+      final q = <List<dynamic>>[
+        [source, 0]
+      ];
       final seen = <String>{source};
       while (q.isNotEmpty) {
         final cur = q.removeAt(0);
@@ -397,7 +418,9 @@ class AppData {
     }
     final dist = <String, int>{};
     if (persons.containsKey('START')) {
-      final q = <List<dynamic>>[['START', 0]];
+      final q = <List<dynamic>>[
+        ['START', 0]
+      ];
       final seen = <String>{'START'};
       while (q.isNotEmpty) {
         final cur = q.removeAt(0);
@@ -504,8 +527,7 @@ class AppData {
   static Map<String, _SearchEntry> indexMapPure(Map<String, Person> persons) {
     final out = <String, _SearchEntry>{};
     for (final p in persons.values) {
-      final father =
-          p.fatherId.isNotEmpty ? persons[p.fatherId] : null;
+      final father = p.fatherId.isNotEmpty ? persons[p.fatherId] : null;
       final ownParts = [
         p.name,
         p.given,
@@ -565,6 +587,53 @@ class AppData {
 
   List<String> childrenIds(String id) => children[id] ?? const [];
 
+  /// Relationship predicates used by the chart. Keep the edge source tied to
+  /// the person's stored parent/partner IDs; a shared row or visual proximity
+  /// must never be treated as a family relationship.
+  bool isParentOf(String parentId, String childId) {
+    if (parentId.isEmpty || childId.isEmpty) return false;
+    final child = byId(childId);
+    return child != null &&
+        (child.fatherId == parentId || child.motherId == parentId);
+  }
+
+  List<String> sharedParentIds(String firstId, String secondId) {
+    final first = byId(firstId);
+    final second = byId(secondId);
+    if (first == null || second == null || firstId == secondId) {
+      return const [];
+    }
+    final firstParents = <String>{first.fatherId, first.motherId}..remove('');
+    final secondParents = <String>{second.fatherId, second.motherId}
+      ..remove('');
+    return firstParents.intersection(secondParents).toList();
+  }
+
+  bool areSiblings(String firstId, String secondId) =>
+      sharedParentIds(firstId, secondId).isNotEmpty;
+
+  /// Some older records only store a partner link on one side.
+  bool arePartners(String firstId, String secondId) {
+    if (firstId.isEmpty || secondId.isEmpty || firstId == secondId) {
+      return false;
+    }
+    final first = byId(firstId);
+    final second = byId(secondId);
+    return first?.partnerId == secondId || second?.partnerId == firstId;
+  }
+
+  String? partnerIdOf(String personId) {
+    final person = byId(personId);
+    if (person == null) return null;
+    if (person.partnerId.isNotEmpty && byId(person.partnerId) != null) {
+      return person.partnerId;
+    }
+    for (final candidate in persons.values) {
+      if (candidate.partnerId == personId) return candidate.id;
+    }
+    return null;
+  }
+
   List<String> siblingsIds(String id) {
     final p = byId(id);
     if (p == null) return [];
@@ -616,8 +685,16 @@ class AppData {
 String normKey(String s) {
   var out = s;
   const ar = {
-    'ي': 'ی', 'ى': 'ی', 'ك': 'ک', 'ة': 'ه', 'ؤ': 'و',
-    'إ': 'ا', 'أ': 'ا', 'ٱ': 'ا', 'آ': 'ا', 'ئ': 'ی',
+    'ي': 'ی',
+    'ى': 'ی',
+    'ك': 'ک',
+    'ة': 'ه',
+    'ؤ': 'و',
+    'إ': 'ا',
+    'أ': 'ا',
+    'ٱ': 'ا',
+    'آ': 'ا',
+    'ئ': 'ی',
   };
   ar.forEach((k, v) => out = out.replaceAll(k, v));
   final sb = StringBuffer();

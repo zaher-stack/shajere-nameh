@@ -17,6 +17,7 @@ Person _person({
   String fatherId = '',
   String motherId = '',
   String partnerId = '',
+  String gender = 'Male',
 }) =>
     Person(
       id: id,
@@ -25,7 +26,7 @@ Person _person({
       surnameNow: '',
       surnameAtBirth: '',
       nickname: nickname,
-      gender: 'Male',
+      gender: gender,
       deceased: true,
       fatherId: fatherId,
       motherId: motherId,
@@ -102,6 +103,7 @@ Future<void> _prepareTestData() async {
   SharedPreferences.setMockInitialValues(<String, Object>{});
   Session.reset();
   Session.myId = 'me';
+  TreeStore.reportSender = (channel, payload) async => false;
   final data = AppData.instance;
   data.ensureLoaded();
   data.clans = <SubClan>[];
@@ -224,6 +226,143 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+      'name confirmation identifies the registered person and states the relationship',
+      (tester) async {
+    final people = _fixture();
+    people['me'] = _person(
+      id: 'me',
+      name: 'رضا',
+      fatherId: 'ancestor-1',
+      motherId: 'khatoon',
+    );
+    people['khatoon'] = _person(
+      id: 'khatoon',
+      name: 'خاتون آزادی',
+      gender: 'Female',
+      fatherId: 'hassan',
+    );
+    people['hassan'] = _person(id: 'hassan', name: 'حسن');
+    await AppData.instance.replacePersons(people);
+
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'maternal',
+      slotAnchor: 'me',
+      slotField: 'm',
+      prefill: 'خاتون آزادی',
+      depth: 1,
+    );
+    TreeStore.progress.queue = <TNode>[task];
+    await TreeStore.save();
+
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: TreeInterviewScreen(
+        section: 'maternal',
+        startNodeId: task.id,
+        returnToChart: true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('خاتون آزادی، فرزند حسن'), findsOneWidget);
+    expect(find.textContaining('نسبت با رضا: مادر'), findsOneWidget);
+    expect(find.textContaining('این پرسش دربارهٔ مادرِ رضا'), findsOneWidget);
+    expect(find.textContaining('آیا همین شخص منظور شماست؟'), findsOneWidget);
+  });
+
+  testWidgets(
+      'confirmed ancestor is followed immediately and unknown returns to the next branch',
+      (tester) async {
+    await AppData.instance.replacePersons(<String, Person>{
+      'me': _person(id: 'me', name: 'رضا', fatherId: 'ahmad'),
+      'ahmad': _person(
+        id: 'ahmad',
+        name: 'احمدی',
+        fatherId: 'mohammad',
+        motherId: 'fatemeh',
+      ),
+      'mohammad': _person(
+        id: 'mohammad',
+        name: 'محمد',
+        fatherId: 'ali',
+        motherId: 'sara',
+      ),
+      'ali': _person(id: 'ali', name: 'علی'),
+      'sara': _person(id: 'sara', name: 'سارا', gender: 'Female'),
+      'fatemeh': _person(id: 'fatemeh', name: 'فاطمه', gender: 'Female'),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      prefill: 'احمدی',
+      depth: 1,
+    );
+    TreeStore.progress.queue = <TNode>[task];
+    await TreeStore.save();
+
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: TreeInterviewScreen(
+        section: 'paternal',
+        startNodeId: task.id,
+        returnToChart: true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تأیید').first);
+    await tester.pumpAndSettle();
+    expect(find.text('نام پدر احمدی'), findsOneWidget);
+
+    await tester.tap(find.text('تأیید').first);
+    await tester.pumpAndSettle();
+    expect(find.text('نام پدر محمد'), findsOneWidget,
+        reason: 'بعد از تأیید محمد باید والدین خود محمد پرسیده شود');
+
+    const unknownButton = 'اطلاعی ندارم — از این شاخه عبور می‌کنم';
+    await tester.tap(find.text(unknownButton));
+    await tester.pumpAndSettle();
+    expect(find.text('نام مادر محمد'), findsOneWidget,
+        reason: 'ندانستن یک والد باید فقط همان مسیر را ببندد');
+    await tester.tap(find.text(unknownButton));
+    await tester.pumpAndSettle();
+    expect(find.text('نام مادر احمدی'), findsOneWidget,
+        reason: 'پس از پایان والدین محمد باید مسیر مادر احمدی ادامه یابد');
+  });
+
+  testWidgets('chart shows siblings and relationship-edit actions',
+      (tester) async {
+    final people = _fixture();
+    people['me'] = _person(
+      id: 'me',
+      name: 'Me Root',
+      fatherId: 'dad',
+      motherId: 'mom',
+      partnerId: 'side-1',
+    );
+    people['dad'] = _person(id: 'dad', name: 'Dad');
+    people['mom'] = _person(id: 'mom', name: 'Mom', gender: 'Female');
+    people['sibling'] = _person(
+      id: 'sibling',
+      name: 'Sibling of Me',
+      fatherId: 'dad',
+      motherId: 'mom',
+    );
+    await AppData.instance.replacePersons(people);
+
+    await _openChart(tester);
+    expect(find.text('Sibling of Me'), findsOneWidget);
+    expect(find.text('افزودن خواهر یا برادر'), findsOneWidget);
+    await tester.tap(find.text('Me Root').first);
+    await tester.pumpAndSettle();
+    expect(find.text('افزودن یا ویرایش همسر'), findsOneWidget);
+    expect(find.text('افزودن یا ویرایش فرزندان'), findsOneWidget);
+    expect(find.text('افزودن یا ویرایش خواهر و برادر'), findsOneWidget);
+  });
+
   testWidgets('chart opens the same draft in interview and returns to chart',
       (tester) async {
     await _openChart(tester);
@@ -255,7 +394,7 @@ void main() {
     await _openChart(tester);
     await tester.tap(find.text('Me Root').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('بررسی یا اصلاح در پیش‌نویس'));
+    await tester.tap(find.text('بررسی یا اصلاح مشخصات'));
     await tester.pumpAndSettle();
 
     expect(find.byType(TreeInterviewScreen), findsOneWidget);

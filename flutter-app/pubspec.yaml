@@ -1,7 +1,7 @@
 name: bagzadeh_baneh
 description: شجره‌نامه بگ‌زاده‌های بانه — برنامه آفلاین خانواده
 publish_to: 'none'
-version: 1.16.7+75
+version: 1.16.8+76
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   shared_preferences: ^2.2.0
+  crypto: ^3.0.8
   cryptography: ^2.7.0
   path_provider: ^2.1.0
   flutter_bspatch: ^0.0.1
