@@ -165,7 +165,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('نیای مستقیم · فقط نام'), findsWidgets);
 
-    await tester.tap(find.text('Ancestor Five'));
+    final ancestorLabel = find.descendant(
+      of: find.byType(InteractiveViewer),
+      matching: find.text('Ancestor Five'),
+    );
+    expect(ancestorLabel, findsOneWidget);
+    final ancestorCard = find.ancestor(
+      of: ancestorLabel,
+      matching: find.byType(InkWell),
+    );
+    expect(ancestorCard, findsOneWidget);
+    await tester.tap(ancestorCard);
     await tester.pumpAndSettle();
     expect(find.text('نیای مستقیم · نمایش نامی'), findsOneWidget);
     expect(find.text('PrivateGivenFive'), findsNothing);
