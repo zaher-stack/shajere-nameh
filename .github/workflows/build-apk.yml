@@ -186,12 +186,20 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           script: |
-            cd flutter-app
-            flutter pub get
-            flutter devices
-            TEST_EXIT=0
             set +e
-            if [ "$CHART_ONLY_TESTS" = "true" ]; then
+            cd flutter-app
+            flutter pub get > /tmp/ui-setup.log 2>&1
+            PUB_EXIT=$?
+            flutter devices >> /tmp/ui-setup.log 2>&1
+            DEV_EXIT=$?
+            TEST_EXIT=0
+            if [ "$PUB_EXIT" -ne 0 ]; then
+              TEST_EXIT=$PUB_EXIT
+              printf 'flutter pub get failed with exit %s\n' "$PUB_EXIT" > /tmp/ui-test.log
+            elif [ "$DEV_EXIT" -ne 0 ]; then
+              TEST_EXIT=$DEV_EXIT
+              printf 'flutter devices failed with exit %s\n' "$DEV_EXIT" > /tmp/ui-test.log
+            elif [ "$CHART_ONLY_TESTS" = "true" ]; then
               echo "Running isolated tree-chart emulator tests"
               flutter test integration_test/tree_chart_test.dart -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
               TEST_EXIT=$?
@@ -199,7 +207,10 @@ jobs:
               flutter test integration_test -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
               TEST_EXIT=$?
             fi
-            set -e
+            echo "$TEST_EXIT" > /tmp/ui-test.exit
+            echo "== Flutter setup/device output =="
+            cat /tmp/ui-setup.log
+            echo "== Integration-test output (exit=$TEST_EXIT) =="
             cat /tmp/ui-test.log
             { echo "### نتیجه تست‌های امولاتور (exit=$TEST_EXIT)"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             if [ "$TEST_EXIT" -ne 0 ]; then
@@ -212,12 +223,29 @@ jobs:
         if: always()
         run: |
           mkdir -p ui-logs
+          if [ ! -f /tmp/ui-test.log ]; then printf 'Integration test script did not create a log.\n' > /tmp/ui-test.log; fi
           cp /tmp/ui-test.log ui-logs/ 2>/dev/null || true
+          cp /tmp/ui-setup.log ui-logs/ 2>/dev/null || true
           ADB=$(command -v adb || echo "$ANDROID_HOME/platform-tools/adb")
           timeout 30 "$ADB" devices > ui-logs/adb-devices.txt 2>&1 || true
           timeout 45 "$ADB" logcat -d 2>&1 | tail -n 4000 > ui-logs/logcat.txt || true
           df -h / > ui-logs/df.txt 2>&1 || true
           echo "== df at end =="; cat ui-logs/df.txt || true
+          TEST_EXIT=$(cat /tmp/ui-test.exit 2>/dev/null || echo 99)
+          if [ "$TEST_EXIT" -ne 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          def escaped(text):
+              return text[-4500:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          for title, path in [('ui-test.log', 'ui-logs/ui-test.log'), ('ui-setup.log', 'ui-logs/ui-setup.log'), ('adb-devices.txt', 'ui-logs/adb-devices.txt'), ('logcat-tail.txt', 'ui-logs/logcat.txt')]:
+              try:
+                  lines = Path(path).read_text(errors='replace').splitlines()
+                  text = '\n'.join(lines[-18:]) or '(empty)'
+              except Exception as error:
+                  text = f'(unavailable: {error})'
+              print(f'::error title={title}::{escaped(text)}')
+          PY
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
