@@ -23,7 +23,7 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.16.5';
+const String kAppVersion = '1.16.6';
 
 class Updater {
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);

@@ -134,11 +134,13 @@ jobs:
 
 
   ui-tests:
-    # [skip-ui-tests] avoids test-account writes to the live admin report channel;
-    # the chart is exercised on the actual handset before release.
+    # [skip-ui-tests] avoids live-account UI tests; [chart-ui-tests] selects the
+    # isolated synthetic-data chart test and does not call the live backend.
     if: github.repository_owner == 'zaher-stack' && !contains(github.event.head_commit.message, '[skip-ui-tests]')
     name: Android UI Tests (Emulator)
     runs-on: ubuntu-latest
+    env:
+      CHART_ONLY_TESTS: ${{ contains(github.event.head_commit.message, '[chart-ui-tests]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -184,7 +186,19 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           script: |
-            cd flutter-app && flutter pub get && flutter devices && flutter test integration_test --timeout 600s > /tmp/ui-test.log 2>&1; TEST_EXIT=$?; cat /tmp/ui-test.log; { echo "### نتیجه تست‌های امولاتور"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit $TEST_EXIT
+            cd flutter-app
+            flutter pub get
+            flutter devices
+            if [ "$CHART_ONLY_TESTS" = "true" ]; then
+              echo "Running isolated tree-chart emulator tests"
+              flutter test integration_test/tree_chart_test.dart -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
+            else
+              flutter test integration_test -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
+            fi
+            TEST_EXIT=$?
+            cat /tmp/ui-test.log
+            { echo "### نتیجه تست‌های امولاتور"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit "$TEST_EXIT"
 
       - name: Collect diagnostics
         if: always()

@@ -1318,7 +1318,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           icon: const Icon(Icons.arrow_forward),
           tooltip: 'برگشت',
           onPressed: () {
-            if (!_back()) Navigator.of(context).pop();
+            if (widget.returnToChart || !_back()) {
+              Navigator.of(context).pop();
+            }
           },
         ),
       ),

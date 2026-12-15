@@ -115,7 +115,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         .where((p) {
           final visible = currentScope.nameFor(p);
           if (visible == 'اطلاعات محفوظ') return false;
-          if (!currentScope.canSeeDetails(p.id) && visible != p.displayName) {
+          if (!currentScope.canSeeDetails(p.id)) {
             return visible.toLowerCase().contains(q);
           }
           return visible.toLowerCase().contains(q) ||
@@ -1249,13 +1249,16 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                       itemCount: results.length,
                       itemBuilder: (context, index) {
                         final person = results[index];
-                        return ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.person_outline,
-                              color: Brand.teal),
-                          title: Text(
-                              scope?.nameFor(person) ?? person.displayName),
-                          onTap: () => _focusPerson(person),
+                        return Material(
+                          color: Colors.white,
+                          child: ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.person_outline,
+                                color: Brand.teal),
+                            title: Text(
+                                scope?.nameFor(person) ?? person.displayName),
+                            onTap: () => _focusPerson(person),
+                          ),
                         );
                       },
                     ),
