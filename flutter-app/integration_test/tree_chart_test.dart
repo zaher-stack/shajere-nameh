@@ -181,8 +181,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('نیای مستقیم · نمایش نامی'), findsOneWidget);
     expect(find.text('PrivateGivenFive'), findsNothing);
-    await tester.pageBack();
+    await tester.tapAt(const Offset(10, 100));
     await tester.pumpAndSettle();
+    expect(find.text('چارت شجره‌نامه'), findsOneWidget);
 
     await tester.enterText(search, 'Hidden Lateral Five');
     await tester.pumpAndSettle();
