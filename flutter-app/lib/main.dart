@@ -345,11 +345,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  // Must stay aligned with BottomNavigationBar.items: خانه، گفتگو، جستجو، شجره‌نامه، بیشتر.
   static const screens = [
     HomeScreen(),
+    ChatScreen(),
     SearchScreen(),
     RelationScreen(),
-    ChatScreen(),
     MoreScreen(),
   ];
 

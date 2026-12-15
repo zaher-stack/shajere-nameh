@@ -2,11 +2,19 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 
 /// نسخهٔ جاری برنامه — با pubspec.yaml هماهنگ نگه داشته می‌شود.
-const String kCurrentVersion = '1.16.3';
+const String kCurrentVersion = '1.16.4';
 
 /// خلاصهٔ تغییرات هر نسخه؛ بعد از هر انتشار اینجا اضافه می‌شود
 /// تا کاربر بداند چه چیزی عوض شده و چه پیشرفتی کرده است.
 const List<Map<String, dynamic>> kChangelog = [
+  {
+    'version': '1.16.4',
+    'date': '۱۴۰۵/۰۹/۲۰',
+    'title': 'اصلاح جایگاه گفتگو و جستجو',
+    'items': [
+      'تب‌های گفتگو و جستجو اکنون صفحهٔ درست خود را باز می‌کنند؛ ترتیب خانه، گفتگو، جستجو، شجره‌نامه و بیشتر ثابت است',
+    ],
+  },
   {
     'version': '1.16.3',
     'date': '۱۴۰۵/۰۹/۲۴',
