@@ -21,7 +21,8 @@ import 'screens/admin_panel_screen.dart';
 import 'theme.dart';
 import 'updater.dart';
 import 'screens/invite_gate_screen.dart';
-import 'screens/family_review.dart';
+import 'tree_screen.dart';
+import 'tree_store.dart';
 import 'screens/search_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/more_screen.dart';
@@ -157,19 +158,8 @@ class _SplashGateState extends State<SplashGate> {
       unlocked = storedUnlock && member;
       status = '';
     });
-    if (storedUnlock && member) {
-        Future.delayed(const Duration(seconds: 3), () async {
-          try {
-            // اولین ورودِ خودِ این شخص (نه هر بار ورود، نه به‌ازای خانواده)
-            if (await FamilyReviewScreen.personAlreadyDone()) return;
-            if (!mounted) return;
-            await Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => const FamilyReviewScreen()));
-            if (!mounted) return;
-          setState(() {});
-        } catch (_) {}
-      });
-    }
+    // شجره‌نامه: از این پس مصاحبهٔ قدم‌به‌قدم در تب خودش؛
+    // پرکردن اجباری بار اول حذف شد.
     // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
     Future(() async {
       try {
@@ -258,17 +248,6 @@ class _SplashGateState extends State<SplashGate> {
           if (mounted) {
             setState(() {
               unlocked = true;
-            });
-            // اولین ورودِ تازه (بدون ری‌استارت): ویزارد خانوادگی — مثل مسیر بوت
-            Future.delayed(const Duration(seconds: 3), () async {
-              try {
-                if (await FamilyReviewScreen.personAlreadyDone()) return;
-                if (!mounted) return;
-                await Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const FamilyReviewScreen()));
-                if (!mounted) return;
-                setState(() {});
-              } catch (_) {}
             });
           }
         },
@@ -374,9 +353,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     MoreScreen(),
   ];
 
+  Widget _tabScreen(int i) {
+    // جایگاه شجره‌نامه (رابر با نسبت) — بعد از تکمیل، نسبت بازمی‌گردد
+    if (i == 3) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: TreeStore.complete,
+        builder: (c, done, _) =>
+            done ? const RelationScreen() : const TreeScreen(),
+      );
+    }
+    return screens[i];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final content = _stack.isEmpty ? screens[index] : _stack.last;
+    final content = _stack.isEmpty ? _tabScreen(index) : _stack.last;
     final fullScreen = _stack.isNotEmpty && content is AdminPanelScreen;
     return PopScope(
       canPop: !_canGoBack,
@@ -390,16 +381,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           body: content,
           bottomNavigationBar: fullScreen
               ? null
-              : BottomNavigationBar(
+              : ValueListenableBuilder<bool>(
+                  valueListenable: TreeStore.complete,
+                  builder: (c, done, _) => BottomNavigationBar(
             currentIndex: index,
             onTap: _selectTab,
             items: [
               BottomNavigationBarItem(
                   icon: Icon(Icons.home_rounded), label: 'خانه'),
-              BottomNavigationBarItem(
-                  icon: Icon(Icons.search_rounded), label: 'جستجو'),
-              BottomNavigationBarItem(
-                  icon: Icon(Icons.link_rounded), label: 'نسبت'),
               BottomNavigationBarItem(
                   icon: FutureBuilder<int>(
                     future: Unread.total(),
@@ -414,9 +403,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                   label: 'گفتگو'),
               BottomNavigationBarItem(
+                  icon: Icon(Icons.search_rounded), label: 'جستجو'),
+              BottomNavigationBarItem(
+                  icon: Icon(done
+                      ? Icons.link_rounded
+                      : Icons.account_tree_rounded),
+                  label: done ? 'نسبت' : 'شجره‌نامه'),
+              BottomNavigationBarItem(
                   icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
             ],
           ),
+                ),
         ),
       ),
     );

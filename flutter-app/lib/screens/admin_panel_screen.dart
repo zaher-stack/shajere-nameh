@@ -196,6 +196,7 @@ class _AdminShellState extends State<_AdminShell> {
       const _MessagesTab(),
       const _SessionsTab(),
       const _FamilyReportsTab(),
+      const _TreeReportsTab(),
       const _SettingsTab(),
     ];
     return Scaffold(
@@ -234,6 +235,8 @@ class _AdminShellState extends State<_AdminShell> {
               icon: Icon(Icons.phonelink_lock_rounded), label: 'نشست‌ها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.fact_check_rounded), label: 'شجره‌نامه'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.merge_type_rounded), label: 'مغایرت‌ها'),
           BottomNavigationBarItem(
               icon: Icon(Icons.settings_rounded), label: 'تنظیمات'),
         ],
@@ -1808,6 +1811,304 @@ class _EventsTabState extends State<_EventsTab> {
               ),
             ),
       ],
+    );
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// مغایرت‌های شجره‌نامه — گزارش‌های مصاحبهٔ کاربران، گروه‌بندی‌شده
+// بر اساس هر شخص + شاخه‌های اطراف او + چه کسی چه چیزی گفته
+// ═══════════════════════════════════════════════════════════════
+class _TreeReportsTab extends StatefulWidget {
+  const _TreeReportsTab();
+  @override
+  State<_TreeReportsTab> createState() => _TreeReportsTabState();
+}
+
+class _TreeReportsTabState extends State<_TreeReportsTab> {
+  List<Map<String, dynamic>> reports = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final list =
+        await ChatService.syncLatest('tree_reports', 'treerep_cache', 'id');
+    if (!mounted) return;
+    setState(() {
+      reports = list.where((m) => '${m['ty']}' == 'treerep').toList()
+        ..sort((a, b) =>
+            ((b['t'] ?? 0) as num).compareTo(((a['t'] ?? 0) as num)));
+      loading = false;
+    });
+  }
+
+  static String _fieldLabel(String f) {
+    switch (f) {
+      case 'f':
+        return 'نام پدر';
+      case 'm':
+        return 'نام مادر';
+      case 'pid':
+        return 'نام همسر';
+      case 'alive':
+        return 'زنده/فوت';
+      case 'surname':
+        return 'فامیلی';
+      case 'children':
+        return 'فرزند';
+      case 'siblings':
+        return 'خواهر/برادر';
+      case 'name':
+        return 'نام';
+    }
+    return f;
+  }
+
+  String _titleOf(Map<String, dynamic> r) {
+    final pid = '${r['pid'] ?? ''}';
+    if (pid.isNotEmpty) {
+      final p = AppData.instance.byId(pid);
+      if (p != null && p.name.isNotEmpty) return p.name;
+    }
+    final pn = '${r['pname'] ?? ''}';
+    if (pn.isNotEmpty) return pn;
+    final role = '${r['role'] ?? ''}';
+    if (role.isNotEmpty) return role;
+    final an = '${r['anchorName'] ?? ''}';
+    if (an.isNotEmpty) return an;
+    return 'نامشخص';
+  }
+
+  List<Map<String, dynamic>> _groups() {
+    final g = <String, Map<String, dynamic>>{};
+    for (final r in reports) {
+      final pid = '${r['pid'] ?? ''}';
+      final key = pid.isNotEmpty
+          ? 'p:$pid'
+          : 's:${r['anchorId'] ?? ''}:${r['field'] ?? ''}';
+      final cur = g.putIfAbsent(key, () => <String, dynamic>{
+            'key': key,
+            'pid': pid,
+            'title': _titleOf(r),
+            'rows': <Map<String, dynamic>>[],
+          });
+      (cur['rows'] as List).add(r);
+    }
+    return g.values.toList();
+  }
+
+  Widget _row(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 132,
+            child: Text(label,
+                style: const TextStyle(color: Brand.textMuted, fontSize: 12)),
+          ),
+          Expanded(
+            child: Text(value, style: const TextStyle(fontSize: 13)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// شاخه‌های اطراف شخص — برای شناسایی درست او
+  Widget _contextCard(Person p) {
+    final d = AppData.instance;
+    String nm(Person? x) => x == null ? '—' : x.name;
+    final f = p.fatherId.isNotEmpty ? d.byId(p.fatherId) : null;
+    final m = p.motherId.isNotEmpty ? d.byId(p.motherId) : null;
+    Person? sp;
+    if (p.partnerId.isNotEmpty) sp = d.byId(p.partnerId);
+    final kidIds = d.childrenIds(p.id);
+    final sibIds = <String>{};
+    if (f != null) sibIds.addAll(d.childrenIds(f.id));
+    if (m != null) sibIds.addAll(d.childrenIds(m.id));
+    sibIds.remove(p.id);
+    Person? gff, gfm, gmf, gmm;
+    if (f != null) {
+      if (f.fatherId.isNotEmpty) gff = d.byId(f.fatherId);
+      if (f.motherId.isNotEmpty) gfm = d.byId(f.motherId);
+    }
+    if (m != null) {
+      if (m.fatherId.isNotEmpty) gmf = d.byId(m.fatherId);
+      if (m.motherId.isNotEmpty) gmm = d.byId(m.motherId);
+    }
+    String namesOf(List<String> ids) {
+      final out = <String>[];
+      for (final id in ids.take(8)) {
+        final x = d.byId(id);
+        if (x != null) out.add(x.name);
+      }
+      return out.isEmpty ? '—' : out.join('، ');
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Brand.bg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Brand.gold.withOpacity(.6)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('شاخه‌های اطراف «${p.name}»',
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 6),
+            _row('پدر', nm(f)),
+            _row('مادر', nm(m)),
+            _row('همسر',
+                sp != null ? sp.name : (p.partnerName.isNotEmpty ? p.partnerName : '—')),
+            _row('فرزندان (${kidIds.length})', namesOf(kidIds)),
+            _row('خواهران و برادران (${sibIds.length})', namesOf(sibIds.toList())),
+            _row('پدربزرگ پدری', nm(gff)),
+            _row('مادرزرگ پدری', nm(gfm)),
+            _row('پدربزرگ مادری', nm(gmf)),
+            _row('مادرزرگ مادری', nm(gmm)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reportRow(Map<String, dynamic> r) {
+    final kind = '${r['kind'] ?? ''}';
+    final field = '${r['field'] ?? ''}';
+    final treeV = '${r['treeValue'] ?? ''}';
+    final userV = '${r['userValue'] ?? ''}';
+    final rname = '${r['rname'] ?? ''}';
+    final ts = ((r['t'] ?? r['ts'] ?? 0) as num).toInt();
+    final d = DateTime.fromMillisecondsSinceEpoch(ts);
+    final notes = (r['notes'] as List?)
+            ?.map((e) => '$e')
+            .toList() ??
+        const <String>[];
+    final isMismatch = kind == 'mismatch';
+    final accent = isMismatch ? Brand.coral : Brand.teal;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: accent.withOpacity(.07),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withOpacity(.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(isMismatch ? '⚠️ مغایرت' : '✏️ اسم جدید',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: accent)),
+              const SizedBox(width: 8),
+              Text(_fieldLabel(field),
+                  style: const TextStyle(
+                      fontSize: 12, color: Brand.textMuted)),
+              const Spacer(),
+              Text('${d.year}/${d.month}/${d.day}',
+                  style: const TextStyle(fontSize: 11, color: Brand.textMuted)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isMismatch
+                ? 'شجره‌نامه: ${treeV.isEmpty ? '—' : treeV}'
+                : 'در شجره نبوده ← پر شد',
+            style: const TextStyle(fontSize: 13),
+          ),
+          Text('کاربر: ${userV.isEmpty ? '—' : userV}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          if (rname.isNotEmpty)
+            Text('گزارش‌دهنده: $rname',
+                style: const TextStyle(
+                    fontSize: 11.5, color: Brand.textMuted)),
+          for (final n in notes)
+            Text('• $n',
+                style: const TextStyle(
+                    fontSize: 11.5, color: Brand.textMuted, height: 1.5)),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupCard(Map<String, dynamic> g) {
+    final rows = (g['rows'] as List).cast<Map<String, dynamic>>();
+    final pid = '${g['pid']}';
+    final person =
+        pid.isNotEmpty ? AppData.instance.byId(pid) : null;
+    final reporters = <String>{};
+    for (final r in rows) {
+      final n = '${r['rname'] ?? ''}';
+      if (n.isNotEmpty) reporters.add(n);
+    }
+    final title = '${g['title']}';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ExpansionTile(
+        leading: Icon(
+            person != null ? Icons.person : Icons.person_add_alt,
+            color: Brand.navy),
+        title: Text(title,
+            style:
+                const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text(
+            '${rows.length} گزارش${reporters.isEmpty ? '' : ' • ${reporters.length} گزارش‌دهنده'}',
+            style: const TextStyle(fontSize: 11.5, color: Brand.textMuted)),
+        children: [
+          if (person != null) _contextCard(person),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child:
+                Column(children: [for (final r in rows) _reportRow(r)]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final groups = _groups();
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Text(
+              'گزارش‌های مغایرت شجره‌نامه (${reports.length} گزارش در ${groups.length} گروه)',
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          const SizedBox(height: 8),
+          if (reports.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('هنوز گزارشی ثبت نشده است.',
+                  style: TextStyle(color: Brand.textMuted)),
+            ),
+          for (final g in groups) _groupCard(g),
+        ],
+      ),
     );
   }
 }

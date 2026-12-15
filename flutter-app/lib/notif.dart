@@ -89,7 +89,7 @@ class NotifService {
       } catch (_) {}
     }
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 20), (_) => pollOnce());
+    _timer = Timer.periodic(const Duration(seconds: 12), (_) => pollOnce());
     Future.delayed(const Duration(seconds: 5), pollOnce);
   }
 

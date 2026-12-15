@@ -1,0 +1,1983 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import 'data.dart';
+import 'session.dart';
+import 'theme.dart';
+import 'tree_match.dart';
+import 'tree_store.dart';
+
+// نگاشت رنگ‌های این صفحه به پالت برند
+const brandBg = Brand.bg;
+const brandInk = Brand.navy;
+const brandInkOn = Colors.white;
+const brandInkSub = Color(0xFFC7D2D9);
+const brandGreen = Brand.teal;
+const brandGold = Brand.gold;
+
+/// صفحهٔ اصلی شجره‌نامه: معرفی ← سوال مجرد/متاهل ← لیست قسمت‌ها
+/// ← روستا ← جشن پایان.
+class TreeScreen extends StatefulWidget {
+  const TreeScreen({super.key});
+
+  @override
+  State<TreeScreen> createState() => _TreeScreenState();
+}
+
+class _TreeScreenState extends State<TreeScreen> {
+  TreeProgress? p;
+  final villageCtrl = TextEditingController();
+  String err = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prog = await TreeStore.load();
+    if (!mounted) return;
+    setState(() {
+      p = prog;
+      villageCtrl.text = prog.village.isNotEmpty ? prog.village : _meBirthPlace();
+    });
+    _maybeCelebrate();
+  }
+
+  @override
+  void dispose() {
+    villageCtrl.dispose();
+    super.dispose();
+  }
+
+  Person? get me => AppData.instance.byId(Session.myId);
+
+  String _meBirthPlace() {
+    final m = me;
+    return m?.birthPlace ?? '';
+  }
+
+  void _maybeCelebrate() {
+    final prog = p;
+    if (prog == null) return;
+    if (prog.marital != -1 &&
+        prog.villageAsked == 1 &&
+        prog.totalOpen == 0 &&
+        prog.celebrating == 0) {
+      prog.celebrating = 1;
+      TreeStore.save();
+      Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const CelebrationScreen()));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prog = p;
+    if (prog == null) {
+      return const Scaffold(
+        backgroundColor: brandBg,
+        body: Center(child: CircularProgressIndicator(color: brandGreen)),
+      );
+    }
+    return Scaffold(
+      backgroundColor: brandBg,
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (prog.intro == 0) _introCard(prog),
+              else if (prog.marital == -1) _maritalCard(prog),
+              else ..._mainList(prog),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── معرفی ────────────────────────────────────────────────────────
+  Widget _introCard(TreeProgress prog) {
+    return Card(
+      color: brandInk,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '🌳',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 44),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'کاربر عزیز، مارو در تکمیل شجره‌نامه یاری کن',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: brandInkOn,
+                fontSize: 19,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'این مصاحبه قدم‌به‌قدم پیش می‌رود؛ بعد از هر پاسخ، مرحلهٔ بعدی '
+              'بلافاصله باز می‌شود و در هر زمان می‌توانید برگردید و ادامه دهید. '
+              'پاسخ‌های شما فقط برای مغایرت‌ها به مدیر گزارش می‌شود.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: brandInkSub, fontSize: 13.5, height: 1.7),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: brandGreen, foregroundColor: brandInkOn),
+              onPressed: () async {
+                prog.intro = 1;
+                await TreeStore.save();
+                setState(() {});
+              },
+              child: const Text('شروع',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── سوال مجرد/متاهل ─────────────────────────────────────────────
+  Widget _maritalCard(TreeProgress prog) {
+    return Card(
+      color: brandInk,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'آیا متاهل هستید؟',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: brandInkOn,
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'بر اساس پاسخ شما، قسمت‌های مصاحبه مشخص می‌شود:\n'
+              'مجرد ← شجره پدری و مادری\nمتاهل ← خانواده خود، پدری و مادری',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: brandInkSub, fontSize: 13, height: 1.7),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: brandGreen,
+                        foregroundColor: brandInkOn),
+                    onPressed: () => _answerMarital(prog, 1),
+                    child: const Text('متاهل هستم'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: brandInkSub,
+                        side: const BorderSide(color: brandInkSub)),
+                    onPressed: () => _answerMarital(prog, 0),
+                    child: const Text('مجرد هستم'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _answerMarital(TreeProgress prog, int v) async {
+    TreeStore.pushUndo(prog);
+    prog.marital = v;
+    // ساخت صف شاخه‌ها
+    final m = me;
+    final uid = m?.id ?? Session.myId;
+    if (v == 1) {
+      prog.queue = [
+        TreeStore.newNode(
+            kind: 'marriedin',
+            section: 'family',
+            slotAnchor: uid,
+            slotField: 'pid',
+            depth: 1),
+        TreeStore.newNode(
+            kind: 'self', section: 'family', personId: uid, depth: 0),
+      ];
+    }
+    final fatherNode = TreeStore.newNode(
+        kind: 'ancestry',
+        section: 'paternal',
+        slotAnchor: uid,
+        slotField: 'f',
+        depth: 1);
+    final sibNode = TreeStore.newNode(
+        kind: 'siblist',
+        section: 'paternal',
+        slotAnchor: uid,
+        slotField: 'self',
+        personId: uid,
+        depth: 0);
+    final motherNode = TreeStore.newNode(
+        kind: 'ancestry',
+        section: 'maternal',
+        slotAnchor: uid,
+        slotField: 'm',
+        depth: 1);
+    prog.queue.addAll([fatherNode, sibNode, motherNode]);
+    await TreeStore.save();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  // ── لیست قسمت‌ها + روستا + پایان ─────────────────────────────────
+  List<Widget> _mainList(TreeProgress prog) {
+    final out = <Widget>[];
+    out.add(Padding(
+      padding: const EdgeInsets.only(bottom: 12, top: 4),
+      child: Row(
+        children: [
+          const Text('🌳',
+              style: TextStyle(fontSize: 22, color: brandGreen)),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text('مصاحبهٔ شجره‌نامه',
+                style: TextStyle(
+                    color: brandInk,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold)),
+          ),
+          if (prog.totalOpen > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: brandInkSub.withOpacity(.12),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text('${prog.totalOpen} شاخه باز',
+                  style: const TextStyle(color: brandInkSub, fontSize: 12)),
+            ),
+        ],
+      ),
+    ));
+
+    // روستا — فقط بعد از بسته شدن همه شاخه‌ها
+    if (prog.villageReady) out.add(_villageCard(prog));
+
+    for (final s in prog.sections) {
+      out.add(_sectionCard(prog, s));
+    }
+
+    if (prog.allDone) {
+      out.add(const SizedBox(height: 8));
+      out.add(Card(
+        color: brandGreen.withOpacity(.15),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: const Padding(
+          padding: EdgeInsets.all(16),
+          child: Column(
+            children: [
+              Text('🎉', style: TextStyle(fontSize: 34)),
+              SizedBox(height: 6),
+              Text('شجره‌نامه شما تکمیل شد!',
+                  style: TextStyle(
+                      color: brandInk,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold)),
+              SizedBox(height: 4),
+              Text('از این پس از منوی «بیشتر» در دسترس است — نسبت به جایگاه خودش بازگشت.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: brandInkSub, fontSize: 13)),
+            ],
+          ),
+        ),
+      ));
+    }
+    return out;
+  }
+
+  Widget _sectionCard(TreeProgress prog, String s) {
+    final open = prog.openCount(s);
+    final done = open == 0 && prog.sectionsBuilt;
+    final title = TreeProgress.sectionTitle(s);
+    return Card(
+      color: brandInk,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  done ? Icons.check_circle : Icons.account_tree,
+                  color: done ? brandGold : brandInkSub,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          color: brandInkOn,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.bold)),
+                ),
+                Text(
+                  done ? 'تکمیل ✓' : '$open شاخه باز',
+                  style: TextStyle(
+                      color: done ? brandGold : brandInkSub, fontSize: 12.5),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (!done)
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: brandGreen,
+                    foregroundColor: brandInkOn),
+                onPressed: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => TreeInterviewScreen(section: s)));
+                  if (!mounted) return;
+                  await _load();
+                },
+                child: Text(open == prog.queue.where((n) => n.section == s).length &&
+                        prog.queue.where((n) => n.section == s).isNotEmpty
+                    ? 'شروع'
+                    : 'ادامه'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _villageCard(TreeProgress prog) {
+    return Card(
+      color: brandInk,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('مرحلهٔ پایانی: شناخته‌شده‌ترین روستا یا منطقه',
+                style: TextStyle(
+                    color: brandInkOn,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            const Text(
+              'روستا یا منطقه‌ای که خانواده‌تان به آن شناخته می‌شود را بنویسید.',
+              style: TextStyle(color: brandInkSub, fontSize: 12.5),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: villageCtrl,
+              textDirection: TextDirection.rtl,
+              decoration: InputDecoration(
+                hintText: 'مثلاً: بیگ‌زاده‌کلا',
+                hintStyle: const TextStyle(color: brandInkSub),
+                filled: true,
+                fillColor: brandInkSub.withOpacity(.1),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                errorText: err.isEmpty ? null : err,
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: brandGreen,
+                  foregroundColor: brandInkOn),
+              onPressed: () async {
+                final v = villageCtrl.text.trim();
+                if (v.isEmpty) {
+                  setState(() => err = 'لطفاً روستا یا منطقه را بنویسید');
+                  return;
+                }
+                TreeStore.pushUndo(prog);
+                prog.village = v;
+                prog.villageAsked = 1;
+                await TreeStore.save();
+                if (!mounted) return;
+                setState(() => err = '');
+                _maybeCelebrate();
+              },
+              child: const Text('ثبت و پایان'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// مصاحبهٔ قدم‌به‌قدم یک قسمت
+// ═══════════════════════════════════════════════════════════════════
+
+class TreeInterviewScreen extends StatefulWidget {
+  final String section;
+  const TreeInterviewScreen({super.key, required this.section});
+
+  @override
+  State<TreeInterviewScreen> createState() => _TreeInterviewScreenState();
+}
+
+class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
+  TreeProgress? p;
+  TNode? node;
+  TreeMatcher? matcher;
+  String err = '';
+
+  // ورودی‌ها
+  String nameVal = '';
+  bool nameShowTree = false;
+  String parentVal = '';
+  bool parentShowTree = false;
+  String spVal = '';
+  String surnameVal = '';
+  bool surnameShowTree = false;
+  String listVal = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prog = await TreeStore.load();
+    matcher = TreeMatcher(AppData.instance);
+    if (!mounted) return;
+    setState(() {
+      p = prog;
+      _bindNode();
+    });
+  }
+
+  Person? _byId(String id) =>
+      id.isEmpty ? null : AppData.instance.byId(id);
+
+  /// شخصِ مقصد جایگاهِ این نود
+  Person? _occupantOf(TNode n) {
+    if (n.personId.isNotEmpty) {
+      final p = _byId(n.personId);
+      if (p != null) return p;
+    }
+    final anchor = _byId(n.slotAnchor);
+    if (anchor == null) return null;
+    switch (n.slotField) {
+      case 'f':
+        return anchor.fatherId.isNotEmpty ? _byId(anchor.fatherId) : null;
+      case 'm':
+        return anchor.motherId.isNotEmpty ? _byId(anchor.motherId) : null;
+      case 'pid':
+        if (anchor.partnerId.isNotEmpty) return _byId(anchor.partnerId);
+        return null;
+    }
+    return null;
+  }
+
+  Person? _anchorPerson() => _byId(node?.slotAnchor ?? '');
+
+  String _anchorName() {
+    final a = _anchorPerson();
+    if (a != null) return a.name;
+    if ((node?.slotField ?? '') == 'self') return 'شما';
+    return 'این شخص';
+  }
+
+  /// برچسب نقش نود (برای عنوان گام‌ها)
+  String _roleLabel() {
+    final n = node;
+    if (n == null) return '';
+    switch (n.slotField) {
+      case 'f':
+        return 'پدر ${_anchorName()}';
+      case 'm':
+        return 'مادر ${_anchorName()}';
+      case 'pid':
+        return 'همسر ${_anchorName()}';
+      case 'child':
+        return 'فرزند ${_anchorName()}';
+      case 'sib':
+        return 'خواهر/برادر ${_anchorName()}';
+      default:
+        return n.name.isNotEmpty
+            ? n.name
+            : (n.prefill.isNotEmpty ? n.prefill : _anchorName());
+    }
+  }
+
+  String _personName() {
+    final n = node;
+    if (n == null) return '';
+    if (n.name.isNotEmpty) return n.name;
+    if (n.prefill.isNotEmpty) return n.prefill;
+    return _roleLabel();
+  }
+
+  void _bindNode() {
+    final prog = p;
+    if (prog == null) return;
+    final n = prog.firstOpenInSection(widget.section);
+    if (n == null) {
+      node = null;
+      return;
+    }
+    node = n;
+    err = '';
+    // بازیابی وضعیت گام جاری (ادامه پس از خروج/برگشت)
+    final occ = _occupantOf(n);
+    nameVal = n.name;
+    nameShowTree =
+        n.step == 'name' && n.name.isEmpty && occ != null && n.prefill.isNotEmpty;
+    if (n.step == 'name' && !nameShowTree && n.name.isEmpty) {
+      nameVal = n.prefill;
+    }
+    parentVal = '';
+    parentShowTree = false;
+    if ((n.step == 'father' ||
+            n.step == 'mother' ||
+            n.step == 'spFather' ||
+            n.step == 'spMother') &&
+        occ != null) {
+      final target = _parentOccupant(n, n.step);
+      if (target != null) {
+        parentShowTree = true;
+        parentVal = target.name;
+      }
+    }
+    surnameVal = n.surname;
+    surnameShowTree = n.step == 'surname' && n.surname.isEmpty && occ != null;
+    if (surnameShowTree) surnameVal = occ.surnameNow;
+    spVal = n.aux['spName'] ?? '';
+    listVal = '';
+
+    // فامیلی برای نسل‌های قدیمی اجباری نیست — در صورت نیاز رد می‌شود
+    if (n.step == 'surname') {
+      final oldGen = n.depth >= 5;
+      final hasTreeSurname = occ?.surnameNow.isNotEmpty ?? false;
+      if (oldGen && !hasTreeSurname) {
+        // بدون پرسش رد شود
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && node?.step == 'surname') _surnameSkip();
+        });
+        return;
+      }
+    }
+
+    // مقداردهی اولیهٔ فهرست‌ها از شجره
+    if ((n.step == 'siblings' || n.step == 'childrenList') &&
+        n.aux['init'] != '1') {
+      _initList(n);
+    }
+  }
+
+  /// والدِ موردنظر گام (برای prefill)
+  Person? _parentOccupant(TNode n, String step) {
+    if (step == 'spFather' || step == 'spMother') {
+      final spId = n.aux['spPersonId'] ?? '';
+      final sp = _byId(spId);
+      if (sp == null) return null;
+      return step == 'spFather'
+          ? (sp.fatherId.isNotEmpty ? _byId(sp.fatherId) : null)
+          : (sp.motherId.isNotEmpty ? _byId(sp.motherId) : null);
+    }
+    // father/mother از دید خودِ نود
+    final self = _occupantOf(n) ?? _byId(n.personId);
+    if (self == null) {
+      // نود هنوز اسم ندارد — والد از دید جایگاهش: anchor
+      final anchor = _byId(n.slotAnchor);
+      if (anchor == null) return null;
+      if (step == 'father') {
+        return anchor.fatherId.isNotEmpty ? _byId(anchor.fatherId) : null;
+      }
+      if (step == 'mother') {
+        return anchor.motherId.isNotEmpty ? _byId(anchor.motherId) : null;
+      }
+      return null;
+    }
+    if (step == 'father') {
+      return self.fatherId.isNotEmpty ? _byId(self.fatherId) : null;
+    }
+    if (step == 'mother') {
+      return self.motherId.isNotEmpty ? _byId(self.motherId) : null;
+    }
+    return null;
+  }
+
+  void _initList(TNode n) {
+    n.aux['init'] = '1';
+    final person = _byId(n.personId) ?? _byId(n.slotAnchor);
+    if (person == null) return;
+    final isChildren = n.step == 'childrenList';
+    final ids = <String>[];
+    if (isChildren) {
+      ids.addAll(AppData.instance.childrenIds(person.id));
+    } else {
+      final seen = <String>{};
+      if (person.fatherId.isNotEmpty) {
+        seen.addAll(AppData.instance.childrenIds(person.fatherId));
+      }
+      if (person.motherId.isNotEmpty) {
+        seen.addAll(AppData.instance.childrenIds(person.motherId));
+      }
+      seen.remove(person.id);
+      ids.addAll(seen);
+    }
+    n.entries = ids
+        .map((id) => _byId(id))
+        .where((x) => x != null)
+        .map((x) => {
+              'name': x!.name,
+              'tid': x.id,
+              'kept': '1',
+            })
+        .toList();
+  }
+
+  // ── هستهٔ پیشروی ────────────────────────────────────────────────
+
+  MatchResult _matchName(String entered) {
+    final n = node!;
+    final occ = _occupantOf(n);
+    if (occ != null) {
+      return matcher!.matchPerson(
+        occupant: occ,
+        entered: entered,
+        field: n.slotField,
+        anchor: _anchorPerson(),
+      );
+    }
+    return matcher!.matchSlot(
+      anchor: _anchorPerson(),
+      field: n.slotField,
+      entered: entered,
+    );
+  }
+
+  void _report({
+    required String kind,
+    required String field,
+    String treeValue = '',
+    required String userValue,
+    Person? person,
+    List<String> notes = const [],
+  }) {
+    final n = node!;
+    TreeStore.enqueueReport(p!, {
+      'kind': kind,
+      'field': field,
+      'treeValue': treeValue,
+      'userValue': userValue,
+      'pid': person?.id ?? '',
+      'pname': person?.name ?? '',
+      'personName': n.name.isNotEmpty ? n.name : n.prefill,
+      'anchorId': n.slotAnchor,
+      'anchorName': _anchorName(),
+      'role': _roleLabel(),
+      'section': n.section,
+      'notes': notes,
+    });
+  }
+
+  bool _isRootPerson(Person? occ, String name) {
+    if (occ != null && matcher!.isRoot(occ)) return true;
+    return matcher!.isRootName(name);
+  }
+
+  void _advance() {
+    final n = node;
+    if (n == null) return;
+    final next = TreeStore.nextStep(n);
+    if (next == null) {
+      _finishNode();
+      return;
+    }
+    n.step = next;
+    _bindNode();
+    _save();
+  }
+
+  void _finishNode() {
+    final n = node;
+    final prog = p;
+    if (n == null || prog == null) return;
+    n.done = true;
+    n.step = '__done__';
+    TreeStore.flushReports(prog); // گزارش‌های همین شاخه، لحظه‌ای ارسال شود
+    _save();
+    if (prog.firstOpenInSection(widget.section) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${TreeProgress.sectionTitle(widget.section)} تکمیل شد ✓'),
+        backgroundColor: brandGreen,
+        behavior: SnackBarBehavior.floating,
+      ));
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(_bindNode);
+  }
+
+  void _save() {
+    TreeStore.save();
+    if (mounted) setState(() {});
+  }
+
+  bool _back() {
+    final prog = p;
+    if (prog == null) return false;
+    final ok = TreeStore.popUndo(prog);
+    if (ok) {
+      TreeStore.save();
+      setState(_bindNode);
+    }
+    return ok;
+  }
+
+  // ── پاسخ‌گویی به گام‌ها ─────────────────────────────────────────
+
+  void _answerAlive(int v) {
+    final n = node!;
+    TreeStore.pushUndo(p!);
+    final occ = _occupantOf(n);
+    if (occ != null) {
+      final notes = matcher!.aliveNotes(occ, v == 1);
+      if (notes.isNotEmpty) {
+        _report(
+          kind: 'mismatch',
+          field: 'alive',
+          treeValue: occ.deceased ? 'فوت‌شده' : 'زنده',
+          userValue: v == 1 ? 'زنده' : 'فوت‌شده',
+          person: occ,
+          notes: notes,
+        );
+      }
+    }
+    n.alive = v;
+    _advance();
+  }
+
+  void _answerMarital(int v) {
+    final n = node!;
+    TreeStore.pushUndo(p!);
+    n.marital = v;
+    if (v == 0) {
+      // مجرد — همسر و فرزندی در کار نیست؛ شاخه بسته می‌شود
+      _finishNode();
+      return;
+    }
+    _advance();
+  }
+
+  void _answerTribe(int v) {
+    final n = node!;
+    TreeStore.pushUndo(p!);
+    n.tribe = v;
+    _advance();
+  }
+
+  void _nameConfirm() {
+    final n = node!;
+    final occ = _occupantOf(n);
+    if (occ == null) return;
+    TreeStore.pushUndo(p!);
+    n.name = occ.name;
+    n.personId = occ.id;
+    if (_isRootPerson(occ, occ.name)) {
+      n.alive = 0; // ریشه — فوت‌شده؛ «بیشتر از اونو نداریم»
+      _finishNode();
+      return;
+    }
+    _advance();
+  }
+
+  void _nameReject() {
+    TreeStore.pushUndo(p!);
+    setState(() {
+      nameShowTree = false;
+      nameVal = '';
+      err = '';
+    });
+  }
+
+  void _nameNext() {
+    final n = node!;
+    final entered = nameVal.trim();
+    if (entered.isEmpty) {
+      setState(() => err = 'لطفاً نام را بنویسید یا از شجره تأیید کنید');
+      return;
+    }
+    final m = _matchName(entered);
+    TreeStore.pushUndo(p!);
+    if (m.kind == 'mismatch') {
+      _report(
+        kind: 'mismatch',
+        field: n.slotField,
+        treeValue: m.occupantName,
+        userValue: entered,
+        person: m.occupantId.isEmpty ? null : _byId(m.occupantId),
+        notes: m.notes,
+      );
+    } else if (m.kind == 'newname') {
+      _report(
+        kind: 'newname',
+        field: n.slotField,
+        treeValue: '',
+        userValue: entered,
+        notes: m.notes,
+      );
+    }
+    n.name = entered;
+    if (m.kind == 'confirmed' && m.occupantId.isNotEmpty) {
+      n.personId = m.occupantId;
+    }
+    if (_isRootPerson(_occupantOf(n), entered)) {
+      n.alive = 0;
+      _finishNode();
+      return;
+    }
+    _advance();
+  }
+
+  void _parentConfirm() {
+    final n = node!;
+    final target = _parentOccupant(n, n.step);
+    if (target == null) return;
+    TreeStore.pushUndo(p!);
+    _spawnParent(n, n.step, target.name, target.id);
+    _advance();
+  }
+
+  void _parentReject() {
+    TreeStore.pushUndo(p!);
+    setState(() {
+      parentShowTree = false;
+      parentVal = '';
+      err = '';
+    });
+  }
+
+  void _parentUnknown() {
+    // «نمیدانم» — شاخه بسته می‌شود؛ گزارشی لازم نیست
+    TreeStore.pushUndo(p!);
+    _advance();
+  }
+
+  void _parentNext() {
+    final n = node!;
+    final entered = parentVal.trim();
+    if (entered.isEmpty) {
+      setState(() => err = 'نام را بنویسید یا «نمیدانم» بزنید');
+      return;
+    }
+    Person? anchorForMatch;
+    String fieldForMatch;
+    if (n.step == 'spFather' || n.step == 'spMother') {
+      anchorForMatch = _byId(n.aux['spPersonId'] ?? '');
+      fieldForMatch = n.step == 'spFather' ? 'f' : 'm';
+    } else {
+      anchorForMatch = _occupantOf(n) ?? _byId(n.personId) ?? _anchorPerson();
+      fieldForMatch = n.step == 'father' ? 'f' : 'm';
+    }
+    final m = matcher!.matchSlot(
+      anchor: anchorForMatch,
+      field: fieldForMatch,
+      entered: entered,
+    );
+    TreeStore.pushUndo(p!);
+    if (m.kind == 'mismatch') {
+      _report(
+        kind: 'mismatch',
+        field: fieldForMatch,
+        treeValue: m.occupantName,
+        userValue: entered,
+        person: m.occupantId.isEmpty ? null : _byId(m.occupantId),
+        notes: m.notes,
+      );
+    } else if (m.kind == 'newname') {
+      _report(
+        kind: 'newname',
+        field: fieldForMatch,
+        treeValue: '',
+        userValue: entered,
+        notes: m.notes,
+      );
+    }
+    _spawnParent(n, n.step, entered, m.occupantId);
+    _advance();
+  }
+
+  void _spawnParent(TNode n, String step, String name, String personId) {
+    final isSp = step == 'spFather' || step == 'spMother';
+    final field = (step == 'father' || step == 'spFather') ? 'f' : 'm';
+    final anchorId = isSp ? (n.aux['spPersonId'] ?? '') : (n.personId);
+    final child = TreeStore.newNode(
+      kind: 'ancestry',
+      section: n.section,
+      slotAnchor: anchorId,
+      slotField: field,
+      personId: personId,
+      prefill: name,
+      depth: n.depth + 1,
+    );
+    // عمق‌به‌عمق: شاخهٔ تازه زودتر پرسیده شود
+    p!.queue.insert(0, child);
+  }
+
+  void _surnameNext() {
+    final n = node!;
+    final entered = surnameVal.trim();
+    final occ = _occupantOf(n);
+    if (occ == null && entered.isEmpty) {
+      setState(() => err = 'فامیلی را بنویسید یا «نداشت» بزنید');
+      return;
+    }
+    TreeStore.pushUndo(p!);
+    if (occ != null && occ.surnameNow.isNotEmpty) {
+      final same = nameSimilarity(entered, occ.surnameNow) >= 0.8 ||
+          entered.isEmpty;
+      if (!same) {
+        _report(
+          kind: 'mismatch',
+          field: 'surname',
+          treeValue: occ.surnameNow,
+          userValue: entered,
+          person: occ,
+          notes: const ['فامیلی ثبت‌شده در شجره با فامیلی کاربر یکی نیست'],
+        );
+      }
+      n.surname = entered.isEmpty ? occ.surnameNow : entered;
+    } else {
+      n.surname = entered;
+    }
+    _advance();
+  }
+
+  void _surnameSkip() {
+    final n = node;
+    if (n == null) return;
+    final occ = _occupantOf(n);
+    TreeStore.pushUndo(p!);
+    if (occ != null && occ.surnameNow.isNotEmpty) {
+      n.surname = occ.surnameNow; // همان فامیلیِ شجره نگه داشته می‌شود
+    } else {
+      n.surnameSkip = 1; // نداشت — نسل قدیمی
+    }
+    _advance();
+  }
+
+  // ── فهرست‌ها ────────────────────────────────────────────────────
+
+  void _listAdd() {
+    final n = node!;
+    final v = listVal.trim();
+    if (v.isEmpty) {
+      setState(() => err = 'نام را بنویسید');
+      return;
+    }
+    if (n.entries.any((e) => e['name'] == v)) {
+      setState(() => err = 'این نام قبلاً اضافه شده است');
+      return;
+    }
+    TreeStore.pushUndo(p!);
+    n.entries.add({'name': v, 'tid': '', 'kept': '1'});
+    setState(() {
+      listVal = '';
+      err = '';
+    });
+    TreeStore.save();
+  }
+
+  void _listToggle(int i) {
+    final n = node!;
+    TreeStore.pushUndo(p!);
+    final e = n.entries[i];
+    e['kept'] = e['kept'] == '1' ? '0' : '1';
+    setState(() {});
+    TreeStore.save();
+  }
+
+  void _listRemoveAt(int i) {
+    final n = node!;
+    TreeStore.pushUndo(p!);
+    n.entries.removeAt(i);
+    setState(() {});
+    TreeStore.save();
+  }
+
+  void _listClose() {
+    final n = node!;
+    TreeStore.pushUndo(p!);
+    final isChildren = n.step == 'childrenList';
+
+    // حذف‌های انجام‌شده روی افراد شجره → گزارش مغایرت
+    for (final e in n.entries) {
+      final tid = e['tid'] ?? '';
+      if (tid.isNotEmpty && e['kept'] != '1') {
+        _report(
+          kind: 'mismatch',
+          field: isChildren ? 'children' : 'siblings',
+          treeValue: e['name'] ?? '',
+          userValue: 'حذف شد',
+          person: _byId(tid),
+          notes: const ['کاربر این فرد را از فهرست حذف کرد'],
+        );
+      }
+    }
+
+    // ساخت شاخه برای هر فردِ نگه‌داشته‌شده (ترتیب از اول)
+    final kept = n.entries.where((e) => e['kept'] == '1').toList();
+    for (var i = kept.length - 1; i >= 0; i--) {
+      final e = kept[i];
+      final name = e['name'] ?? '';
+      if (name.isEmpty) continue;
+      final depth = isChildren ? n.depth + 1 : n.depth;
+      final child = TreeStore.newNode(
+        kind: isChildren ? 'child' : 'sibling',
+        section: n.section,
+        slotAnchor: n.personId,
+        slotField: isChildren ? 'child' : 'sib',
+        personId: e['tid'] ?? '',
+        prefill: name,
+        depth: depth,
+      );
+      p!.queue.insert(0, child);
+    }
+    _advance();
+  }
+
+  // ── رابط گام‌ها ─────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final prog = p;
+    final n = node;
+    if (prog == null || n == null) {
+      return const Scaffold(
+        backgroundColor: brandBg,
+        body: Center(child: CircularProgressIndicator(color: brandGreen)),
+      );
+    }
+    final openInSec = prog.openCount(widget.section);
+    return Scaffold(
+      backgroundColor: brandBg,
+      appBar: AppBar(
+        backgroundColor: brandInk,
+        foregroundColor: brandInkOn,
+        title: Text(
+          '${TreeProgress.sectionTitle(widget.section)}  •  $openInSec شاخه باز',
+          style: const TextStyle(fontSize: 15),
+        ),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward),
+          tooltip: 'برگشت',
+          onPressed: () {
+            if (!_back()) Navigator.of(context).pop();
+          },
+        ),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: _stepBody(n),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(List<Widget> children) {
+    return Card(
+      color: brandInk,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  Widget _errLine() => err.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(err,
+              style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 13)),
+        );
+
+  /// ورودی با مقدار اولیهٔ پایدار — کلید فقط بر اساس نود و گام
+  /// (تایپ کاربر کلید را عوض نمی‌کند)
+  Widget _inputVal(String initial, void Function(String) onChanged,
+      {String? hint, bool error = false, Key? key}) {
+    return TextFormField(
+      key: key ?? ValueKey('${node?.id}-${node?.step}'),
+      initialValue: initial,
+      textDirection: TextDirection.rtl,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        hintText: hint ?? '...',
+        hintStyle: const TextStyle(color: brandInkSub),
+        filled: true,
+        fillColor: brandInkSub.withOpacity(.1),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: error
+              ? const BorderSide(color: Color(0xFFFF8A80), width: 1.4)
+              : BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: brandGreen, width: 1.4),
+        ),
+      ),
+      style: const TextStyle(color: brandInkOn, fontSize: 16),
+    );
+  }
+
+  Widget _nextBtn(VoidCallback onPressed, {String label = 'بعد'}) {
+    return FilledButton(
+      style: FilledButton.styleFrom(
+          backgroundColor: brandGreen,
+          foregroundColor: brandInkOn,
+          padding: const EdgeInsets.symmetric(vertical: 14)),
+      onPressed: onPressed,
+      child: Text(label, style: const TextStyle(fontSize: 16)),
+    );
+  }
+
+  Widget _ghostBtn(String label, VoidCallback onPressed) {
+    return TextButton(
+      style: TextButton.styleFrom(foregroundColor: brandInkSub),
+      onPressed: onPressed,
+      child: Text(label),
+    );
+  }
+
+  Widget _chips({
+    required int current,
+    required VoidCallback onYes,
+    required VoidCallback onNo,
+    required String yes,
+    required String no,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor:
+                  current == 1 ? brandGreen : brandInkSub.withOpacity(.15),
+              foregroundColor: current == 1 ? brandInkOn : brandInkOn,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+            ),
+            onPressed: onYes,
+            child: Text(yes,
+                style: TextStyle(
+                    fontWeight: current == 1 ? FontWeight.bold : null)),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor:
+                  current == 0 ? Color(0xFFB33A3A) : brandInkSub.withOpacity(.15),
+              foregroundColor: brandInkOn,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+            ),
+            onPressed: onNo,
+            child: Text(no,
+                style: TextStyle(
+                    fontWeight: current == 0 ? FontWeight.bold : null)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _stepBody(TNode n) {
+    switch (n.step) {
+      case 'marital':
+        return _card([
+          const Text('وضعیت تأهل',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text(_personName(),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 16),
+          _chips(
+            current: n.marital,
+            yes: 'متاهل',
+            no: 'مجرد',
+            onYes: () => _answerMarital(1),
+            onNo: () => _answerMarital(0),
+          ),
+          const SizedBox(height: 8),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'name':
+        return _card([
+          Text('نام ${_roleLabel()}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          if (nameShowTree) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: brandGold.withOpacity(.15),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: brandGold),
+              ),
+              child: Column(
+                children: [
+                  const Text('در شجره‌نامه ثبت شده:',
+                      style: TextStyle(color: brandInkSub, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  Text(node!.prefill,
+                      style: const TextStyle(
+                          color: brandInkOn,
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: brandGreen,
+                        foregroundColor: brandInkOn),
+                    onPressed: _nameConfirm,
+                    child: const Text('تأیید'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: brandInkSub,
+                        side: const BorderSide(color: brandInkSub)),
+                    onPressed: _nameReject,
+                    child: const Text('رد — اصلاح می‌کنم'),
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            _inputVal(nameVal, (v) => nameVal = v,
+                hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
+            const SizedBox(height: 12),
+            _nextBtn(_nameNext),
+          ],
+          _errLine(),
+          const SizedBox(height: 6),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'alive':
+        return _card([
+          Text(_personName(),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          const Text('این شخص زنده است یا فوت شده؟',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 16),
+          _chips(
+            current: n.alive,
+            yes: 'زنده',
+            no: 'فوت شده',
+            onYes: () => _answerAlive(1),
+            onNo: () => _answerAlive(0),
+          ),
+          const SizedBox(height: 8),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'surname':
+        return _card([
+          Text('فامیلی ${_personName()}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          if (n.depth >= 5)
+            const Text('نسل‌های قدیمی اغلب فامیلی نداشته‌اند — در صورت نداشتن رد کنید.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: brandInkSub, fontSize: 12.5)),
+          const SizedBox(height: 12),
+          if (surnameShowTree) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: brandGold.withOpacity(.15),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: brandGold),
+              ),
+              child: Column(
+                children: [
+                  const Text('در شجره‌نامه ثبت شده:',
+                      style: TextStyle(color: brandInkSub, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  Text(surnameVal,
+                      style: const TextStyle(
+                          color: brandInkOn,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: brandGreen,
+                        foregroundColor: brandInkOn),
+                    onPressed: () {
+                      TreeStore.pushUndo(p!);
+                      n.surname = surnameVal;
+                      setState(() => surnameShowTree = false);
+                      _advance();
+                    },
+                    child: const Text('تأیید'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: brandInkSub,
+                        side: const BorderSide(color: brandInkSub)),
+                    onPressed: () {
+                      TreeStore.pushUndo(p!);
+                      setState(() {
+                        surnameShowTree = false;
+                        surnameVal = '';
+                      });
+                    },
+                    child: const Text('رد — اصلاح'),
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            _inputVal(surnameVal, (v) => surnameVal = v,
+                hint: 'فامیلی', error: err.isNotEmpty),
+            const SizedBox(height: 12),
+            _nextBtn(_surnameNext),
+            _ghostBtn(
+                (n.depth >= 5 || _occupantOf(n)?.surnameNow.isNotEmpty != true)
+                    ? 'نداشت — رد می‌کنم'
+                    : 'همین فامیلی شجره را نگه می‌دارم',
+                _surnameSkip),
+          ],
+          _errLine(),
+          const SizedBox(height: 6),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'tribe':
+        return _card([
+          Text('خانوادهٔ ${_personName()}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          const Text('از طایفهٔ بیگ‌زاده‌هاست؟',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 16),
+          _chips(
+            current: n.tribe,
+            yes: 'بله',
+            no: 'خیر',
+            onYes: () => _answerTribe(1),
+            onNo: () => _answerTribe(0),
+          ),
+          const SizedBox(height: 8),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'father':
+      case 'mother':
+      case 'spFather':
+      case 'spMother':
+        final who = n.step == 'father' || n.step == 'spFather' ? 'پدر' : 'مادر';
+        final ofWhom = n.step == 'spFather' || n.step == 'spMother'
+            ? (n.aux['spName']?.isNotEmpty == true
+                ? n.aux['spName']!
+                : 'همسر')
+            : _personName();
+        return _card([
+          Text('نام $who $ofWhom',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          if (parentShowTree) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: brandGold.withOpacity(.15),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: brandGold),
+              ),
+              child: Column(
+                children: [
+                  const Text('در شجره‌نامه ثبت شده:',
+                      style: TextStyle(color: brandInkSub, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  Text(parentVal,
+                      style: const TextStyle(
+                          color: brandInkOn,
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: brandGreen,
+                        foregroundColor: brandInkOn),
+                    onPressed: _parentConfirm,
+                    child: const Text('تأیید'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: brandInkSub,
+                        side: const BorderSide(color: brandInkSub)),
+                    onPressed: _parentReject,
+                    child: const Text('رد — اصلاح'),
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            _inputVal(parentVal, (v) => parentVal = v,
+                hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
+            const SizedBox(height: 12),
+            _nextBtn(_parentNext),
+            _ghostBtn('نمیدانم', _parentUnknown),
+          ],
+          _errLine(),
+          const SizedBox(height: 6),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'siblings':
+      case 'childrenList':
+        final isChildren = n.step == 'childrenList';
+        final title = isChildren
+            ? 'فرزندان ${_personName()}'
+            : 'خواهران و برادران ${_personName()}';
+        return _card([
+          Text(title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text(
+            isChildren
+                ? 'نام هر فرزند را اضافه کنید؛ برای هرکدام مراحل بعد پرسیده می‌شود. وقتی تمام شد «پایان فهرست» را بزنید.'
+                : 'نام هر خواهر و برادر را اضافه کنید. افرادی که در شجره هستند از قبل آمده‌اند؛ رد کردن آن‌ها به مدیر گزارش می‌شود.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: brandInkSub, fontSize: 12.5, height: 1.6),
+          ),
+          const SizedBox(height: 12),
+          if (n.entries.isNotEmpty)
+            Container(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: n.entries.length,
+                itemBuilder: (ctx, i) {
+                  final e = n.entries[i];
+                  final kept = e['kept'] == '1';
+                  final fromTree = (e['tid'] ?? '').isNotEmpty;
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      kept ? Icons.check_circle : Icons.cancel,
+                      color: kept
+                          ? (fromTree ? brandGold : brandGreen)
+                          : brandInkSub,
+                      size: 22,
+                    ),
+                    title: Text(
+                      e['name'] ?? '',
+                      style: TextStyle(
+                        color: kept ? brandInkOn : brandInkSub,
+                        decoration: kept ? null : TextDecoration.lineThrough,
+                        fontSize: 15,
+                      ),
+                    ),
+                    subtitle: fromTree
+                        ? Text('از شجره‌نامه',
+                            style: TextStyle(
+                                color: kept ? brandGold : brandInkSub,
+                                fontSize: 11))
+                        : null,
+                    trailing: IconButton(
+                      icon: const Icon(Icons.close,
+                          color: brandInkSub, size: 18),
+                      onPressed: () => _listRemoveAt(i),
+                    ),
+                    onTap: () => _listToggle(i),
+                  );
+                },
+              ),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _inputVal(listVal, (v) => listVal = v,
+                    hint: 'افزودن نام…', error: err.isNotEmpty),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: _listAdd,
+                icon: const Icon(Icons.add_circle,
+                    color: brandGreen, size: 38),
+                tooltip: 'افزودن',
+              ),
+            ],
+          ),
+          _errLine(),
+          const SizedBox(height: 12),
+          _nextBtn(_listClose,
+              label: n.entries.isEmpty
+                  ? (isChildren ? 'ندارن — پایان' : 'ندارد — پایان')
+                  : 'پایان فهرست و ادامه'),
+          const SizedBox(height: 6),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'spName':
+        return _card([
+          Text('نام همسر ${_personName()}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          _inputVal(spVal, (v) => spVal = v,
+              hint: 'نام و نام خانوادگی همسر', error: err.isNotEmpty),
+          const SizedBox(height: 12),
+          _nextBtn(() {
+            final entered = spVal.trim();
+            if (entered.isEmpty) {
+              setState(() => err = 'لطفاً نام همسر را بنویسید');
+              return;
+            }
+            final n2 = node!;
+            final anchor = _byId(n2.personId) ?? _anchorPerson();
+            final m = matcher!.matchSlot(
+                anchor: anchor, field: 'pid', entered: entered);
+            TreeStore.pushUndo(p!);
+            if (m.kind == 'mismatch') {
+              _report(
+                kind: 'mismatch',
+                field: 'pid',
+                treeValue: m.occupantName,
+                userValue: entered,
+                person: m.occupantId.isEmpty ? null : _byId(m.occupantId),
+                notes: m.notes,
+              );
+            } else if (m.kind == 'newname') {
+              _report(
+                kind: 'newname',
+                field: 'pid',
+                treeValue: '',
+                userValue: entered,
+                notes: m.notes,
+              );
+            }
+            n2.aux['spName'] = entered;
+            n2.aux['spPersonId'] = m.occupantId;
+            _advance();
+          }),
+          const SizedBox(height: 6),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'spAlive':
+        return _card([
+          Text(n.aux['spName'] ?? 'همسر',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          const Text('این شخص زنده است یا فوت شده؟',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 16),
+          _chips(
+            current: int.tryParse(n.aux['spAlive'] ?? '') ?? -1,
+            yes: 'زنده',
+            no: 'فوت شده',
+            onYes: () {
+              TreeStore.pushUndo(p!);
+              final spId = n.aux['spPersonId'] ?? '';
+              final occ = _byId(spId);
+              if (occ != null) {
+                final notes = matcher!.aliveNotes(occ, true);
+                if (notes.isNotEmpty) {
+                  _report(
+                    kind: 'mismatch',
+                    field: 'alive',
+                    treeValue: occ.deceased ? 'فوت‌شده' : 'زنده',
+                    userValue: 'زنده',
+                    person: occ,
+                    notes: notes,
+                  );
+                }
+              }
+              n.aux['spAlive'] = '1';
+              _advance();
+            },
+            onNo: () {
+              TreeStore.pushUndo(p!);
+              final spId = n.aux['spPersonId'] ?? '';
+              final occ = _byId(spId);
+              if (occ != null) {
+                final notes = matcher!.aliveNotes(occ, false);
+                if (notes.isNotEmpty) {
+                  _report(
+                    kind: 'mismatch',
+                    field: 'alive',
+                    treeValue: occ.deceased ? 'فوت‌شده' : 'زنده',
+                    userValue: 'فوت‌شده',
+                    person: occ,
+                    notes: notes,
+                  );
+                }
+              }
+              n.aux['spAlive'] = '0';
+              _advance();
+            },
+          ),
+          const SizedBox(height: 8),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'spSurname':
+        return _card([
+          Text('فامیلی ${n.aux['spName'] ?? 'همسر'}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          _inputVal(surnameVal, (v) => surnameVal = v,
+              hint: 'فامیلی', error: err.isNotEmpty),
+          const SizedBox(height: 12),
+          _nextBtn(() {
+            final entered = surnameVal.trim();
+            if (entered.isEmpty) {
+              setState(() => err = 'فامیلی را بنویسید یا «نداشت» بزنید');
+              return;
+            }
+            TreeStore.pushUndo(p!);
+            final spId = n.aux['spPersonId'] ?? '';
+            final occ = _byId(spId);
+            if (occ != null && occ.surnameNow.isNotEmpty) {
+              if (nameSimilarity(entered, occ.surnameNow) < 0.8) {
+                _report(
+                  kind: 'mismatch',
+                  field: 'surname',
+                  treeValue: occ.surnameNow,
+                  userValue: entered,
+                  person: occ,
+                  notes: const ['فامیلی همسر در شجره با ورودی کاربر یکی نیست'],
+                );
+              }
+            }
+            n.aux['spSurname'] = entered;
+            n.surname = entered;
+            _advance();
+          }),
+          _ghostBtn('نداشت — رد می‌کنم', () {
+            TreeStore.pushUndo(p!);
+            n.aux['spSurname'] = '';
+            _advance();
+          }),
+          const SizedBox(height: 6),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+
+      case 'spTribe':
+        return _card([
+          Text('خانوادهٔ ${n.aux['spName'] ?? 'همسر'}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: brandInkOn,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          const Text('از طایفهٔ بیگ‌زاده‌هاست؟',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 16),
+          _chips(
+            current: int.tryParse(n.aux['spTribe'] ?? '') ?? -1,
+            yes: 'بله',
+            no: 'خیر',
+            onYes: () {
+              TreeStore.pushUndo(p!);
+              n.aux['spTribe'] = '1';
+              n.tribe = 1;
+              _advance();
+            },
+            onNo: () {
+              TreeStore.pushUndo(p!);
+              n.aux['spTribe'] = '0';
+              n.tribe = 0;
+              _advance();
+            },
+          ),
+          const SizedBox(height: 8),
+          _ghostBtn('برگشت', () {
+            if (!_back()) Navigator.of(context).pop();
+          }),
+        ]);
+    }
+    // ناشناخته — ایمنی
+    return _card([
+      const Text('گام ناشناخته — لطفاً برگشت بزنید',
+          style: TextStyle(color: brandInkSub)),
+      const SizedBox(height: 10),
+      _ghostBtn('برگشت', () {
+        if (!_back()) Navigator.of(context).pop();
+      }),
+    ]);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// جشن پایان — گل و ترقه
+// ═══════════════════════════════════════════════════════════════════
+
+class CelebrationScreen extends StatefulWidget {
+  const CelebrationScreen({super.key});
+
+  @override
+  State<CelebrationScreen> createState() => _CelebrationScreenState();
+}
+
+class _CelebrationScreenState extends State<CelebrationScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(seconds: 6))
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: brandBg,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedBuilder(
+            animation: _ctrl,
+            builder: (ctx, _) => CustomPaint(
+              painter: ConfettiPainter(_ctrl.value),
+            ),
+          ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('🎉🌸', style: TextStyle(fontSize: 56)),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'شجره‌نامه شما تکمیل شد!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: brandInk,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'به پاس همکاری شما، شجره‌نامه از این پس در منوی «بیشتر» '
+                    'در دسترس است و گزینهٔ «نسبت» به جایگاه خودش بازگشت.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: brandInkSub, fontSize: 14.5, height: 1.8),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: brandGreen,
+                        foregroundColor: brandInkOn,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 34, vertical: 14)),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('ممنون!',
+                        style: TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ConfettiPainter extends CustomPainter {
+  final double t;
+  ConfettiPainter(this.t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rnd = Random(7);
+    const colors = [
+      Color(0xFFFFC94D),
+      Color(0xFFFF6B6B),
+      Color(0xFF6BCB77),
+      Color(0xFF4D96FF),
+      Color(0xFFFF9FF3),
+      brandGreen,
+    ];
+    for (var i = 0; i < 90; i++) {
+      final speed = 0.35 + rnd.nextDouble() * 0.5;
+      final x = rnd.nextDouble() * size.width;
+      final baseY = rnd.nextDouble() * size.height;
+      final y = ((baseY + t * size.height * speed) % (size.height + 40)) - 20;
+      final rot = (t * 6.28 * (rnd.nextDouble() > 0.5 ? 1 : -1)) +
+          rnd.nextDouble() * 6.28;
+      final paint = Paint()
+        ..color = colors[i % colors.length].withOpacity(.85);
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(rot);
+      if (i % 3 == 0) {
+        // گلبرگ
+        final petal = Path()
+          ..moveTo(0, -7)
+          ..quadraticBezierTo(7, -2, 0, 7)
+          ..quadraticBezierTo(-7, -2, 0, -7);
+        canvas.drawPath(petal, paint);
+      } else {
+        // ترقه
+        canvas.drawRect(
+            Rect.fromCenter(center: Offset.zero, width: 7, height: 11), paint);
+      }
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant ConfettiPainter old) => old.t != t;
+}

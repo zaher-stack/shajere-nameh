@@ -1,0 +1,412 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'chat.dart';
+import 'data.dart';
+import 'session.dart';
+
+/// وضعیت مصاحبهٔ شجره‌نامه — کاملاً محلی، قابل ادامه در هر زمان
+/// (روی هر دستگاه با همان حساب کاربری).
+///
+/// هر «شاخه» = یک TNode؛ هر TNode یک زنجیرهٔ قدم‌به‌قدم دارد و پاسخ‌ها
+/// بلافاصله در `village`/گزارش‌ها/نودها می‌نشینند. گزارش‌ها فقط برای
+/// مغایرت‌ها و اسم‌هایی که در شجره نبوده و کاربر نوشته — و آن‌هم لحظهٔ
+/// بسته شدن همان شاخه — به کانال admin فرستاده می‌شوند.
+
+class TNode {
+  String id;
+  String kind; // self | marriedin | ancestry | sibling | child | siblist | childrenlist
+  String section; // family | paternal | maternal
+  String slotAnchor; // personId میزبان جایگاه ('' = مجازی/جدید)
+  String slotField; // f | m | pid | self | child | sib
+  String personId; // شناسهٔ خودِ این شخص در شجره (در صورت وجود)
+  String prefill; // پیش‌نویس نام از شجره یا همان چیزی که کاربر قبلاً نوشت
+  String name;
+  int alive; // -1 نه، 1 زنده، 0 فوت
+  String surname;
+  int surnameSkip; // 1 رد شد
+  int tribe; // -1 نه، 0 خیر، 1 بله
+  int marital; // -1 نه، 0 مجرد، 1 متاهل
+  String step;
+  int depth;
+  bool done;
+  List<Map<String, String>> entries; // برای گام‌های فهرستی
+  List<Map<String, dynamic>> reports;
+  Map<String, String> aux; // حافظهٔ کمکی گام‌ها (spName, spPersonId, …)
+
+  TNode({
+    required this.id,
+    required this.kind,
+    required this.section,
+    this.slotAnchor = '',
+    this.slotField = 'self',
+    this.personId = '',
+    this.prefill = '',
+    this.name = '',
+    this.alive = -1,
+    this.surname = '',
+    this.surnameSkip = 0,
+    this.tribe = -1,
+    this.marital = -1,
+    this.step = '',
+    this.depth = 0,
+    this.done = false,
+    List<Map<String, String>>? entries,
+    List<Map<String, dynamic>>? reports,
+    Map<String, String>? aux,
+  })  : entries = entries ?? <Map<String, String>>[],
+        reports = reports ?? <Map<String, dynamic>>[],
+        aux = aux ?? <String, String>{};
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind,
+        'section': section,
+        'slotAnchor': slotAnchor,
+        'slotField': slotField,
+        'personId': personId,
+        'prefill': prefill,
+        'name': name,
+        'alive': alive,
+        'surname': surname,
+        'surnameSkip': surnameSkip,
+        'tribe': tribe,
+        'marital': marital,
+        'step': step,
+        'depth': depth,
+        'done': done,
+        'entries': entries,
+        'reports': reports,
+        'aux': aux,
+      };
+
+  factory TNode.fromJson(Map<String, dynamic> j) => TNode(
+        id: j['id'] as String? ?? '',
+        kind: j['kind'] as String? ?? '',
+        section: j['section'] as String? ?? '',
+        slotAnchor: j['slotAnchor'] as String? ?? '',
+        slotField: j['slotField'] as String? ?? 'self',
+        personId: j['personId'] as String? ?? '',
+        prefill: j['prefill'] as String? ?? '',
+        name: j['name'] as String? ?? '',
+        alive: j['alive'] as int? ?? -1,
+        surname: j['surname'] as String? ?? '',
+        surnameSkip: j['surnameSkip'] as int? ?? 0,
+        tribe: j['tribe'] as int? ?? -1,
+        marital: j['marital'] as int? ?? -1,
+        step: j['step'] as String? ?? '',
+        depth: j['depth'] as int? ?? 0,
+        done: j['done'] as bool? ?? false,
+        entries: (j['entries'] as List?)
+                ?.map((e) => Map<String, String>.from(e as Map))
+                .toList() ??
+            <Map<String, String>>[],
+        reports: (j['reports'] as List?)
+                ?.map((e) => Map<String, dynamic>.from(e as Map))
+                .toList() ??
+            <Map<String, dynamic>>[],
+        aux: (j['aux'] as Map?)
+                ?.map((k, v) => MapEntry(k.toString(), v.toString())) ??
+            <String, String>{},
+      );
+}
+
+class TreeProgress {
+  int intro = 0; // 0 معرفی دیده نشده، 1 دیده شده
+  int marital = -1; // -1 نپرسیده، 0 مجرد، 1 متاهل
+  int celebrating = 0;
+  String village = '';
+  int villageAsked = 0;
+  List<TNode> queue = [];
+  List<Map<String, dynamic>> reportQueue = [];
+  List<String> undo = [];
+  final Set<String> _seenKeys = {};
+
+  static const kSectionsOrder = ['family', 'paternal', 'maternal'];
+
+  static String sectionTitle(String s) => switch (s) {
+        'family' => 'خانواده خودم',
+        'paternal' => 'شجره پدری',
+        'maternal' => 'شجره مادری',
+        _ => s,
+      };
+
+  bool get familyDone => marital == 0 || _sectionDone('family');
+  bool get paternalDone => _sectionDone('paternal');
+  bool get maternalDone => _sectionDone('maternal');
+
+  bool _sectionDone(String s) {
+    if (marital == -1) return false;
+    // بخش خانواده فقط برای متاهل‌ها وجود دارد
+    if (s == 'family' && marital == 0) return true;
+    return !queue.any((n) => n.section == s && !n.done);
+  }
+
+  int openCount(String s) => queue.where((n) => n.section == s && !n.done).length;
+
+  int get totalOpen => queue.where((n) => !n.done).length;
+
+  bool get sectionsBuilt => queue.isNotEmpty;
+
+  /// همه چیز تمام شده؟ (سوالات + همه شاخه‌ها + روستا)
+  bool get allDone {
+    if (marital == -1) return false;
+    if (totalOpen > 0) return false;
+    if (villageAsked == 0) return false;
+    return true;
+  }
+
+  /// روستا فقط بعد از بسته شدن همه شاخه‌ها پرسیده می‌شود
+  bool get villageReady => marital != -1 && totalOpen == 0 && villageAsked == 0;
+
+  TNode? firstOpenInSection(String s) {
+    for (final n in queue) {
+      if (n.section == s && !n.done) return n;
+    }
+    return null;
+  }
+
+  bool sectionHasOpen(String s) => queue.any((n) => n.section == s && !n.done);
+
+  List<String> get sections {
+    final out = <String>[];
+    if (marital == 1) out.add('family');
+    out.add('paternal');
+    out.add('maternal');
+    return out;
+  }
+
+  Map<String, dynamic> toJson({bool withUndo = true}) => {
+        'intro': intro,
+        'marital': marital,
+        'celebrating': celebrating,
+        'village': village,
+        'villageAsked': villageAsked,
+        'queue': queue.map((n) => n.toJson()).toList(),
+        'reportQueue': reportQueue,
+        if (withUndo) 'undo': undo,
+        'seen': _seenKeys.toList(),
+      };
+
+  void fromJson(Map<String, dynamic> j) {
+    intro = j['intro'] as int? ?? 0;
+    marital = j['marital'] as int? ?? -1;
+    celebrating = j['celebrating'] as int? ?? 0;
+    village = j['village'] as String? ?? '';
+    villageAsked = j['villageAsked'] as int? ?? 0;
+    queue = (j['queue'] as List?)
+            ?.map((e) => TNode.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList() ??
+        <TNode>[];
+    reportQueue = (j['reportQueue'] as List?)
+            ?.map((e) => Map<String, dynamic>.from(e as Map))
+            .toList() ??
+        <Map<String, dynamic>>[];
+    undo = (j['undo'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+    _seenKeys
+      ..clear()
+      ..addAll((j['seen'] as List?)?.map((e) => e.toString()) ?? const []);
+  }
+
+  bool dedupReport(Map<String, dynamic> rep) {
+    final key = '${rep['kind']}|${rep['field']}|${rep['treeValue']}|'
+        '${rep['userValue']}|${rep['pname']}';
+    if (_seenKeys.contains(key)) return false;
+    _seenKeys.add(key);
+    return true;
+  }
+
+  String snapshot() => jsonEncode(toJson(withUndo: false));
+}
+
+/// نقطهٔ ورود + مخزن پایدار + اطلاع‌رسان تکمیل‌شدن (برای تعویض تب)
+class TreeStore {
+  static final ValueNotifier<bool> complete = ValueNotifier<bool>(false);
+  static TreeProgress? _p;
+  static String _uid = '';
+
+  static String get _key => 'tree_prog_${Session.myId.isEmpty ? _uid : Session.myId}';
+
+  static Future<TreeProgress> load() async {
+    final uid = Session.myId;
+    if (_p != null && _uid == uid) return _p!;
+    _uid = uid;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_key);
+    final p = TreeProgress();
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        p.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+    _p = p;
+    complete.value = p.marital != -1 && p.villageAsked == 1 && p.totalOpen == 0;
+    return p!;
+  }
+
+  static Future<void> save() async {
+    final p = _p;
+    if (p == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, jsonEncode(p.toJson()));
+    complete.value = p.marital != -1 && p.villageAsked == 1 && p.totalOpen == 0;
+  }
+
+  static TreeProgress get progress {
+    // همیشه بعد از load صدا زده می‌شود
+    return _p ?? TreeProgress();
+  }
+
+  static Future<void> reset() async {
+    _p = TreeProgress();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_key);
+    complete.value = false;
+  }
+
+  static void pushUndo(TreeProgress p) {
+    p.undo.add(p.snapshot());
+    if (p.undo.length > 40) p.undo.removeAt(0);
+  }
+
+  static bool popUndo(TreeProgress p) {
+    if (p.undo.isEmpty) return false;
+    final raw = p.undo.removeLast();
+    try {
+      final keepUndo = List<String>.from(p.undo);
+      p.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      p.undo = keepUndo;
+    } catch (_) {
+      return false;
+    }
+    return true;
+  }
+
+  /// گزارش مغایرت/اسم جدید — لحظهٔ بسته شدن شاخه ارسال می‌شود
+  static void enqueueReport(TreeProgress p, Map<String, dynamic> rep) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    rep.putIfAbsent('ts', () => now);
+    rep['t'] = now;
+    rep.putIfAbsent(
+        'id',
+        () =>
+            'tr_${now}_${(rep['userValue'] ?? '').hashCode.toRadixString(36)}');
+    rep['reporter'] = Session.myId;
+    rep['rname'] = _reporterName();
+    if (p.dedupReport(rep)) p.reportQueue.add(rep);
+  }
+
+  static String _reporterName() {
+    try {
+      final me = AppData.instance.byId(Session.myId);
+      if (me != null) return me.name;
+    } catch (_) {}
+    return '';
+  }
+
+  /// ارسال همهٔ گزارش‌های انباشته (بعد از بسته شدن هر شاخه)
+  static Future<void> flushReports(TreeProgress p) async {
+    if (p.reportQueue.isEmpty) return;
+    final batch = List<Map<String, dynamic>>.from(p.reportQueue);
+    p.reportQueue.clear();
+    await save();
+    for (final rep in batch) {
+      try {
+        await ChatService.post('tree_reports', {
+          'ty': 'treerep',
+          ...rep,
+        });
+      } catch (_) {
+        // در صورت شکست، دوباره در صف می‌ماند
+        p.reportQueue.add(rep);
+      }
+    }
+    await save();
+  }
+
+  // ── سازنده‌های نود ────────────────────────────────────────────────
+
+  static TNode newNode({
+    required String kind,
+    required String section,
+    String slotAnchor = '',
+    String slotField = 'self',
+    String personId = '',
+    String prefill = '',
+    int depth = 0,
+    String? step,
+  }) {
+    final n = TNode(
+      id: 'n${DateTime.now().microsecondsSinceEpoch}',
+      kind: kind,
+      section: section,
+      slotAnchor: slotAnchor,
+      slotField: slotField,
+      personId: personId,
+      prefill: prefill,
+      depth: depth,
+    );
+    n.step = step ?? stepsFor(n).first;
+    return n;
+  }
+
+  /// زنجیرهٔ گام‌های هر نوع نود (قدم‌به‌قدم، فوری)
+  static List<String> stepsFor(TNode n) {
+    switch (n.kind) {
+      case 'self':
+        return ['childrenList'];
+      case 'marriedin':
+        return ['name', 'alive', 'surname', 'tribe', 'father', 'mother'];
+      case 'ancestry':
+        return ['name', 'alive', 'surname', 'father', 'mother', 'siblings'];
+      case 'sibling':
+        return [
+          'name',
+          'alive',
+          'surname',
+          if (n.marital != 0) 'marital',
+          if (n.marital == 1)
+            'spName', 'spAlive', 'spSurname', 'spTribe', 'spFather', 'spMother',
+          if (n.marital == 1 || n.marital == 0) 'childrenList',
+        ];
+      case 'child':
+        return [
+          'name',
+          'alive',
+          'surname',
+          if (n.marital != 0) 'marital',
+          if (n.marital == 1)
+            'spName', 'spAlive', 'spSurname', 'spTribe', 'spFather', 'spMother',
+          if (n.marital == 1) 'childrenList',
+        ];
+      case 'siblist':
+        return ['siblings'];
+      case 'childrenlist':
+        return ['childrenList'];
+    }
+    return ['name'];
+  }
+
+  static int stepIndex(TNode n) {
+    final s = stepsFor(n);
+    final i = s.indexOf(n.step);
+    return i < 0 ? 0 : i;
+  }
+
+  static String? nextStep(TNode n) {
+    final s = stepsFor(n);
+    final i = s.indexOf(n.step);
+    if (i < 0 || i + 1 >= s.length) return null;
+    return s[i + 1];
+  }
+
+  static void gotoStep(TreeProgress p, TNode n, String step) {
+    n.step = step;
+    // اگر شرط‌ها عوض شد و گام فعلی دیگر معتبر نیست، نزدیک‌ترین برگ
+    if (!stepsFor(n).contains(step)) {
+      n.step = stepsFor(n).first;
+    }
+  }
+}

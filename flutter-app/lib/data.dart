@@ -231,9 +231,8 @@ class AppData {
     events = parsed.eventsJson
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
-    // بازمحاسبهٔ نسل تا ریشه فقط از خط پدری (ورود فقط اعضای پدری طایفه)
-    recomputeLineageDistances();
-    _buildSearchIndex();
+    // بازمحاسبهٔ نسل و ایندکس جستجو — خارج از ترد اصلی (رفع لگ هنگام همگام‌سازی)
+    await _rebuildDerived();
     loaded = true;
   }
 
@@ -280,8 +279,8 @@ class AppData {
         children.putIfAbsent(per.motherId, () => []).add(per.id);
       }
     }
-    _computeDerived();
-    _buildSearchIndex();
+    _computeSubClan();
+    await _rebuildDerived();
     if (version != null) feVersion = version;
     loaded = true;
     final pass = passphrase ?? _passphrase;
@@ -301,9 +300,12 @@ class AppData {
               .toList(),
           'events': events,
         };
-        final raw = utf8.encode(jsonEncode(map));
-        final gz = gzip.encode(raw);
-        final enc = await encryptBundle(Uint8List.fromList(gz), pass);
+        // jsonEncode + gzip — سنگین‌ترین بخش ذخیره‌سازی؛ در isolate جدا
+        final gzBytes = await Isolate.run(() {
+          final raw = utf8.encode(jsonEncode(map));
+          return Uint8List.fromList(gzip.encode(raw));
+        });
+        final enc = await encryptBundle(gzBytes, pass);
         final dir = await getApplicationDocumentsDirectory();
         await File('${dir.path}/data.enc').writeAsBytes(enc);
       } catch (_) {}
@@ -311,7 +313,7 @@ class AppData {
     return true;
   }
 
-  void _computeDerived() {
+  void _computeSubClan() {
     final anchors = <String, int>{};
     for (final c in clans) {
       if (c.anchor.isNotEmpty) anchors[c.anchor] = c.id;
@@ -347,13 +349,46 @@ class AppData {
     for (final p in persons.values) {
       p.subClanId = subOf[p.id] ?? (p.id == 'START' ? anchors['START'] : null);
     }
-    recomputeLineageDistances();
+  }
+
+  /// بازسازی نسل + ایندکس جستجو خارج از ترد اصلی — رفع لگِ هنگام
+  /// همگام‌سازی داده‌ها و شروع برنامه (لگ ۱۵ ثانیه‌ای چت/بروزرسانی)
+  Future<void> _rebuildDerived() async {
+    final ps = persons;
+    try {
+      final res = await Isolate.run(() {
+        return <String, Object?>{
+          'rd': AppData.rdMapPure(ps),
+          'idx': AppData.indexMapPure(ps),
+        };
+      });
+      final rd = (res['rd'] as Map).cast<String, int>();
+      final idx = (res['idx'] as Map).cast<String, _SearchEntry>();
+      for (final p in ps.values) {
+        p.rootDistance = rd[p.id];
+      }
+      _index
+        ..clear()
+        ..addAll(idx);
+    } catch (_) {
+      // در صورت شکست isolate، همان محاسبهٔ همگام
+      recomputeLineageDistances();
+      _buildSearchIndex();
+    }
   }
 
   /// نسل تا ریشه (میر محمد خان) — فقط از خط پدری.
   /// ورود به برنامه صرفاً برای فرزندان پدری طایفه مجاز است؛
   /// نسبت‌شناسی به‌وسیلهٔ مسیرهای مادری همچنان محاسبه می‌شود.
   void recomputeLineageDistances() {
+    final dist = rdMapPure(persons);
+    for (final p in persons.values) {
+      p.rootDistance = dist[p.id];
+    }
+  }
+
+  /// نسخهٔ خالص فاصلهٔ نسل تا ریشه — قابل اجرا در isolate
+  static Map<String, int> rdMapPure(Map<String, Person> persons) {
     final pat = <String, List<String>>{};
     for (final per in persons.values) {
       if (per.fatherId.isNotEmpty) {
@@ -378,9 +413,7 @@ class AppData {
         }
       }
     }
-    for (final p in persons.values) {
-      p.rootDistance = dist[p.id];
-    }
+    return dist;
   }
 
   String describe(Person p) {
@@ -462,9 +495,17 @@ class AppData {
   }
 
   void _buildSearchIndex() {
-    _index.clear();
+    _index
+      ..clear()
+      ..addAll(indexMapPure(persons));
+  }
+
+  /// نسخهٔ خالص ایندکس جستجو — قابل اجرا در isolate
+  static Map<String, _SearchEntry> indexMapPure(Map<String, Person> persons) {
+    final out = <String, _SearchEntry>{};
     for (final p in persons.values) {
-      final father = p.fatherId.isNotEmpty ? byId(p.fatherId) : null;
+      final father =
+          p.fatherId.isNotEmpty ? persons[p.fatherId] : null;
       final ownParts = [
         p.name,
         p.given,
@@ -486,7 +527,7 @@ class AppData {
           .map((x) => normKey(x))
           .where((x) => x.length >= 2)
           .toList();
-      _index[p.id] = _SearchEntry(
+      out[p.id] = _SearchEntry(
         normKey(p.name),
         normKey(p.given),
         ownToks,
@@ -494,6 +535,7 @@ class AppData {
         normKey(ownParts),
       );
     }
+    return out;
   }
 
   static bool _close(String a, String b) {

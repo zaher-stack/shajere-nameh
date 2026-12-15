@@ -91,7 +91,7 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     dmWith = widget.dmPerson;
     _loadChannels().then((_) => _load());
-    timer = Timer.periodic(const Duration(seconds: 25), (_) => _load(silent: true));
+    timer = Timer.periodic(const Duration(seconds: 8), (_) => _load(silent: true));
   }
 
   @override
@@ -223,19 +223,20 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _load({bool silent = false}) async {
     Unread.markRead(_chanId);
     SeenReceipts.post(_chanId);
-    if (!silent && _chanId != 'local') {
-      final cached = await ChatService.loadLocal(_chanKey);
-      if (mounted && cached.isNotEmpty) {
-        setState(() => items = cached);
-      }
+    // کش محلی، کانال‌ها و همگام‌سازی شبکه هم‌زمان — پیام‌ها خیلی سریع باز شوند
+    final localF = (!silent && _chanId != 'local')
+        ? ChatService.loadLocal(_chanKey)
+        : Future<List<Map<String, dynamic>>>.value(const []);
+    final chansF = _loadChannels();
+    final Future<List<Map<String, dynamic>>> syncF = _chanId == 'local'
+        ? ChatService.loadLocal('local_notes')
+        : ChatService.syncLatest(_chanId, _chanKey, 'k');
+    final cached = await localF;
+    if (mounted && cached.isNotEmpty) {
+      setState(() => items = cached);
     }
-    await _loadChannels();
-    List<Map<String, dynamic>> list;
-    if (_chanId == 'local') {
-      list = await ChatService.loadLocal('local_notes');
-    } else {
-      list = await ChatService.syncLatest(_chanId, _chanKey, 'k');
-    }
+    await chansF;
+    final list = await syncF;
     if (!mounted) return;
     final bg = WidgetsBinding.instance.lifecycleState ==
         AppLifecycleState.paused;
@@ -408,11 +409,18 @@ class _ChatScreenState extends State<ChatScreen> {
     await _afterSend();
     input.clear();
     if (!mounted) return;
-    setState(() => sending = false);
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
+    if (ok) {
+      // نمایش فوری پیام خودِ کاربر — بدون معطلی بارگذاری کامل
+      setState(() {
+        sending = false;
+        items = [payload, ...items];
+      });
+      _load(silent: true);
+      return;
     }
+    setState(() => sending = false);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
     await _load();
   }
 
