@@ -90,9 +90,12 @@ class _TreeScreenState extends State<TreeScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (prog.intro == 0) _introCard(prog),
-              else if (prog.marital == -1) _maritalCard(prog),
-              else ..._mainList(prog),
+              if (prog.intro == 0)
+                _introCard(prog)
+              else if (prog.marital == -1)
+                _maritalCard(prog)
+              else
+                ..._mainList(prog),
             ],
           ),
         ),
@@ -574,7 +577,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
     surnameVal = n.surname;
     surnameShowTree = n.step == 'surname' && n.surname.isEmpty && occ != null;
-    if (surnameShowTree) surnameVal = occ.surnameNow;
+    if (surnameShowTree && occ != null) surnameVal = occ.surnameNow;
     spVal = n.aux['spName'] ?? '';
     listVal = '';
 
@@ -841,7 +844,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         field: n.slotField,
         treeValue: m.occupantName,
         userValue: entered,
-        person: m.occupantId.isEmpty ? null : _byId(m.occupantId),
+        person: _byId(m.occupantId ?? ''),
         notes: m.notes,
       );
     } else if (m.kind == 'newname') {
@@ -854,8 +857,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       );
     }
     n.name = entered;
-    if (m.kind == 'confirmed' && m.occupantId.isNotEmpty) {
-      n.personId = m.occupantId;
+    if (m.kind == 'confirmed' && (m.occupantId ?? '').isNotEmpty) {
+      n.personId = m.occupantId ?? '';
     }
     if (_isRootPerson(_occupantOf(n), entered)) {
       n.alive = 0;
@@ -917,7 +920,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         field: fieldForMatch,
         treeValue: m.occupantName,
         userValue: entered,
-        person: m.occupantId.isEmpty ? null : _byId(m.occupantId),
+        person: _byId(m.occupantId ?? ''),
         notes: m.notes,
       );
     } else if (m.kind == 'newname') {
@@ -929,7 +932,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         notes: m.notes,
       );
     }
-    _spawnParent(n, n.step, entered, m.occupantId);
+    _spawnParent(n, n.step, entered, m.occupantId ?? '');
     _advance();
   }
 
@@ -1666,7 +1669,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                 field: 'pid',
                 treeValue: m.occupantName,
                 userValue: entered,
-                person: m.occupantId.isEmpty ? null : _byId(m.occupantId),
+                person: _byId(m.occupantId ?? ''),
                 notes: m.notes,
               );
             } else if (m.kind == 'newname') {
@@ -1679,7 +1682,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
               );
             }
             n2.aux['spName'] = entered;
-            n2.aux['spPersonId'] = m.occupantId;
+            n2.aux['spPersonId'] = m.occupantId ?? '';
             _advance();
           }),
           const SizedBox(height: 6),

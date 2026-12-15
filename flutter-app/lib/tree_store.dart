@@ -243,7 +243,7 @@ class TreeStore {
     }
     _p = p;
     complete.value = p.marital != -1 && p.villageAsked == 1 && p.totalOpen == 0;
-    return p!;
+    return p;
   }
 
   static Future<void> save() async {
