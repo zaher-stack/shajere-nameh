@@ -185,38 +185,24 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-boot-timeout: 900
-          script: |
-            set +e
-            cd flutter-app
-            flutter pub get > /tmp/ui-setup.log 2>&1
-            PUB_EXIT=$?
-            flutter devices >> /tmp/ui-setup.log 2>&1
-            DEV_EXIT=$?
-            TEST_EXIT=0
-            if [ "$PUB_EXIT" -ne 0 ]; then
-              TEST_EXIT=$PUB_EXIT
-              printf 'flutter pub get failed with exit %s\n' "$PUB_EXIT" > /tmp/ui-test.log
-            elif [ "$DEV_EXIT" -ne 0 ]; then
-              TEST_EXIT=$DEV_EXIT
-              printf 'flutter devices failed with exit %s\n' "$DEV_EXIT" > /tmp/ui-test.log
-            elif [ "$CHART_ONLY_TESTS" = "true" ]; then
-              echo "Running isolated tree-chart emulator tests"
-              flutter test integration_test/tree_chart_test.dart -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
-              TEST_EXIT=$?
-            else
-              flutter test integration_test -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
-              TEST_EXIT=$?
-            fi
-            echo "$TEST_EXIT" > /tmp/ui-test.exit
-            echo "== Flutter setup/device output =="
-            cat /tmp/ui-setup.log
-            echo "== Integration-test output (exit=$TEST_EXIT) =="
-            cat /tmp/ui-test.log
-            { echo "### نتیجه تست‌های امولاتور (exit=$TEST_EXIT)"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            if [ "$TEST_EXIT" -ne 0 ]; then
-              TEST_TAIL=$(tail -n 12 /tmp/ui-test.log 2>/dev/null | python3 -c 'import sys; print(sys.stdin.read()[-6000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))')
-              echo "::error title=Android emulator integration test output::$TEST_TAIL"
-            fi
+          working-directory: flutter-app
+          script: >-
+            flutter pub get > /tmp/ui-setup.log 2>&1;
+            PUB_EXIT=$?;
+            flutter devices >> /tmp/ui-setup.log 2>&1;
+            DEV_EXIT=$?;
+            TEST_EXIT=0;
+            if [ "$PUB_EXIT" -ne 0 ]; then TEST_EXIT=$PUB_EXIT; printf 'flutter pub get failed with exit %s\n' "$PUB_EXIT" > /tmp/ui-test.log;
+            elif [ "$DEV_EXIT" -ne 0 ]; then TEST_EXIT=$DEV_EXIT; printf 'flutter devices failed with exit %s\n' "$DEV_EXIT" > /tmp/ui-test.log;
+            elif [ "$CHART_ONLY_TESTS" = "true" ]; then echo "Running isolated tree-chart emulator tests"; flutter test integration_test/tree_chart_test.dart -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1; TEST_EXIT=$?;
+            else flutter test integration_test -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1; TEST_EXIT=$?; fi;
+            echo "$TEST_EXIT" > /tmp/ui-test.exit;
+            echo "== Flutter setup/device output ==";
+            cat /tmp/ui-setup.log;
+            echo "== Integration-test output (exit=$TEST_EXIT) ==";
+            cat /tmp/ui-test.log;
+            { echo "### نتیجه تست‌های امولاتور (exit=$TEST_EXIT)"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY";
+            if [ "$TEST_EXIT" -ne 0 ]; then TEST_TAIL=$(tail -n 12 /tmp/ui-test.log 2>/dev/null | python3 -c 'import sys; print(sys.stdin.read()[-6000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'); echo "::error title=Android emulator integration test output::$TEST_TAIL"; fi;
             exit "$TEST_EXIT"
 
       - name: Collect diagnostics
