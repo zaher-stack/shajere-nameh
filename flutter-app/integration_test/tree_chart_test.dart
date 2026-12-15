@@ -153,6 +153,11 @@ void main() {
     expect(find.text('Ancestor Five'), findsNothing,
         reason: 'جست‌وجوی یک نام خصوصی نباید نتیجهٔ نیای دور را لو بدهد');
 
+    await tester.enterText(search, 'Hidden Lateral Five');
+    await tester.pumpAndSettle();
+    expect(find.text('فردی در محدودهٔ قابل‌نمایش پیدا نشد'), findsOneWidget,
+        reason: 'شاخهٔ جانبی بیرون از درجهٔ چهار نباید پیدا شود');
+
     await tester.enterText(search, 'Ancestor Five');
     await tester.pumpAndSettle();
     final ancestorResult = find.descendant(
@@ -184,12 +189,6 @@ void main() {
     await tester.tapAt(const Offset(10, 100));
     await tester.pumpAndSettle();
     expect(find.text('چارت شجره‌نامه'), findsOneWidget);
-
-    await tester.enterText(search, 'Hidden Lateral Five');
-    await tester.pumpAndSettle();
-    expect(find.text('فردی در محدودهٔ قابل‌نمایش پیدا نشد'), findsOneWidget,
-        reason:
-            'شاخهٔ جانبی بیرون از درجهٔ چهار نباید پیدا شود؛ جست‌وجو: ${tester.widget<TextField>(search).controller?.text}');
 
     await tester.tap(find.text('شجره پدری'));
     await tester.pumpAndSettle();
