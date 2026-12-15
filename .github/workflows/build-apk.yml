@@ -189,15 +189,23 @@ jobs:
             cd flutter-app
             flutter pub get
             flutter devices
+            TEST_EXIT=0
+            set +e
             if [ "$CHART_ONLY_TESTS" = "true" ]; then
               echo "Running isolated tree-chart emulator tests"
               flutter test integration_test/tree_chart_test.dart -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
+              TEST_EXIT=$?
             else
               flutter test integration_test -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1
+              TEST_EXIT=$?
             fi
-            TEST_EXIT=$?
+            set -e
             cat /tmp/ui-test.log
-            { echo "### نتیجه تست‌های امولاتور"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "### نتیجه تست‌های امولاتور (exit=$TEST_EXIT)"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$TEST_EXIT" -ne 0 ]; then
+              TEST_TAIL=$(tail -n 12 /tmp/ui-test.log 2>/dev/null | python3 -c 'import sys; print(sys.stdin.read()[-6000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))')
+              echo "::error title=Android emulator integration test output::$TEST_TAIL"
+            fi
             exit "$TEST_EXIT"
 
       - name: Collect diagnostics
