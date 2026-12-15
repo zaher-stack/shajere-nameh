@@ -43,12 +43,18 @@ class MoreScreen extends StatelessWidget {
                   fontSize: 19,
                   fontWeight: FontWeight.bold)),
         ),
-        const SizedBox(height: 8),        if (Session.isAdmin)
-
-        _item(context, Icons.admin_panel_settings_rounded, 'پنل مدیریت',
-            const Color(0xFFE76F51),
-            () => openView(context, const AdminPanelScreen())),
-        _item(context, Icons.manage_accounts_rounded, 'تکمیل پروفایل و گزارش‌ها',
+        const SizedBox(height: 8),
+        if (Session.isAdmin)
+          _item(
+              context,
+              Icons.admin_panel_settings_rounded,
+              'پنل مدیریت',
+              const Color(0xFFE76F51),
+              () => openView(context, const AdminPanelScreen())),
+        _item(
+            context,
+            Icons.manage_accounts_rounded,
+            'تکمیل پروفایل و گزارش‌ها',
             const Color(0xFF457B9D),
             () => openView(context, const ProfileScreen())),
         _item(context, Icons.badge_rounded, 'شناسنامه‌ی خانوادگی من',
@@ -60,50 +66,73 @@ class MoreScreen extends StatelessWidget {
             openView(context, CardScreen(personId: id));
           }
         }),
-        _item(context, Icons.account_tree_rounded, 'چارت شجره‌نامه',
+        _item(
+            context,
+            Icons.account_tree_rounded,
+            'چارت شجره‌نامه',
             const Color(0xFF2A9D8F),
             () => openView(context, const TreeChartScreen())),
-        _item(context, Icons.account_tree_rounded, 'شاخه‌های طایفه',
+        _item(
+            context,
+            Icons.account_tree_rounded,
+            'شاخه‌های طایفه',
             const Color(0xFF2A9D8F),
             () => openView(context, const BranchesScreen())),
         if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin))
-          _item(context, Icons.account_balance_rounded, 'داشبورد شورا',
+          _item(
+              context,
+              Icons.account_balance_rounded,
+              'داشبورد شورا',
               const Color(0xFF457B9D),
               () => openView(context, const CouncilScreen())),
-        _item(context, Icons.notifications_active_rounded, 'صدا و نوتیفیکیشن',
+        _item(
+            context,
+            Icons.notifications_active_rounded,
+            'صدا و نوتیفیکیشن',
             const Color(0xFFE76F51),
             () => openView(context, const NotifSettingsScreen())),
-        _item(context, Icons.phonelink_lock_rounded, 'نشست‌های فعال (امنیت)',
+        _item(
+            context,
+            Icons.phonelink_lock_rounded,
+            'نشست‌های فعال (امنیت)',
             const Color(0xFF6D597A),
             () => openView(context, const SessionsScreen())),
-        _item(context, Icons.payments_rounded, 'صندوق‌های مالی',
+        _item(
+            context,
+            Icons.payments_rounded,
+            'صندوق‌های مالی',
             const Color(0xFF2A9D8F),
             () => openView(context, const FundsScreen())),
-        _item(context, Icons.card_giftcard_rounded, 'دعوت عضو جدید',
+        _item(
+            context,
+            Icons.card_giftcard_rounded,
+            'دعوت عضو جدید',
             const Color(0xFFE76F51),
             () => openView(context, const InvitePickerScreen())),
         _item(context, Icons.event_rounded, 'برنامه‌ها و گردهمایی‌ها',
-            Brand.teal,
-            () => openView(context, const EventsScreen())),
+            Brand.teal, () => openView(context, const EventsScreen())),
         if (!const bool.fromEnvironment('BAZAAR'))
-        _item(context, Icons.system_update_rounded, 'به‌روزرسانی برنامه',
-            const Color(0xFF457B9D), () async {
-          await Updater.checkAll();
-          if (!context.mounted) return;
-          final state = Updater.checkState.value;
-          final url = Updater.updateDownloadUrl.value;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(state == 'error'
-                  ? 'بررسی ممکن نشد — اتصال اینترنت را بررسی کنید.'
-                  : url != null
-                      ? 'نسخه‌ی جدید موجود است — از نشان نسخه بالای صفحه‌ی خانه به‌روزرسانی کنید.'
-                      : 'شما از آخرین نسخه استفاده می‌کنید ✓')));
-        }),
-        _item(context, Icons.history_rounded, 'تغییرات نسخه',
+          _item(context, Icons.system_update_rounded, 'به‌روزرسانی برنامه',
+              const Color(0xFF457B9D), () async {
+            await Updater.checkAll();
+            if (!context.mounted) return;
+            final state = Updater.checkState.value;
+            final url = Updater.updateDownloadUrl.value;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(state == 'error'
+                    ? 'بررسی ممکن نشد — اتصال اینترنت را بررسی کنید.'
+                    : url != null
+                        ? 'نسخه‌ی جدید موجود است — از نشان نسخه بالای صفحه‌ی خانه به‌روزرسانی کنید.'
+                        : 'شما از آخرین نسخه استفاده می‌کنید ✓')));
+          }),
+        _item(
+            context,
+            Icons.history_rounded,
+            'تغییرات نسخه',
             const Color(0xFF457B9D),
             () => openView(context, const ChangelogScreen())),
-        _item(context, Icons.info_rounded, 'درباره برنامه و راهنما',
-            Brand.navy, () => showAboutSheet(context)),
+        _item(context, Icons.info_rounded, 'درباره برنامه و راهنما', Brand.navy,
+            () => showAboutSheet(context)),
         const SizedBox(height: 12),
         Card(
           child: ListTile(
@@ -116,9 +145,9 @@ class MoreScreen extends StatelessWidget {
               child: const Icon(Icons.logout_rounded, color: Colors.red),
             ),
             title: const Text('خروج از حساب',
-                style:
-                    TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-            subtitle: const Text('بعد از خروج، برای ورود دوباره کد دعوت لازم است',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+            subtitle: const Text(
+                'بعد از خروج، برای ورود دوباره کد دعوت لازم است',
                 style: TextStyle(fontSize: 11)),
             onTap: () async {
               final ok = await showDialog<bool>(
@@ -177,14 +206,13 @@ class MoreScreen extends StatelessWidget {
         title: Text(title,
             style:
                 const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-        trailing: const Icon(Icons.chevron_left_rounded,
-            color: Brand.textMuted),
+        trailing:
+            const Icon(Icons.chevron_left_rounded, color: Brand.textMuted),
         onTap: onTap,
       ),
     );
   }
 }
-
 
 void showAboutSheet(BuildContext context) {
   showDialog<void>(

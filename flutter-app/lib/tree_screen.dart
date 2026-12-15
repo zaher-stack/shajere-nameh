@@ -43,7 +43,8 @@ class _TreeScreenState extends State<TreeScreen> {
     if (!mounted) return;
     setState(() {
       p = prog;
-      villageCtrl.text = prog.village.isNotEmpty ? prog.village : _meBirthPlace();
+      villageCtrl.text =
+          prog.village.isNotEmpty ? prog.village : _meBirthPlace();
     });
     _maybeCelebrate();
   }
@@ -70,8 +71,8 @@ class _TreeScreenState extends State<TreeScreen> {
         prog.celebrating == 0) {
       prog.celebrating = 1;
       TreeStore.save();
-      Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const CelebrationScreen()));
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const CelebrationScreen()));
     }
   }
 
@@ -145,8 +146,8 @@ class _TreeScreenState extends State<TreeScreen> {
               tooltip: 'باز کردن چارت شجره‌نامه',
               style: IconButton.styleFrom(
                   backgroundColor: brandGreen, foregroundColor: Colors.white),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const TreeChartScreen())),
+              onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const TreeChartScreen())),
               icon: const Icon(Icons.open_in_full_rounded),
             ),
           ],
@@ -220,9 +221,7 @@ class _TreeScreenState extends State<TreeScreen> {
               'آیا متاهل هستید؟',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: brandInkOn,
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold),
+                  color: brandInkOn, fontSize: 19, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             const Text(
@@ -311,8 +310,7 @@ class _TreeScreenState extends State<TreeScreen> {
       padding: const EdgeInsets.only(bottom: 12, top: 4),
       child: Row(
         children: [
-          const Text('🌳',
-              style: TextStyle(fontSize: 22, color: brandGreen)),
+          const Text('🌳', style: TextStyle(fontSize: 22, color: brandGreen)),
           const SizedBox(width: 8),
           const Expanded(
             child: Text('مصاحبهٔ شجره‌نامه',
@@ -346,8 +344,7 @@ class _TreeScreenState extends State<TreeScreen> {
       out.add(const SizedBox(height: 8));
       out.add(Card(
         color: brandGreen.withOpacity(.15),
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: const Padding(
           padding: EdgeInsets.all(16),
           child: Column(
@@ -360,7 +357,8 @@ class _TreeScreenState extends State<TreeScreen> {
                       fontSize: 17,
                       fontWeight: FontWeight.bold)),
               SizedBox(height: 4),
-              Text('از این پس از منوی «بیشتر» در دسترس است — نسبت به جایگاه خودش بازگشت.',
+              Text(
+                  'از این پس از منوی «بیشتر» در دسترس است — نسبت به جایگاه خودش بازگشت.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: brandInkSub, fontSize: 13)),
             ],
@@ -408,18 +406,18 @@ class _TreeScreenState extends State<TreeScreen> {
             if (!done)
               FilledButton(
                 style: FilledButton.styleFrom(
-                    backgroundColor: brandGreen,
-                    foregroundColor: brandInkOn),
+                    backgroundColor: brandGreen, foregroundColor: brandInkOn),
                 onPressed: () async {
                   await Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => TreeInterviewScreen(section: s)));
                   if (!mounted) return;
                   await _load();
                 },
-                child: Text(open == prog.queue.where((n) => n.section == s).length &&
-                        prog.queue.where((n) => n.section == s).isNotEmpty
-                    ? 'شروع'
-                    : 'ادامه'),
+                child: Text(
+                    open == prog.queue.where((n) => n.section == s).length &&
+                            prog.queue.where((n) => n.section == s).isNotEmpty
+                        ? 'شروع'
+                        : 'ادامه'),
               ),
           ],
         ),
@@ -465,8 +463,7 @@ class _TreeScreenState extends State<TreeScreen> {
             const SizedBox(height: 10),
             FilledButton(
               style: FilledButton.styleFrom(
-                  backgroundColor: brandGreen,
-                  foregroundColor: brandInkOn),
+                  backgroundColor: brandGreen, foregroundColor: brandInkOn),
               onPressed: () async {
                 final v = villageCtrl.text.trim();
                 if (v.isEmpty) {
@@ -544,8 +541,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     });
   }
 
-  Person? _byId(String id) =>
-      id.isEmpty ? null : AppData.instance.byId(id);
+  Person? _byId(String id) => id.isEmpty ? null : AppData.instance.byId(id);
 
   /// شخصِ مقصد جایگاهِ این نود
   Person? _occupantOf(TNode n) {
@@ -667,8 +663,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     // بازیابی وضعیت گام جاری (ادامه پس از خروج/برگشت)
     final occ = _occupantOf(n);
     nameVal = n.name;
-    nameShowTree =
-        n.step == 'name' && n.name.isEmpty && occ != null && n.prefill.isNotEmpty;
+    nameShowTree = n.step == 'name' &&
+        n.name.isEmpty &&
+        occ != null &&
+        n.prefill.isNotEmpty;
     if (n.step == 'name' && !nameShowTree && n.name.isEmpty) {
       nameVal = n.prefill;
     }
@@ -873,7 +871,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
     if (prog.firstOpenInSection(widget.section) == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('${TreeProgress.sectionTitle(widget.section)} تکمیل شد ✓'),
+        content:
+            Text('${TreeProgress.sectionTitle(widget.section)} تکمیل شد ✓'),
         backgroundColor: brandGreen,
         behavior: SnackBarBehavior.floating,
       ));
@@ -1124,8 +1123,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
     TreeStore.pushUndo(p!);
     if (occ != null && occ.surnameNow.isNotEmpty) {
-      final same = nameSimilarity(entered, occ.surnameNow) >= 0.8 ||
-          entered.isEmpty;
+      final same =
+          nameSimilarity(entered, occ.surnameNow) >= 0.8 || entered.isEmpty;
       if (!same) {
         _report(
           kind: 'mismatch',
@@ -1438,8 +1437,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         Expanded(
           child: FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor:
-                  current == 0 ? Color(0xFFB33A3A) : brandInkSub.withOpacity(.15),
+              backgroundColor: current == 0
+                  ? Color(0xFFB33A3A)
+                  : brandInkSub.withOpacity(.15),
               foregroundColor: brandInkOn,
               padding: const EdgeInsets.symmetric(vertical: 13),
             ),
@@ -1542,8 +1542,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
             _nextBtn(_nameNext),
             _ghostBtn('نمی‌دانم — بستن این شاخه', _nameUnknown),
           ],
-          if (nameShowTree)
-            _ghostBtn('نمی‌دانم — بستن این شاخه', _nameUnknown),
+          if (nameShowTree) _ghostBtn('نمی‌دانم — بستن این شاخه', _nameUnknown),
           _errLine(),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
@@ -1587,7 +1586,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           if (n.depth >= 5)
-            const Text('نسل‌های قدیمی اغلب فامیلی نداشته‌اند — در صورت نداشتن رد کنید.',
+            const Text(
+                'نسل‌های قدیمی اغلب فامیلی نداشته‌اند — در صورت نداشتن رد کنید.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: brandInkSub, fontSize: 12.5)),
           const SizedBox(height: 12),
@@ -1697,9 +1697,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       case 'spMother':
         final who = n.step == 'father' || n.step == 'spFather' ? 'پدر' : 'مادر';
         final ofWhom = n.step == 'spFather' || n.step == 'spMother'
-            ? (n.aux['spName']?.isNotEmpty == true
-                ? n.aux['spName']!
-                : 'همسر')
+            ? (n.aux['spName']?.isNotEmpty == true ? n.aux['spName']! : 'همسر')
             : _personName();
         return _card([
           Text('نام $who $ofWhom',
@@ -1787,7 +1785,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                 ? 'نام هر فرزند را اضافه کنید؛ برای هرکدام مراحل بعد پرسیده می‌شود. وقتی تمام شد «پایان فهرست» را بزنید.'
                 : 'نام هر خواهر و برادر را اضافه کنید. افرادی که در شجره هستند از قبل آمده‌اند؛ رد کردن آن‌ها به مدیر گزارش می‌شود.',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: brandInkSub, fontSize: 12.5, height: 1.6),
+            style: const TextStyle(
+                color: brandInkSub, fontSize: 12.5, height: 1.6),
           ),
           const SizedBox(height: 12),
           if (n.entries.isNotEmpty)
@@ -1824,8 +1823,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                                 fontSize: 11))
                         : null,
                     trailing: IconButton(
-                      icon: const Icon(Icons.close,
-                          color: brandInkSub, size: 18),
+                      icon:
+                          const Icon(Icons.close, color: brandInkSub, size: 18),
                       onPressed: () => _listRemoveAt(i),
                     ),
                     onTap: () => _listToggle(i),
@@ -1843,8 +1842,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
               const SizedBox(width: 8),
               IconButton(
                 onPressed: _listAdd,
-                icon: const Icon(Icons.add_circle,
-                    color: brandGreen, size: 38),
+                icon: const Icon(Icons.add_circle, color: brandGreen, size: 38),
                 tooltip: 'افزودن',
               ),
             ],
@@ -1881,8 +1879,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
             }
             final n2 = node!;
             final anchor = _byId(n2.personId) ?? _anchorPerson();
-            final m = matcher!.matchSlot(
-                anchor: anchor, field: 'pid', entered: entered);
+            final m = matcher!
+                .matchSlot(anchor: anchor, field: 'pid', entered: entered);
             TreeStore.pushUndo(p!);
             if (m.kind == 'mismatch') {
               _report(
@@ -2090,9 +2088,9 @@ class _CelebrationScreenState extends State<CelebrationScreen>
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
-        vsync: this, duration: const Duration(seconds: 6))
-      ..repeat();
+    _ctrl =
+        AnimationController(vsync: this, duration: const Duration(seconds: 6))
+          ..repeat();
   }
 
   @override
@@ -2135,7 +2133,8 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                     'به پاس همکاری شما، شجره‌نامه از این پس در منوی «بیشتر» '
                     'در دسترس است و گزینهٔ «نسبت» به جایگاه خودش بازگشت.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: brandInkSub, fontSize: 14.5, height: 1.8),
+                    style: TextStyle(
+                        color: brandInkSub, fontSize: 14.5, height: 1.8),
                   ),
                   const SizedBox(height: 24),
                   FilledButton(
@@ -2181,8 +2180,7 @@ class ConfettiPainter extends CustomPainter {
       final y = ((baseY + t * size.height * speed) % (size.height + 40)) - 20;
       final rot = (t * 6.28 * (rnd.nextDouble() > 0.5 ? 1 : -1)) +
           rnd.nextDouble() * 6.28;
-      final paint = Paint()
-        ..color = colors[i % colors.length].withOpacity(.85);
+      final paint = Paint()..color = colors[i % colors.length].withOpacity(.85);
       canvas.save();
       canvas.translate(x, y);
       canvas.rotate(rot);

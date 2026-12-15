@@ -59,8 +59,10 @@ class Updater {
           final req = await client.getUrl(uri);
           final resp = await req.close().timeout(const Duration(seconds: 15));
           if (resp.statusCode == 200) {
-            final body =
-                await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
+            final body = await resp
+                .transform(utf8.decoder)
+                .join()
+                .timeout(const Duration(seconds: 15));
             client.close();
             final j = jsonDecode(body);
             if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
@@ -147,7 +149,8 @@ class Updater {
     checkState.value = updateDownloadUrl.value != null ? 'update' : 'ok';
   }
 
-  static Future<bool> _downloadData(String dataUrl, SharedPreferences prefs) async {
+  static Future<bool> _downloadData(
+      String dataUrl, SharedPreferences prefs) async {
     final urls = [
       dataUrl,
       'https://cdn.jsdelivr.net/gh/zaher-stack/bagzadeh-apk@master/data/data.enc',
@@ -155,7 +158,8 @@ class Updater {
     ];
     for (final u in urls) {
       try {
-        final c2 = HttpClient()..connectionTimeout = const Duration(seconds: 25);
+        final c2 = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 25);
         final req2 = await c2.getUrl(Uri.parse(u));
         final resp2 = await req2.close();
         if (resp2.statusCode != 200) {
@@ -255,8 +259,7 @@ class Updater {
     _autoRunning = true;
     try {
       await Future.delayed(const Duration(seconds: 2));
-      await downloadPatchAndInstall(url)
-          .timeout(const Duration(minutes: 8));
+      await downloadPatchAndInstall(url).timeout(const Duration(minutes: 8));
     } catch (_) {
       updateStatus.value = 'به‌روزرسانی بعداً دوباره تلاش می‌شود';
     } finally {
@@ -284,8 +287,7 @@ class Updater {
         if (bytes.isNotEmpty) {
           req.headers.set('Range', 'bytes=${bytes.length}-');
         }
-        final resp =
-            await req.close().timeout(const Duration(seconds: 30));
+        final resp = await req.close().timeout(const Duration(seconds: 30));
         final resumed = resp.statusCode == 206;
         if (!resumed && resp.statusCode != 200) {
           client.close();
@@ -294,9 +296,7 @@ class Updater {
         if (!resumed) bytes.clear();
         final expected = resp.contentLength;
         final startLen = bytes.length;
-        await resp
-            .timeout(const Duration(seconds: 25))
-            .forEach(bytes.addAll);
+        await resp.timeout(const Duration(seconds: 25)).forEach(bytes.addAll);
         client.close();
         if (expected > 0 && bytes.length < startLen + expected) {
           continue;
@@ -360,7 +360,8 @@ class Updater {
         updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
         return false;
       }
-      updateStatus.value = 'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
+      updateStatus.value =
+          'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
       _clearStatusLater();
       return true;
     } catch (_) {
@@ -388,9 +389,7 @@ class Updater {
       }
 
       var hops = 0;
-      while (target.isNotEmpty &&
-          _vcmp(curVer, target) < 0 &&
-          hops < 12) {
+      while (target.isNotEmpty && _vcmp(curVer, target) < 0 && hops < 12) {
         final patch = apkPatches[curVer];
         if (patch == null) break;
         final nextVer = nextAfter(curVer) ?? target;
@@ -431,7 +430,8 @@ class Updater {
           updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
           return false;
         }
-        updateStatus.value = 'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
+        updateStatus.value =
+            'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
         _clearStatusLater();
         return true;
       }

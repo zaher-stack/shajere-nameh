@@ -45,7 +45,9 @@ class TreeScope {
         ...data.childrenIds(id),
       ];
       for (final other in next) {
-        if (other.isEmpty || data.byId(other) == null || _degrees.containsKey(other)) {
+        if (other.isEmpty ||
+            data.byId(other) == null ||
+            _degrees.containsKey(other)) {
           continue;
         }
         _degrees[other] = d + 1;
@@ -147,8 +149,7 @@ class TreeScope {
   bool taskOnDirectAncestorLine(TNode n) {
     if (n.aux['ancestorLine'] == '1') return true;
     if (n.personId.isNotEmpty && isDirectAncestor(n.personId)) return true;
-    if (n.kind == 'ancestry' &&
-        (n.slotField == 'f' || n.slotField == 'm')) {
+    if (n.kind == 'ancestry' && (n.slotField == 'f' || n.slotField == 'm')) {
       if (n.slotAnchor.startsWith('draft:')) {
         return n.aux['ancestorLine'] == '1';
       }
@@ -208,8 +209,7 @@ class TreeScope {
     // father/mother, but no lateral branch is opened here.
     if (degree >= 3) {
       return steps
-          .where((s) =>
-              s != 'siblings' && s != 'spFather' && s != 'spMother')
+          .where((s) => s != 'siblings' && s != 'spFather' && s != 'spMother')
           .toList();
     }
     return steps;

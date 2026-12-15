@@ -17,7 +17,8 @@ import 'session.dart';
 
 class TNode {
   String id;
-  String kind; // self | marriedin | ancestry | sibling | child | siblist | childrenlist
+  String
+      kind; // self | marriedin | ancestry | sibling | child | siblist | childrenlist
   String section; // family | paternal | maternal
   String slotAnchor; // personId میزبان جایگاه ('' = مجازی/جدید)
   String slotField; // f | m | pid | self | child | sib
@@ -144,7 +145,8 @@ class TreeProgress {
     return !queue.any((n) => n.section == s && !n.done);
   }
 
-  int openCount(String s) => queue.where((n) => n.section == s && !n.done).length;
+  int openCount(String s) =>
+      queue.where((n) => n.section == s && !n.done).length;
 
   int get totalOpen => queue.where((n) => !n.done).length;
 
@@ -204,7 +206,8 @@ class TreeProgress {
             ?.map((e) => Map<String, dynamic>.from(e as Map))
             .toList() ??
         <Map<String, dynamic>>[];
-    undo = (j['undo'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+    undo =
+        (j['undo'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
     _seenKeys
       ..clear()
       ..addAll((j['seen'] as List?)?.map((e) => e.toString()) ?? const []);
@@ -228,7 +231,8 @@ class TreeStore {
   static TreeProgress? _p;
   static String _uid = '';
 
-  static String get _key => 'tree_prog_${Session.myId.isEmpty ? _uid : Session.myId}';
+  static String get _key =>
+      'tree_prog_${Session.myId.isEmpty ? _uid : Session.myId}';
 
   static Future<TreeProgress> load() async {
     final uid = Session.myId;
@@ -385,8 +389,12 @@ class TreeStore {
           'alive',
           'surname',
           if (n.marital != 0) 'marital',
-          if (n.marital == 1)
-            'spName', 'spAlive', 'spSurname', 'spTribe', 'spFather', 'spMother',
+          if (n.marital == 1) 'spName',
+          'spAlive',
+          'spSurname',
+          'spTribe',
+          'spFather',
+          'spMother',
           if (n.marital == 1 || n.marital == 0) 'childrenList',
         ];
       case 'child':
@@ -395,8 +403,12 @@ class TreeStore {
           'alive',
           'surname',
           if (n.marital != 0) 'marital',
-          if (n.marital == 1)
-            'spName', 'spAlive', 'spSurname', 'spTribe', 'spFather', 'spMother',
+          if (n.marital == 1) 'spName',
+          'spAlive',
+          'spSurname',
+          'spTribe',
+          'spFather',
+          'spMother',
           if (n.marital == 1) 'childrenList',
         ];
       case 'siblist':

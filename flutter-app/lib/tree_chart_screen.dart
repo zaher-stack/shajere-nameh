@@ -10,7 +10,6 @@ import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 import 'data.dart';
 import 'privacy.dart';
@@ -180,13 +179,14 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Brand.textMuted, fontSize: 12)),
               const SizedBox(height: 10),
-              _exportChoice(ctx, Icons.image_outlined, 'اشتراک تصویر PNG',
-                  'PNG-share'),
-              _exportChoice(ctx, Icons.save_alt_rounded, 'ذخیره تصویر PNG',
-                  'PNG-save'),
+              _exportChoice(
+                  ctx, Icons.image_outlined, 'اشتراک تصویر PNG', 'PNG-share'),
+              _exportChoice(
+                  ctx, Icons.save_alt_rounded, 'ذخیره تصویر PNG', 'PNG-save'),
               _exportChoice(ctx, Icons.picture_as_pdf_outlined,
                   'اشتراک PDF (قابل چاپ)', 'PDF-share'),
-              _exportChoice(ctx, Icons.download_rounded, 'ذخیره PDF', 'PDF-save'),
+              _exportChoice(
+                  ctx, Icons.download_rounded, 'ذخیره PDF', 'PDF-save'),
             ],
           ),
         ),
@@ -251,7 +251,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         await file.writeAsBytes(bytes, flush: true);
         await Share.shareXFiles(
           [XFile(file.path)],
-          text: 'چارت ${_sectionTitle()} — خروجی قابل‌نمایش طبق محدودهٔ حریم خصوصی',
+          text:
+              'چارت ${_sectionTitle()} — خروجی قابل‌نمایش طبق محدودهٔ حریم خصوصی',
         );
       }
     } catch (e) {
@@ -294,10 +295,11 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         rgb[out++] = (rgba[i + 1] * a + 255 * (1 - a)).round();
         rgb[out++] = (rgba[i + 2] * a + 255 * (1 - a)).round();
       }
-      final compressed = Uint8List.fromList(const ZLibEncoder().convert(rgb));
+      final compressed = Uint8List.fromList(ZLibEncoder().convert(rgb));
       const pageW = 842.0; // A4 landscape, points
       const pageH = 595.0;
-      final scale = math.min(pageW / image.width, pageH / image.height).toDouble();
+      final scale =
+          math.min(pageW / image.width, pageH / image.height).toDouble();
       final drawW = image.width * scale;
       final drawH = image.height * scale;
       final left = (pageW - drawW) / 2;
@@ -323,10 +325,12 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       text('%PDF-1.4\n% Tree chart\n');
       object(1, '<< /Type /Catalog /Pages 2 0 R >>');
       object(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-      object(3,
+      object(
+          3,
           '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageW $pageH] '
           '/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
-      object(4,
+      object(
+          4,
           '<< /Type /XObject /Subtype /Image /Width ${image.width} '
           '/Height ${image.height} /ColorSpace /DeviceRGB '
           '/BitsPerComponent 8 /Filter /FlateDecode '
@@ -366,20 +370,23 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                   style: const TextStyle(
                       fontSize: 17, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              Text(node.nameOnly
-                  ? 'نیای مستقیم · نمایش نامی'
-                  : 'اطلاعات جزئی خارج از این نمودار نمایش داده نمی‌شود',
+              Text(
+                  node.nameOnly
+                      ? 'نیای مستقیم · نمایش نامی'
+                      : 'اطلاعات جزئی خارج از این نمودار نمایش داده نمی‌شود',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Brand.textMuted, fontSize: 12)),
               const SizedBox(height: 8),
               ListTile(
                 leading: const Icon(Icons.edit_note_rounded, color: Brand.teal),
                 title: const Text('بررسی یا اصلاح در پیش‌نویس'),
-                subtitle: const Text('برای بررسی مدیر گزارش می‌شود؛ دادهٔ اصلی را مستقیم تغییر نمی‌دهد'),
+                subtitle: const Text(
+                    'برای بررسی مدیر گزارش می‌شود؛ دادهٔ اصلی را مستقیم تغییر نمی‌دهد'),
                 onTap: () => Navigator.of(ctx).pop('review'),
               ),
               ListTile(
-                leading: const Icon(Icons.center_focus_strong, color: Brand.navy),
+                leading:
+                    const Icon(Icons.center_focus_strong, color: Brand.navy),
                 title: const Text('مرکز کردن نمودار روی این فرد'),
                 onTap: () => Navigator.of(ctx).pop('focus'),
               ),
@@ -478,7 +485,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('این شاخه نامعلوم بسته شده'),
-          content: const Text('اگر اطلاعات تازه‌ای دارید، پرسش این جایگاه را دوباره باز کنید.'),
+          content: const Text(
+              'اگر اطلاعات تازه‌ای دارید، پرسش این جایگاه را دوباره باز کنید.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -552,14 +560,15 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     await _openDraftTask(task);
   }
 
-  TNode? _taskForSlot(_ChartNode slot, TreeProgress prog, TreeScope currentScope) {
+  TNode? _taskForSlot(
+      _ChartNode slot, TreeProgress prog, TreeScope currentScope) {
     if (slot.ownerTask != null && slot.ownerStep != null) {
       return slot.ownerTask;
     }
     final anchorId = slot.anchorKey ?? '';
     if (anchorId.isEmpty) return null;
-    final anchorIsDraft = anchorId.startsWith('draft:') ||
-        anchorId.startsWith('draft-spouse:');
+    final anchorIsDraft =
+        anchorId.startsWith('draft:') || anchorId.startsWith('draft-spouse:');
     final anchor = anchorIsDraft ? null : data.byId(anchorId);
     TNode? draftAnchorTask;
     if (anchorId.startsWith('draft:')) {
@@ -675,8 +684,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     final parentSlots = <_ChartNode>[];
     var truncated = false;
 
-    void addEdge(String from, String to, {_ChartEdgeKind kind = _ChartEdgeKind.parent}) {
-      if (from == to || !nodes.containsKey(from) || !nodes.containsKey(to)) return;
+    void addEdge(String from, String to,
+        {_ChartEdgeKind kind = _ChartEdgeKind.parent}) {
+      if (from == to || !nodes.containsKey(from) || !nodes.containsKey(to))
+        return;
       final key = '${kind.name}:$from>$to';
       if (edgeKeys.add(key)) edges.add(_ChartEdge(from, to, kind));
     }
@@ -697,8 +708,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           : displayNameFor(person, myId: Session.myId);
       TNode? personTask;
       for (final candidate in prog.queue) {
-        if (candidate.personId == id &&
-            currentScope.canInterview(candidate)) {
+        if (candidate.personId == id && currentScope.canInterview(candidate)) {
           if (personTask == null || (!candidate.done && personTask.done)) {
             personTask = candidate;
           }
@@ -722,7 +732,9 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     // Parents: keep only relationships visible under TreeScope. Empty parent
     // slots become low-contrast, clickable nodes; no hidden person is queried.
     var frontier = <String>[focus.id];
-    for (var level = 0; level < parentGenerations && frontier.isNotEmpty; level++) {
+    for (var level = 0;
+        level < parentGenerations && frontier.isNotEmpty;
+        level++) {
       final next = <String>[];
       for (final childId in frontier) {
         final child = data.byId(childId);
@@ -750,8 +762,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             continue;
           }
           if (!currentScope.canSee(parentId)) continue;
-          final parent = addPerson(parentId, generation,
-              field == 'f' ? 'پدر' : 'مادر');
+          final parent =
+              addPerson(parentId, generation, field == 'f' ? 'پدر' : 'مادر');
           if (parent == null) continue;
           addEdge(parentId, childId);
           if (!next.contains(parentId)) next.add(parentId);
@@ -796,9 +808,12 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       sideBranchNodes.addAll(siblingIds);
     }
     final sideDepth = otherGenerations > 1 ? otherGenerations - 1 : 0;
-    final expansionDepth = childGenerations > sideDepth ? childGenerations : sideDepth;
+    final expansionDepth =
+        childGenerations > sideDepth ? childGenerations : sideDepth;
     var childFrontier = childSeeds.toSet().toList();
-    for (var level = 1; level <= expansionDepth && childFrontier.isNotEmpty; level++) {
+    for (var level = 1;
+        level <= expansionDepth && childFrontier.isNotEmpty;
+        level++) {
       final next = <String>[];
       for (final parentId in childFrontier) {
         final isFocusBranch = parentId == focus.id ||
@@ -807,9 +822,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         if (!isFocusBranch) continue;
         final parent = data.byId(parentId);
         if (parent == null || !currentScope.canSeeDetails(parentId)) continue;
-        final allowedDepth = sideBranchNodes.contains(parentId)
-            ? sideDepth
-            : childGenerations;
+        final allowedDepth =
+            sideBranchNodes.contains(parentId) ? sideDepth : childGenerations;
         if (level > allowedDepth) continue;
         for (final childId in data.childrenIds(parentId)) {
           if (!currentScope.canSee(childId)) continue;
@@ -818,7 +832,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           addEdge(parentId, childId);
           final child = data.byId(childId);
           if (child != null) {
-            for (final otherParent in <String>[child.fatherId, child.motherId]) {
+            for (final otherParent in <String>[
+              child.fatherId,
+              child.motherId
+            ]) {
               if (otherParent.isNotEmpty &&
                   otherParent != parentId &&
                   nodes.containsKey(otherParent)) {
@@ -835,9 +852,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
 
     // Draft-only people created in either chart or interview. Iterate so that
     // a new ancestor can itself have a new parent without touching AppData.
-    final sectionTasks = prog.queue
-        .where(currentScope.canInterview)
-        .toList();
+    final sectionTasks = prog.queue.where(currentScope.canInterview).toList();
     final processed = <String>{};
     for (var pass = 0; pass < sectionTasks.length + 1; pass++) {
       var madeProgress = false;
@@ -921,9 +936,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     for (final task in sectionTasks) {
       final spouseName = task.aux['spName'] ?? '';
       if (spouseName.isEmpty) continue;
-      final ownerKey = task.personId.isNotEmpty
-          ? task.personId
-          : 'draft:${task.id}';
+      final ownerKey =
+          task.personId.isNotEmpty ? task.personId : 'draft:${task.id}';
       if (!nodes.containsKey(ownerKey)) continue;
       final spouseId = task.aux['spPersonId'] ?? '';
       if (spouseId.isNotEmpty && currentScope.canSee(spouseId)) {
@@ -955,7 +969,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       if (hasTask) continue;
       final ownerId = slot.anchorKey ?? '';
       TNode? ownerTask;
-      final unknownKey = slot.field == 'f' ? 'unknown_father' : 'unknown_mother';
+      final unknownKey =
+          slot.field == 'f' ? 'unknown_father' : 'unknown_mother';
       for (final task in sectionTasks) {
         if ((task.personId == ownerId ||
                 (ownerId.startsWith('draft:') &&
@@ -1026,8 +1041,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     // any number of siblings/children without creating duplicate nodes.
     if (section == 'family') {
       if (otherGenerations > 0 && currentScope.canAddSibling(focus.id)) {
-        final listTask = _findTask(
-            prog, kind: 'siblist', anchor: focus.id, field: 'self');
+        final listTask =
+            _findTask(prog, kind: 'siblist', anchor: focus.id, field: 'self');
         final slot = _ChartNode.slot(
           key: 'slot:${focus.id}:siblings',
           generation: 0,
@@ -1041,8 +1056,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         addEdge(focus.id, slot.key, kind: _ChartEdgeKind.sibling);
       }
       if (childGenerations > 0 && currentScope.canAddChild(focus.id)) {
-        final listTask = _findTask(
-            prog, kind: 'childrenlist', anchor: focus.id, field: 'self');
+        final listTask = _findTask(prog,
+            kind: 'childrenlist', anchor: focus.id, field: 'self');
         final slot = _ChartNode.slot(
           key: 'slot:${focus.id}:children',
           generation: 1,
@@ -1058,8 +1073,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       if (otherGenerations > 0 &&
           focus.partnerId.isEmpty &&
           currentScope.canAddSpouse(focus.id)) {
-        final partnerTask = _findTask(
-            prog, kind: 'marriedin', anchor: focus.id, field: 'pid');
+        final partnerTask =
+            _findTask(prog, kind: 'marriedin', anchor: focus.id, field: 'pid');
         final slot = _ChartNode.slot(
           key: 'slot:${focus.id}:spouse',
           generation: 0,
@@ -1074,32 +1089,31 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       }
     }
 
-    final generations = nodes.values.map((n) => n.generation).toSet().toList()..sort();
+    final generations = nodes.values.map((n) => n.generation).toSet().toList()
+      ..sort();
     if (generations.isEmpty) return _ChartGraph.empty;
     final rows = <int, List<_ChartNode>>{};
     for (final generation in generations) {
-      rows[generation] = nodes.values
-          .where((n) => n.generation == generation)
-          .toList();
+      rows[generation] =
+          nodes.values.where((n) => n.generation == generation).toList();
     }
-    final widest = rows.values.fold<int>(
-        0, (m, row) => m > row.length ? m : row.length);
+    final widest =
+        rows.values.fold<int>(0, (m, row) => m > row.length ? m : row.length);
     const cardWidth = 154.0;
     const cardHeight = 82.0;
     const gapX = 22.0;
     const rowGap = 72.0;
     const pad = 44.0;
-    final calculatedWidth = widest * cardWidth +
-        (widest > 1 ? widest - 1 : 0) * gapX +
-        pad * 2;
+    final calculatedWidth =
+        widest * cardWidth + (widest > 1 ? widest - 1 : 0) * gapX + pad * 2;
     final width = math.max(760.0, calculatedWidth).toDouble();
     final height = pad * 2 + rows.length * (cardHeight + rowGap);
     final positions = <String, Offset>{};
     var rowIndex = 0;
     for (final generation in generations) {
       final row = rows[generation]!;
-      final rowWidth = row.length * cardWidth +
-          (row.length > 1 ? row.length - 1 : 0) * gapX;
+      final rowWidth =
+          row.length * cardWidth + (row.length > 1 ? row.length - 1 : 0) * gapX;
       final startX = (width - rowWidth) / 2;
       final y = pad + rowIndex * (cardHeight + rowGap);
       for (var i = 0; i < row.length; i++) {
@@ -1239,7 +1253,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                           dense: true,
                           leading: const Icon(Icons.person_outline,
                               color: Brand.teal),
-                          title: Text(scope?.nameFor(person) ?? person.displayName),
+                          title: Text(
+                              scope?.nameFor(person) ?? person.displayName),
                           onTap: () => _focusPerson(person),
                         );
                       },
@@ -1277,7 +1292,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           TextButton.icon(
             onPressed: _showGenerationSettings,
             icon: const Icon(Icons.tune_rounded, size: 18),
-            label: Text('نسل‌ها  $parentGenerations / $childGenerations / $otherGenerations'),
+            label: Text(
+                'نسل‌ها  $parentGenerations / $childGenerations / $otherGenerations'),
           ),
         ],
       ),
@@ -1605,13 +1621,16 @@ class _GenerationSettingsSheetState extends State<_GenerationSettingsSheet> {
   late int children = widget.children;
   late int others = widget.others;
 
-  Widget _slider(String title, int value, int max, ValueChanged<int> onChanged) {
+  Widget _slider(
+      String title, int value, int max, ValueChanged<int> onChanged) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w600))),
+            Expanded(
+                child: Text(title,
+                    style: const TextStyle(fontWeight: FontWeight.w600))),
             Text(value == 0 ? 'پنهان' : '$value نسل',
                 style: const TextStyle(color: Brand.teal, fontSize: 12)),
           ],
@@ -1644,7 +1663,8 @@ class _GenerationSettingsSheetState extends State<_GenerationSettingsSheet> {
             const Text(
               'خط اجداد مستقیم را می‌توانید مرحله‌به‌مرحله هرقدر لازم است ادامه دهید؛ شاخه‌های جانبی بیرون از محدوده حذف می‌شوند.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Brand.textMuted, fontSize: 11, height: 1.6),
+              style:
+                  TextStyle(color: Brand.textMuted, fontSize: 11, height: 1.6),
             ),
             const SizedBox(height: 12),
             _slider('نسل‌های والدین و اجداد', parents, 8,
@@ -1655,8 +1675,8 @@ class _GenerationSettingsSheetState extends State<_GenerationSettingsSheet> {
                 (v) => setState(() => others = v)),
             const SizedBox(height: 4),
             FilledButton.icon(
-              onPressed: () => Navigator.of(context).pop(
-                  _GenerationValues(parents, children, others)),
+              onPressed: () => Navigator.of(context)
+                  .pop(_GenerationValues(parents, children, others)),
               icon: const Icon(Icons.check_rounded),
               label: const Text('اعمال'),
             ),
@@ -1682,7 +1702,8 @@ class _LegendItem extends StatelessWidget {
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 5),
-          Text(text, style: const TextStyle(color: Brand.textMuted, fontSize: 10)),
+          Text(text,
+              style: const TextStyle(color: Brand.textMuted, fontSize: 10)),
         ],
       );
 }
@@ -1801,8 +1822,10 @@ class _TreeLinksPainter extends CustomPainter {
       final a = graph.positions[edge.from];
       final b = graph.positions[edge.to];
       if (a == null || b == null) continue;
-      final rectA = Rect.fromLTWH(a.dx, a.dy, graph.cardWidth, graph.cardHeight);
-      final rectB = Rect.fromLTWH(b.dx, b.dy, graph.cardWidth, graph.cardHeight);
+      final rectA =
+          Rect.fromLTWH(a.dx, a.dy, graph.cardWidth, graph.cardHeight);
+      final rectB =
+          Rect.fromLTWH(b.dx, b.dy, graph.cardWidth, graph.cardHeight);
       if (edge.kind == _ChartEdgeKind.partner) {
         final y = rectA.center.dy;
         canvas.drawLine(
@@ -1814,7 +1837,8 @@ class _TreeLinksPainter extends CustomPainter {
         final left = rectA.center.dx < rectB.center.dx ? rectA : rectB;
         final right = rectA.center.dx < rectB.center.dx ? rectB : rectA;
         final y = (left.center.dy + right.center.dy) / 2;
-        canvas.drawLine(Offset(left.right, y), Offset(right.left, y), siblingPaint);
+        canvas.drawLine(
+            Offset(left.right, y), Offset(right.left, y), siblingPaint);
       } else {
         final upper = rectA.center.dy <= rectB.center.dy ? rectA : rectB;
         final lower = rectA.center.dy <= rectB.center.dy ? rectB : rectA;

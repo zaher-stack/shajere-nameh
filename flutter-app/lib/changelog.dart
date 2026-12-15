@@ -157,8 +157,7 @@ class ChangelogScreen extends StatelessWidget {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('• ',
-                                  style: TextStyle(fontSize: 13)),
+                              const Text('• ', style: TextStyle(fontSize: 13)),
                               Expanded(
                                   child: Text(it,
                                       style: const TextStyle(
