@@ -224,6 +224,7 @@ class TreeProgress {
 /// نقطهٔ ورود + مخزن پایدار + اطلاع‌رسان تکمیل‌شدن (برای تعویض تب)
 class TreeStore {
   static final ValueNotifier<bool> complete = ValueNotifier<bool>(false);
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
   static TreeProgress? _p;
   static String _uid = '';
 
@@ -252,6 +253,20 @@ class TreeStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_key, jsonEncode(p.toJson()));
     complete.value = p.marital != -1 && p.villageAsked == 1 && p.totalOpen == 0;
+    revision.value++;
+  }
+
+  /// Close a draft branch explicitly without claiming that the tree data changed.
+  static void closeAsUnknown(TNode node) {
+    node.done = true;
+    node.step = '__done__';
+    node.aux['unknown'] = '1';
+  }
+
+  static void reopen(TNode node) {
+    node.done = false;
+    node.aux.remove('unknown');
+    node.step = stepsFor(node).first;
   }
 
   static TreeProgress get progress {
@@ -264,6 +279,7 @@ class TreeStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key);
     complete.value = false;
+    revision.value++;
   }
 
   static void pushUndo(TreeProgress p) {
@@ -357,6 +373,8 @@ class TreeStore {
     switch (n.kind) {
       case 'self':
         return ['childrenList'];
+      case 'chartperson':
+        return ['name', 'alive', 'surname'];
       case 'marriedin':
         return ['name', 'alive', 'surname', 'tribe', 'father', 'mother'];
       case 'ancestry':

@@ -6,7 +6,9 @@ import 'data.dart';
 import 'session.dart';
 import 'theme.dart';
 import 'tree_match.dart';
+import 'tree_scope.dart';
 import 'tree_store.dart';
+import 'tree_chart_screen.dart';
 
 // نگاشت رنگ‌های این صفحه به پالت برند
 const brandBg = Brand.bg;
@@ -90,6 +92,7 @@ class _TreeScreenState extends State<TreeScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              _chartLauncher(),
               if (prog.intro == 0)
                 _introCard(prog)
               else if (prog.marital == -1)
@@ -98,6 +101,55 @@ class _TreeScreenState extends State<TreeScreen> {
                 ..._mainList(prog),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chartLauncher() {
+    return Card(
+      color: brandInk,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              width: 50,
+              height: 50,
+              decoration: BoxDecoration(
+                color: brandGreen.withOpacity(.18),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: const Icon(Icons.account_tree_rounded,
+                  color: brandGreen, size: 28),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('چارت شجره‌نامه',
+                      style: TextStyle(
+                          color: brandInkOn,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold)),
+                  SizedBox(height: 4),
+                  Text('نمودار تعاملی · خانواده، پدری و مادری',
+                      style: TextStyle(color: brandInkSub, fontSize: 11.5)),
+                ],
+              ),
+            ),
+            IconButton.filled(
+              tooltip: 'باز کردن چارت شجره‌نامه',
+              style: IconButton.styleFrom(
+                  backgroundColor: brandGreen, foregroundColor: Colors.white),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const TreeChartScreen())),
+              icon: const Icon(Icons.open_in_full_rounded),
+            ),
+          ],
         ),
       ),
     );
@@ -444,7 +496,14 @@ class _TreeScreenState extends State<TreeScreen> {
 
 class TreeInterviewScreen extends StatefulWidget {
   final String section;
-  const TreeInterviewScreen({super.key, required this.section});
+  final String? startNodeId;
+  final bool returnToChart;
+  const TreeInterviewScreen({
+    super.key,
+    required this.section,
+    this.startNodeId,
+    this.returnToChart = false,
+  });
 
   @override
   State<TreeInterviewScreen> createState() => _TreeInterviewScreenState();
@@ -454,6 +513,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   TreeProgress? p;
   TNode? node;
   TreeMatcher? matcher;
+  TreeScope? scope;
+  bool privacyBlocked = false;
   String err = '';
 
   // ورودی‌ها
@@ -475,6 +536,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   Future<void> _load() async {
     final prog = await TreeStore.load();
     matcher = TreeMatcher(AppData.instance);
+    scope = TreeScope(rootId: Session.myId, data: AppData.instance);
     if (!mounted) return;
     setState(() {
       p = prog;
@@ -508,9 +570,26 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   Person? _anchorPerson() => _byId(node?.slotAnchor ?? '');
 
   String _anchorName() {
+    final n = node;
     final a = _anchorPerson();
     if (a != null) return a.name;
-    if ((node?.slotField ?? '') == 'self') return 'شما';
+    if (n != null && n.slotAnchor.startsWith('draft:')) {
+      final id = n.slotAnchor.substring('draft:'.length);
+      for (final draft in p?.queue ?? const <TNode>[]) {
+        if (draft.id == id) {
+          return draft.name.isNotEmpty
+              ? draft.name
+              : (draft.prefill.isNotEmpty ? draft.prefill : 'این شخص');
+        }
+      }
+    }
+    if (n != null && n.slotAnchor.startsWith('draft-spouse:')) {
+      final id = n.slotAnchor.substring('draft-spouse:'.length);
+      for (final draft in p?.queue ?? const <TNode>[]) {
+        if (draft.id == id) return draft.aux['spName'] ?? 'همسر';
+      }
+    }
+    if ((n?.slotField ?? '') == 'self') return 'شما';
     return 'این شخص';
   }
 
@@ -546,12 +625,43 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
 
   void _bindNode() {
     final prog = p;
-    if (prog == null) return;
-    final n = prog.firstOpenInSection(widget.section);
+    final privacy = scope;
+    if (prog == null || privacy == null) return;
+    TNode? n;
+    if (widget.startNodeId != null) {
+      for (final candidate in prog.queue) {
+        if (candidate.id == widget.startNodeId && !candidate.done) {
+          n = candidate;
+          break;
+        }
+      }
+    } else {
+      for (final candidate in prog.queue) {
+        if (candidate.section == widget.section &&
+            !candidate.done &&
+            privacy.canInterview(candidate)) {
+          n = candidate;
+          break;
+        }
+      }
+    }
     if (n == null) {
+      privacyBlocked = prog.queue.any((candidate) =>
+          candidate.section == widget.section &&
+          !candidate.done &&
+          !privacy.canInterview(candidate));
       node = null;
       return;
     }
+    privacy.stampTask(n);
+    final allowed = privacy.permittedSteps(n);
+    if (!privacy.canInterview(n) || allowed.isEmpty) {
+      privacyBlocked = true;
+      node = n;
+      return;
+    }
+    privacyBlocked = false;
+    if (!allowed.contains(n.step)) n.step = allowed.first;
     node = n;
     err = '';
     // بازیابی وضعیت گام جاری (ادامه پس از خروج/برگشت)
@@ -595,10 +705,30 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
 
     // مقداردهی اولیهٔ فهرست‌ها از شجره
-    if ((n.step == 'siblings' || n.step == 'childrenList') &&
-        n.aux['init'] != '1') {
-      _initList(n);
+    if (n.step == 'siblings' || n.step == 'childrenList') {
+      if (n.aux['init'] != '1') {
+        _initList(n);
+      } else {
+        _filterList(n);
+      }
     }
+  }
+
+  void _filterList(TNode n) {
+    final currentScope = scope;
+    if (currentScope == null) return;
+    final isChildren = n.step == 'childrenList';
+    final allowed = currentScope.canAddFromList(n);
+    n.entries.removeWhere((entry) {
+      final id = entry['tid'] ?? '';
+      if (id.isNotEmpty && !currentScope.canListEntry(n, id)) return true;
+      if (id.isEmpty && !allowed) return true;
+      if (id.isEmpty &&
+          currentScope.degreeForTask(n) + (isChildren ? 1 : 2) > 4) {
+        return true;
+      }
+      return false;
+    });
   }
 
   /// والدِ موردنظر گام (برای prefill)
@@ -653,6 +783,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       seen.remove(person.id);
       ids.addAll(seen);
     }
+    ids.removeWhere((id) => !(scope?.canListEntry(n, id) ?? false));
     n.entries = ids
         .map((id) => _byId(id))
         .where((x) => x != null)
@@ -717,12 +848,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   void _advance() {
     final n = node;
     if (n == null) return;
-    final next = TreeStore.nextStep(n);
-    if (next == null) {
+    final allowed = scope?.permittedSteps(n) ?? TreeStore.stepsFor(n);
+    final current = allowed.indexOf(n.step);
+    if (current < 0 || current + 1 >= allowed.length) {
       _finishNode();
       return;
     }
-    n.step = next;
+    n.step = allowed[current + 1];
     _bindNode();
     _save();
   }
@@ -735,6 +867,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     n.step = '__done__';
     TreeStore.flushReports(prog); // گزارش‌های همین شاخه، لحظه‌ای ارسال شود
     _save();
+    if (widget.returnToChart) {
+      Navigator.of(context).pop();
+      return;
+    }
     if (prog.firstOpenInSection(widget.section) == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('${TreeProgress.sectionTitle(widget.section)} تکمیل شد ✓'),
@@ -887,9 +1023,24 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   }
 
   void _parentUnknown() {
-    // «نمیدانم» — شاخه بسته می‌شود؛ گزارشی لازم نیست
+    // این خانهٔ والد به‌عنوان «نمی‌دانم» بسته می‌شود؛ پرسش شاخهٔ دیگر ادامه دارد.
+    final n = node!;
     TreeStore.pushUndo(p!);
+    n.aux['unknown_${n.step}'] = '1';
     _advance();
+  }
+
+  void _nameUnknown() {
+    final n = node;
+    if (n == null) return;
+    TreeStore.pushUndo(p!);
+    TreeStore.closeAsUnknown(n);
+    _save();
+    if (widget.returnToChart) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(_bindNode);
   }
 
   void _parentNext() {
@@ -939,7 +1090,11 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   void _spawnParent(TNode n, String step, String name, String personId) {
     final isSp = step == 'spFather' || step == 'spMother';
     final field = (step == 'father' || step == 'spFather') ? 'f' : 'm';
-    final anchorId = isSp ? (n.aux['spPersonId'] ?? '') : (n.personId);
+    final currentDegree = scope?.degreeForTask(n) ?? n.depth;
+    final spouseId = n.aux['spPersonId'] ?? '';
+    final anchorId = isSp
+        ? (spouseId.isNotEmpty ? spouseId : 'draft-spouse:${n.id}')
+        : (n.personId.isNotEmpty ? n.personId : 'draft:${n.id}');
     final child = TreeStore.newNode(
       kind: 'ancestry',
       section: n.section,
@@ -949,6 +1104,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       prefill: name,
       depth: n.depth + 1,
     );
+    child.aux['scopeDegree'] = '${currentDegree + (isSp ? 2 : 1)}';
+    if (!isSp &&
+        (step == 'father' || step == 'mother') &&
+        (scope?.taskOnDirectAncestorLine(n) ?? false)) {
+      child.aux['ancestorLine'] = '1';
+    }
     // عمق‌به‌عمق: شاخهٔ تازه زودتر پرسیده شود
     p!.queue.insert(0, child);
   }
@@ -999,6 +1160,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
 
   void _listAdd() {
     final n = node!;
+    if (!(scope?.canAddFromList(n) ?? false)) {
+      setState(() => err = 'افزودن این شاخه بیرون از محدودهٔ مجاز است');
+      return;
+    }
     final v = listVal.trim();
     if (v.isEmpty) {
       setState(() => err = 'نام را بنویسید');
@@ -1056,20 +1221,38 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
 
     // ساخت شاخه برای هر فردِ نگه‌داشته‌شده (ترتیب از اول)
     final kept = n.entries.where((e) => e['kept'] == '1').toList();
+    final anchorId = n.personId.isNotEmpty
+        ? n.personId
+        : (n.aux['anchorDraftId'] ?? n.slotAnchor);
+    final anchorDepth = scope?.degreeForTask(n) ?? n.depth;
     for (var i = kept.length - 1; i >= 0; i--) {
       final e = kept[i];
       final name = e['name'] ?? '';
+      final tid = e['tid'] ?? '';
       if (name.isEmpty) continue;
+      if (tid.isNotEmpty && !(scope?.canSee(tid) ?? false)) continue;
+      final degree = anchorDepth + (isChildren ? 1 : 2);
+      if (degree > 4) continue;
+      final targetKind = isChildren ? 'child' : 'sibling';
+      final alreadyQueued = p!.queue.any((candidate) =>
+          candidate.kind == targetKind &&
+          candidate.slotAnchor == anchorId &&
+          (tid.isNotEmpty
+              ? candidate.personId == tid
+              : candidate.personId.isEmpty &&
+                  (candidate.name == name || candidate.prefill == name)));
+      if (alreadyQueued) continue;
       final depth = isChildren ? n.depth + 1 : n.depth;
       final child = TreeStore.newNode(
         kind: isChildren ? 'child' : 'sibling',
         section: n.section,
-        slotAnchor: n.personId,
+        slotAnchor: anchorId,
         slotField: isChildren ? 'child' : 'sib',
-        personId: e['tid'] ?? '',
+        personId: tid,
         prefill: name,
         depth: depth,
       );
+      child.aux['scopeDegree'] = '$degree';
       p!.queue.insert(0, child);
     }
     _advance();
@@ -1081,10 +1264,45 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   Widget build(BuildContext context) {
     final prog = p;
     final n = node;
-    if (prog == null || n == null) {
+    if (prog == null) {
       return const Scaffold(
         backgroundColor: brandBg,
         body: Center(child: CircularProgressIndicator(color: brandGreen)),
+      );
+    }
+    if (n == null || privacyBlocked) {
+      return Scaffold(
+        backgroundColor: brandBg,
+        appBar: AppBar(
+          backgroundColor: brandInk,
+          foregroundColor: brandInkOn,
+          title: const Text('مصاحبهٔ شجره‌نامه'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_forward),
+            tooltip: 'برگشت',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(privacyBlocked ? Icons.lock_outline : Icons.task_alt,
+                    size: 46, color: privacyBlocked ? brandGold : brandGreen),
+                const SizedBox(height: 12),
+                Text(
+                  privacyBlocked
+                      ? 'این شاخه خارج از محدودهٔ مجاز است؛ جزئیات آن نمایش یا ویرایش نمی‌شود.'
+                      : 'در این بخش شاخهٔ بازی برای پاسخ‌گویی وجود ندارد.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: brandInk, height: 1.7),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
     final openInSec = prog.openCount(widget.section);
@@ -1322,7 +1540,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                 hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_nameNext),
+            _ghostBtn('نمی‌دانم — بستن این شاخه', _nameUnknown),
           ],
+          if (nameShowTree)
+            _ghostBtn('نمی‌دانم — بستن این شاخه', _nameUnknown),
           _errLine(),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {

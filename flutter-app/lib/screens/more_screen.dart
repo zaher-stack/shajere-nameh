@@ -20,6 +20,7 @@ import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart';
 import '../session.dart';
 import '../changelog.dart';
+import '../tree_chart_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -59,6 +60,9 @@ class MoreScreen extends StatelessWidget {
             openView(context, CardScreen(personId: id));
           }
         }),
+        _item(context, Icons.account_tree_rounded, 'چارت شجره‌نامه',
+            const Color(0xFF2A9D8F),
+            () => openView(context, const TreeChartScreen())),
         _item(context, Icons.account_tree_rounded, 'شاخه‌های طایفه',
             const Color(0xFF2A9D8F),
             () => openView(context, const BranchesScreen())),
