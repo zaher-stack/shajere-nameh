@@ -127,6 +127,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   void _focusPerson(Person p) {
+    FocusScope.of(context).unfocus();
     setState(() {
       focusId = p.id;
       searchQuery = '';
@@ -1271,7 +1272,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   Widget _toolbar() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 2,
         children: [
           IconButton(
             tooltip: 'کوچک‌نمایی',
@@ -1291,7 +1295,6 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             }),
             icon: const Icon(Icons.center_focus_strong_rounded),
           ),
-          const Spacer(),
           TextButton.icon(
             onPressed: _showGenerationSettings,
             icon: const Icon(Icons.tune_rounded, size: 18),
