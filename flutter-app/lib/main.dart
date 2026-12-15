@@ -348,6 +348,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  void _goToMoreMenu() {
+    setState(() {
+      _stack.clear();
+      if (_tabHistory.isEmpty || _tabHistory.last != 4) {
+        _tabHistory.add(4);
+      }
+      index = 4;
+    });
+  }
+
   // Must stay aligned with BottomNavigationBar.items: خانه، گفتگو، جستجو، شجره‌نامه، بیشتر.
   static const screens = [
     HomeScreen(),
@@ -381,6 +391,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       child: ViewScope(
         push: _pushView,
         pop: _popView,
+        goToMoreMenu: _goToMoreMenu,
         child: Scaffold(
           body: content,
           bottomNavigationBar: fullScreen

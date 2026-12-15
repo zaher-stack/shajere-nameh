@@ -8,9 +8,11 @@ import 'kinship.dart' show kinship;
 import 'session.dart';
 import 'theme.dart';
 import 'tree_match.dart';
+import 'tree_lineage.dart';
 import 'tree_scope.dart';
 import 'tree_store.dart';
 import 'tree_chart_screen.dart';
+import 'view_scope.dart';
 
 // نگاشت رنگ‌های این صفحه به پالت برند
 const brandBg = Brand.bg;
@@ -110,6 +112,8 @@ class _TreeScreenState extends State<TreeScreen> {
     );
   }
 
+  VoidCallback? _moreMenuAction() => ViewScope.maybeOf(context)?.goToMoreMenu;
+
   Widget _chartLauncher() {
     return Card(
       color: brandInk,
@@ -149,8 +153,9 @@ class _TreeScreenState extends State<TreeScreen> {
               tooltip: 'باز کردن چارت شجره‌نامه',
               style: IconButton.styleFrom(
                   backgroundColor: brandGreen, foregroundColor: Colors.white),
-              onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TreeChartScreen())),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) =>
+                      TreeChartScreen(onReturnToMenu: _moreMenuAction()))),
               icon: const Icon(Icons.open_in_full_rounded),
             ),
           ],
@@ -329,7 +334,8 @@ class _TreeScreenState extends State<TreeScreen> {
                 color: brandInkSub.withOpacity(.12),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: Text('${prog.totalOpen} شاخه باز',
+              child: Text(
+                  '${prog.totalOpen} شاخهٔ ناتمام${prog.totalDeferred > 0 ? ' · ${prog.totalDeferred} برای بعد' : ''}',
                   style: const TextStyle(color: brandInkSub, fontSize: 12)),
             ),
         ],
@@ -372,8 +378,31 @@ class _TreeScreenState extends State<TreeScreen> {
     return out;
   }
 
+  Future<void> _openSectionInterview(String section,
+      {TNode? resumeTask}) async {
+    final progress = p;
+    if (progress == null) return;
+    if (resumeTask != null && resumeTask.deferred) {
+      TreeStore.pushUndo(progress);
+      TreeStore.resume(resumeTask);
+      await TreeStore.save();
+    }
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => TreeInterviewScreen(
+        section: section,
+        startNodeId: resumeTask?.id,
+        onReturnToMenu: _moreMenuAction(),
+      ),
+    ));
+    if (!mounted) return;
+    await _load();
+  }
+
   Widget _sectionCard(TreeProgress prog, String s) {
     final open = prog.openCount(s);
+    final active = prog.activeCount(s);
+    final deferredCount = prog.deferredCount(s);
+    final firstDeferred = prog.firstDeferredInSection(s);
     final done = open == 0 && prog.sectionsBuilt;
     final title = TreeProgress.sectionTitle(s);
     return Card(
@@ -387,8 +416,16 @@ class _TreeScreenState extends State<TreeScreen> {
             Row(
               children: [
                 Icon(
-                  done ? Icons.check_circle : Icons.account_tree,
-                  color: done ? brandGold : brandInkSub,
+                  done
+                      ? Icons.check_circle
+                      : deferredCount > 0
+                          ? Icons.pause_circle_outline_rounded
+                          : Icons.account_tree,
+                  color: done
+                      ? brandGold
+                      : deferredCount > 0
+                          ? brandGold
+                          : brandInkSub,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -399,29 +436,64 @@ class _TreeScreenState extends State<TreeScreen> {
                           fontWeight: FontWeight.bold)),
                 ),
                 Text(
-                  done ? 'تکمیل ✓' : '$open شاخه باز',
+                  done
+                      ? 'تکمیل ✓'
+                      : active == 0 && deferredCount > 0
+                          ? '$deferredCount نگه‌داشته‌شده'
+                          : '$open شاخه باز',
                   style: TextStyle(
-                      color: done ? brandGold : brandInkSub, fontSize: 12.5),
+                      color:
+                          done || deferredCount > 0 ? brandGold : brandInkSub,
+                      fontSize: 12.5),
                 ),
               ],
             ),
             const SizedBox(height: 12),
+            if (deferredCount > 0) ...[
+              Text(
+                '$deferredCount شاخه موقتاً کنار گذاشته شده؛ پاسخ‌ها و مرحلهٔ فعلی آن‌ها حفظ شده است.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: brandInkSub, fontSize: 12, height: 1.6),
+              ),
+              const SizedBox(height: 8),
+            ],
             if (!done)
               FilledButton(
                 style: FilledButton.styleFrom(
                     backgroundColor: brandGreen, foregroundColor: brandInkOn),
-                onPressed: () async {
-                  await Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => TreeInterviewScreen(section: s)));
-                  if (!mounted) return;
-                  await _load();
-                },
+                onPressed: () => _openSectionInterview(
+                  s,
+                  resumeTask: active == 0 ? firstDeferred : null,
+                ),
                 child: Text(
-                    open == prog.queue.where((n) => n.section == s).length &&
-                            prog.queue.where((n) => n.section == s).isNotEmpty
-                        ? 'شروع'
-                        : 'ادامه'),
+                  active == 0 && firstDeferred != null
+                      ? 'ادامهٔ شاخهٔ کنارگذاشته‌شده'
+                      : deferredCount == 0 &&
+                              open ==
+                                  prog.queue
+                                      .where((n) => n.section == s)
+                                      .length &&
+                              prog.queue.where((n) => n.section == s).isNotEmpty
+                          ? 'شروع'
+                          : 'ادامه',
+                ),
               ),
+            if (!done && active > 0 && firstDeferred != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => _openSectionInterview(
+                  s,
+                  resumeTask: firstDeferred,
+                ),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('ادامهٔ شاخهٔ نگه‌داشته‌شده'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: brandGold,
+                  side: BorderSide(color: brandGold.withValues(alpha: .7)),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -504,11 +576,13 @@ class TreeInterviewScreen extends StatefulWidget {
   final String section;
   final String? startNodeId;
   final bool returnToChart;
+  final VoidCallback? onReturnToMenu;
   const TreeInterviewScreen({
     super.key,
     required this.section,
     this.startNodeId,
     this.returnToChart = false,
+    this.onReturnToMenu,
   });
 
   @override
@@ -519,6 +593,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   TreeProgress? p;
   TNode? node;
   String? activeNodeId;
+  late String activeSection;
   TreeMatcher? matcher;
   TreeScope? scope;
   bool privacyBlocked = false;
@@ -537,11 +612,23 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   @override
   void initState() {
     super.initState();
+    activeSection = widget.section;
     _load();
   }
 
   Future<void> _load() async {
     final prog = await TreeStore.load();
+    final targetId = widget.startNodeId;
+    if (targetId != null) {
+      for (final candidate in prog.queue) {
+        if (candidate.id == targetId && candidate.deferred && !candidate.done) {
+          TreeStore.pushUndo(prog);
+          TreeStore.resume(candidate);
+          await TreeStore.save();
+          break;
+        }
+      }
+    }
     unawaited(TreeStore.flushReports(prog));
     matcher = TreeMatcher(AppData.instance);
     scope = TreeScope(rootId: Session.myId, data: AppData.instance);
@@ -709,6 +796,117 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
   }
 
+  List<String> _lineageSegments(TNode task) {
+    final currentScope = scope;
+    final progress = p;
+    if (currentScope == null || progress == null) return const <String>[];
+    final step = task.step;
+    final isParentStep = <String>{
+      'father',
+      'mother',
+      'spFather',
+      'spMother',
+    }.contains(step);
+    return TreeLineageBuilder(
+      data: AppData.instance,
+      progress: progress,
+      scope: currentScope,
+      rootId: Session.myId,
+    ).forTask(
+      task,
+      step: step,
+      occupant: _occupantOf(task),
+      knownParent: isParentStep ? _parentOccupant(task, step) : null,
+      pendingName: step == 'name'
+          ? nameVal
+          : step == 'spName'
+              ? spVal
+              : '',
+      pendingParentName: isParentStep ? parentVal : '',
+    );
+  }
+
+  Widget _lineagePanel(TNode task) {
+    final segments = _lineageSegments(task);
+    if (segments.isEmpty) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: brandGreen.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: brandGreen.withValues(alpha: .52)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.route_rounded, color: brandGreen, size: 17),
+              const SizedBox(width: 7),
+              const Expanded(
+                child: Text(
+                  'مسیر رابطه‌ها تا این مرحله',
+                  style: TextStyle(
+                      color: brandInkOn,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            'مسیر از پروفایل تا این فرد؛ پیش‌نویس‌های پیشنهادی با برچسب «پیشنهادی» از رابطه‌های ثبت‌شده جدا می‌شوند.',
+            style: TextStyle(color: brandInkSub, fontSize: 10.5, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            textDirection: TextDirection.rtl,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 7,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < segments.length; i++) ...[
+                if (i > 0)
+                  const Text(
+                    '←',
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                        color: brandGreen,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold),
+                  ),
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 430),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: i == 0
+                        ? brandGreen.withValues(alpha: .2)
+                        : Colors.white.withValues(alpha: .08),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Text(
+                    segments[i],
+                    textDirection: TextDirection.rtl,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: brandInkOn,
+                      fontSize: 12,
+                      height: 1.45,
+                      fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<_CandidateChoice?> _askSimilarCandidate({
     required MatchResult match,
     required String entered,
@@ -795,8 +993,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       }
     } else {
       for (final candidate in prog.queue) {
-        if (candidate.section == widget.section &&
+        if (candidate.section == activeSection &&
             !candidate.done &&
+            !candidate.deferred &&
             privacy.canInterview(candidate)) {
           n = candidate;
           break;
@@ -805,7 +1004,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
     if (n == null) {
       privacyBlocked = prog.queue.any((candidate) =>
-          candidate.section == widget.section &&
+          candidate.section == activeSection &&
           !candidate.done &&
           !privacy.canInterview(candidate));
       node = null;
@@ -842,9 +1041,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         occ != null &&
         n.prefill.isNotEmpty;
     if (n.step == 'name' && !nameShowTree && n.name.isEmpty) {
-      nameVal = n.prefill;
+      nameVal = n.aux[_draftInputKey('name')] ?? n.prefill;
     }
-    parentVal = '';
+    parentVal = n.aux[_draftInputKey(n.step)] ?? '';
     parentShowTree = false;
     if ((n.step == 'father' ||
             n.step == 'mother' ||
@@ -854,14 +1053,17 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       final target = _parentOccupant(n, n.step);
       if (target != null) {
         parentShowTree = true;
-        parentVal = target.name;
+        if (parentVal.isEmpty) parentVal = target.name;
       }
     }
-    surnameVal = n.surname;
+    surnameVal = n.aux[_draftInputKey(n.step)] ??
+        (n.step == 'spSurname' ? n.aux['spSurname'] ?? '' : n.surname);
     surnameShowTree = n.step == 'surname' && n.surname.isEmpty && occ != null;
-    if (surnameShowTree && occ != null) surnameVal = occ.surnameNow;
-    spVal = n.aux['spName'] ?? '';
-    listVal = '';
+    if (surnameShowTree && occ != null && surnameVal.isEmpty) {
+      surnameVal = occ.surnameNow;
+    }
+    spVal = n.aux[_draftInputKey('spName')] ?? n.aux['spName'] ?? '';
+    listVal = n.aux[_draftInputKey(n.step)] ?? '';
 
     // فامیلی برای نسل‌های قدیمی اجباری نیست — در صورت نیاز رد می‌شود
     if (n.step == 'surname') {
@@ -1060,13 +1262,16 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     if (n == null || prog == null) return;
     final resumeId = n.aux.remove('resumeNodeId');
     n.done = true;
+    n.deferred = false;
     n.step = '__done__';
     unawaited(TreeStore.flushReports(prog));
 
     if (resumeId != null) {
       TNode? resume;
       for (final candidate in prog.queue) {
-        if (candidate.id == resumeId && !candidate.done) {
+        if (candidate.id == resumeId &&
+            !candidate.done &&
+            !candidate.deferred) {
           resume = candidate;
           break;
         }
@@ -1088,12 +1293,14 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
 
     activeNodeId = null;
-    if (prog.firstOpenInSection(widget.section) == null) {
+    if (prog.firstOpenInSection(activeSection) == null) {
       unawaited(TreeStore.save());
+      final deferred = prog.deferredCount(activeSection);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content:
-            Text('${TreeProgress.sectionTitle(widget.section)} تکمیل شد ✓'),
-        backgroundColor: brandGreen,
+        content: Text(deferred > 0
+            ? '${TreeProgress.sectionTitle(activeSection)}: $deferred شاخه برای ادامهٔ بعد نگه داشته شده است.'
+            : '${TreeProgress.sectionTitle(activeSection)} تکمیل شد ✓'),
+        backgroundColor: deferred > 0 ? Brand.gold : brandGreen,
         behavior: SnackBarBehavior.floating,
       ));
       Navigator.of(context).pop();
@@ -1101,6 +1308,125 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     }
     setState(_bindNode);
     unawaited(TreeStore.save());
+  }
+
+  String _draftInputKey(String step) => 'draftInput_$step';
+
+  void _capturePendingInput(TNode n) {
+    String? value;
+    switch (n.step) {
+      case 'name':
+        if (!nameShowTree) value = nameVal;
+        break;
+      case 'father':
+      case 'mother':
+      case 'spFather':
+      case 'spMother':
+        value = parentVal;
+        break;
+      case 'spName':
+        value = spVal;
+        break;
+      case 'surname':
+      case 'spSurname':
+        value = surnameVal;
+        break;
+      case 'siblings':
+      case 'childrenList':
+        value = listVal;
+        break;
+    }
+    if (value != null) n.aux[_draftInputKey(n.step)] = value;
+  }
+
+  Future<void> _returnToMenu() async {
+    final current = node;
+    if (current != null) _capturePendingInput(current);
+
+    final goToMenu = widget.onReturnToMenu;
+    if (goToMenu != null) {
+      await TreeStore.save();
+      if (!mounted) return;
+      // Remove any chart/interview routes first, then reveal the More menu tab.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      goToMenu();
+      return;
+    }
+
+    // Standalone/test usage has no application tab shell to target.
+    if (widget.returnToChart) {
+      await TreeStore.save();
+      if (mounted) Navigator.of(context).maybePop();
+    } else if (!_back()) {
+      await TreeStore.save();
+      if (mounted) Navigator.of(context).maybePop();
+    }
+  }
+
+  void _deferCurrentBranch() {
+    final current = node;
+    final prog = p;
+    if (current == null || prog == null) return;
+
+    _capturePendingInput(current);
+    TreeStore.pushUndo(prog);
+    TreeStore.defer(current);
+    activeNodeId = null;
+
+    TNode? next;
+    for (final candidate in prog.queue) {
+      if (candidate.section == activeSection &&
+          !candidate.done &&
+          !candidate.deferred &&
+          (scope?.canInterview(candidate) ?? true)) {
+        next = candidate;
+        break;
+      }
+    }
+    if (next != null) {
+      activeNodeId = next.id;
+      setState(_bindNode);
+      unawaited(TreeStore.save());
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            'این شاخه برای بعد نگه داشته شد؛ «${_taskDisplayName(next)}» را ادامه می‌دهیم.'),
+        backgroundColor: brandGreen,
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+
+    unawaited(TreeStore.save());
+    if (widget.returnToChart) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(_bindNode);
+  }
+
+  void _resumeDeferredBranch() {
+    final prog = p;
+    if (prog == null) return;
+    final deferred = prog.firstDeferredInSection(activeSection);
+    if (deferred == null) return;
+    TreeStore.pushUndo(prog);
+    TreeStore.resume(deferred);
+    activeNodeId = deferred.id;
+    setState(_bindNode);
+    unawaited(TreeStore.save());
+  }
+
+  String _taskDisplayName(TNode task) {
+    if (task.name.isNotEmpty) return task.name;
+    if (task.prefill.isNotEmpty) return task.prefill;
+    return switch (task.slotField) {
+      'f' => 'پدر',
+      'm' => 'مادر',
+      'pid' => 'همسر',
+      'child' => 'فرزند',
+      'sib' => 'خواهر یا برادر',
+      _ => 'شاخهٔ بعدی',
+    };
   }
 
   void _save() {
@@ -1168,6 +1494,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     TreeStore.pushUndo(p!);
     n.name = occ.name;
     n.personId = occ.id;
+    n.aux.remove(_draftInputKey('name'));
     if (_isRootPerson(occ, occ.name)) {
       n.alive = 0; // ریشه — فوت‌شده؛ «بیشتر از اونو نداریم»
       _finishNode();
@@ -1182,6 +1509,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final occupant = _occupantOf(n);
     TreeStore.pushUndo(p!);
     if (occupant != null) n.aux['rejectedTreePersonId'] = occupant.id;
+    n.aux.remove(_draftInputKey('name'));
     setState(() {
       nameShowTree = false;
       nameVal = '';
@@ -1194,9 +1522,11 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     if (n == null) return;
     final entered = nameVal.trim();
     if (entered.isEmpty) {
-      setState(() => err = 'لطفاً نام را بنویسید یا از شجره تأیید کنید');
+      setState(() => err =
+          'نام را بنویسید، از شجره تأیید کنید یا شاخه را برای بعد نگه دارید');
       return;
     }
+    n.aux.remove(_draftInputKey('name'));
     final m = _matchName(entered);
     final rejectedId = n.aux['rejectedTreePersonId'] ?? '';
     final rejectedSame = m.kind == 'confirmed' &&
@@ -1295,6 +1625,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         (!rejectedSame && m.kind == 'confirmed'
             ? _byId(m.occupantId ?? '')
             : null);
+    n.aux.remove(_draftInputKey('name'));
     if (_isRootPerson(selectedPerson, n.name)) {
       n.alive = 0;
       _finishNode();
@@ -1308,6 +1639,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final target = _parentOccupant(n, n.step);
     if (target == null) return;
     TreeStore.pushUndo(p!);
+    n.aux.remove(_draftInputKey(n.step));
     if (_isRootPerson(target, target.name)) {
       _advance();
       return;
@@ -1326,6 +1658,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final target = _parentOccupant(n, n.step);
     TreeStore.pushUndo(p!);
     if (target != null) n.aux['rejected_${n.step}'] = target.id;
+    n.aux.remove(_draftInputKey(n.step));
     setState(() {
       parentShowTree = false;
       parentVal = '';
@@ -1334,20 +1667,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   }
 
   void _parentUnknown() {
-    // این خانهٔ والد به‌عنوان «نمی‌دانم» بسته می‌شود؛ پرسش شاخهٔ دیگر ادامه دارد.
-    final n = node!;
-    TreeStore.pushUndo(p!);
-    n.aux['unknown_${n.step}'] = '1';
-    n.aux.remove('rejected_${n.step}');
-    _advance();
+    // Keep the current person and all answers at this exact step for later.
+    _deferCurrentBranch();
   }
 
   void _nameUnknown() {
-    final n = node;
-    if (n == null) return;
-    TreeStore.pushUndo(p!);
-    TreeStore.closeAsUnknown(n);
-    _finishNode();
+    // A missing name is not a completed/unknown record: set this draft aside.
+    _deferCurrentBranch();
   }
 
   Future<void> _parentNext() async {
@@ -1355,9 +1681,11 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     if (n == null) return;
     final entered = parentVal.trim();
     if (entered.isEmpty) {
-      setState(() => err = 'نام را بنویسید یا «اطلاعی ندارم» بزنید');
+      setState(
+          () => err = 'نام را بنویسید یا «نمی‌دانم — برای بعد نگه دار» بزنید');
       return;
     }
+    n.aux.remove(_draftInputKey(n.step));
     Person? anchorForMatch;
     String fieldForMatch;
     if (n.step == 'spFather' || n.step == 'spMother') {
@@ -1553,6 +1881,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       return;
     }
     TreeStore.pushUndo(p!);
+    n.aux.remove(_draftInputKey(n.step));
     if (occ != null && occ.surnameNow.isNotEmpty) {
       final same =
           nameSimilarity(entered, occ.surnameNow) >= 0.8 || entered.isEmpty;
@@ -1578,6 +1907,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     if (n == null) return;
     final occ = _occupantOf(n);
     TreeStore.pushUndo(p!);
+    n.aux.remove(_draftInputKey(n.step));
     if (occ != null && occ.surnameNow.isNotEmpty) {
       n.surname = occ.surnameNow; // همان فامیلیِ شجره نگه داشته می‌شود
     } else {
@@ -1644,6 +1974,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
         notes: match.notes,
       );
     }
+    n.aux.remove(_draftInputKey('spName'));
     n.aux['spName'] = chosen?.name ?? entered;
     n.aux['spPersonId'] = chosen?.id ??
         (match.kind == 'confirmed' ? (match.occupantId ?? '') : '');
@@ -1668,6 +1999,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       return;
     }
     TreeStore.pushUndo(p!);
+    n.aux.remove(_draftInputKey(n.step));
     n.entries.add({'name': v, 'tid': '', 'kept': '1'});
     setState(() {
       listVal = '';
@@ -1696,6 +2028,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
   void _listClose() {
     final n = node!;
     TreeStore.pushUndo(p!);
+    n.aux.remove(_draftInputKey(n.step));
     final isChildren = n.step == 'childrenList';
 
     // حذف‌های انجام‌شده روی افراد شجره → گزارش مغایرت
@@ -1765,6 +2098,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
       );
     }
     if (n == null || privacyBlocked) {
+      final deferred = prog.firstDeferredInSection(activeSection);
       return Scaffold(
         backgroundColor: brandBg,
         appBar: AppBar(
@@ -1773,50 +2107,86 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           title: const Text('مصاحبهٔ شجره‌نامه'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_forward),
-            tooltip: 'برگشت',
-            onPressed: () => Navigator.of(context).pop(),
+            tooltip: 'بازگشت به منو',
+            onPressed: _returnToMenu,
           ),
         ),
         body: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(privacyBlocked ? Icons.lock_outline : Icons.task_alt,
-                    size: 46, color: privacyBlocked ? brandGold : brandGreen),
-                const SizedBox(height: 12),
-                Text(
-                  privacyBlocked
-                      ? 'این شاخه خارج از محدودهٔ مجاز است؛ جزئیات آن نمایش یا ویرایش نمی‌شود.'
-                      : 'در این بخش شاخهٔ بازی برای پاسخ‌گویی وجود ندارد.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: brandInk, height: 1.7),
-                ),
-              ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    privacyBlocked
+                        ? Icons.lock_outline
+                        : deferred != null
+                            ? Icons.pause_circle_outline_rounded
+                            : Icons.task_alt,
+                    size: 46,
+                    color: privacyBlocked
+                        ? brandGold
+                        : deferred != null
+                            ? brandGold
+                            : brandGreen,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    privacyBlocked
+                        ? 'این شاخه خارج از محدودهٔ مجاز است؛ جزئیات آن نمایش یا ویرایش نمی‌شود.'
+                        : deferred != null
+                            ? 'شاخهٔ فعال دیگری در این بخش باقی نمانده است.'
+                            : 'در این بخش شاخهٔ بازی برای پاسخ‌گویی وجود ندارد.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: brandInk, height: 1.7),
+                  ),
+                  if (!privacyBlocked && deferred != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '${prog.deferredCount(activeSection)} شاخه بدون حذفِ پیش‌نویس برای ادامه نگه داشته شده است.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: brandInkSub, height: 1.7, fontSize: 13),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: _resumeDeferredBranch,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text('ادامهٔ ${_taskDisplayName(deferred)}'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: brandGreen,
+                        foregroundColor: brandInkOn,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: _returnToMenu,
+                    child: const Text('بازگشت به منو'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       );
     }
-    final openInSec = prog.openCount(widget.section);
+    final openInSec = prog.openCount(activeSection);
     return Scaffold(
       backgroundColor: brandBg,
       appBar: AppBar(
         backgroundColor: brandInk,
         foregroundColor: brandInkOn,
         title: Text(
-          '${TreeProgress.sectionTitle(widget.section)}  •  $openInSec شاخه باز',
+          '${TreeProgress.sectionTitle(activeSection)}  •  $openInSec شاخه باز',
           style: const TextStyle(fontSize: 15),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_forward),
-          tooltip: 'برگشت',
-          onPressed: () {
-            if (widget.returnToChart || !_back()) {
-              Navigator.of(context).pop();
-            }
-          },
+          tooltip: 'بازگشت به منو',
+          onPressed: _returnToMenu,
         ),
       ),
       body: SafeArea(
@@ -1964,6 +2334,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           Text(_personName(),
               textAlign: TextAlign.center,
               style: const TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 16),
           _chips(
             current: n.marital,
@@ -1987,6 +2359,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 14),
+          if (!nameShowTree) ...[
+            _lineagePanel(n),
+            const SizedBox(height: 14),
+          ],
           if (nameShowTree) ...[
             Container(
               padding: const EdgeInsets.all(14),
@@ -2022,6 +2398,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
               style: const TextStyle(
                   color: brandInkSub, fontSize: 13, height: 1.6),
             ),
+            const SizedBox(height: 10),
+            _lineagePanel(n),
             const SizedBox(height: 14),
             Row(
               children: [
@@ -2051,9 +2429,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                 hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_nameNext),
-            _ghostBtn('نمی‌دانم — بستن این شاخه', _nameUnknown),
+            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _nameUnknown),
           ],
-          if (nameShowTree) _ghostBtn('نمی‌دانم — بستن این شاخه', _nameUnknown),
+          if (nameShowTree)
+            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _nameUnknown),
           _errLine(),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
@@ -2073,6 +2452,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           const Text('این شخص زنده است یا فوت شده؟',
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 16),
           _chips(
             current: n.alive,
@@ -2101,6 +2482,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                 'نسل‌های قدیمی اغلب فامیلی نداشته‌اند — در صورت نداشتن رد کنید.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: brandInkSub, fontSize: 12.5)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 12),
           if (surnameShowTree) ...[
             Container(
@@ -2188,6 +2571,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           const Text('از طایفهٔ بیگ‌زاده‌هاست؟',
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 16),
           _chips(
             current: n.tribe,
@@ -2218,6 +2603,10 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 14),
+          if (!parentShowTree) ...[
+            _lineagePanel(n),
+            const SizedBox(height: 14),
+          ],
           if (parentShowTree) ...[
             Container(
               padding: const EdgeInsets.all(14),
@@ -2256,6 +2645,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
               style: const TextStyle(
                   color: brandInkSub, fontSize: 13, height: 1.6),
             ),
+            const SizedBox(height: 10),
+            _lineagePanel(n),
             const SizedBox(height: 14),
             Row(
               children: [
@@ -2281,13 +2672,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
               ],
             ),
             const SizedBox(height: 4),
-            _ghostBtn('اطلاعی ندارم — از این شاخه عبور می‌کنم', _parentUnknown),
+            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _parentUnknown),
           ] else ...[
             _inputVal(parentVal, (v) => parentVal = v,
                 hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_parentNext),
-            _ghostBtn('نمیدانم', _parentUnknown),
+            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _parentUnknown),
           ],
           _errLine(),
           const SizedBox(height: 6),
@@ -2318,6 +2709,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
             style: const TextStyle(
                 color: brandInkSub, fontSize: 12.5, height: 1.6),
           ),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 12),
           if (n.entries.isNotEmpty)
             Container(
@@ -2397,6 +2790,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   color: brandInkOn,
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 14),
           _inputVal(spVal, (v) => spVal = v,
               hint: 'نام و نام خانوادگی همسر', error: err.isNotEmpty),
@@ -2420,6 +2815,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           const Text('این شخص زنده است یا فوت شده؟',
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 16),
           _chips(
             current: int.tryParse(n.aux['spAlive'] ?? '') ?? -1,
@@ -2480,6 +2877,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   color: brandInkOn,
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 12),
           _inputVal(surnameVal, (v) => surnameVal = v,
               hint: 'فامیلی', error: err.isNotEmpty),
@@ -2491,6 +2890,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
               return;
             }
             TreeStore.pushUndo(p!);
+            n.aux.remove(_draftInputKey('spSurname'));
             final spId = n.aux['spPersonId'] ?? '';
             final occ = _byId(spId);
             if (occ != null && occ.surnameNow.isNotEmpty) {
@@ -2511,6 +2911,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           }),
           _ghostBtn('نداشت — رد می‌کنم', () {
             TreeStore.pushUndo(p!);
+            n.aux.remove(_draftInputKey('spSurname'));
             n.aux['spSurname'] = '';
             _advance();
           }),
@@ -2532,6 +2933,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           const Text('از طایفهٔ بیگ‌زاده‌هاست؟',
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
+          const SizedBox(height: 10),
+          _lineagePanel(n),
           const SizedBox(height: 16),
           _chips(
             current: int.tryParse(n.aux['spTribe'] ?? '') ?? -1,

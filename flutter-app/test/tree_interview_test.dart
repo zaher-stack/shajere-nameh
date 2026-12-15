@@ -109,7 +109,7 @@ void main() {
   });
 
   testWidgets(
-      'parent line is explored immediately, then resumes at next branch',
+      'confirming an ancestor follows that person’s parent line immediately',
       (tester) async {
     await _prepare(tester: tester, people: <String, Person>{
       'me': _person(id: 'me', name: 'رضا', fatherId: 'ahmad'),
@@ -152,14 +152,57 @@ void main() {
     expect(find.text('نام پدر محمد'), findsOneWidget,
         reason: 'محمد شناسایی شد؛ باید بلافاصله والدین او پرسیده شوند');
 
-    const unknownButton = 'اطلاعی ندارم — از این شاخه عبور می‌کنم';
-    await tester.tap(find.text(unknownButton));
+    expect(
+      TreeStore.progress.queue.where((candidate) => !candidate.done),
+      isNotEmpty,
+      reason: 'شاخهٔ مصاحبه پس از دنبال‌کردن اجداد باز می‌ماند',
+    );
+  });
+
+  testWidgets('skipping a branch preserves its step and typed draft for resume',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(id: 'me', name: 'رضا'),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      depth: 1,
+      step: 'name',
+    );
+    TreeStore.progress.queue = <TNode>[task];
+    await tester.runAsync(TreeStore.save);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: TreeInterviewScreen(
+        section: 'paternal',
+        startNodeId: task.id,
+      ),
+    ));
     await tester.pumpAndSettle();
-    expect(find.text('نام مادر محمد'), findsOneWidget);
-    await tester.tap(find.text(unknownButton));
+    await tester.enterText(find.byType(TextFormField).first, 'پدر تازه');
+    await tester.tap(find.text('نمی‌دانم — برای بعد نگه دار'));
     await tester.pumpAndSettle();
-    expect(find.text('نام مادر احمدی'), findsOneWidget,
-        reason: 'پس از اتمام شاخهٔ محمد باید به شاخهٔ بعدی برگردد');
+
+    expect(task.done, isFalse);
+    expect(task.deferred, isTrue);
+    expect(task.step, 'name');
+    expect(task.aux['draftInput_name'], 'پدر تازه');
+    expect(find.text('شاخهٔ فعال دیگری در این بخش باقی نمانده است.'),
+        findsOneWidget);
+
+    await tester.tap(find.text('ادامهٔ پدر'));
+    await tester.pumpAndSettle();
+    expect(task.deferred, isFalse);
+    expect(task.done, isFalse);
+    expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField).first)
+            .initialValue,
+        'پدر تازه');
   });
 
   testWidgets('reselecting a rejected known name is reported for review',

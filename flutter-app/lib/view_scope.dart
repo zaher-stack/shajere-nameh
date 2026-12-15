@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 class ViewScope extends InheritedWidget {
   final void Function(Widget view) push;
   final VoidCallback pop;
+  final VoidCallback? goToMoreMenu;
   final int depth;
 
   const ViewScope({
     super.key,
     required this.push,
     required this.pop,
+    this.goToMoreMenu,
     this.depth = 0,
     required super.child,
   });

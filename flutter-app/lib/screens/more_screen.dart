@@ -28,6 +28,7 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
+    final goToMoreMenu = ViewScope.maybeOf(context)?.goToMoreMenu;
     return ListView(
       padding: EdgeInsets.zero,
       children: [
@@ -71,7 +72,8 @@ class MoreScreen extends StatelessWidget {
             Icons.account_tree_rounded,
             'چارت شجره‌نامه',
             const Color(0xFF2A9D8F),
-            () => openView(context, const TreeChartScreen())),
+            () => openView(
+                context, TreeChartScreen(onReturnToMenu: goToMoreMenu))),
         _item(
             context,
             Icons.account_tree_rounded,

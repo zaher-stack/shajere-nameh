@@ -273,7 +273,7 @@ void main() {
   });
 
   testWidgets(
-      'confirmed ancestor is followed immediately and unknown returns to the next branch',
+      'confirmed ancestor is followed immediately into that person’s parent line',
       (tester) async {
     await AppData.instance.replacePersons(<String, Person>{
       'me': _person(id: 'me', name: 'رضا', fatherId: 'ahmad'),
@@ -322,15 +322,12 @@ void main() {
     expect(find.text('نام پدر محمد'), findsOneWidget,
         reason: 'بعد از تأیید محمد باید والدین خود محمد پرسیده شود');
 
-    const unknownButton = 'اطلاعی ندارم — از این شاخه عبور می‌کنم';
-    await tester.tap(find.text(unknownButton));
-    await tester.pumpAndSettle();
-    expect(find.text('نام مادر محمد'), findsOneWidget,
-        reason: 'ندانستن یک والد باید فقط همان مسیر را ببندد');
-    await tester.tap(find.text(unknownButton));
-    await tester.pumpAndSettle();
-    expect(find.text('نام مادر احمدی'), findsOneWidget,
-        reason: 'پس از پایان والدین محمد باید مسیر مادر احمدی ادامه یابد');
+    final mohammadBranch = TreeStore.progress.queue
+        .where(
+            (candidate) => candidate.personId == 'mohammad' && !candidate.done)
+        .first;
+    expect(mohammadBranch.step, 'father');
+    expect(mohammadBranch.deferred, isFalse);
   });
 
   testWidgets('chart shows siblings and relationship-edit actions',
@@ -356,6 +353,22 @@ void main() {
     await _openChart(tester);
     expect(find.text('Sibling of Me'), findsOneWidget);
     expect(find.text('افزودن خواهر یا برادر'), findsOneWidget);
+    final chart = find.byType(InteractiveViewer);
+    final rootLabel = find.descendant(
+      of: chart,
+      matching: find.text('Me Root'),
+    );
+    final spouseLabel = find.descendant(
+      of: chart,
+      matching: find.text('Side One'),
+    );
+    expect(rootLabel, findsOneWidget);
+    expect(spouseLabel, findsOneWidget);
+    expect(
+      (tester.getCenter(rootLabel).dx - tester.getCenter(spouseLabel).dx).abs(),
+      lessThan(250),
+      reason: 'همسر باید کنار فردِ مبنا باشد، نه پشت گروه خواهر و برادرها',
+    );
     await tester.tap(find.text('Me Root').first);
     await tester.pumpAndSettle();
     expect(find.text('افزودن یا ویرایش همسر'), findsOneWidget);
@@ -377,7 +390,7 @@ void main() {
     expect(TreeStore.progress.reportQueue, isEmpty,
         reason: 'ایجاد پیش‌نویس نباید به شبکه یا Family Echo چیزی بفرستد');
 
-    await tester.tap(find.byTooltip('برگشت'));
+    await tester.tap(find.byTooltip('بازگشت به منو'));
     await tester.pumpAndSettle();
     expect(find.byType(TreeChartScreen), findsOneWidget);
     expect(
@@ -413,27 +426,40 @@ void main() {
         TreeStore.progress.queue.any((n) => n.name == 'Changed Root'), isTrue,
         reason: 'مقدار واردشده باید در پیش‌نویس محلی باقی بماند');
 
-    await tester.tap(find.byTooltip('برگشت'));
+    await tester.tap(find.byTooltip('بازگشت به منو'));
     await tester.pumpAndSettle();
     expect(find.byType(TreeChartScreen), findsOneWidget);
   });
 
-  testWidgets('unknown parent branch is shared locally and stays report-free',
+  testWidgets('a chart branch can be deferred and resumed at the same step',
       (tester) async {
     await _openChart(tester);
     await _openMaternalSlot(tester);
-    expect(find.text('نمی‌دانم — بستن این شاخه'), findsOneWidget);
-    await tester.tap(find.text('نمی‌دانم — بستن این شاخه'));
+    const deferLabel = 'این شاخه را برای بعد نگه دار';
+    expect(find.text(deferLabel), findsOneWidget);
+    await tester.tap(find.text(deferLabel));
     await tester.pumpAndSettle();
 
-    expect(find.text('نمی‌دانم'), findsWidgets);
     expect(TreeStore.progress.reportQueue, isEmpty,
-        reason: 'بستن شاخهٔ نامعلوم نباید گزارش ساختگی ارسال کند');
-    final closed = TreeStore.progress.queue
-        .where((node) => node.kind == 'ancestry' && node.slotField == 'm')
-        .toList();
-    expect(closed, hasLength(1));
-    expect(closed.single.done, isTrue);
-    expect(closed.single.aux['unknown'], '1');
+        reason: 'کنارگذاشتن شاخه نباید گزارش ساختگی ارسال کند');
+    final deferred = TreeStore.progress.queue.singleWhere(
+        (node) => node.kind == 'ancestry' && node.slotField == 'm');
+    expect(deferred.done, isFalse);
+    expect(deferred.deferred, isTrue);
+    expect(deferred.step, 'name');
+    expect(find.text('برای ادامه نگه داشته شد'), findsOneWidget);
+
+    await tester.drag(find.byType(InteractiveViewer), const Offset(0, 140));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مادر').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeInterviewScreen), findsOneWidget);
+    expect(deferred.done, isFalse);
+    expect(deferred.deferred, isFalse);
+    expect(deferred.step, 'name');
+
+    await tester.tap(find.byTooltip('بازگشت به منو'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeChartScreen), findsOneWidget);
   });
 }

@@ -33,6 +33,7 @@ class TNode {
   String step;
   int depth;
   bool done;
+  bool deferred; // شاخهٔ نگه‌داشته‌شده برای ادامهٔ بعدی؛ حذف یا تکمیل نشده
   List<Map<String, String>> entries; // برای گام‌های فهرستی
   List<Map<String, dynamic>> reports;
   Map<String, String> aux; // حافظهٔ کمکی گام‌ها (spName, spPersonId, …)
@@ -54,6 +55,7 @@ class TNode {
     this.step = '',
     this.depth = 0,
     this.done = false,
+    this.deferred = false,
     List<Map<String, String>>? entries,
     List<Map<String, dynamic>>? reports,
     Map<String, String>? aux,
@@ -78,6 +80,7 @@ class TNode {
         'step': step,
         'depth': depth,
         'done': done,
+        'deferred': deferred,
         'entries': entries,
         'reports': reports,
         'aux': aux,
@@ -100,6 +103,7 @@ class TNode {
         step: j['step'] as String? ?? '',
         depth: j['depth'] as int? ?? 0,
         done: j['done'] as bool? ?? false,
+        deferred: j['deferred'] as bool? ?? false,
         entries: (j['entries'] as List?)
                 ?.map((e) => Map<String, String>.from(e as Map))
                 .toList() ??
@@ -145,10 +149,19 @@ class TreeProgress {
     return !queue.any((n) => n.section == s && !n.done);
   }
 
+  /// همهٔ شاخه‌های ناتمام، از جمله شاخه‌هایی که موقتاً کنار گذاشته شده‌اند.
   int openCount(String s) =>
       queue.where((n) => n.section == s && !n.done).length;
 
+  int activeCount(String s) =>
+      queue.where((n) => n.section == s && !n.done && !n.deferred).length;
+
+  int deferredCount(String s) =>
+      queue.where((n) => n.section == s && !n.done && n.deferred).length;
+
   int get totalOpen => queue.where((n) => !n.done).length;
+
+  int get totalDeferred => queue.where((n) => !n.done && n.deferred).length;
 
   bool get sectionsBuilt => queue.isNotEmpty;
 
@@ -163,9 +176,18 @@ class TreeProgress {
   /// روستا فقط بعد از بسته شدن همه شاخه‌ها پرسیده می‌شود
   bool get villageReady => marital != -1 && totalOpen == 0 && villageAsked == 0;
 
+  /// The next branch that should run automatically; deferred drafts are kept
+  /// intact but deliberately skipped until the user resumes them.
   TNode? firstOpenInSection(String s) {
     for (final n in queue) {
-      if (n.section == s && !n.done) return n;
+      if (n.section == s && !n.done && !n.deferred) return n;
+    }
+    return null;
+  }
+
+  TNode? firstDeferredInSection(String s) {
+    for (final n in queue) {
+      if (n.section == s && !n.done && n.deferred) return n;
     }
     return null;
   }
@@ -202,6 +224,17 @@ class TreeProgress {
             ?.map((e) => TNode.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList() ??
         <TNode>[];
+    // Earlier versions marked "I don't know" drafts as completed. Restore
+    // those as resumable deferred branches instead of losing them as done.
+    for (final node in queue) {
+      if (!node.done || node.aux['unknown'] != '1') continue;
+      node.done = false;
+      node.deferred = true;
+      node.aux.remove('unknown');
+      if (node.step == '__done__' || node.step.isEmpty) {
+        node.step = TreeStore.stepsFor(node).first;
+      }
+    }
     reportQueue = (j['reportQueue'] as List?)
             ?.map((e) => Map<String, dynamic>.from(e as Map))
             .toList() ??
@@ -264,15 +297,31 @@ class TreeStore {
     revision.value++;
   }
 
-  /// Close a draft branch explicitly without claiming that the tree data changed.
+  /// Put a branch aside without changing its answers, current step, or identity.
+  /// It remains pending and can be resumed from the interview, chart, or section
+  /// list at any later time.
+  static void defer(TNode node) {
+    node.done = false;
+    node.deferred = true;
+  }
+
+  static void resume(TNode node) {
+    node.done = false;
+    node.deferred = false;
+  }
+
+  /// Legacy compatibility helper. [TreeProgress.fromJson] migrates old completed
+  /// unknown drafts to deferred branches; new UI uses [defer] directly.
   static void closeAsUnknown(TNode node) {
     node.done = true;
     node.step = '__done__';
     node.aux['unknown'] = '1';
+    node.deferred = false;
   }
 
   static void reopen(TNode node) {
     node.done = false;
+    node.deferred = false;
     node.aux.remove('unknown');
     node.aux.remove('resumeNodeId');
     node.step = stepsFor(node).first;

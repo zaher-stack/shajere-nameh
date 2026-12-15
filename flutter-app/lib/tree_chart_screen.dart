@@ -21,7 +21,12 @@ import 'tree_store.dart';
 
 class TreeChartScreen extends StatefulWidget {
   final String initialSection;
-  const TreeChartScreen({super.key, this.initialSection = 'family'});
+  final VoidCallback? onReturnToMenu;
+  const TreeChartScreen({
+    super.key,
+    this.initialSection = 'family',
+    this.onReturnToMenu,
+  });
 
   @override
   State<TreeChartScreen> createState() => _TreeChartScreenState();
@@ -524,6 +529,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         section: task.section,
         startNodeId: task.id,
         returnToChart: true,
+        onReturnToMenu: widget.onReturnToMenu,
       ),
     ));
     if (!mounted) return;
@@ -541,9 +547,9 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final retry = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('این شاخه نامعلوم بسته شده'),
+          title: const Text('این شاخه قبلاً نامعلوم ثبت شده'),
           content: const Text(
-              'اگر اطلاعات تازه‌ای دارید، پرسش این جایگاه را دوباره باز کنید.'),
+              'اگر اطلاعات تازه‌ای دارید، می‌توانید پرسش این جایگاه را دوباره باز کنید.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -591,10 +597,11 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                 onTap: () => Navigator.of(ctx).pop('add'),
               ),
               ListTile(
-                leading: const Icon(Icons.do_not_disturb_on_outlined,
-                    color: Brand.textMuted),
-                title: const Text('نمی‌دانم — بستن این شاخه'),
-                onTap: () => Navigator.of(ctx).pop('unknown'),
+                leading: const Icon(Icons.pause_circle_outline_rounded,
+                    color: Brand.gold),
+                title: const Text('این شاخه را برای بعد نگه دار'),
+                subtitle: const Text('پاسخ‌ها و مرحلهٔ فعلی حذف نمی‌شوند'),
+                onTap: () => Navigator.of(ctx).pop('defer'),
               ),
             ],
           ),
@@ -608,10 +615,16 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           content: Text('این جایگاه بیرون از محدودهٔ مجاز است.')));
       return;
     }
-    if (choice == 'unknown') {
+    if (choice == 'defer') {
       TreeStore.pushUndo(prog);
-      TreeStore.closeAsUnknown(task);
+      TreeStore.defer(task);
       await TreeStore.save();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('شاخه برای ادامهٔ بعد نگه داشته شد؛ پیش‌نویس حفظ است.'),
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
       return;
     }
     await _openDraftTask(task);
@@ -741,26 +754,37 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     final parentSlots = <_ChartNode>[];
     var truncated = false;
 
-    void addEdge(String from, String to,
-        {_ChartEdgeKind kind = _ChartEdgeKind.parent}) {
+    void addEdge(
+      String from,
+      String to, {
+      _ChartEdgeKind kind = _ChartEdgeKind.parent,
+      bool allowProposed = false,
+    }) {
       if (from == to || !nodes.containsKey(from) || !nodes.containsKey(to)) {
         return;
       }
       final fromPerson = nodes[from]?.person;
       final toPerson = nodes[to]?.person;
-      // Whenever both endpoints are records from AppData, accept only the
-      // exact stored relation. Draft/slot endpoints are explicit user input
-      // and remain visually distinct until an administrator verifies them.
-      if (fromPerson != null && toPerson != null) {
-        final valid = switch (kind) {
-          _ChartEdgeKind.parent => data.isParentOf(from, to),
-          _ChartEdgeKind.partner => data.arePartners(from, to),
-          _ChartEdgeKind.sibling => data.areSiblings(from, to),
-        };
-        if (!valid) return;
+      final isRecorded = fromPerson != null &&
+          toPerson != null &&
+          switch (kind) {
+            _ChartEdgeKind.parent => data.isParentOf(from, to),
+            _ChartEdgeKind.partner => data.arePartners(from, to),
+            _ChartEdgeKind.sibling => data.areSiblings(from, to),
+          };
+      if (fromPerson != null &&
+          toPerson != null &&
+          !isRecorded &&
+          !allowProposed) {
+        return;
       }
+      // Draft/slot endpoints and explicitly accepted-but-unrecorded interview
+      // links remain dashed until reviewed; stored AppData links stay solid.
+      final proposed = fromPerson == null || toPerson == null || !isRecorded;
       final key = '${kind.name}:$from>$to';
-      if (edgeKeys.add(key)) edges.add(_ChartEdge(from, to, kind));
+      if (edgeKeys.add(key)) {
+        edges.add(_ChartEdge(from, to, kind, proposed: proposed));
+      }
     }
 
     _ChartNode? addPerson(String id, int gen, String relation) {
@@ -947,6 +971,42 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             if (item.task == null || (!task.done && item.task!.done)) {
               item.task = task;
             }
+            if (nodes.containsKey(task.slotAnchor)) {
+              switch (task.kind) {
+                case 'ancestry':
+                  if (task.slotField == 'f' || task.slotField == 'm') {
+                    addEdge(
+                      task.personId,
+                      task.slotAnchor,
+                      allowProposed: true,
+                    );
+                  }
+                  break;
+                case 'child':
+                  addEdge(
+                    task.slotAnchor,
+                    task.personId,
+                    allowProposed: true,
+                  );
+                  break;
+                case 'sibling':
+                  addEdge(
+                    task.slotAnchor,
+                    task.personId,
+                    kind: _ChartEdgeKind.sibling,
+                    allowProposed: true,
+                  );
+                  break;
+                case 'marriedin':
+                  addEdge(
+                    task.slotAnchor,
+                    task.personId,
+                    kind: _ChartEdgeKind.partner,
+                    allowProposed: true,
+                  );
+                  break;
+              }
+            }
           }
           processed.add(task.id);
           madeProgress = true;
@@ -1025,7 +1085,12 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final spouseId = task.aux['spPersonId'] ?? '';
       if (spouseId.isNotEmpty && currentScope.canSee(spouseId)) {
         if (addPerson(spouseId, nodes[ownerKey]!.generation, 'همسر') != null) {
-          addEdge(ownerKey, spouseId, kind: _ChartEdgeKind.partner);
+          addEdge(
+            ownerKey,
+            spouseId,
+            kind: _ChartEdgeKind.partner,
+            allowProposed: true,
+          );
         }
       } else if (currentScope.degreeForTask(task) < 4) {
         final spouseKey = 'draft-spouse:${task.id}';
@@ -1179,9 +1244,9 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           nodes.values.where((n) => n.generation == generation).toList();
     }
 
-    // Keep siblings together and place the add-sibling tile immediately after
-    // the last known sibling. Other rows are ordered by their connected family
-    // members (barycentric ordering), reducing crossings between branches.
+    // Keep siblings together, put their add tile after the group, and keep a
+    // spouse immediately beside the focus person. Other rows are ordered by
+    // connected relatives (barycentric ordering) to reduce crossing links.
     final focusRow = rows[0];
     if (focusRow != null && focusRow.isNotEmpty) {
       final ordered = <_ChartNode>[];
@@ -1195,11 +1260,20 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         }
       }
 
-      take(focus.id);
       for (final id in siblingIds) {
         take(id);
       }
       take('slot:${focus.id}:siblings');
+      take(focus.id);
+      final focusPartners = <String>{};
+      for (final edge in edges) {
+        if (edge.kind != _ChartEdgeKind.partner) continue;
+        if (edge.from == focus.id) focusPartners.add(edge.to);
+        if (edge.to == focus.id) focusPartners.add(edge.from);
+      }
+      for (final key in focusPartners) {
+        take(key);
+      }
       for (final item in focusRow) {
         if (used.add(item.key)) ordered.add(item);
       }
@@ -1508,8 +1582,13 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         runSpacing: 4,
         children: const [
           _LegendItem(color: Color(0xFF299A69), text: 'تکمیل‌شده'),
-          _LegendItem(color: Color(0xFFE69A2D), text: 'در انتظار'),
+          _LegendItem(color: Color(0xFFE69A2D), text: 'در انتظار تکمیل'),
+          _LegendItem(color: Color(0xFF8A63A7), text: 'نگه‌داشته‌شده برای بعد'),
           _LegendItem(color: Color(0xFF2A9D8F), text: 'ثبت‌شده در شجره'),
+          _LegendItem(
+              color: Color(0xFF8A63A7),
+              text: 'رابطهٔ پیشنهادی · خط‌چین',
+              dashed: true),
           _LegendItem(color: Color(0xFF9AA6AF), text: 'ثبت‌نشده / نامعلوم'),
         ],
       ),
@@ -1631,13 +1710,15 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  node.isSlot
-                      ? node.unknown
-                          ? Icons.help_outline_rounded
-                          : Icons.add_circle_outline_rounded
-                      : node.task?.aux['unknown'] == '1'
-                          ? Icons.help_outline_rounded
-                          : Icons.person_rounded,
+                  node.task?.deferred == true
+                      ? Icons.pause_circle_outline_rounded
+                      : node.isSlot
+                          ? node.unknown
+                              ? Icons.help_outline_rounded
+                              : Icons.add_circle_outline_rounded
+                          : node.task?.aux['unknown'] == '1'
+                              ? Icons.help_outline_rounded
+                              : Icons.person_rounded,
                   size: 17,
                   color: border,
                 ),
@@ -1673,6 +1754,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   Color _nodeColor(_ChartNode node) {
+    if (node.task?.deferred == true) return const Color(0xFFF3EAF8);
     if (node.isSlot) {
       if (node.unknown) return const Color(0xFFF1F3F4);
       if (node.task != null && !node.task!.done) {
@@ -1689,6 +1771,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   Color _nodeBorder(_ChartNode node) {
+    if (node.task?.deferred == true) return const Color(0xFF8A63A7);
     if (node.isSlot) {
       if (node.unknown) return const Color(0xFF9AA6AF);
       if (node.task != null && !node.task!.done) {
@@ -1705,13 +1788,14 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   String _nodeStatus(_ChartNode node) {
+    if (node.task?.deferred == true) return 'برای ادامه نگه داشته شد';
     if (node.isSlot) {
-      if (node.unknown) return 'نمی‌دانم · شاخه بسته شد';
+      if (node.unknown) return 'نامعلوم · ثبت قدیمی';
       if (node.task != null && !node.task!.done) return 'در انتظار تکمیل';
       if (node.task?.done == true) return 'تکمیل‌شده · افزودن مورد دیگر';
       return 'ثبت‌نشده · برای افزودن بزنید';
     }
-    if (node.task?.aux['unknown'] == '1') return 'نمی‌دانم · بسته شد';
+    if (node.task?.aux['unknown'] == '1') return 'نامعلوم · ثبت قدیمی';
     if (node.task != null && !node.task!.done) return 'در انتظار بررسی';
     if (node.task?.done == true) return 'تکمیل‌شده';
     if (node.nameOnly) return 'نیای مستقیم · فقط نام';
@@ -1884,17 +1968,25 @@ class _GenerationSettingsSheetState extends State<_GenerationSettingsSheet> {
 class _LegendItem extends StatelessWidget {
   final Color color;
   final String text;
-  const _LegendItem({required this.color, required this.text});
+  final bool dashed;
+  const _LegendItem({
+    required this.color,
+    required this.text,
+    this.dashed = false,
+  });
 
   @override
   Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 9,
-            height: 9,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
+          if (dashed)
+            Icon(Icons.more_horiz_rounded, size: 16, color: color)
+          else
+            Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
           const SizedBox(width: 5),
           Text(text,
               style: const TextStyle(color: Brand.textMuted, fontSize: 10)),
@@ -1955,7 +2047,13 @@ class _ChartEdge {
   final String from;
   final String to;
   final _ChartEdgeKind kind;
-  const _ChartEdge(this.from, this.to, this.kind);
+  final bool proposed;
+  const _ChartEdge(
+    this.from,
+    this.to,
+    this.kind, {
+    this.proposed = false,
+  });
 }
 
 enum _ChartEdgeKind { parent, partner, sibling }
@@ -2025,8 +2123,10 @@ class _TreeLinksPainter extends CustomPainter {
         final right = rectA.center.dx <= rectB.center.dx ? rectB : rectA;
         if ((left.center.dy - right.center.dy).abs() < graph.cardHeight / 2) {
           final y = (left.center.dy + right.center.dy) / 2;
-          canvas.drawLine(
-              Offset(left.right, y), Offset(right.left, y), partnerPaint);
+          final path = Path()
+            ..moveTo(left.right, y)
+            ..lineTo(right.left, y);
+          _drawPath(canvas, path, partnerPaint, dashed: edge.proposed);
         } else {
           final start = Offset(left.right, left.center.dy);
           final end = Offset(right.left, right.center.dy);
@@ -2036,7 +2136,7 @@ class _TreeLinksPainter extends CustomPainter {
             ..lineTo(midX, start.dy)
             ..lineTo(midX, end.dy)
             ..lineTo(end.dx, end.dy);
-          canvas.drawPath(path, partnerPaint);
+          _drawPath(canvas, path, partnerPaint, dashed: edge.proposed);
         }
       } else if (edge.kind == _ChartEdgeKind.sibling) {
         final left = rectA.center.dx <= rectB.center.dx ? rectA : rectB;
@@ -2044,7 +2144,10 @@ class _TreeLinksPainter extends CustomPainter {
         final start = Offset(left.right, left.center.dy);
         final end = Offset(right.left, right.center.dy);
         if ((start.dy - end.dy).abs() < 1) {
-          canvas.drawLine(start, end, siblingPaint);
+          final path = Path()
+            ..moveTo(start.dx, start.dy)
+            ..lineTo(end.dx, end.dy);
+          _drawPath(canvas, path, siblingPaint, dashed: edge.proposed);
         } else {
           final midX = (start.dx + end.dx) / 2;
           final path = Path()
@@ -2052,7 +2155,7 @@ class _TreeLinksPainter extends CustomPainter {
             ..lineTo(midX, start.dy)
             ..lineTo(midX, end.dy)
             ..lineTo(end.dx, end.dy);
-          canvas.drawPath(path, siblingPaint);
+          _drawPath(canvas, path, siblingPaint, dashed: edge.proposed);
         }
       } else {
         // The edge direction is parent -> child, so attach it to the facing
@@ -2069,7 +2172,29 @@ class _TreeLinksPainter extends CustomPainter {
         final path = Path()
           ..moveTo(start.dx, start.dy)
           ..cubicTo(start.dx, midY, end.dx, midY, end.dx, end.dy);
-        canvas.drawPath(path, parentPaint);
+        _drawPath(canvas, path, parentPaint, dashed: edge.proposed);
+      }
+    }
+  }
+
+  void _drawPath(
+    Canvas canvas,
+    Path path,
+    Paint paint, {
+    required bool dashed,
+  }) {
+    if (!dashed) {
+      canvas.drawPath(path, paint);
+      return;
+    }
+    const dashLength = 6.0;
+    const gapLength = 4.0;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final end = math.min(distance + dashLength, metric.length);
+        canvas.drawPath(metric.extractPath(distance, end), paint);
+        distance = end + gapLength;
       }
     }
   }
