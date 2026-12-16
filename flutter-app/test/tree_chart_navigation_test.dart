@@ -6,6 +6,7 @@ import 'package:bagzadeh_baneh/theme.dart';
 import 'package:bagzadeh_baneh/tree_chart_screen.dart';
 import 'package:bagzadeh_baneh/tree_screen.dart';
 import 'package:bagzadeh_baneh/tree_store.dart';
+import 'package:bagzadeh_baneh/view_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -82,17 +83,83 @@ Map<String, Person> _family({bool motherKnown = true}) => <String, Person>{
 Future<void> _openMaternalSlot(WidgetTester tester) async {
   await tester.drag(find.byType(InteractiveViewer), const Offset(0, 120));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('جایگاه مادر').first);
+  await tester.tap(find.text('مادرِ Me Root').first);
   await tester.pumpAndSettle();
 }
 
 Finder _interviewMenuArrow() => find.descendant(
       of: find.byType(TreeInterviewScreen),
-      matching: find.byTooltip('بازگشت به منو'),
+      matching: find.byTooltip('بازگشت به نمودار'),
     );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('chart header back returns to its previous tree page',
+      (tester) async {
+    await _prepare(tester, _family());
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const TreeChartScreen(),
+              )),
+              child: const Text('بازکردن نمودار'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('بازکردن نمودار'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeChartScreen), findsOneWidget);
+
+    await tester.tap(find.byTooltip('بازگشت به شجره‌نامه'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('بازکردن نمودار'), findsOneWidget);
+    expect(find.byType(TreeChartScreen), findsNothing);
+  });
+
+  testWidgets('chart back pops a HomeShell view to its caller', (tester) async {
+    await _prepare(tester, _family());
+    final activeView = ValueNotifier<Widget?>(null);
+    addTearDown(activeView.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: ValueListenableBuilder<Widget?>(
+        valueListenable: activeView,
+        builder: (context, current, _) => ViewScope(
+          depth: current == null ? 0 : 1,
+          push: (view) => activeView.value = view,
+          pop: () => activeView.value = null,
+          child: current ??
+              Builder(
+                builder: (context) => Scaffold(
+                  body: Center(
+                    child: TextButton(
+                      onPressed: () =>
+                          openView(context, const TreeChartScreen()),
+                      child: const Text('صفحهٔ بیشتر'),
+                    ),
+                  ),
+                ),
+              ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('صفحهٔ بیشتر'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeChartScreen), findsOneWidget);
+
+    await tester.tap(find.byTooltip('بازگشت به شجره‌نامه'));
+    await tester.pumpAndSettle();
+    expect(find.text('صفحهٔ بیشتر'), findsOneWidget);
+    expect(find.byType(TreeChartScreen), findsNothing);
+  });
 
   testWidgets('layout keeps the focus person beside their spouse',
       (tester) async {
@@ -138,11 +205,11 @@ void main() {
     // another pair in their row.
     final fatherTiles = find.descendant(
       of: chart,
-      matching: find.text('جایگاه پدر'),
+      matching: find.textContaining('پدرِ'),
     );
     final motherTiles = find.descendant(
       of: chart,
-      matching: find.text('جایگاه مادر'),
+      matching: find.textContaining('مادرِ'),
     );
     expect(fatherTiles, findsNWidgets(2));
     expect(motherTiles, findsNWidgets(2));
@@ -177,11 +244,11 @@ void main() {
     final father = find.descendant(of: chart, matching: find.text('Dad'));
     final fatherTiles = find.descendant(
       of: chart,
-      matching: find.text('جایگاه پدر'),
+      matching: find.textContaining('پدرِ'),
     );
     final motherTiles = find.descendant(
       of: chart,
-      matching: find.text('جایگاه مادر'),
+      matching: find.textContaining('مادرِ'),
     );
     expect(father, findsOneWidget);
     expect(fatherTiles, findsOneWidget,
@@ -213,11 +280,11 @@ void main() {
 
     final chart = find.byType(InteractiveViewer);
     expect(
-      find.descendant(of: chart, matching: find.text('جایگاه پدر')),
+      find.descendant(of: chart, matching: find.text('پدرِ Reza')),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: chart, matching: find.text('جایگاه مادر')),
+      find.descendant(of: chart, matching: find.text('مادرِ Reza')),
       findsOneWidget,
     );
     expect(find.descendant(of: chart, matching: find.text('Reza')),
@@ -237,8 +304,8 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('جایگاه پدر'), findsOneWidget);
-    expect(find.text('جایگاه مادر'), findsOneWidget);
+    expect(find.text('پدرِ Reza'), findsOneWidget);
+    expect(find.text('مادرِ Reza'), findsOneWidget);
     expect(find.text('افزودن خواهر یا برادر'), findsOneWidget);
     expect(find.text('افزودن فرزند'), findsOneWidget);
     expect(find.text('افزودن همسر'), findsOneWidget);
@@ -287,12 +354,11 @@ void main() {
     expect(find.byType(TreeChartScreen), findsOneWidget);
   });
 
-  testWidgets('interview header arrow returns to home and saves active input',
+  testWidgets('interview back returns to chart and saves active input',
       (tester) async {
     await _prepare(tester, _family(motherKnown: false));
     final showHome = ValueNotifier<bool>(false);
     final showMore = ValueNotifier<bool>(false);
-    var homeReturnCalls = 0;
     addTearDown(showHome.dispose);
     addTearDown(showMore.dispose);
 
@@ -306,13 +372,7 @@ void main() {
                 valueListenable: showMore,
                 builder: (context, isMore, _) => isMore
                     ? const Center(child: Text('منوی بیشتر'))
-                    : TreeChartScreen(
-                        onReturnToMenu: () => showMore.value = true,
-                        onReturnToHome: () {
-                          homeReturnCalls++;
-                          showHome.value = true;
-                        },
-                      ),
+                    : const TreeChartScreen(),
               ),
       ),
     ));
@@ -322,12 +382,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(TreeInterviewScreen), findsOneWidget);
-    expect(
-      tester
-          .widget<TreeInterviewScreen>(find.byType(TreeInterviewScreen))
-          .onReturnToHome,
-      isNotNull,
-    );
     final branch = TreeStore.progress.queue.singleWhere(
       (candidate) => candidate.kind == 'ancestry' && candidate.slotField == 'm',
     );
@@ -335,11 +389,11 @@ void main() {
     await tester.tap(_interviewMenuArrow());
     await tester.pumpAndSettle();
 
-    expect(homeReturnCalls, 1);
-    expect(showHome.value, isTrue);
-    expect(find.text('خانه'), findsOneWidget);
-    expect(find.text('منوی بیشتر'), findsNothing,
-        reason: 'پیکان بالای فرم باید خانه را باز کند، نه تب بیشتر را');
+    expect(find.byType(TreeChartScreen), findsOneWidget,
+        reason: 'مصاحبه‌ای که از چارت باز شده باید به همان چارت برگردد');
+    expect(find.byType(TreeInterviewScreen), findsNothing);
+    expect(find.text('خانه'), findsNothing);
+    expect(find.text('منوی بیشتر'), findsNothing);
     expect(branch.done, isFalse);
     expect(branch.aux['draftInput_name'], 'نام در حال تایپ');
   });

@@ -19,16 +19,13 @@ import 'tree_chart_layout.dart';
 import 'tree_scope.dart';
 import 'tree_screen.dart';
 import 'tree_store.dart';
+import 'view_scope.dart';
 
 class TreeChartScreen extends StatefulWidget {
   final String initialSection;
-  final VoidCallback? onReturnToMenu;
-  final VoidCallback? onReturnToHome;
   const TreeChartScreen({
     super.key,
     this.initialSection = 'family',
-    this.onReturnToMenu,
-    this.onReturnToHome,
   });
 
   @override
@@ -89,6 +86,20 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       scope = newScope;
       focusId = _defaultFocus(section, newScope);
     });
+  }
+
+  Future<void> _returnToPreviousPage() async {
+    await TreeStore.save();
+    if (!mounted) return;
+    final viewScope = ViewScope.maybeOf(context);
+    if (viewScope != null && viewScope.depth > 0) {
+      // The chart can be opened as a HomeShell view (for example from More),
+      // not only as a Navigator route. Pop that view to reveal its caller.
+      viewScope.pop();
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.pop();
   }
 
   String _defaultFocus(String forSection, TreeScope currentScope) {
@@ -532,8 +543,6 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         section: task.section,
         startNodeId: task.id,
         returnToChart: true,
-        onReturnToMenu: widget.onReturnToMenu,
-        onReturnToHome: widget.onReturnToHome,
       ),
     ));
     if (!mounted) return;
@@ -740,6 +749,12 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     }
   }
 
+  String _parentSlotLabel(String field, String ownerName) {
+    final role = field == 'f' ? 'پدر' : 'مادر';
+    final target = ownerName.trim().isEmpty ? 'این شخص' : ownerName.trim();
+    return '$roleِ $target';
+  }
+
   _ChartGraph _buildGraph() {
     final currentScope = scope;
     final prog = progress;
@@ -854,9 +869,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                 key: 'slot:$childId:$field',
                 generation: generation,
                 relation: field == 'f' ? 'پدر' : 'مادر',
-                label: field == 'f' ? 'جایگاه پدر' : 'جایگاه مادر',
+                label: _parentSlotLabel(field, childNode.label),
                 field: field,
                 anchorKey: childId,
+                ownerLabel: childNode.label,
                 ancestorLine: currentScope.isDirectAncestor(childId),
               ));
             }
@@ -1142,7 +1158,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         key: slot.key,
         generation: slot.generation,
         relation: slot.relation,
-        label: unknown ? 'نمی‌دانم' : slot.label,
+        label: slot.label,
         field: slot.field,
         anchorKey: slot.anchorKey,
         ancestorLine: slot.ancestorLine,
@@ -1177,13 +1193,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           key: 'slot:draft:${task.id}:${pair.$1}',
           generation: nodes[draftKey]!.generation - 1,
           relation: pair.$2 == 'father' ? 'پدر' : 'مادر',
-          label: unknown
-              ? 'نمی‌دانم'
-              : pair.$2 == 'father'
-                  ? 'جایگاه پدر'
-                  : 'جایگاه مادر',
+          label: _parentSlotLabel(pair.$1, nodes[draftKey]!.label),
           field: pair.$1,
           anchorKey: 'draft:${task.id}',
+          ownerLabel: nodes[draftKey]!.label,
           ancestorLine: task.aux['ancestorLine'] == '1',
           unknown: unknown,
           ownerTask: unknown ? task : null,
@@ -1802,7 +1815,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       if (node.unknown) return 'نامعلوم · ثبت قدیمی';
       if (node.task != null && !node.task!.done) return 'در انتظار تکمیل';
       if (node.task?.done == true) return 'تکمیل‌شده · افزودن مورد دیگر';
-      return 'ثبت‌نشده · برای افزودن بزنید';
+      final owner = node.ownerLabel;
+      return owner == null || owner.isEmpty
+          ? 'ثبت‌نشده · برای افزودن بزنید'
+          : 'ثبت‌نشده · افزودن برای $owner';
     }
     if (node.task?.aux['unknown'] == '1') return 'نامعلوم · ثبت قدیمی';
     if (node.task != null && !node.task!.done) return 'در انتظار بررسی';
@@ -1826,6 +1842,11 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       appBar: AppBar(
         backgroundColor: Brand.navy,
         foregroundColor: Colors.white,
+        leading: IconButton(
+          tooltip: 'بازگشت به شجره‌نامه',
+          onPressed: _returnToPreviousPage,
+          icon: const Icon(Icons.arrow_forward_rounded),
+        ),
         title: const Text('چارت شجره‌نامه',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         actions: [
@@ -2014,6 +2035,7 @@ class _ChartNode {
   final bool isSlot;
   final String field;
   final String? anchorKey;
+  final String? ownerLabel;
   final bool ancestorLine;
   final bool unknown;
   final TNode? ownerTask;
@@ -2030,6 +2052,7 @@ class _ChartNode {
   })  : isSlot = false,
         field = '',
         anchorKey = null,
+        ownerLabel = null,
         ancestorLine = false,
         unknown = false,
         ownerTask = null,
@@ -2042,6 +2065,7 @@ class _ChartNode {
     required this.label,
     required this.field,
     required this.anchorKey,
+    this.ownerLabel,
     this.ancestorLine = false,
     this.unknown = false,
     this.ownerTask,

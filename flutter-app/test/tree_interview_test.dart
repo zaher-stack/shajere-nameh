@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bagzadeh_baneh/data.dart';
 import 'package:bagzadeh_baneh/session.dart';
 import 'package:bagzadeh_baneh/theme.dart';
@@ -12,6 +14,7 @@ Person _person({
   required String name,
   String fatherId = '',
   String motherId = '',
+  String partnerId = '',
   String gender = 'Male',
 }) =>
     Person(
@@ -25,7 +28,7 @@ Person _person({
       deceased: true,
       fatherId: fatherId,
       motherId: motherId,
-      partnerId: '',
+      partnerId: partnerId,
       partnerName: '',
       birthYear: '',
       birthPlace: '',
@@ -73,6 +76,233 @@ Future<void> _openTask(WidgetTester tester, TNode task) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('partial input autosaves and survives a cold reload',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(id: 'me', name: 'رضا'),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      depth: 1,
+      step: 'name',
+    );
+
+    await _openTask(tester, task);
+    await tester.enterText(find.byType(TextFormField).first, 'نام ناتمام');
+    await tester.runAsync(TreeStore.save);
+
+    final prefs = await tester.runAsync(SharedPreferences.getInstance);
+    final raw = prefs!.getString('tree_prog_me');
+    expect(raw, isNotNull);
+    final onDisk = TreeProgress()
+      ..fromJson(jsonDecode(raw!) as Map<String, dynamic>);
+    expect(onDisk.queue.single.step, 'name');
+    expect(onDisk.queue.single.aux['draftInput_name'], 'نام ناتمام');
+
+    final restored = await tester.runAsync(() async {
+      await TreeStore.clearMemoryCacheForTesting();
+      return TreeStore.load();
+    });
+    expect(restored!.queue.single.step, 'name');
+    expect(restored.queue.single.aux['draftInput_name'], 'نام ناتمام');
+  });
+
+  testWidgets('a found spouse shows parents and clan before selection',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(
+        id: 'me',
+        name: 'رضا',
+        fatherId: 'father',
+        motherId: 'mother',
+      ),
+      'father': _person(id: 'father', name: 'پدر رضا'),
+      'mother': _person(id: 'mother', name: 'مادر رضا', gender: 'Female'),
+      'sibling': _person(
+        id: 'sibling',
+        name: 'خواهر رضا',
+        fatherId: 'father',
+        motherId: 'mother',
+        partnerId: 'partner',
+        gender: 'Female',
+      ),
+      'partner': _person(
+        id: 'partner',
+        name: 'همسر ثبت‌شده',
+        fatherId: 'partner-father',
+        motherId: 'partner-mother',
+      ),
+      'partner-father': _person(id: 'partner-father', name: 'پدر همسر'),
+      'partner-mother': _person(
+        id: 'partner-mother',
+        name: 'مادر همسر',
+        gender: 'Female',
+      ),
+    });
+    AppData.instance.clans = <SubClan>[
+      SubClan(id: 7, name: 'شاخهٔ شمالی', anchor: '', desc: ''),
+    ];
+    AppData.instance.byId('partner')!.subClanId = 7;
+    final task = TreeStore.newNode(
+      kind: 'sibling',
+      section: 'family',
+      slotAnchor: 'me',
+      slotField: 'sib',
+      personId: 'sibling',
+      depth: 2,
+      step: 'spName',
+    )
+      ..name = 'خواهر رضا'
+      ..marital = 1;
+
+    await _openTask(tester, task);
+    await tester.enterText(find.byType(TextFormField).first, 'همسر ثبت‌شده');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('فرد یا نام مشابه در شجره پیدا شد'), findsOneWidget);
+    expect(find.text('پدر: پدر همسر'), findsOneWidget);
+    expect(find.text('مادر: مادر همسر'), findsOneWidget);
+    expect(find.text('شاخهٔ طایفه: شاخهٔ شمالی'), findsOneWidget);
+
+    await tester.tap(find.text('همسر ثبت‌شده، فرزند پدر همسر'));
+    await tester.pumpAndSettle();
+    expect(task.aux['spPersonId'], 'partner');
+    expect(task.aux['spName'], 'همسر ثبت‌شده');
+    expect(task.step, 'spAlive');
+    expect(TreeStore.progress.reportQueue, isEmpty,
+        reason: 'تأیید همان همسر ثبت‌شده نباید به‌عنوان نام جدید گزارش شود');
+  });
+
+  testWidgets('rejecting a recorded spouse does not silently select them',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(
+        id: 'me',
+        name: 'رضا',
+        fatherId: 'father',
+        motherId: 'mother',
+      ),
+      'father': _person(id: 'father', name: 'پدر رضا'),
+      'mother': _person(id: 'mother', name: 'مادر رضا', gender: 'Female'),
+      'sibling': _person(
+        id: 'sibling',
+        name: 'خواهر رضا',
+        fatherId: 'father',
+        motherId: 'mother',
+        partnerId: 'partner',
+        gender: 'Female',
+      ),
+      'partner': _person(
+        id: 'partner',
+        name: 'همسر ثبت‌شده',
+        fatherId: 'partner-father',
+        motherId: 'partner-mother',
+      ),
+      'partner-father': _person(id: 'partner-father', name: 'پدر همسر'),
+      'partner-mother': _person(
+        id: 'partner-mother',
+        name: 'مادر همسر',
+        gender: 'Female',
+      ),
+    });
+    final task = TreeStore.newNode(
+      kind: 'sibling',
+      section: 'family',
+      slotAnchor: 'me',
+      slotField: 'sib',
+      personId: 'sibling',
+      depth: 2,
+      step: 'spName',
+    )
+      ..name = 'خواهر رضا'
+      ..marital = 1;
+
+    await _openTask(tester, task);
+    await tester.enterText(find.byType(TextFormField).first, 'همسر ثبت‌شده');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+    expect(find.text('پدر: پدر همسر'), findsOneWidget);
+    expect(find.text('مادر: مادر همسر'), findsOneWidget);
+
+    await tester.tap(find.text('هیچ‌کدام؛ نام واردشده فرد دیگری است'));
+    await tester.pumpAndSettle();
+    expect(task.aux['spPersonId'], isEmpty);
+    expect(task.aux['spName'], 'همسر ثبت‌شده');
+    expect(task.step, 'spAlive');
+    expect(
+      TreeStore.progress.reportQueue.any((report) =>
+          report['field'] == 'pid' &&
+          (report['notes'] as List).any(
+              (note) => note.toString().contains('همسر ثبت‌شده را رد کرد'))),
+      isTrue,
+    );
+  });
+
+  testWidgets('an unlisted spouse can be recorded with their parents',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(
+        id: 'me',
+        name: 'رضا',
+        fatherId: 'father',
+        motherId: 'mother',
+      ),
+      'father': _person(id: 'father', name: 'پدر رضا'),
+      'mother': _person(id: 'mother', name: 'مادر رضا', gender: 'Female'),
+      'sibling': _person(
+        id: 'sibling',
+        name: 'خواهر رضا',
+        fatherId: 'father',
+        motherId: 'mother',
+        gender: 'Female',
+      ),
+    });
+    final task = TreeStore.newNode(
+      kind: 'sibling',
+      section: 'family',
+      slotAnchor: 'me',
+      slotField: 'sib',
+      personId: 'sibling',
+      depth: 2,
+      step: 'spName',
+    )
+      ..name = 'خواهر رضا'
+      ..marital = 1;
+
+    await _openTask(tester, task);
+    await tester.enterText(find.byType(TextFormField).first, 'همسر تازه');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+    expect(task.aux['spPersonId'], isEmpty);
+    expect(task.step, 'spAlive');
+
+    await tester.tap(find.text('فوت شده'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'فامیلی تازه');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('خیر'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('نام پدر همسر تازه'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'پدر تازه');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+    expect(
+      TreeStore.progress.queue.any((candidate) =>
+          candidate.kind == 'ancestry' &&
+          candidate.slotAnchor == 'draft-spouse:${task.id}' &&
+          candidate.slotField == 'f' &&
+          candidate.name == 'پدر تازه'),
+      isTrue,
+      reason: 'والد نام‌برده باید در پیش‌نویس همسر ثبت و قابل ادامه باشد',
+    );
+  });
+
   testWidgets('known-name confirmation shows father and relationship context',
       (tester) async {
     await _prepare(tester: tester, people: <String, Person>{
@@ -106,6 +336,47 @@ void main() {
     expect(find.textContaining('نسبت با رضا: مادر'), findsOneWidget);
     expect(find.textContaining('این پرسش دربارهٔ مادرِ رضا'), findsOneWidget);
     expect(find.textContaining('آیا همین شخص منظور شماست؟'), findsOneWidget);
+  });
+
+  testWidgets('a manually typed registered person must be selected explicitly',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(id: 'me', name: 'رضا', motherId: 'mother'),
+      'mother': _person(
+        id: 'mother',
+        name: 'مادر ثبت‌شده',
+        fatherId: 'grandfather',
+        motherId: 'grandmother',
+        gender: 'Female',
+      ),
+      'grandfather': _person(id: 'grandfather', name: 'پدر مادر'),
+      'grandmother': _person(
+        id: 'grandmother',
+        name: 'مادر مادر',
+        gender: 'Female',
+      ),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'maternal',
+      slotAnchor: 'me',
+      slotField: 'm',
+      depth: 1,
+      step: 'name',
+    );
+
+    await _openTask(tester, task);
+    await tester.enterText(find.byType(TextFormField).first, 'مادر ثبت‌شده');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('فرد یا نام مشابه در شجره پیدا شد'), findsOneWidget);
+    expect(find.text('پدر: پدر مادر'), findsOneWidget);
+    expect(find.text('مادر: مادر مادر'), findsOneWidget);
+    await tester.tap(find.text('مادر ثبت‌شده، فرزند پدر مادر'));
+    await tester.pumpAndSettle();
+    expect(task.personId, 'mother');
+    expect(task.step, 'father');
   });
 
   testWidgets(
@@ -157,6 +428,59 @@ void main() {
       isNotEmpty,
       reason: 'شاخهٔ مصاحبه پس از دنبال‌کردن اجداد باز می‌ماند',
     );
+  });
+
+  testWidgets('interview header back returns to its previous tree page',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(id: 'me', name: 'رضا'),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      depth: 1,
+      step: 'name',
+    );
+    TreeStore.progress.queue = <TNode>[task];
+    await tester.runAsync(TreeStore.save);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => TreeInterviewScreen(
+                  section: 'paternal',
+                  startNodeId: task.id,
+                ),
+              )),
+              child: const Text('صفحهٔ بخش شجره'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('صفحهٔ بخش شجره'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeInterviewScreen), findsOneWidget);
+
+    await tester.enterText(
+        find.byType(TextFormField).first, 'نام در حال ویرایش');
+    await tester.tap(find.byTooltip('بازگشت به شجره‌نامه'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('صفحهٔ بخش شجره'), findsOneWidget);
+    expect(find.byType(TreeInterviewScreen), findsNothing);
+    final prefs = await tester.runAsync(SharedPreferences.getInstance);
+    final raw = prefs!.getString('tree_prog_me')!;
+    final restored = TreeProgress()
+      ..fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    expect(restored.queue.single.step, 'name');
+    expect(restored.queue.single.aux['draftInput_name'], 'نام در حال ویرایش');
   });
 
   testWidgets('form back only undoes one step and never pops the interview',
@@ -294,7 +618,7 @@ void main() {
     await tester.tap(find.text('بعد'));
     await tester.pumpAndSettle();
 
-    expect(find.text('نام مشابه در شجره پیدا شد'), findsOneWidget);
+    expect(find.text('فرد یا نام مشابه در شجره پیدا شد'), findsOneWidget);
     final candidate = find.text('خاتون آزادی، فرزند حسن');
     expect(candidate, findsOneWidget);
     await tester.tap(candidate);
@@ -375,7 +699,7 @@ void main() {
     await tester.tap(find.text('بعد'));
     await tester.pumpAndSettle();
 
-    expect(find.text('نام مشابه در شجره پیدا شد'), findsOneWidget);
+    expect(find.text('فرد یا نام مشابه در شجره پیدا شد'), findsOneWidget);
     final candidate = find.text('حسن، فرزند رحیم');
     expect(candidate, findsOneWidget);
     await tester.tap(candidate);

@@ -412,6 +412,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         pop: _popView,
         goToHome: _goToHome,
         goToMoreMenu: _goToMoreMenu,
+        depth: _stack.length,
         child: Scaffold(
           body: content,
           bottomNavigationBar: fullScreen
