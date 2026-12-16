@@ -126,7 +126,7 @@ Future<void> _openMaternalSlot(WidgetTester tester) async {
   // viewport before tapping, as a user would on a phone.
   await tester.drag(find.byType(InteractiveViewer), const Offset(0, 120));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('جایگاه مادر').first);
+  await tester.tap(find.text('مادرِ Me Root').first);
   await tester.pumpAndSettle();
 }
 
@@ -268,8 +268,10 @@ void main() {
 
     expect(find.text('خاتون آزادی، فرزند حسن'), findsOneWidget);
     expect(find.textContaining('نسبت با رضا: مادر'), findsOneWidget);
-    expect(find.textContaining('این پرسش دربارهٔ مادرِ رضا'), findsOneWidget);
-    expect(find.textContaining('آیا همین شخص منظور شماست؟'), findsOneWidget);
+    expect(
+      find.text('آیا نام مادرِ رضا «خاتون آزادی، فرزند حسن» است؟'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

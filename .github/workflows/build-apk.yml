@@ -407,5 +407,5 @@ jobs:
         if: always()
         with:
           name: ui-test-logs
-          path: ui-logs/
-          if-no-files-found: ignore
+          path: flutter-app/ui-logs/
+          if-no-files-found: error
