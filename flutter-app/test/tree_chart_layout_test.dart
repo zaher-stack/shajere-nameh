@@ -52,6 +52,88 @@ void main() {
       );
     });
 
+    test(
+        'routes spouse and sibling links orthogonally and ignores missing cards',
+        () {
+      final cards = <String, Rect>{
+        'root': const Rect.fromLTWH(0, 100, 100, 60),
+        'spouse': const Rect.fromLTWH(130, 100, 100, 60),
+        'sibling': const Rect.fromLTWH(170, 0, 100, 60),
+      };
+      final routes = TreeChartLinkRouter.route(
+        cards: cards,
+        links: const <TreeChartLink>[
+          TreeChartLink(
+            from: 'root',
+            to: 'spouse',
+            kind: TreeChartLinkKind.partner,
+            proposed: true,
+          ),
+          TreeChartLink(
+            from: 'root',
+            to: 'sibling',
+            kind: TreeChartLinkKind.sibling,
+          ),
+          TreeChartLink(
+            from: 'missing',
+            to: 'root',
+            kind: TreeChartLinkKind.partner,
+          ),
+        ],
+      );
+
+      expect(routes, hasLength(2),
+          reason: 'کارتِ بیرون از نمودار نباید اتصال حدسی تولید کند');
+      final spouse = routes
+          .singleWhere((route) => route.kind == TreeChartLinkKind.partner);
+      final sibling = routes
+          .singleWhere((route) => route.kind == TreeChartLinkKind.sibling);
+      expect(spouse.dashed, isTrue,
+          reason: 'همسر پیشنهادی باید از رابطهٔ ثبت‌شده متمایز بماند');
+      expect(sibling.dashed, isFalse);
+      for (final route in routes) {
+        for (var index = 1; index < route.points.length; index++) {
+          final previous = route.points[index - 1];
+          final current = route.points[index];
+          expect(
+            previous.dx == current.dx || previous.dy == current.dy,
+            isTrue,
+            reason: 'مسیر همسر و خواهر/برادر نباید خط مورب داشته باشد',
+          );
+        }
+      }
+    });
+
+    test('uses a safe orthogonal fallback when parent generations overlap', () {
+      final cards = <String, Rect>{
+        'parent': const Rect.fromLTWH(0, 50, 100, 60),
+        'child': const Rect.fromLTWH(120, 80, 100, 60),
+      };
+      final routes = TreeChartLinkRouter.route(
+        cards: cards,
+        links: const <TreeChartLink>[
+          TreeChartLink(
+            from: 'parent',
+            to: 'child',
+            kind: TreeChartLinkKind.parent,
+            proposed: true,
+          ),
+        ],
+      );
+
+      expect(routes, hasLength(1));
+      expect(routes.single.dashed, isTrue);
+      for (var index = 1; index < routes.single.points.length; index++) {
+        final previous = routes.single.points[index - 1];
+        final current = routes.single.points[index];
+        expect(
+          previous.dx == current.dx || previous.dy == current.dy,
+          isTrue,
+          reason: 'حتی مسیر جایگزین باید فقط قائم/افقی باشد',
+        );
+      }
+    });
+
     test('keeps unrelated family buses separate and preserves proposed style',
         () {
       final cards = <String, Rect>{

@@ -183,6 +183,86 @@ void main() {
   });
 
   testWidgets(
+      'editing a person card keeps a corrected name local and returns to chart',
+      (tester) async {
+    await _prepare(tester, _family());
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: const TreeChartScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Me Root').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('بررسی یا اصلاح مشخصات'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeInterviewScreen), findsOneWidget);
+
+    final reject = find.text('رد — نام درست را می‌نویسم');
+    await tester.ensureVisible(reject);
+    await tester.tap(reject);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Changed Root');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+
+    expect(AppData.instance.byId('me')!.name, 'Me Root');
+    expect(TreeStore.progress.queue.single.name, 'Changed Root');
+    await tester.tap(find.byTooltip('بازگشت به نمودار'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TreeChartScreen), findsOneWidget);
+    final chart = find.byType(InteractiveViewer);
+    expect(
+      find.descendant(of: chart, matching: find.text('Changed Root')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: chart,
+        matching: find.text('نام پیشنهادی · در انتظار بررسی'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a corrected chart-person name is visible as a pending proposal',
+      (tester) async {
+    await _prepare(tester, _family());
+    final correction = TreeStore.newNode(
+      kind: 'chartperson',
+      section: 'family',
+      personId: 'me',
+      prefill: 'Me Root',
+      depth: 0,
+      step: 'father',
+    )..name = 'Changed Root';
+    TreeStore.progress.queue = <TNode>[correction];
+    await tester.runAsync(TreeStore.save);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: const TreeChartScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    final chart = find.byType(InteractiveViewer);
+    expect(
+      find.descendant(of: chart, matching: find.text('Changed Root')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: chart,
+        matching: find.text('نام پیشنهادی · در انتظار بررسی'),
+      ),
+      findsOneWidget,
+    );
+    expect(AppData.instance.byId('me')!.name, 'Me Root',
+        reason: 'نمایش نام پیشنهادی نباید دادهٔ ثبت‌شده را عوض کند');
+  });
+
+  testWidgets(
       'known parents use their person cards instead of duplicate parent tiles',
       (tester) async {
     await _prepare(tester, _family());

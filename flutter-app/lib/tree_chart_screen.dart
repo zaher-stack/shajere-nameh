@@ -383,57 +383,61 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(currentScope.nameFor(person),
-                  style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              Text(
-                  node.nameOnly
-                      ? 'نیای مستقیم · نمایش نامی'
-                      : 'اطلاعات جزئی خارج از این نمودار نمایش داده نمی‌شود',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Brand.textMuted, fontSize: 12)),
-              const SizedBox(height: 8),
-              ListTile(
-                leading: const Icon(Icons.edit_note_rounded, color: Brand.teal),
-                title: const Text('بررسی یا اصلاح مشخصات'),
-                subtitle: const Text(
-                    'تغییرها برای بررسی مدیر می‌روند؛ دادهٔ اصلی مستقیم عوض نمی‌شود'),
-                onTap: () => Navigator.of(ctx).pop('review'),
-              ),
-              if (currentScope.canAddSibling(person.id))
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(currentScope.nameFor(person),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text(
+                    node.nameOnly
+                        ? 'نیای مستقیم · نمایش نامی'
+                        : 'اطلاعات جزئی خارج از این نمودار نمایش داده نمی‌شود',
+                    textAlign: TextAlign.center,
+                    style:
+                        const TextStyle(color: Brand.textMuted, fontSize: 12)),
+                const SizedBox(height: 8),
                 ListTile(
                   leading:
-                      const Icon(Icons.group_add_rounded, color: Brand.teal),
-                  title: const Text('افزودن یا ویرایش خواهر و برادر'),
-                  onTap: () => Navigator.of(ctx).pop('siblings'),
+                      const Icon(Icons.edit_note_rounded, color: Brand.teal),
+                  title: const Text('بررسی یا اصلاح مشخصات'),
+                  subtitle: const Text(
+                      'تغییرها برای بررسی مدیر می‌روند؛ دادهٔ اصلی مستقیم عوض نمی‌شود'),
+                  onTap: () => Navigator.of(ctx).pop('review'),
                 ),
-              if (currentScope.canAddSpouse(person.id))
-                ListTile(
-                  leading: const Icon(Icons.favorite_border_rounded,
-                      color: Brand.gold),
-                  title: const Text('افزودن یا ویرایش همسر'),
-                  onTap: () => Navigator.of(ctx).pop('spouse'),
-                ),
-              if (currentScope.canAddChild(person.id))
+                if (currentScope.canAddSibling(person.id))
+                  ListTile(
+                    leading:
+                        const Icon(Icons.group_add_rounded, color: Brand.teal),
+                    title: const Text('افزودن یا ویرایش خواهر و برادر'),
+                    onTap: () => Navigator.of(ctx).pop('siblings'),
+                  ),
+                if (currentScope.canAddSpouse(person.id))
+                  ListTile(
+                    leading: const Icon(Icons.favorite_border_rounded,
+                        color: Brand.gold),
+                    title: const Text('افزودن یا ویرایش همسر'),
+                    onTap: () => Navigator.of(ctx).pop('spouse'),
+                  ),
+                if (currentScope.canAddChild(person.id))
+                  ListTile(
+                    leading:
+                        const Icon(Icons.child_care_rounded, color: Brand.plum),
+                    title: const Text('افزودن یا ویرایش فرزندان'),
+                    onTap: () => Navigator.of(ctx).pop('children'),
+                  ),
                 ListTile(
                   leading:
-                      const Icon(Icons.child_care_rounded, color: Brand.plum),
-                  title: const Text('افزودن یا ویرایش فرزندان'),
-                  onTap: () => Navigator.of(ctx).pop('children'),
+                      const Icon(Icons.center_focus_strong, color: Brand.navy),
+                  title: const Text('مرکز کردن نمودار روی این فرد'),
+                  onTap: () => Navigator.of(ctx).pop('focus'),
                 ),
-              ListTile(
-                leading:
-                    const Icon(Icons.center_focus_strong, color: Brand.navy),
-                title: const Text('مرکز کردن نمودار روی این فرد'),
-                onTap: () => Navigator.of(ctx).pop('focus'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -817,9 +821,6 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final person = data.byId(id);
       if (person == null) return null;
       final nameOnly = currentScope.isNameOnlyAncestor(id);
-      final label = nameOnly
-          ? person.displayName
-          : displayNameFor(person, myId: Session.myId);
       TNode? personTask;
       for (final candidate in prog.queue) {
         if (candidate.personId == id && currentScope.canInterview(candidate)) {
@@ -828,6 +829,17 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           }
         }
       }
+      final proposedName = !nameOnly &&
+              personTask?.kind == 'chartperson' &&
+              personTask!.name.trim().isNotEmpty &&
+              personTask.name.trim() != person.name.trim()
+          ? personTask.name.trim()
+          : '';
+      final label = nameOnly
+          ? person.displayName
+          : proposedName.isNotEmpty
+              ? proposedName
+              : displayNameFor(person, myId: Session.myId);
       final item = _ChartNode(
         key: id,
         person: person,
@@ -1821,8 +1833,17 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           : 'ثبت‌نشده · افزودن برای $owner';
     }
     if (node.task?.aux['unknown'] == '1') return 'نامعلوم · ثبت قدیمی';
-    if (node.task != null && !node.task!.done) return 'در انتظار بررسی';
-    if (node.task?.done == true) return 'تکمیل‌شده';
+    final task = node.task;
+    final person = node.person;
+    if (task != null &&
+        person != null &&
+        task.kind == 'chartperson' &&
+        task.name.trim().isNotEmpty &&
+        task.name.trim() != person.name.trim()) {
+      return 'نام پیشنهادی · در انتظار بررسی';
+    }
+    if (task != null && !task.done) return 'در انتظار بررسی';
+    if (task?.done == true) return 'تکمیل‌شده';
     if (node.nameOnly) return 'نیای مستقیم · فقط نام';
     return node.relation;
   }

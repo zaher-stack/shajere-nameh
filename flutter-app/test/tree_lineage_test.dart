@@ -93,6 +93,63 @@ void main() {
     expect(path.last, 'پدرِ حسن: علی (در انتظار تأیید)');
   });
 
+  test('a rejected ancestor is replaced by the typed draft in its route', () {
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      depth: 1,
+      step: 'name',
+    )..aux['rejectedTreePersonId'] = 'father';
+
+    final path = TreeLineageBuilder(
+      data: data,
+      progress: TreeProgress()..queue.add(task),
+      scope: scope,
+      rootId: 'me',
+    ).forTask(
+      task,
+      step: 'name',
+      occupant: data.byId('father'),
+      pendingName: 'محمود تازه',
+    );
+
+    expect(path.last, 'پدرِ رضا: محمود تازه (پیش‌نویس؛ در انتظار ثبت)');
+    expect(path.join(' '), isNot(contains('حسن')),
+        reason: 'فردی که کاربر صریحاً رد کرده نباید پاسخِ مسیر باقی بماند');
+  });
+
+  test('a rejected parent is not shown as a pending confirmation', () {
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      personId: 'father',
+      prefill: 'حسن',
+      depth: 1,
+      step: 'father',
+    )..aux['rejected_father'] = 'grandfather';
+
+    final path = TreeLineageBuilder(
+      data: data,
+      progress: TreeProgress()..queue.add(task),
+      scope: scope,
+      rootId: 'me',
+    ).forTask(
+      task,
+      step: 'father',
+      occupant: data.byId('father'),
+      knownParent: data.byId('grandfather'),
+      pendingParentName: 'محمود تازه',
+    );
+
+    expect(path.last, 'پدرِ حسن: محمود تازه (در انتظار ثبت)');
+    expect(path.last, isNot(contains('علی')),
+        reason: 'والد ردشده نباید در مسیر جاری تأییدشده جلوه کند');
+  });
+
   test('accepted local relation is marked as proposed, not recorded', () {
     final progress = TreeProgress();
     final task = TreeStore.newNode(

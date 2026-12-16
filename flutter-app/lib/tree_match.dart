@@ -142,20 +142,40 @@ bool _looksRoot(Person p) {
   return n.contains('میر محمد خان') || n.contains('میرمحمدخان');
 }
 
-/// آیا `candidate` از نسلِ پایین‌تر یا هم‌نسلِ `anchor` است؟ (جلوگیری از چرخه)
+String? _genderCode(String gender) {
+  switch (gender.trim().toLowerCase()) {
+    case 'm':
+    case 'male':
+    case 'man':
+    case 'مرد':
+      return 'm';
+    case 'f':
+    case 'female':
+    case 'woman':
+    case 'زن':
+      return 'f';
+  }
+  return null;
+}
+
+/// آیا `candidate` از نسل پایین‌ترِ `anchor` است؟ والدین هر دو طرف
+/// بررسی می‌شوند؛ پیمایش یک‌طرفه می‌توانست چرخهٔ مسیر مادری را جا بیندازد.
 bool _isDescendantOf(Person candidate, Person anchor, AppData data,
     {int maxDepth = 14}) {
-  var cur = candidate;
-  for (var i = 0; i < maxDepth; i++) {
-    if (cur.fatherId == anchor.id || cur.motherId == anchor.id) return true;
-    if (cur.fatherId.isEmpty && cur.motherId.isEmpty) break;
-    final f = cur.fatherId.isNotEmpty ? data.byId(cur.fatherId) : null;
-    final m = cur.motherId.isNotEmpty ? data.byId(cur.motherId) : null;
-    if (f == null && m == null) break;
-    // از پدر ادامه بده (عمق کافی است)
-    final next = f ?? m!;
-    if (next.id == anchor.id) return true;
-    cur = next;
+  final visited = <String>{candidate.id};
+  var frontier = <Person>[candidate];
+  for (var depth = 0; depth < maxDepth && frontier.isNotEmpty; depth++) {
+    final next = <Person>[];
+    for (final person in frontier) {
+      for (final parentId in <String>[person.fatherId, person.motherId]) {
+        if (parentId.isEmpty) continue;
+        if (parentId == anchor.id) return true;
+        if (!visited.add(parentId)) continue;
+        final parent = data.byId(parentId);
+        if (parent != null) next.add(parent);
+      }
+    }
+    frontier = next;
   }
   return false;
 }
@@ -313,14 +333,19 @@ class TreeMatcher {
     if (field == 'f') want = 'm';
     if (field == 'm') want = 'f';
     if (field == 'pid' && anchor != null) {
-      want = anchor.gender == 'f' ? 'm' : 'f';
+      final anchorGender = _genderCode(anchor.gender);
+      if (anchorGender == 'm') want = 'f';
+      if (anchorGender == 'f') want = 'm';
     }
-    if (occupant != null && want != null && occupant.gender.isNotEmpty) {
-      if (occupant.gender != want) {
-        out.add(
-            'هشدار: جنسیت این شخص در شجره «${occupant.gender == 'm' ? 'مرد' : 'زن'}» است ولی این نقش '
-            '${want == 'm' ? 'مرد' : 'زن'} می‌خواهد');
-      }
+    final occupantGender =
+        occupant == null ? null : _genderCode(occupant.gender);
+    if (occupant != null &&
+        want != null &&
+        occupantGender != null &&
+        occupantGender != want) {
+      out.add(
+          'هشدار: جنسیت این شخص در شجره «${occupantGender == 'm' ? 'مرد' : 'زن'}» است ولی این نقش '
+          '${want == 'm' ? 'مرد' : 'زن'} می‌خواهد');
     }
 
     // فوت/زنده اگر کاربر انتخاب کرده باشد
@@ -361,15 +386,16 @@ class TreeMatcher {
         if (anchor != null && p.id == anchor.id) continue;
         final sim = nameSimilarity(entered, p.name);
         if (sim < 0.72) continue;
-        // فیلتر جنسیت نقش
-        if (field == 'f' && p.gender == 'f') continue;
-        if (field == 'm' && p.gender == 'm') continue;
-        if (field == 'pid' && anchor != null && p.gender.isNotEmpty) {
-          if (p.gender == anchor.gender) continue;
-        }
-        // ریشه نباید دوباره وارد شود
-        if (_looksRoot(p) && field != 'self') {
-          // ریشه فقط می‌تواند ریشه باشد — برای نقش والدین قابل قبول است
+        // Filter only when both stored gender values are recognized. Unknown
+        // values remain candidates rather than being silently discarded.
+        final candidateGender = _genderCode(p.gender);
+        if (field == 'f' && candidateGender == 'f') continue;
+        if (field == 'm' && candidateGender == 'm') continue;
+        if (field == 'pid' && anchor != null) {
+          final anchorGender = _genderCode(anchor.gender);
+          if (candidateGender != null && candidateGender == anchorGender) {
+            continue;
+          }
         }
         out.add(p);
       }

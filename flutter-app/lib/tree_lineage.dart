@@ -294,6 +294,12 @@ class TreeLineageBuilder {
     Person? occupant,
     required String pendingName,
   }) {
+    final rejectedId = task.aux['rejectedTreePersonId'] ?? '';
+    if (rejectedId.isNotEmpty && occupant?.id == rejectedId) {
+      // A candidate the user has explicitly rejected must not remain the
+      // route's apparent answer while they enter a correction.
+      occupant = null;
+    }
     if (task.kind == 'chartperson' || task.slotField == 'self') {
       final key = occupant?.id ?? _taskKey(task);
       if (key != null) return _pathTo(key) ?? _unlinkedPath();
@@ -366,7 +372,12 @@ class TreeLineageBuilder {
             : (task.aux['spName'] ?? '').trim())
         : _taskPersonName(task);
     final relation = '${isMother ? 'مادر' : 'پدر'}ِ $personName';
-    if (knownParent != null && scope.canSee(knownParent.id)) {
+    final rejectedId = task.aux['rejected_$step'] ?? '';
+    final rejectedParent =
+        rejectedId.isNotEmpty && knownParent?.id == rejectedId;
+    if (knownParent != null &&
+        !rejectedParent &&
+        scope.canSee(knownParent.id)) {
       return <String>[
         ...path,
         '$relation: ${scope.nameFor(knownParent)} (در انتظار تأیید)',

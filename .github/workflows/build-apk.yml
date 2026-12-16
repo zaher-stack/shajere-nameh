@@ -14,8 +14,12 @@ permissions:
 
 jobs:
   build:
-    # بیلد فقط روی اکانت zaher-stack (مخزن mirror) اجرا می‌شود؛ اکانت قدیمی رد می‌کند
-    if: github.repository_owner == 'zaher-stack'
+    # انتشار بعد از موفقیت آزمون UI است؛ فقط [skip-ui-tests] استثنای صریح دارد.
+    needs: ui-tests
+    if: >-
+      ${{ always() && github.repository_owner == 'zaher-stack' &&
+          (needs.ui-tests.result == 'success' ||
+           (needs.ui-tests.result == 'skipped' && contains(github.event.head_commit.message, '[skip-ui-tests]'))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -312,6 +316,7 @@ jobs:
     if: github.repository_owner == 'zaher-stack' && !contains(github.event.head_commit.message, '[skip-ui-tests]')
     name: Android UI Tests (Emulator)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       CHART_ONLY_TESTS: ${{ contains(github.event.head_commit.message, '[chart-ui-tests]') }}
     steps:
@@ -350,6 +355,10 @@ jobs:
           done
           emulator -version | head -1
 
+      - name: Resolve Flutter dependencies before emulator boot
+        working-directory: flutter-app
+        run: flutter pub get
+
       - name: Run integration tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -358,51 +367,132 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-boot-timeout: 900
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+            -camera-back none -no-snapshot -no-snapshot-save
+          force-avd-creation: true
           working-directory: flutter-app
-          script: >-
-            flutter pub get > /tmp/ui-setup.log 2>&1;
-            PUB_EXIT=$?;
-            flutter devices >> /tmp/ui-setup.log 2>&1;
-            DEV_EXIT=$?;
-            TEST_EXIT=0;
-            if [ "$PUB_EXIT" -ne 0 ]; then TEST_EXIT=$PUB_EXIT; printf 'flutter pub get failed with exit %s\n' "$PUB_EXIT" > /tmp/ui-test.log;
-            elif [ "$DEV_EXIT" -ne 0 ]; then TEST_EXIT=$DEV_EXIT; printf 'flutter devices failed with exit %s\n' "$DEV_EXIT" > /tmp/ui-test.log;
-            elif [ "$CHART_ONLY_TESTS" = "true" ]; then echo "Running isolated tree-chart emulator tests"; flutter test integration_test/tree_chart_test.dart -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1; TEST_EXIT=$?;
-            else flutter test integration_test -d emulator-5554 --timeout 600s > /tmp/ui-test.log 2>&1; TEST_EXIT=$?; fi;
-            echo "$TEST_EXIT" > /tmp/ui-test.exit;
-            echo "== Flutter setup/device output ==";
-            cat /tmp/ui-setup.log;
-            echo "== Integration-test output (exit=$TEST_EXIT) ==";
-            cat /tmp/ui-test.log;
-            { echo "### نتیجه تست‌های امولاتور (exit=$TEST_EXIT)"; echo '```'; tail -n 150 /tmp/ui-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY";
-            if [ "$TEST_EXIT" -ne 0 ]; then TEST_TAIL=$(tail -n 12 /tmp/ui-test.log 2>/dev/null | python3 -c 'import sys; print(sys.stdin.read()[-6000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'); echo "::error title=Android emulator integration test output::$TEST_TAIL"; fi;
+          script: |
+            set +e
+            SERIAL="emulator-${EMULATOR_PORT:-5554}"
+            LOG_DIR="$GITHUB_WORKSPACE/flutter-app/ui-logs"
+            mkdir -p "$LOG_DIR"
+            : > /tmp/ui-setup.log
+            : > /tmp/ui-test.log
+            TEST_EXIT=0
+            ADB="$(command -v adb 2>/dev/null)"
+
+            capture_diagnostics() {
+              mkdir -p "$LOG_DIR"
+              printf '%s\n' "$TEST_EXIT" > "$LOG_DIR/ui-test.exit"
+              cp /tmp/ui-setup.log "$LOG_DIR/ui-setup.log" 2>/dev/null || true
+              cp /tmp/ui-test.log "$LOG_DIR/ui-test.log" 2>/dev/null || true
+              if [ -n "$ADB" ]; then
+                timeout 30 "$ADB" devices -l > "$LOG_DIR/adb-devices.txt" 2>&1 || true
+                timeout 20 "$ADB" -s "$SERIAL" shell getprop sys.boot_completed > "$LOG_DIR/boot-completed.txt" 2>&1 || true
+                timeout 60 "$ADB" -s "$SERIAL" logcat -d -v threadtime -t 4000 > "$LOG_DIR/logcat.txt" 2>&1 || true
+              else
+                printf 'adb executable not found in PATH\n' > "$LOG_DIR/adb-devices.txt"
+              fi
+              df -h / > "$LOG_DIR/df.txt" 2>&1 || true
+              free -h > "$LOG_DIR/memory.txt" 2>&1 || true
+              ps -eo pid,comm,rss,args | grep -E '[e]mulator|[q]emu' > "$LOG_DIR/emulator-processes.txt" 2>&1 || true
+            }
+            trap capture_diagnostics EXIT
+
+            if [ -z "$ADB" ]; then
+              TEST_EXIT=1
+              printf 'adb executable not found in PATH\n' > /tmp/ui-test.log
+            else
+              "$ADB" start-server >> /tmp/ui-setup.log 2>&1
+              wait_for_emulator() {
+                ATTEMPT=1
+                while [ "$ATTEMPT" -le 60 ]; do
+                  DEVICE_STATE=$(timeout 10 "$ADB" -s "$SERIAL" get-state 2>/dev/null | tr -d '\r')
+                  BOOT_COMPLETE=$(timeout 10 "$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+                  PACKAGE_READY=$(timeout 10 "$ADB" -s "$SERIAL" shell pm path android 2>/dev/null)
+                  printf 'attempt=%s state=%s boot=%s package-manager=%s\n' "$ATTEMPT" "$DEVICE_STATE" "$BOOT_COMPLETE" "$([ -n "$PACKAGE_READY" ] && echo ready || echo pending)" >> /tmp/ui-setup.log
+                  if [ "$DEVICE_STATE" = 'device' ] && [ "$BOOT_COMPLETE" = '1' ] && [ -n "$PACKAGE_READY" ]; then
+                    return 0
+                  fi
+                  if timeout 10 "$ADB" devices 2>/dev/null | grep -F "$SERIAL" | grep -q offline; then
+                    "$ADB" reconnect offline >> /tmp/ui-setup.log 2>&1 || true
+                  fi
+                  sleep 2
+                  ATTEMPT=$((ATTEMPT + 1))
+                done
+                return 1
+              }
+
+              if ! wait_for_emulator; then
+                echo 'Emulator did not become ready; restarting the ADB server once.' | tee -a /tmp/ui-setup.log
+                "$ADB" kill-server >> /tmp/ui-setup.log 2>&1 || true
+                sleep 2
+                "$ADB" start-server >> /tmp/ui-setup.log 2>&1 || true
+                "$ADB" reconnect offline >> /tmp/ui-setup.log 2>&1 || true
+                if ! wait_for_emulator; then
+                  TEST_EXIT=1
+                  printf 'Emulator %s remained unavailable after bounded ADB recovery.\n' "$SERIAL" > /tmp/ui-test.log
+                fi
+              fi
+
+              if [ "$TEST_EXIT" -eq 0 ]; then
+                flutter devices > /tmp/ui-devices.log 2>&1
+                DEVICE_EXIT=$?
+                cat /tmp/ui-devices.log >> /tmp/ui-setup.log
+                if [ "$DEVICE_EXIT" -ne 0 ] || ! grep -Fq "$SERIAL" /tmp/ui-devices.log; then
+                  TEST_EXIT=1
+                  printf 'Flutter did not detect the ready Android emulator %s.\n' "$SERIAL" > /tmp/ui-test.log
+                fi
+              fi
+
+              if [ "$TEST_EXIT" -eq 0 ]; then
+                if [ "$CHART_ONLY_TESTS" = 'true' ]; then
+                  echo 'Running isolated synthetic-data tree-chart emulator tests.' | tee /tmp/ui-test.log
+                  flutter test --no-pub --reporter expanded integration_test/tree_chart_test.dart -d "$SERIAL" --timeout 600s >> /tmp/ui-test.log 2>&1
+                  TEST_EXIT=$?
+                else
+                  flutter test --no-pub --reporter expanded integration_test -d "$SERIAL" --timeout 600s >> /tmp/ui-test.log 2>&1
+                  TEST_EXIT=$?
+                fi
+              fi
+            fi
+
+            echo '== Flutter setup and emulator readiness =='
+            cat /tmp/ui-setup.log
+            echo "== Integration-test output (exit=$TEST_EXIT) =="
+            cat /tmp/ui-test.log
+            echo "### Android emulator integration tests (exit=$TEST_EXIT)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 200 /tmp/ui-test.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
             exit "$TEST_EXIT"
 
-      - name: Collect diagnostics
+      - name: Summarize emulator diagnostics
         if: always()
         run: |
-          mkdir -p ui-logs
-          if [ ! -f /tmp/ui-test.log ]; then printf 'Integration test script did not create a log.\n' > /tmp/ui-test.log; fi
-          cp /tmp/ui-test.log ui-logs/ 2>/dev/null || true
-          cp /tmp/ui-setup.log ui-logs/ 2>/dev/null || true
-          ADB=$(command -v adb || echo "$ANDROID_HOME/platform-tools/adb")
-          timeout 30 "$ADB" devices > ui-logs/adb-devices.txt 2>&1 || true
-          timeout 45 "$ADB" logcat -d 2>&1 | tail -n 4000 > ui-logs/logcat.txt || true
-          df -h / > ui-logs/df.txt 2>&1 || true
-          echo "== df at end =="; cat ui-logs/df.txt || true
-          TEST_EXIT=$(cat /tmp/ui-test.exit 2>/dev/null || echo 99)
+          mkdir -p flutter-app/ui-logs
+          echo 'ADB and logcat are captured inside the runner action, before its normal AVD shutdown.'
+          TEST_EXIT=$(cat flutter-app/ui-logs/ui-test.exit 2>/dev/null || echo 99)
+          echo "Integration-test exit: $TEST_EXIT"
+          df -h / | tee flutter-app/ui-logs/df-after-runner.txt
           if [ "$TEST_EXIT" -ne 0 ]; then
             python3 - <<'PY'
+          import re
           from pathlib import Path
-          def escaped(text):
-              return text[-4500:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          for title, path in [('ui-test.log', 'ui-logs/ui-test.log'), ('ui-setup.log', 'ui-logs/ui-setup.log'), ('adb-devices.txt', 'ui-logs/adb-devices.txt'), ('logcat-tail.txt', 'ui-logs/logcat.txt')]:
-              try:
-                  lines = Path(path).read_text(errors='replace').splitlines()
-                  text = '\n'.join(lines[-18:]) or '(empty)'
-              except Exception as error:
-                  text = f'(unavailable: {error})'
-              print(f'::error title={title}::{escaped(text)}')
+          path = Path('flutter-app/ui-logs/ui-test.log')
+          text = path.read_text(errors='replace') if path.exists() else '(test log missing)'
+          lines = text.splitlines()
+          pattern = re.compile(r'EXCEPTION CAUGHT|Expected:|Actual:|TestFailure|Exception:|Error:|device offline|not found|RenderFlex overflow|failed to', re.I)
+          hits = [i for i, line in enumerate(lines) if pattern.search(line)]
+          selected = set()
+          for i in hits[:8]:
+              selected.update(range(max(0, i - 3), min(len(lines), i + 18)))
+          details = '\n'.join(lines[i] for i in sorted(selected)) or '\n'.join(lines[-80:])
+          details = details[-8000:]
+          print('Likely failure context:\n' + details)
+          escaped = details.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(f'::error title=Android integration failure::{escaped}')
           PY
           fi
       - uses: actions/upload-artifact@v7

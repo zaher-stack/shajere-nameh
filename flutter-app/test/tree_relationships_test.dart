@@ -6,6 +6,7 @@ Person _person({
   String fatherId = '',
   String motherId = '',
   String partnerId = '',
+  String partnerName = '',
 }) =>
     Person(
       id: id,
@@ -19,7 +20,7 @@ Person _person({
       fatherId: fatherId,
       motherId: motherId,
       partnerId: partnerId,
-      partnerName: '',
+      partnerName: partnerName,
       birthYear: '',
       birthPlace: '',
       bio: '',
@@ -43,6 +44,11 @@ void main() {
       'other-father': _person(id: 'other-father'),
       'other-mother': _person(id: 'other-mother'),
       'child': _person(id: 'child', fatherId: 'father', motherId: 'mother'),
+      'full-sibling': _person(
+        id: 'full-sibling',
+        fatherId: 'father',
+        motherId: 'mother',
+      ),
       'half-sibling': _person(
         id: 'half-sibling',
         fatherId: 'father',
@@ -55,6 +61,11 @@ void main() {
       ),
       // The link is intentionally one-sided in the stored data.
       'partner': _person(id: 'partner', partnerId: 'child'),
+      'name-only-partner': _person(
+        id: 'name-only-partner',
+        partnerName: 'father',
+      ),
+      'self-parent': _person(id: 'self-parent', fatherId: 'self-parent'),
     });
   });
 
@@ -69,6 +80,25 @@ void main() {
     expect(data.sharedParentIds('child', 'half-sibling'), <String>['father']);
     expect(data.areSiblings('child', 'half-sibling'), isTrue);
     expect(data.areSiblings('child', 'unrelated'), isFalse);
+  });
+
+  test('full siblings share both recorded parents without duplicate entries',
+      () {
+    expect(
+      data.sharedParentIds('child', 'full-sibling').toSet(),
+      <String>{'father', 'mother'},
+    );
+    expect(data.areSiblings('child', 'full-sibling'), isTrue);
+    expect(
+      data.siblingsIds('child').where((id) => id == 'full-sibling').length,
+      1,
+    );
+  });
+
+  test('self-links and names alone never create relationships', () {
+    expect(data.isParentOf('self-parent', 'self-parent'), isFalse);
+    expect(data.arePartners('father', 'name-only-partner'), isFalse);
+    expect(data.areSiblings('child', 'child'), isFalse);
   });
 
   test('one-sided spouse data is still a symmetric relationship', () {

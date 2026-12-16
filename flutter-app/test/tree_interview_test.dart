@@ -334,8 +334,116 @@ void main() {
 
     expect(find.text('خاتون آزادی، فرزند حسن'), findsOneWidget);
     expect(find.textContaining('نسبت با رضا: مادر'), findsOneWidget);
-    expect(find.textContaining('این پرسش دربارهٔ مادرِ رضا'), findsOneWidget);
-    expect(find.textContaining('آیا همین شخص منظور شماست؟'), findsOneWidget);
+    expect(
+      find.text('آیا نام مادرِ رضا «خاتون آزادی، فرزند حسن» است؟'),
+      findsOneWidget,
+    );
+    expect(find.text('تأیید'), findsOneWidget);
+    expect(find.text('رد — نام درست را می‌نویسم'), findsOneWidget);
+  });
+
+  testWidgets(
+      'rejecting a recorded ancestor name accepts correction and advances',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(id: 'me', name: 'رضا', fatherId: 'father'),
+      'father': _person(
+        id: 'father',
+        name: 'ظاهر احمدی',
+        fatherId: 'grandfather',
+      ),
+      'grandfather': _person(id: 'grandfather', name: 'محمدبگ'),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      prefill: 'ظاهر احمدی',
+      depth: 1,
+      step: 'name',
+    );
+
+    await _openTask(tester, task);
+    expect(
+      find.text('آیا نام پدرِ رضا «ظاهر احمدی، فرزند محمدبگ» است؟'),
+      findsOneWidget,
+    );
+    final reject = find.text('رد — نام درست را می‌نویسم');
+    await tester.ensureVisible(reject);
+    await tester.tap(reject);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).first, 'سوران تازه‌نام');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+
+    expect(task.name, 'سوران تازه‌نام');
+    expect(task.personId, isEmpty);
+    expect(task.aux['ignoreSlotOccupant'], '1');
+    expect(task.step, 'father');
+    expect(find.text('نام پدر سوران تازه‌نام'), findsOneWidget);
+    expect(
+      TreeStore.progress.reportQueue.any((report) =>
+          report['kind'] == 'mismatch' &&
+          report['userValue'] == 'سوران تازه‌نام'),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+      'rejecting a recorded parent requires correction and continues the interview',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(id: 'me', name: 'رضا', fatherId: 'father'),
+      'father': _person(
+        id: 'father',
+        name: 'ظاهر احمدی',
+        fatherId: 'grandfather',
+      ),
+      'grandfather': _person(id: 'grandfather', name: 'محمدبگ'),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'self',
+      personId: 'me',
+      prefill: 'رضا',
+      depth: 0,
+      step: 'father',
+    );
+
+    await _openTask(tester, task);
+    expect(
+      find.text('آیا نام پدرِ رضا «ظاهر احمدی، فرزند محمدبگ» است؟'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('رد — نام درست را می‌نویسم'));
+    await tester.tap(find.text('رد — نام درست را می‌نویسم'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextFormField), findsOneWidget);
+    expect(find.textContaining('والد ثبت‌شده را رد کردید'), findsOneWidget);
+    expect(find.text('نمی‌دانم — برای بعد نگه دار'), findsNothing);
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+    expect(task.step, 'father', reason: 'رد نباید گام را بی‌نام جلو ببرد');
+    expect(find.textContaining('نام درست را وارد کنید'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField).first, 'سوران تازه‌نام');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+
+    final correctedBranch = TreeStore.progress.queue.firstWhere(
+      (candidate) => candidate.id != task.id,
+    );
+    expect(correctedBranch.name, 'سوران تازه‌نام');
+    expect(correctedBranch.aux['ignoreSlotOccupant'], '1');
+    expect(correctedBranch.step, 'father');
+    expect(find.text('نام پدر سوران تازه‌نام'), findsOneWidget);
+    expect(task.step, 'mother',
+        reason: 'پس از ثبت اصلاح، شاخهٔ مصاحبه به گام بعد رفت');
   });
 
   testWidgets('a manually typed registered person must be selected explicitly',
@@ -366,6 +474,13 @@ void main() {
     );
 
     await _openTask(tester, task);
+    expect(
+      find.text('آیا نام مادرِ رضا «مادر ثبت‌شده، فرزند پدر مادر» است؟'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('رد — نام درست را می‌نویسم'));
+    await tester.tap(find.text('رد — نام درست را می‌نویسم'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'مادر ثبت‌شده');
     await tester.tap(find.text('بعد'));
     await tester.pumpAndSettle();
@@ -612,7 +727,8 @@ void main() {
     );
 
     await _openTask(tester, task);
-    await tester.tap(find.text('رد — اصلاح می‌کنم'));
+    await tester.ensureVisible(find.text('رد — نام درست را می‌نویسم'));
+    await tester.tap(find.text('رد — نام درست را می‌نویسم'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'خاتون آزادی');
     await tester.tap(find.text('بعد'));
@@ -653,7 +769,8 @@ void main() {
     );
 
     await _openTask(tester, task);
-    await tester.tap(find.text('رد — اصلاح می‌کنم'));
+    await tester.ensureVisible(find.text('رد — نام درست را می‌نویسم'));
+    await tester.tap(find.text('رد — نام درست را می‌نویسم'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'خاتون آزادی');
     await tester.tap(find.text('بعد'));
@@ -693,7 +810,8 @@ void main() {
     );
 
     await _openTask(tester, task);
-    await tester.tap(find.text('رد — اصلاح'));
+    await tester.ensureVisible(find.text('رد — نام درست را می‌نویسم'));
+    await tester.tap(find.text('رد — نام درست را می‌نویسم'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'حسن');
     await tester.tap(find.text('بعد'));

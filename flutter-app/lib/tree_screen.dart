@@ -739,6 +739,25 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     return _roleForField(n.slotField, _anchorPerson());
   }
 
+  String _nameConfirmationQuestion(TNode n, Person candidate) {
+    final identity = _identityLabel(candidate);
+    final relation = switch (n.slotField) {
+      'f' => 'نام پدرِ ${_anchorName()}',
+      'm' => 'نام مادرِ ${_anchorName()}',
+      'pid' => 'نام همسرِ ${_anchorName()}',
+      'child' => 'نام فرزندِ ${_anchorName()}',
+      'sib' => 'نام خواهر یا برادرِ ${_anchorName()}',
+      _ => 'نام ${_confirmationRole(n)}',
+    };
+    return 'آیا $relation «$identity» است؟';
+  }
+
+  bool _nameNeedsCorrection(TNode n) =>
+      (n.aux['rejectedTreePersonId'] ?? '').isNotEmpty;
+
+  bool _parentNeedsCorrection(TNode n) =>
+      (n.aux['rejected_${n.step}'] ?? '').isNotEmpty;
+
   String _userName() =>
       AppData.instance.byId(Session.myId)?.displayName ?? 'شما';
 
@@ -1127,10 +1146,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     // بازیابی وضعیت گام جاری (ادامه پس از خروج/برگشت)
     final occ = _occupantOf(n);
     nameVal = n.name;
+    final savedNameDraft = n.aux[_draftInputKey('name')] ?? '';
+    final rejectedNameId = n.aux['rejectedTreePersonId'] ?? '';
     nameShowTree = n.step == 'name' &&
         n.name.isEmpty &&
         occ != null &&
-        n.prefill.isNotEmpty;
+        savedNameDraft.trim().isEmpty &&
+        rejectedNameId != occ.id;
     if (n.step == 'name' && !nameShowTree && n.name.isEmpty) {
       nameVal = n.aux[_draftInputKey('name')] ?? n.prefill;
     }
@@ -1142,7 +1164,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             n.step == 'spMother') &&
         occ != null) {
       final target = _parentOccupant(n, n.step);
-      if (target != null) {
+      final rejectedParentId = n.aux['rejected_${n.step}'] ?? '';
+      if (target != null && rejectedParentId != target.id) {
         parentShowTree = true;
         if (parentVal.isEmpty) parentVal = target.name;
       }
@@ -1626,6 +1649,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     n.name = occ.name;
     n.personId = occ.id;
     n.aux.remove(_draftInputKey('name'));
+    n.aux.remove('rejectedTreePersonId');
     if (_isRootPerson(occ, occ.name)) {
       n.alive = 0; // ریشه — فوت‌شده؛ «بیشتر از اونو نداریم»
       _finishNode();
@@ -1640,6 +1664,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     final occupant = _occupantOf(n);
     TreeStore.pushUndo(p!);
     if (occupant != null) n.aux['rejectedTreePersonId'] = occupant.id;
+    n.prefill = '';
     n.aux.remove(_draftInputKey('name'));
     setState(() {
       nameShowTree = false;
@@ -1653,8 +1678,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     if (n == null) return;
     final entered = nameVal.trim();
     if (entered.isEmpty) {
-      setState(() => err =
-          'نام را بنویسید، از شجره تأیید کنید یا شاخه را برای بعد نگه دارید');
+      setState(() => err = _nameNeedsCorrection(n)
+          ? 'نام درستِ ${_roleLabel()} را وارد کنید تا به مرحلهٔ بعد بروید.'
+          : 'نام را بنویسید، از شجره تأیید کنید یا شاخه را برای بعد نگه دارید');
       return;
     }
     final m = _matchName(entered);
@@ -1795,6 +1821,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     if (target == null) return;
     TreeStore.pushUndo(p!);
     n.aux.remove(_draftInputKey(n.step));
+    n.aux.remove('rejected_${n.step}');
     if (_isRootPerson(target, target.name)) {
       _advance();
       return;
@@ -1836,8 +1863,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     if (n == null) return;
     final entered = parentVal.trim();
     if (entered.isEmpty) {
-      setState(
-          () => err = 'نام را بنویسید یا «نمی‌دانم — برای بعد نگه دار» بزنید');
+      setState(() => err = _parentNeedsCorrection(n)
+          ? 'نام درست را وارد کنید تا به مرحلهٔ بعد بروید.'
+          : 'نام را بنویسید یا «نمی‌دانم — برای بعد نگه دار» بزنید');
       return;
     }
     Person? anchorForMatch;
@@ -2594,10 +2622,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             ),
             const SizedBox(height: 4),
             Text(
-              'این پرسش دربارهٔ ${_confirmationRole(n)} است. آیا همین شخص منظور شماست؟',
+              _nameConfirmationQuestion(n, _occupantOf(n)!),
               textAlign: TextAlign.center,
               style: const TextStyle(
-                  color: brandInkSub, fontSize: 13, height: 1.6),
+                  color: brandInkOn,
+                  fontSize: 15,
+                  height: 1.7,
+                  fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
             _lineagePanel(n),
@@ -2620,14 +2651,33 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                         foregroundColor: brandInkSub,
                         side: const BorderSide(color: brandInkSub)),
                     onPressed: _nameReject,
-                    child: const Text('رد — اصلاح می‌کنم'),
+                    child: const Text('رد — نام درست را می‌نویسم'),
                   ),
                 ),
               ],
             ),
           ] else ...[
+            if (_nameNeedsCorrection(n)) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: brandGold.withOpacity(.12),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: brandGold.withOpacity(.7)),
+                ),
+                child: Text(
+                  'فرد ثبت‌شده را رد کردید. نام درستِ ${_roleLabel()} را بنویسید؛ تغییر در دادهٔ اصلی مستقیم اعمال نمی‌شود و برای بررسی ثبت می‌شود.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: brandInkOn, fontSize: 12.5, height: 1.6),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (scope?.permittedSteps(n).contains('father') == true &&
-                scope?.permittedSteps(n).contains('mother') == true) ...[
+                scope?.permittedSteps(n).contains('mother') == true &&
+                !_nameNeedsCorrection(n)) ...[
               const Text(
                 'اگر این فرد در شجره پیدا نشد، نامش را وارد کنید؛ نام پدر و مادر برای تشخیص دقیق در گام‌های بعد پرسیده می‌شود.',
                 textAlign: TextAlign.center,
@@ -2640,7 +2690,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                 hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_nameNext),
-            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _nameUnknown),
+            if (!_nameNeedsCorrection(n))
+              _ghostBtn('نمی‌دانم — برای بعد نگه دار', _nameUnknown),
           ],
           if (nameShowTree)
             _ghostBtn('نمی‌دانم — برای بعد نگه دار', _nameUnknown),
@@ -2852,10 +2903,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             ),
             const SizedBox(height: 4),
             Text(
-              'آیا همین شخص، $whoِ $ofWhom است؟',
+              'آیا نام ${who == 'پدر' ? 'پدرِ' : 'مادرِ'} $ofWhom «${_identityLabel(_parentOccupant(n, n.step)!)}» است؟',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                  color: brandInkSub, fontSize: 13, height: 1.6),
+                  color: brandInkOn,
+                  fontSize: 15,
+                  height: 1.7,
+                  fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
             _lineagePanel(n),
@@ -2878,7 +2932,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                         foregroundColor: brandInkSub,
                         side: const BorderSide(color: brandInkSub)),
                     onPressed: _parentReject,
-                    child: const Text('رد — اصلاح'),
+                    child: const Text('رد — نام درست را می‌نویسم'),
                   ),
                 ),
               ],
@@ -2886,11 +2940,30 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             const SizedBox(height: 4),
             _ghostBtn('نمی‌دانم — برای بعد نگه دار', _parentUnknown),
           ] else ...[
+            if (_parentNeedsCorrection(n)) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: brandGold.withOpacity(.12),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: brandGold.withOpacity(.7)),
+                ),
+                child: const Text(
+                  'والد ثبت‌شده را رد کردید. نام درست را بنویسید؛ پاسخ به‌صورت پیش‌نویس محلی می‌ماند و دادهٔ اصلی را مستقیم تغییر نمی‌دهد.',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(color: brandInkOn, fontSize: 12.5, height: 1.6),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             _inputVal(parentVal, (v) => _draftInputChanged(n.step, v),
                 hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_parentNext),
-            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _parentUnknown),
+            if (!_parentNeedsCorrection(n))
+              _ghostBtn('نمی‌دانم — برای بعد نگه دار', _parentUnknown),
           ],
           _errLine(),
           const SizedBox(height: 6),

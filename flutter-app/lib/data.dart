@@ -591,7 +591,9 @@ class AppData {
   /// the person's stored parent/partner IDs; a shared row or visual proximity
   /// must never be treated as a family relationship.
   bool isParentOf(String parentId, String childId) {
-    if (parentId.isEmpty || childId.isEmpty) return false;
+    if (parentId.isEmpty || childId.isEmpty || parentId == childId) {
+      return false;
+    }
     final child = byId(childId);
     return child != null &&
         (child.fatherId == parentId || child.motherId == parentId);

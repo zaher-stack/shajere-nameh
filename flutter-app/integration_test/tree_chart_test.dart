@@ -390,7 +390,7 @@ void main() {
     expect(TreeStore.progress.reportQueue, isEmpty,
         reason: 'ایجاد پیش‌نویس نباید به شبکه یا Family Echo چیزی بفرستد');
 
-    await tester.tap(find.byTooltip('بازگشت به منو'));
+    await tester.tap(find.byTooltip('بازگشت به نمودار'));
     await tester.pumpAndSettle();
     expect(find.byType(TreeChartScreen), findsOneWidget);
     expect(
@@ -411,7 +411,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(TreeInterviewScreen), findsOneWidget);
-    await tester.tap(find.text('رد — اصلاح می‌کنم'));
+    await tester.ensureVisible(find.text('رد — نام درست را می‌نویسم'));
+    await tester.tap(find.text('رد — نام درست را می‌نویسم'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'Changed Root');
     await tester.tap(find.text('بعد'));
@@ -426,7 +427,7 @@ void main() {
         TreeStore.progress.queue.any((n) => n.name == 'Changed Root'), isTrue,
         reason: 'مقدار واردشده باید در پیش‌نویس محلی باقی بماند');
 
-    await tester.tap(find.byTooltip('بازگشت به منو'));
+    await tester.tap(find.byTooltip('بازگشت به نمودار'));
     await tester.pumpAndSettle();
     expect(find.byType(TreeChartScreen), findsOneWidget);
   });
@@ -458,7 +459,7 @@ void main() {
     expect(deferred.deferred, isFalse);
     expect(deferred.step, 'name');
 
-    await tester.tap(find.byTooltip('بازگشت به منو'));
+    await tester.tap(find.byTooltip('بازگشت به نمودار'));
     await tester.pumpAndSettle();
     expect(find.byType(TreeChartScreen), findsOneWidget);
   });
