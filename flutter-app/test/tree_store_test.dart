@@ -1,10 +1,81 @@
 import 'dart:convert';
 
+import 'package:bagzadeh_baneh/session.dart';
 import 'package:bagzadeh_baneh/tree_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('interview progress survives logout and a cold reload', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await TreeStore.clearMemoryCacheForTesting();
+    Session.reset();
+    Session.myId = 'member-7';
+    await TreeStore.reset();
+
+    final progress = await TreeStore.load();
+    progress
+      ..marital = 1
+      ..village = 'سنه';
+    final draft = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'person-1',
+      slotField: 'f',
+      depth: 1,
+      step: 'father',
+    )
+      ..name = 'پدر ثبت‌شده در پیش‌نویس'
+      ..aux['draftInput_father'] = 'نام در حال تایپ';
+    progress.queue = <TNode>[draft];
+    await TreeStore.save();
+
+    // Logout removes only account markers; it must not delete the user's draft.
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('unlocked', true);
+    await prefs.setString('my_id', 'member-7');
+    await prefs.remove('unlocked');
+    await prefs.remove('my_id');
+    Session.reset();
+    expect(prefs.getString('tree_prog_member-7'), isNotNull);
+
+    // Drop statics to model a fresh application process, then authenticate
+    // the same account and read the serialized draft back from disk.
+    await TreeStore.clearMemoryCacheForTesting();
+    Session.myId = 'member-7';
+    final restored = await TreeStore.load();
+    expect(restored.marital, 1);
+    expect(restored.village, 'سنه');
+    expect(restored.queue, hasLength(1));
+    expect(restored.queue.single.step, 'father');
+    expect(restored.queue.single.name, 'پدر ثبت‌شده در پیش‌نویس');
+    expect(restored.queue.single.aux['draftInput_father'], 'نام در حال تایپ');
+  });
+
+  test('saving after an account switch stays under the original user key',
+      () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await TreeStore.clearMemoryCacheForTesting();
+    Session.reset();
+    Session.myId = 'member-a';
+    await TreeStore.reset();
+    final firstUserProgress = await TreeStore.load();
+    firstUserProgress.village = 'فقط برای عضو الف';
+    await TreeStore.save();
+
+    Session.myId = 'member-b';
+    await TreeStore.save();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('tree_prog_member-a'), isNotNull);
+    expect(prefs.getString('tree_prog_member-b'), isNull,
+        reason: 'پیشرفتِ عضو الف نباید زیر کلید عضو ب نوشته شود');
+
+    await TreeStore.clearMemoryCacheForTesting();
+    final secondUserProgress = await TreeStore.load();
+    expect(secondUserProgress.village, isEmpty);
+  });
 
   test('deferred branches remain open, persist, and resume at the same step',
       () {

@@ -159,6 +159,67 @@ void main() {
     );
   });
 
+  testWidgets('form back only undoes one step and never pops the interview',
+      (tester) async {
+    await _prepare(tester: tester, people: <String, Person>{
+      'me': _person(id: 'me', name: 'رضا'),
+    });
+    final task = TreeStore.newNode(
+      kind: 'ancestry',
+      section: 'paternal',
+      slotAnchor: 'me',
+      slotField: 'f',
+      depth: 1,
+      step: 'name',
+    );
+    TreeStore.progress.queue = <TNode>[task];
+    await tester.runAsync(TreeStore.save);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => TreeInterviewScreen(
+                  section: 'paternal',
+                  startNodeId: task.id,
+                  returnToChart: true,
+                ),
+              )),
+              child: const Text('بازکردن مصاحبه'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('بازکردن مصاحبه'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeInterviewScreen), findsOneWidget);
+
+    // With no earlier answer, the in-form back control is a no-op rather than
+    // popping the route back to the chart/launcher.
+    await tester.tap(find.text('برگشت').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeInterviewScreen), findsOneWidget);
+    expect(find.text('بازکردن مصاحبه'), findsNothing);
+
+    await tester.enterText(find.byType(TextFormField).first, 'پدر تازه');
+    await tester.tap(find.text('بعد'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('نام پدر پدر تازه'), findsOneWidget);
+    expect(task.step, 'father');
+
+    // One press restores the immediately previous workflow step only.
+    await tester.tap(find.text('برگشت').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(TreeInterviewScreen), findsOneWidget);
+    expect(find.textContaining('نام پدر پدر تازه'), findsNothing);
+    expect(find.text('نام پدر رضا'), findsOneWidget);
+    expect(TreeStore.progress.queue.single.step, 'name');
+  });
+
   testWidgets('skipping a branch preserves its step and typed draft for resume',
       (tester) async {
     await _prepare(tester: tester, people: <String, Person>{

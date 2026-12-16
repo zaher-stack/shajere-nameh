@@ -21,6 +21,7 @@ import 'admin_panel_screen.dart';
 import '../session.dart';
 import '../changelog.dart';
 import '../tree_chart_screen.dart';
+import '../tree_store.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -28,7 +29,9 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
-    final goToMoreMenu = ViewScope.maybeOf(context)?.goToMoreMenu;
+    final viewScope = ViewScope.maybeOf(context);
+    final goToMoreMenu = viewScope?.goToMoreMenu;
+    final goToHome = viewScope?.goToHome;
     return ListView(
       padding: EdgeInsets.zero,
       children: [
@@ -73,7 +76,11 @@ class MoreScreen extends StatelessWidget {
             'چارت شجره‌نامه',
             const Color(0xFF2A9D8F),
             () => openView(
-                context, TreeChartScreen(onReturnToMenu: goToMoreMenu))),
+                context,
+                TreeChartScreen(
+                  onReturnToMenu: goToMoreMenu,
+                  onReturnToHome: goToHome,
+                ))),
         _item(
             context,
             Icons.account_tree_rounded,
@@ -168,6 +175,16 @@ class MoreScreen extends StatelessWidget {
                 ),
               );
               if (ok == true) {
+                try {
+                  await TreeStore.save();
+                } catch (_) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text(
+                        'ذخیرهٔ پیشرفت شجره‌نامه انجام نشد؛ خروج را دوباره تلاش کنید.'),
+                  ));
+                  return;
+                }
                 final prefs = await SharedPreferences.getInstance();
                 await prefs.remove('unlocked');
                 await prefs.remove('my_id');

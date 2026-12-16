@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -257,44 +258,112 @@ class TreeProgress {
   String snapshot() => jsonEncode(toJson(withUndo: false));
 }
 
+class _TreeStoreSave {
+  final String key;
+  final String snapshot;
+  final TreeProgress progress;
+  final String uid;
+  final Completer<void> completer = Completer<void>();
+
+  _TreeStoreSave({
+    required this.key,
+    required this.snapshot,
+    required this.progress,
+    required this.uid,
+  });
+}
+
 /// نقطهٔ ورود + مخزن پایدار + اطلاع‌رسان تکمیل‌شدن (برای تعویض تب)
 class TreeStore {
   static final ValueNotifier<bool> complete = ValueNotifier<bool>(false);
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
   static TreeProgress? _p;
   static String _uid = '';
+  static final List<_TreeStoreSave> _pendingSaves = <_TreeStoreSave>[];
+  static bool _saving = false;
+  static Completer<void>? _saveIdle;
   static Future<void> _reportFlush = Future<void>.value();
   @visibleForTesting
   static Future<bool> Function(String, Map<String, dynamic>) reportSender =
       ChatService.post;
 
-  static String get _key =>
-      'tree_prog_${Session.myId.isEmpty ? _uid : Session.myId}';
+  static String _keyFor(String uid) => 'tree_prog_$uid';
 
   static Future<TreeProgress> load() async {
     final uid = Session.myId;
     if (_p != null && _uid == uid) return _p!;
-    _uid = uid;
+    await _waitForSaves();
+    // The session could have changed while this load waited for queued writes.
+    // Restart against the current identity instead of installing stale data.
+    if (Session.myId != uid) return load();
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
+    final raw = prefs.getString(_keyFor(uid));
     final p = TreeProgress();
     if (raw != null && raw.isNotEmpty) {
       try {
         p.fromJson(jsonDecode(raw) as Map<String, dynamic>);
       } catch (_) {}
     }
+    if (Session.myId != uid) return load();
+    _uid = uid;
     _p = p;
     complete.value = p.marital != -1 && p.villageAsked == 1 && p.totalOpen == 0;
     return p;
   }
 
-  static Future<void> save() async {
+  static Future<void> save() {
     final p = _p;
-    if (p == null) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, jsonEncode(p.toJson()));
-    complete.value = p.marital != -1 && p.villageAsked == 1 && p.totalOpen == 0;
-    revision.value++;
+    if (p == null) return Future<void>.value();
+
+    // Bind the write to the identity that loaded this in-memory progress.
+    // A logout or a fast account switch must never copy one member's draft to
+    // another member's SharedPreferences key.
+    final uid = _uid;
+    final request = _TreeStoreSave(
+      key: _keyFor(uid),
+      snapshot: jsonEncode(p.toJson()),
+      progress: p,
+      uid: uid,
+    );
+    if (_saving) {
+      _pendingSaves.add(request);
+    } else {
+      _saving = true;
+      _saveIdle = Completer<void>();
+      // Start the first write now; later snapshots are serialized by the queue.
+      unawaited(_writeSave(request));
+    }
+    return request.completer.future;
+  }
+
+  static Future<void> _writeSave(_TreeStoreSave request) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(request.key, request.snapshot);
+      if (identical(_p, request.progress) && _uid == request.uid) {
+        complete.value = request.progress.marital != -1 &&
+            request.progress.villageAsked == 1 &&
+            request.progress.totalOpen == 0;
+        revision.value++;
+      }
+      request.completer.complete();
+    } catch (error, stackTrace) {
+      request.completer.completeError(error, stackTrace);
+    } finally {
+      if (_pendingSaves.isNotEmpty) {
+        unawaited(_writeSave(_pendingSaves.removeAt(0)));
+      } else {
+        _saving = false;
+        final idle = _saveIdle;
+        _saveIdle = null;
+        if (idle != null && !idle.isCompleted) idle.complete();
+      }
+    }
+  }
+
+  static Future<void> _waitForSaves() async {
+    final idle = _saveIdle;
+    if (idle != null) await idle.future;
   }
 
   /// Put a branch aside without changing its answers, current step, or identity.
@@ -333,11 +402,22 @@ class TreeStore {
   }
 
   static Future<void> reset() async {
+    final uid = Session.myId.isNotEmpty ? Session.myId : _uid;
+    await _waitForSaves();
+    _uid = uid;
     _p = TreeProgress();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key);
+    await prefs.remove(_keyFor(uid));
     complete.value = false;
     revision.value++;
+  }
+
+  @visibleForTesting
+  static Future<void> clearMemoryCacheForTesting() async {
+    await _waitForSaves();
+    _p = null;
+    _uid = '';
+    complete.value = false;
   }
 
   static void pushUndo(TreeProgress p) {

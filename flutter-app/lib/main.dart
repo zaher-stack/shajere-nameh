@@ -17,6 +17,8 @@ import 'data.dart';
 import 'family_echo.dart';
 import 'session.dart';
 import 'view_scope.dart';
+import 'home_quick_actions.dart';
+import 'home_navigation.dart';
 import 'screens/admin_panel_screen.dart';
 import 'theme.dart';
 import 'updater.dart';
@@ -293,7 +295,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _maybeCheckUpdate();
+    if (state == AppLifecycleState.resumed) {
+      _maybeCheckUpdate();
+    } else {
+      // Flush the active interview draft when the app is backgrounded or closed.
+      unawaited(TreeStore.save());
+    }
   }
 
   void _maybeCheckUpdate() {
@@ -350,6 +357,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  void _goToHome() {
+    setState(() {
+      _stack.clear();
+      index = 0;
+      _tabHistory
+        ..clear()
+        ..add(0);
+    });
+  }
+
   void _goToMoreMenu() {
     setState(() {
       _stack.clear();
@@ -393,6 +410,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       child: ViewScope(
         push: _pushView,
         pop: _popView,
+        goToHome: _goToHome,
         goToMoreMenu: _goToMoreMenu,
         child: Scaffold(
           body: content,
@@ -845,29 +863,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 4),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.9,
-            children: [
-              _quickTile('🔍', 'جستجوی خانواده', const Color(0xFF2A9D8F),
-                  () => _go(1)),
-              _quickTile('🔗', 'نسبت دو نفر', const Color(0xFFE76F51), () {
-                openView(context, const RelationScreen());
-              }),
-              _quickTile('🪪', 'شناسنامه‌ی من', const Color(0xFF6D597A), () {
-                openView(context, const CardScreen());
-              }),
-              _quickTile('📖', 'کتاب شجره', const Color(0xFFB07D62), () {
-                openView(context, const BookScreen());
-              }),
-            ],
-          ),
+        HomeQuickActions(
+          onSelectTab: _go,
+          onRelation: () => openView(context, const RelationScreen()),
+          onCard: () => openView(context, const CardScreen()),
+          onBook: () => openView(context, const BookScreen()),
         ),
         const SizedBox(height: 10),
         if (data.events.isNotEmpty) ...[
@@ -934,9 +934,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return out;
   }
 
-  void _go(int i) {
+  void _go(HomeTab tab) {
     final state = context.findAncestorStateOfType<_HomeShellState>();
-    state?.setState(() => state.index = i);
+    state?._selectTab(tab.index);
   }
 
   Widget _statChip(String v, String label) {
@@ -957,41 +957,6 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(label,
               style: const TextStyle(color: Colors.white70, fontSize: 11)),
         ],
-      ),
-    );
-  }
-
-  Widget _quickTile(
-      String emoji, String title, Color color, VoidCallback onTap) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      elevation: 1.5,
-      shadowColor: Colors.black12,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(emoji, style: const TextStyle(fontSize: 20)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 13)),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

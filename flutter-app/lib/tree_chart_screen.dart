@@ -23,10 +23,12 @@ import 'tree_store.dart';
 class TreeChartScreen extends StatefulWidget {
   final String initialSection;
   final VoidCallback? onReturnToMenu;
+  final VoidCallback? onReturnToHome;
   const TreeChartScreen({
     super.key,
     this.initialSection = 'family',
     this.onReturnToMenu,
+    this.onReturnToHome,
   });
 
   @override
@@ -531,6 +533,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         startNodeId: task.id,
         returnToChart: true,
         onReturnToMenu: widget.onReturnToMenu,
+        onReturnToHome: widget.onReturnToHome,
       ),
     ));
     if (!mounted) return;
@@ -2127,33 +2130,17 @@ class _TreeLinksPainter extends CustomPainter {
               ))
           .toList(),
     );
-
-    final parentPaint = Paint()
-      ..color = Brand.teal.withOpacity(.62)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final partnerPaint = Paint()
-      ..color = Brand.gold.withOpacity(.88)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final siblingPaint = Paint()
-      ..color = const Color(0xFF91A2AD).withOpacity(.72)
-      ..strokeWidth = 1.7
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
+    final branchColors = TreeChartBranchPalette.forRoutes(routes);
 
     for (final route in routes) {
       if (route.points.length < 2) continue;
-      final paint = switch (route.kind) {
-        TreeChartLinkKind.parent => parentPaint,
-        TreeChartLinkKind.partner => partnerPaint,
-        TreeChartLinkKind.sibling => siblingPaint,
-      };
+      final paint = Paint()
+        ..color = (branchColors[route.branchKey] ?? Brand.teal)
+            .withOpacity(route.kind == TreeChartLinkKind.partner ? .9 : .78)
+        ..strokeWidth = route.kind == TreeChartLinkKind.sibling ? 1.7 : 2
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
       final path = Path()..moveTo(route.points.first.dx, route.points.first.dy);
       for (final point in route.points.skip(1)) {
         path.lineTo(point.dx, point.dy);

@@ -98,6 +98,16 @@ void main() {
       expect(buses[0].points.first.dy, isNot(buses[1].points.first.dy),
           reason: 'خانواده‌های جدا باید در کانال‌های جدا بمانند');
       expect(
+        buses.map((route) => route.branchKey).toSet(),
+        hasLength(2),
+        reason: 'هر خانوادهٔ والدین باید شناسهٔ شاخهٔ مستقل داشته باشد',
+      );
+      final branchColors = TreeChartBranchPalette.forRoutes(
+        routes.where((route) => route.kind == TreeChartLinkKind.parent),
+      );
+      expect(branchColors.values.toSet(), hasLength(2),
+          reason: 'شاخه‌های نامرتبط باید رنگ قابل‌تشخیص و جدا داشته باشند');
+      expect(
         buses.map((route) => route.dashed).toList(),
         <bool>[true, false],
         reason: 'خط مشترک خانواده‌ای که شاخهٔ پیشنهادی دارد باید خط‌چین بماند',

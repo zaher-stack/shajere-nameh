@@ -113,6 +113,7 @@ class _TreeScreenState extends State<TreeScreen> {
   }
 
   VoidCallback? _moreMenuAction() => ViewScope.maybeOf(context)?.goToMoreMenu;
+  VoidCallback? _homeMenuAction() => ViewScope.maybeOf(context)?.goToHome;
 
   Widget _chartLauncher() {
     return Card(
@@ -154,8 +155,10 @@ class _TreeScreenState extends State<TreeScreen> {
               style: IconButton.styleFrom(
                   backgroundColor: brandGreen, foregroundColor: Colors.white),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) =>
-                      TreeChartScreen(onReturnToMenu: _moreMenuAction()))),
+                  builder: (_) => TreeChartScreen(
+                        onReturnToMenu: _moreMenuAction(),
+                        onReturnToHome: _homeMenuAction(),
+                      ))),
               icon: const Icon(Icons.open_in_full_rounded),
             ),
           ],
@@ -392,6 +395,7 @@ class _TreeScreenState extends State<TreeScreen> {
         section: section,
         startNodeId: resumeTask?.id,
         onReturnToMenu: _moreMenuAction(),
+        onReturnToHome: _homeMenuAction(),
       ),
     ));
     if (!mounted) return;
@@ -577,12 +581,14 @@ class TreeInterviewScreen extends StatefulWidget {
   final String? startNodeId;
   final bool returnToChart;
   final VoidCallback? onReturnToMenu;
+  final VoidCallback? onReturnToHome;
   const TreeInterviewScreen({
     super.key,
     required this.section,
     this.startNodeId,
     this.returnToChart = false,
     this.onReturnToMenu,
+    this.onReturnToHome,
   });
 
   @override
@@ -1343,11 +1349,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
     final current = node;
     if (current != null) _capturePendingInput(current);
 
-    final goToMenu = widget.onReturnToMenu;
+    final goToMenu = widget.onReturnToHome ??
+        ViewScope.maybeOf(context)?.goToHome ??
+        widget.onReturnToMenu;
     if (goToMenu != null) {
       await TreeStore.save();
       if (!mounted) return;
-      // Remove any chart/interview routes first, then reveal the More menu tab.
+      // Leave the interview/chart route stack before selecting the main home tab.
       Navigator.of(context).popUntil((route) => route.isFirst);
       goToMenu();
       return;
@@ -2346,7 +2354,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           ),
           const SizedBox(height: 8),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2436,7 +2444,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           _errLine(),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2464,7 +2472,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           ),
           const SizedBox(height: 8),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2555,7 +2563,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           _errLine(),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2583,7 +2591,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           ),
           const SizedBox(height: 8),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2683,7 +2691,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           _errLine(),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2778,7 +2786,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
                   : 'پایان فهرست و ادامه'),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2799,7 +2807,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           _nextBtn(_spouseNameNext),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2865,7 +2873,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           ),
           const SizedBox(height: 8),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2917,7 +2925,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           }),
           const SizedBox(height: 6),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
 
@@ -2955,7 +2963,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           ),
           const SizedBox(height: 8),
           _ghostBtn('برگشت', () {
-            if (!_back()) Navigator.of(context).pop();
+            _back();
           }),
         ]);
     }
@@ -2965,7 +2973,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen> {
           style: TextStyle(color: brandInkSub)),
       const SizedBox(height: 10),
       _ghostBtn('برگشت', () {
-        if (!_back()) Navigator.of(context).pop();
+        _back();
       }),
     ]);
   }

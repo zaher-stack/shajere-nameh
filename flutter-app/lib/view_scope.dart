@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 class ViewScope extends InheritedWidget {
   final void Function(Widget view) push;
   final VoidCallback pop;
+  final VoidCallback? goToHome;
   final VoidCallback? goToMoreMenu;
   final int depth;
 
@@ -10,6 +11,7 @@ class ViewScope extends InheritedWidget {
     super.key,
     required this.push,
     required this.pop,
+    this.goToHome,
     this.goToMoreMenu,
     this.depth = 0,
     required super.child,

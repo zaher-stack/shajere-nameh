@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Color, HSLColor;
 
 double _maxDouble(double first, double second) =>
     math.max(first, second).toDouble();
@@ -17,12 +18,14 @@ class TreeChartLink {
   final String to;
   final TreeChartLinkKind kind;
   final bool proposed;
+  final String branchKey;
 
   const TreeChartLink({
     required this.from,
     required this.to,
     required this.kind,
     this.proposed = false,
+    this.branchKey = '',
   });
 }
 
@@ -32,11 +35,13 @@ class TreeChartRoute {
   final List<Offset> points;
   final TreeChartLinkKind kind;
   final bool dashed;
+  final String branchKey;
 
   const TreeChartRoute({
     required this.points,
     required this.kind,
     this.dashed = false,
+    this.branchKey = '',
   });
 }
 
@@ -44,6 +49,34 @@ class TreeChartRoute {
 /// separate diagonal curve for every parent/child pair. Siblings with the
 /// same visible parents share one trunk and one child rail, as in a standard
 /// family-tree chart.
+/// Assigns a distinct, deterministic color to each visible relationship branch.
+/// Families sharing the same recorded parent set share a color; unrelated
+/// parent sets and lateral links receive different hues.
+class TreeChartBranchPalette {
+  const TreeChartBranchPalette._();
+
+  static Map<String, Color> forRoutes(Iterable<TreeChartRoute> routes) {
+    final keys = routes
+        .map((route) => route.branchKey)
+        .where((key) => key.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    if (keys.isEmpty) return const <String, Color>{};
+
+    final count = keys.length;
+    return <String, Color>{
+      for (var index = 0; index < count; index++)
+        keys[index]: HSLColor.fromAHSL(
+          1,
+          (205 + index * 360 / count) % 360,
+          0.72,
+          0.40,
+        ).toColor(),
+    };
+  }
+}
+
 class TreeChartLinkRouter {
   const TreeChartLinkRouter._();
 
@@ -67,7 +100,7 @@ class TreeChartLinkRouter {
     }
 
     final families = <String, _ParentFamily>{};
-    final fallbackParentEdges = <TreeChartLink>[];
+    final fallbackParentEdges = <_FallbackParentEdge>[];
     for (final entry in parentEdgesByChild.entries) {
       final parentIds = entry.value.map((link) => link.from).toSet().toList()
         ..sort();
@@ -95,8 +128,13 @@ class TreeChartLinkRouter {
           parentRects.map((rect) => rect.bottom).reduce(_maxDouble);
       final childTop = childRects.map((rect) => rect.top).reduce(_minDouble);
       if (childTop <= parentBottom + 1) {
-        fallbackParentEdges
-            .addAll(family.children.values.expand((edges) => edges));
+        final branchKey = _parentBranchKey(family.parentIds);
+        fallbackParentEdges.addAll(
+          family.children.values.expand(
+            (edges) =>
+                edges.map((edge) => _FallbackParentEdge(edge, branchKey)),
+          ),
+        );
         continue;
       }
       final gapKey = '${parentBottom.round()}:${childTop.round()}';
@@ -158,6 +196,7 @@ class TreeChartLinkRouter {
             ],
             kind: TreeChartLinkKind.parent,
             dashed: parentLinks.any((link) => link.proposed),
+            branchKey: _parentBranchKey(family.parentIds),
           ));
         }
 
@@ -172,6 +211,7 @@ class TreeChartLinkRouter {
             points: <Offset>[Offset(minX, laneY), Offset(maxX, laneY)],
             kind: TreeChartLinkKind.parent,
             dashed: busDashed,
+            branchKey: _parentBranchKey(family.parentIds),
           ));
         }
 
@@ -187,17 +227,20 @@ class TreeChartLinkRouter {
             ],
             kind: TreeChartLinkKind.parent,
             dashed: childLinks.any((link) => link.proposed),
+            branchKey: _parentBranchKey(family.parentIds),
           ));
         }
       }
     }
 
-    for (final link in fallbackParentEdges) {
+    for (final fallback in fallbackParentEdges) {
+      final link = fallback.link;
       routes.add(_routeBetweenCards(
         cards[link.from]!,
         cards[link.to]!,
         link.kind,
         link.proposed,
+        fallback.branchKey,
       ));
     }
     for (final link in lateralEdges) {
@@ -206,6 +249,7 @@ class TreeChartLinkRouter {
         cards[link.to]!,
         link.kind,
         link.proposed,
+        _linkBranchKey(link),
       ));
     }
     return routes;
@@ -216,6 +260,7 @@ class TreeChartLinkRouter {
     Rect second,
     TreeChartLinkKind kind,
     bool proposed,
+    String branchKey,
   ) {
     if ((first.center.dy - second.center.dy).abs() < 1) {
       final left = first.center.dx <= second.center.dx ? first : second;
@@ -227,6 +272,7 @@ class TreeChartLinkRouter {
         ],
         kind: kind,
         dashed: proposed,
+        branchKey: branchKey,
       );
     }
 
@@ -244,8 +290,27 @@ class TreeChartLinkRouter {
       ],
       kind: kind,
       dashed: proposed,
+      branchKey: branchKey,
     );
   }
+}
+
+class _FallbackParentEdge {
+  final TreeChartLink link;
+  final String branchKey;
+
+  const _FallbackParentEdge(this.link, this.branchKey);
+}
+
+String _parentBranchKey(Iterable<String> parentIds) {
+  final sorted = parentIds.toList()..sort();
+  return 'parent:${sorted.join('\u001f')}';
+}
+
+String _linkBranchKey(TreeChartLink link) {
+  if (link.branchKey.isNotEmpty) return link.branchKey;
+  final endpoints = <String>[link.from, link.to]..sort();
+  return '${link.kind.name}:${endpoints.join('\u001f')}';
 }
 
 class _ParentFamily {

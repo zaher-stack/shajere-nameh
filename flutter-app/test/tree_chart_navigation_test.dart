@@ -86,6 +86,11 @@ Future<void> _openMaternalSlot(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Finder _interviewMenuArrow() => find.descendant(
+      of: find.byType(TreeInterviewScreen),
+      matching: find.byTooltip('بازگشت به منو'),
+    );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -196,6 +201,29 @@ void main() {
     );
   });
 
+  testWidgets('both missing parents get one add tile each', (tester) async {
+    await _prepare(tester, <String, Person>{
+      'me': _person(id: 'me', name: 'Reza'),
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: const TreeChartScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    final chart = find.byType(InteractiveViewer);
+    expect(
+      find.descendant(of: chart, matching: find.text('جایگاه پدر')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: chart, matching: find.text('جایگاه مادر')),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: chart, matching: find.text('Reza')),
+        findsOneWidget);
+  });
+
   testWidgets(
       'missing-parent tiles coexist with sibling, child, and spouse add tiles',
       (tester) async {
@@ -235,7 +263,7 @@ void main() {
     expect(branch.done, isFalse);
     expect(branch.deferred, isTrue);
     expect(branch.step, 'name');
-    expect(find.text('برای ادامه نگه داشته شد'), findsOneWidget);
+    expect(find.textContaining('پیش‌نویس حفظ است'), findsOneWidget);
 
     final branchLabel = find.descendant(
       of: find.byType(InteractiveViewer),
@@ -254,24 +282,38 @@ void main() {
     expect(branch.done, isFalse);
     expect(branch.step, 'name');
 
-    await tester.tap(find.byTooltip('بازگشت به منو'));
+    await tester.tap(_interviewMenuArrow());
     await tester.pumpAndSettle();
     expect(find.byType(TreeChartScreen), findsOneWidget);
   });
 
-  testWidgets('interview back returns to More and saves the active input',
+  testWidgets('interview header arrow returns to home and saves active input',
       (tester) async {
     await _prepare(tester, _family(motherKnown: false));
+    final showHome = ValueNotifier<bool>(false);
     final showMore = ValueNotifier<bool>(false);
+    var homeReturnCalls = 0;
+    addTearDown(showHome.dispose);
     addTearDown(showMore.dispose);
 
     await tester.pumpWidget(MaterialApp(
       theme: Brand.theme(),
       home: ValueListenableBuilder<bool>(
-        valueListenable: showMore,
-        builder: (context, isMore, _) => isMore
-            ? const Center(child: Text('منوی بیشتر'))
-            : TreeChartScreen(onReturnToMenu: () => showMore.value = true),
+        valueListenable: showHome,
+        builder: (context, isHome, _) => isHome
+            ? const Center(child: Text('خانه'))
+            : ValueListenableBuilder<bool>(
+                valueListenable: showMore,
+                builder: (context, isMore, _) => isMore
+                    ? const Center(child: Text('منوی بیشتر'))
+                    : TreeChartScreen(
+                        onReturnToMenu: () => showMore.value = true,
+                        onReturnToHome: () {
+                          homeReturnCalls++;
+                          showHome.value = true;
+                        },
+                      ),
+              ),
       ),
     ));
     await tester.pumpAndSettle();
@@ -280,14 +322,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(TreeInterviewScreen), findsOneWidget);
+    expect(
+      tester
+          .widget<TreeInterviewScreen>(find.byType(TreeInterviewScreen))
+          .onReturnToHome,
+      isNotNull,
+    );
     final branch = TreeStore.progress.queue.singleWhere(
       (candidate) => candidate.kind == 'ancestry' && candidate.slotField == 'm',
     );
     await tester.enterText(find.byType(TextFormField).first, 'نام در حال تایپ');
-    await tester.tap(find.byTooltip('بازگشت به منو'));
+    await tester.tap(_interviewMenuArrow());
     await tester.pumpAndSettle();
 
-    expect(find.text('منوی بیشتر'), findsOneWidget);
+    expect(homeReturnCalls, 1);
+    expect(showHome.value, isTrue);
+    expect(find.text('خانه'), findsOneWidget);
+    expect(find.text('منوی بیشتر'), findsNothing,
+        reason: 'پیکان بالای فرم باید خانه را باز کند، نه تب بیشتر را');
     expect(branch.done, isFalse);
     expect(branch.aux['draftInput_name'], 'نام در حال تایپ');
   });
