@@ -133,6 +133,7 @@ class _SplashGateState extends State<SplashGate> {
   }
 
   Future<void> _boot() async {
+    final appVersionFuture = Updater.loadAppVersion();
     setState(() => status = 'در حال باز کردن اطلاعات خانواده…');
     AppData.instance.setPassphrase(kAppSecret);
     try {
@@ -153,6 +154,7 @@ class _SplashGateState extends State<SplashGate> {
     if (storedUnlock && !member) {
       await prefs.setBool('unlocked', false);
     }
+    await appVersionFuture;
     if (!mounted) return;
     setState(() {
       ready = true;
@@ -186,15 +188,15 @@ class _SplashGateState extends State<SplashGate> {
       } catch (_) {}
     });
     final lastRun = prefs.getString('last_run_version') ?? '';
-    if (lastRun.isNotEmpty && lastRun != kAppVersion) {
+    if (lastRun.isNotEmpty && lastRun != Updater.currentAppVersion) {
       Future.delayed(const Duration(seconds: 2), () {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(
-                'به‌روزرسانی به نسخه‌ی $kAppVersion با موفقیت اعمال شد ✓')));
+                'به‌روزرسانی به نسخه‌ی ${Updater.currentAppVersion} با موفقیت اعمال شد ✓')));
       });
     }
-    await prefs.setString('last_run_version', kAppVersion);
+    await prefs.setString('last_run_version', Updater.currentAppVersion);
     Future.delayed(const Duration(seconds: 5), () {
       Updater.checkAll();
     });
@@ -1025,13 +1027,13 @@ class UpdatePill extends StatelessWidget {
             break;
           case 'error':
             dot = Colors.grey;
-            label = 'نسخه $kAppVersion';
+            label = 'نسخه ${Updater.currentAppVersion}';
             icon = const Icon(Icons.wifi_off_rounded,
                 size: 14, color: Colors.white70);
             break;
           default:
             dot = Colors.greenAccent;
-            label = 'نسخه $kAppVersion';
+            label = 'نسخه ${Updater.currentAppVersion}';
             icon = const Icon(Icons.auto_awesome_rounded,
                 size: 14, color: Colors.white);
         }

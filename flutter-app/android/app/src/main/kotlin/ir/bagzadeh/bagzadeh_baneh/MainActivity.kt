@@ -15,6 +15,15 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bagzadeh/install")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getVersionName" -> {
+                        try {
+                            @Suppress("DEPRECATION")
+                            val versionName = packageManager.getPackageInfo(packageName, 0).versionName
+                            result.success(versionName ?: "")
+                        } catch (e: Exception) {
+                            result.success("")
+                        }
+                    }
                     "getApkPath" -> {
                         result.success(applicationInfo.sourceDir)
                     }

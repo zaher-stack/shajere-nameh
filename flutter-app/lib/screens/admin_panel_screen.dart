@@ -273,7 +273,7 @@ class _DashboardTab extends StatelessWidget {
                 children: [
                   _stat('${data.persons.length}', 'نفر در شجره'),
                   _stat('${data.clans.length}', 'گروه/شاخه'),
-                  _stat(kAppVersion, 'نسخه‌ی برنامه'),
+                  _stat(Updater.currentAppVersion, 'نسخه‌ی برنامه'),
                 ],
               ),
             ],
@@ -1622,7 +1622,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text('نسخه‌ی فعلی برنامه: $kAppVersion',
+                Text('نسخه‌ی فعلی برنامه: ${Updater.currentAppVersion}',
                     style: const TextStyle(
                         fontSize: 11, color: Brand.textMuted)),
               ],

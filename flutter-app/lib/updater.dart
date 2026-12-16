@@ -21,7 +21,8 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/version.json';
-const String kAppVersion = '1.16.8';
+const String _compileTimeAppVersion =
+    String.fromEnvironment('APP_VERSION', defaultValue: '0.0.0');
 
 class _DigestResultSink implements Sink<crypto.Digest> {
   crypto.Digest? digest;
@@ -34,6 +35,54 @@ class _DigestResultSink implements Sink<crypto.Digest> {
 }
 
 class Updater {
+  static String _currentAppVersion = _compileTimeAppVersion;
+  static bool _appVersionLoaded = false;
+  static Future<String>? _appVersionLoadFuture;
+  static final RegExp _supportedAppVersion = RegExp(r'^\d+(?:\.\d+){1,2}$');
+
+  /// The installed Android package is the source of truth for the version.
+  /// The dart-define is only a fallback for platforms without this channel.
+  static String get currentAppVersion => _currentAppVersion;
+
+  static Future<String> loadAppVersion() {
+    if (_appVersionLoaded) return Future<String>.value(_currentAppVersion);
+    return _appVersionLoadFuture ??= _readInstalledAppVersion();
+  }
+
+  static Future<String> _readInstalledAppVersion() async {
+    try {
+      const channel = MethodChannel('bagzadeh/install');
+      final installed = await channel
+          .invokeMethod<String>('getVersionName')
+          .timeout(const Duration(seconds: 5));
+      final value = installed?.trim() ?? '';
+      if (_supportedAppVersion.hasMatch(value)) {
+        _currentAppVersion = value;
+      }
+    } catch (_) {
+      // Keep the build-time version as a fallback when the native channel is
+      // unavailable (for example, on Flutter's test or web platforms).
+    } finally {
+      _appVersionLoaded = true;
+      _appVersionLoadFuture = null;
+    }
+    return _currentAppVersion;
+  }
+
+  @visibleForTesting
+  static void setCurrentAppVersionForTesting(String version) {
+    _currentAppVersion = version;
+    _appVersionLoaded = true;
+    _appVersionLoadFuture = null;
+  }
+
+  @visibleForTesting
+  static void resetCurrentAppVersionForTesting() {
+    _currentAppVersion = _compileTimeAppVersion;
+    _appVersionLoaded = false;
+    _appVersionLoadFuture = null;
+  }
+
   static final ValueNotifier<String?> updateDownloadUrl = ValueNotifier(null);
   static final ValueNotifier<int> dataVersionNotifier = ValueNotifier(0);
   static final ValueNotifier<String> checkState = ValueNotifier('idle');
@@ -59,7 +108,7 @@ class Updater {
     int completeness(Map<String, dynamic> meta) {
       final patches = meta['apkPatches'];
       final patchCount = patches is Map ? patches.length : 0;
-      final currentPatch = patches is Map ? patches[kAppVersion] : null;
+      final currentPatch = patches is Map ? patches[currentAppVersion] : null;
       final usableCurrentPatch = currentPatch is Map &&
           (currentPatch['url']?.toString().isNotEmpty ?? false) &&
           currentPatch['size'] is num;
@@ -119,6 +168,7 @@ class Updater {
   }
 
   static Future<void> checkAll({bool forceFeSync = false}) async {
+    await loadAppVersion();
     await detectInstaller();
     checkState.value = 'checking';
     final meta = await _fetchMeta();
@@ -154,9 +204,7 @@ class Updater {
       // نسخهٔ بازار: به‌روزرسانی فقط از طریق خود بازار انجام می‌شود
       updateDownloadUrl.value = null;
       _autoRunning = false;
-    } else if (apkVersion.isNotEmpty &&
-        apkUrl.isNotEmpty &&
-        _isNewer(apkVersion, kAppVersion)) {
+    } else if (apkUrl.isNotEmpty && isApkUpdateAvailable(apkVersion)) {
       updateDownloadUrl.value = apkUrl;
       _autoUpdate();
     } else if (apkVersion.isNotEmpty) {
@@ -186,7 +234,7 @@ class Updater {
       }
     }
     dataInfo =
-        'برنامه $kAppVersion · داده ${prefs.getInt('data_version') ?? 0} · FE ${prefs.getInt('fe_version') ?? 0}';
+        'برنامه $currentAppVersion · داده ${prefs.getInt('data_version') ?? 0} · FE ${prefs.getInt('fe_version') ?? 0}';
     checkState.value = updateDownloadUrl.value != null ? 'update' : 'ok';
   }
 
@@ -275,6 +323,10 @@ class Updater {
     return false;
   }
 
+  @visibleForTesting
+  static bool isApkUpdateAvailable(String remoteVersion) =>
+      remoteVersion.isNotEmpty && _isNewer(remoteVersion, currentAppVersion);
+
   /// Resolve a complete, strictly increasing chain of delta patches.
   ///
   /// New metadata declares `fromVersion`/`toVersion` explicitly. Old entries
@@ -332,7 +384,7 @@ class Updater {
   }
 
   static List<Map<String, dynamic>>? _patchChainForCurrent() => buildPatchChain(
-        fromVersion: kAppVersion,
+        fromVersion: currentAppVersion,
         targetVersion: apkVersionLatest,
         patches: apkPatches,
       );
@@ -598,7 +650,7 @@ class Updater {
 
       final dir = await getTemporaryDirectory();
       final stamp = DateTime.now().microsecondsSinceEpoch;
-      var currentVersion = kAppVersion;
+      var currentVersion = currentAppVersion;
       var currentPath = installedPath;
       for (var i = 0; i < chain.length; i++) {
         final patch = chain[i];

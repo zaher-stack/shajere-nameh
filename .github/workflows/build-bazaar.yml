@@ -25,7 +25,8 @@ jobs:
         working-directory: flutter-app
         run: |
           flutter pub get
-          flutter build apk --release --dart-define=BAZAAR=true
+          APP_VERSION=$(grep -E '^version:' pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
+          flutter build apk --release --dart-define=BAZAAR=true --dart-define=APP_VERSION="$APP_VERSION"
           cp build/app/outputs/flutter-apk/app-release.apk ../app-bazaar.apk
           echo "APK size: $(stat -c%s ../app-bazaar.apk) bytes" >> "$GITHUB_STEP_SUMMARY"
 

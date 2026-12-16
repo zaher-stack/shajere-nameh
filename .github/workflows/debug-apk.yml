@@ -25,7 +25,8 @@ jobs:
         working-directory: flutter-app
         run: |
           flutter pub get
-          flutter build apk --debug
+          APP_VERSION=$(grep -E '^version:' pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
+          flutter build apk --debug --dart-define=APP_VERSION="$APP_VERSION"
 
       - uses: actions/upload-artifact@v7
         with:

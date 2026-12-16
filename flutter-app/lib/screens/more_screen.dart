@@ -184,7 +184,7 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 12),
         Center(
           child: Text(
-            'نسخه‌ی $kAppVersion · ${data.persons.length} نفر در شجره',
+            'نسخه‌ی ${Updater.currentAppVersion} · ${data.persons.length} نفر در شجره',
             style: const TextStyle(color: Brand.textMuted, fontSize: 11),
           ),
         ),

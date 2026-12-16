@@ -90,8 +90,6 @@ jobs:
           if not re.search(r'^[-*] ', notes, re.M):
               sys.exit(f'CHANGELOG.md summary for {version} has no user-visible bullet points')
           app_changelog = Path('flutter-app/lib/changelog.dart').read_text(encoding='utf-8')
-          if f"kCurrentVersion = '{version}'" not in app_changelog:
-              sys.exit(f'In-app kCurrentVersion does not match {version}')
           if f"'version': '{version}'" not in app_changelog:
               sys.exit(f'In-app changelog entry is missing for {version}')
           Path('release-notes.md').write_text(notes + '\n', encoding='utf-8')
@@ -112,14 +110,33 @@ jobs:
 
       - name: Flutter unit tests
         working-directory: flutter-app
-        run: flutter test --no-pub test
+        run: |
+          APP_VERSION=$(grep -E '^version:' pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
+          flutter test --no-pub --dart-define=APP_VERSION="$APP_VERSION" test
 
       - name: Build Flutter APK
         working-directory: flutter-app
         run: |
-          flutter build apk --release
+          flutter build apk --release --dart-define=APP_VERSION=${{ steps.prev.outputs.new }}
           cp build/app/outputs/flutter-apk/app-release.apk ../bagzadeh-baneh.apk
           echo "APK size: $(stat -c%s ../bagzadeh-baneh.apk) bytes" >> $GITHUB_STEP_SUMMARY
+
+      - name: Verify built APK version metadata
+        run: |
+          set -euo pipefail
+          EXPECTED_VERSION=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
+          EXPECTED_CODE=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | cut -d'+' -f2)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ]; then echo "::error::Android SDK path is not configured"; exit 1; fi
+          AAPT=$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          if [ -z "$AAPT" ]; then echo "::error::Android aapt tool not found"; exit 1; fi
+          BADGING=$("$AAPT" dump badging bagzadeh-baneh.apk)
+          EXPECTED_LINE="package: name='ir.bagzadeh.bagzadeh_baneh' versionCode='$EXPECTED_CODE' versionName='$EXPECTED_VERSION'"
+          if ! printf '%s' "$BADGING" | grep -F "$EXPECTED_LINE"; then
+            echo "::error::Built APK metadata does not match pubspec version $EXPECTED_VERSION+$EXPECTED_CODE"
+            exit 1
+          fi
+          echo "Verified APK package version: $EXPECTED_VERSION+$EXPECTED_CODE" >> "$GITHUB_STEP_SUMMARY"
 
       - name: APK size difference
         run: |
