@@ -15,6 +15,7 @@ import 'data.dart';
 import 'privacy.dart';
 import 'session.dart';
 import 'theme.dart';
+import 'tree_chart_layout.dart';
 import 'tree_scope.dart';
 import 'tree_screen.dart';
 import 'tree_store.dart';
@@ -842,6 +843,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           final field = pair.$1;
           final parentId = pair.$2;
           final generation = childNode.generation - 1;
+          // Build an add tile only for a genuinely empty field. A stored
+          // parent ID is rendered as that person's card and linked below.
           if (parentId.isEmpty) {
             if (currentScope.canAddParent(childId)) {
               parentSlots.add(_ChartNode.slot(
@@ -1114,6 +1117,9 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           t.kind == 'ancestry' &&
           t.slotAnchor == slot.anchorKey &&
           t.slotField == slot.field);
+      // An add-parent tile belongs only to an actually empty parent field.
+      // Known parents are represented by their person card and relationship
+      // edge above; drafts for that same field replace the empty tile.
       if (hasTask) continue;
       final ownerId = slot.anchorKey ?? '';
       TNode? ownerTask;
@@ -2097,83 +2103,62 @@ class _TreeLinksPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final cards = <String, Rect>{
+      for (final entry in graph.positions.entries)
+        entry.key: Rect.fromLTWH(
+          entry.value.dx,
+          entry.value.dy,
+          graph.cardWidth,
+          graph.cardHeight,
+        ),
+    };
+    final routes = TreeChartLinkRouter.route(
+      cards: cards,
+      links: graph.edges
+          .map((edge) => TreeChartLink(
+                from: edge.from,
+                to: edge.to,
+                kind: switch (edge.kind) {
+                  _ChartEdgeKind.parent => TreeChartLinkKind.parent,
+                  _ChartEdgeKind.partner => TreeChartLinkKind.partner,
+                  _ChartEdgeKind.sibling => TreeChartLinkKind.sibling,
+                },
+                proposed: edge.proposed,
+              ))
+          .toList(),
+    );
+
     final parentPaint = Paint()
       ..color = Brand.teal.withOpacity(.62)
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     final partnerPaint = Paint()
       ..color = Brand.gold.withOpacity(.88)
       ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     final siblingPaint = Paint()
       ..color = const Color(0xFF91A2AD).withOpacity(.72)
       ..strokeWidth = 1.7
-      ..style = PaintingStyle.stroke;
-    for (final edge in graph.edges) {
-      final a = graph.positions[edge.from];
-      final b = graph.positions[edge.to];
-      if (a == null || b == null) continue;
-      final rectA =
-          Rect.fromLTWH(a.dx, a.dy, graph.cardWidth, graph.cardHeight);
-      final rectB =
-          Rect.fromLTWH(b.dx, b.dy, graph.cardWidth, graph.cardHeight);
-      if (edge.kind == _ChartEdgeKind.partner) {
-        final left = rectA.center.dx <= rectB.center.dx ? rectA : rectB;
-        final right = rectA.center.dx <= rectB.center.dx ? rectB : rectA;
-        if ((left.center.dy - right.center.dy).abs() < graph.cardHeight / 2) {
-          final y = (left.center.dy + right.center.dy) / 2;
-          final path = Path()
-            ..moveTo(left.right, y)
-            ..lineTo(right.left, y);
-          _drawPath(canvas, path, partnerPaint, dashed: edge.proposed);
-        } else {
-          final start = Offset(left.right, left.center.dy);
-          final end = Offset(right.left, right.center.dy);
-          final midX = (start.dx + end.dx) / 2;
-          final path = Path()
-            ..moveTo(start.dx, start.dy)
-            ..lineTo(midX, start.dy)
-            ..lineTo(midX, end.dy)
-            ..lineTo(end.dx, end.dy);
-          _drawPath(canvas, path, partnerPaint, dashed: edge.proposed);
-        }
-      } else if (edge.kind == _ChartEdgeKind.sibling) {
-        final left = rectA.center.dx <= rectB.center.dx ? rectA : rectB;
-        final right = rectA.center.dx <= rectB.center.dx ? rectB : rectA;
-        final start = Offset(left.right, left.center.dy);
-        final end = Offset(right.left, right.center.dy);
-        if ((start.dy - end.dy).abs() < 1) {
-          final path = Path()
-            ..moveTo(start.dx, start.dy)
-            ..lineTo(end.dx, end.dy);
-          _drawPath(canvas, path, siblingPaint, dashed: edge.proposed);
-        } else {
-          final midX = (start.dx + end.dx) / 2;
-          final path = Path()
-            ..moveTo(start.dx, start.dy)
-            ..lineTo(midX, start.dy)
-            ..lineTo(midX, end.dy)
-            ..lineTo(end.dx, end.dy);
-          _drawPath(canvas, path, siblingPaint, dashed: edge.proposed);
-        }
-      } else {
-        // The edge direction is parent -> child, so attach it to the facing
-        // borders and curve directly between those two cards. Avoid the long
-        // shared horizontal trunks that made unrelated families look joined.
-        final parentAbove = rectA.center.dy <= rectB.center.dy;
-        final start = parentAbove
-            ? Offset(rectA.center.dx, rectA.bottom)
-            : Offset(rectA.center.dx, rectA.top);
-        final end = parentAbove
-            ? Offset(rectB.center.dx, rectB.top)
-            : Offset(rectB.center.dx, rectB.bottom);
-        final midY = (start.dy + end.dy) / 2;
-        final path = Path()
-          ..moveTo(start.dx, start.dy)
-          ..cubicTo(start.dx, midY, end.dx, midY, end.dx, end.dy);
-        _drawPath(canvas, path, parentPaint, dashed: edge.proposed);
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    for (final route in routes) {
+      if (route.points.length < 2) continue;
+      final paint = switch (route.kind) {
+        TreeChartLinkKind.parent => parentPaint,
+        TreeChartLinkKind.partner => partnerPaint,
+        TreeChartLinkKind.sibling => siblingPaint,
+      };
+      final path = Path()..moveTo(route.points.first.dx, route.points.first.dy);
+      for (final point in route.points.skip(1)) {
+        path.lineTo(point.dx, point.dy);
       }
+      _drawPath(canvas, path, paint, dashed: route.dashed);
     }
   }
 

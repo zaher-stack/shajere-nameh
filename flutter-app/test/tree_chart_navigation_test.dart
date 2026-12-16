@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bagzadeh_baneh/data.dart';
 import 'package:bagzadeh_baneh/session.dart';
 import 'package:bagzadeh_baneh/theme.dart';
@@ -106,6 +108,113 @@ void main() {
       lessThan(240),
       reason: 'همسر باید کنار فردِ مبنا باشد و نه پشت گروه خواهر/برادرها',
     );
+  });
+
+  testWidgets(
+      'known parents use their person cards instead of duplicate parent tiles',
+      (tester) async {
+    await _prepare(tester, _family());
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: const TreeChartScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    final chart = find.byType(InteractiveViewer);
+    final root = find.descendant(of: chart, matching: find.text('Me Root'));
+    final father = find.descendant(of: chart, matching: find.text('Dad'));
+    final mother = find.descendant(of: chart, matching: find.text('Mom'));
+    expect(root, findsOneWidget);
+    expect(father, findsOneWidget);
+    expect(mother, findsOneWidget);
+
+    // Dad and Mom themselves have no recorded parents, so their four empty
+    // parent fields are valid add tiles. Reza's known parents must not create
+    // another pair in their row.
+    final fatherTiles = find.descendant(
+      of: chart,
+      matching: find.text('جایگاه پدر'),
+    );
+    final motherTiles = find.descendant(
+      of: chart,
+      matching: find.text('جایگاه مادر'),
+    );
+    expect(fatherTiles, findsNWidgets(2));
+    expect(motherTiles, findsNWidgets(2));
+    final nearestKnownParentY =
+        math.min(tester.getCenter(father).dy, tester.getCenter(mother).dy);
+    for (final tile in <Finder>[fatherTiles, motherTiles]) {
+      final tileCenters = tile.evaluate().map((element) {
+        final box = element.findRenderObject()! as RenderBox;
+        return box.localToGlobal(box.size.center(Offset.zero)).dy;
+      });
+      expect(
+        tileCenters.every((centerY) => centerY < nearestKnownParentY),
+        isTrue,
+        reason: 'فقط جایگاه نسل بالاترِ والدین باید کادر افزودن داشته باشد',
+      );
+    }
+  });
+
+  testWidgets('only the missing parent receives a root-level add tile',
+      (tester) async {
+    await _prepare(tester, <String, Person>{
+      'me': _person(id: 'me', name: 'Reza', fatherId: 'dad'),
+      'dad': _person(id: 'dad', name: 'Dad'),
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: const TreeChartScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    final chart = find.byType(InteractiveViewer);
+    final father = find.descendant(of: chart, matching: find.text('Dad'));
+    final fatherTiles = find.descendant(
+      of: chart,
+      matching: find.text('جایگاه پدر'),
+    );
+    final motherTiles = find.descendant(
+      of: chart,
+      matching: find.text('جایگاه مادر'),
+    );
+    expect(father, findsOneWidget);
+    expect(fatherTiles, findsOneWidget,
+        reason: 'پدرِ رضا ثبت شده است؛ فقط پدرِ پدر در این نمودار خالی است');
+    expect(motherTiles, findsNWidgets(2),
+        reason: 'مادرِ رضا و مادرِ پدرِ رضا هر دو واقعاً ثبت نشده‌اند');
+
+    final fatherRowY = tester.getCenter(father).dy;
+    final maternalTileRows = motherTiles.evaluate().map((element) {
+      final box = element.findRenderObject()! as RenderBox;
+      return box.localToGlobal(box.size.center(Offset.zero)).dy;
+    });
+    expect(
+      maternalTileRows.where((rowY) => (rowY - fatherRowY).abs() < 1),
+      hasLength(1),
+      reason: 'کادر مادرِ رضا باید در ردیف والدین کنار کادر پدر قرار بگیرد',
+    );
+  });
+
+  testWidgets(
+      'missing-parent tiles coexist with sibling, child, and spouse add tiles',
+      (tester) async {
+    await _prepare(tester, <String, Person>{
+      'me': _person(id: 'me', name: 'Reza'),
+      'child': _person(id: 'child', name: 'Child', fatherId: 'me'),
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(),
+      home: const TreeChartScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('جایگاه پدر'), findsOneWidget);
+    expect(find.text('جایگاه مادر'), findsOneWidget);
+    expect(find.text('افزودن خواهر یا برادر'), findsOneWidget);
+    expect(find.text('افزودن فرزند'), findsOneWidget);
+    expect(find.text('افزودن همسر'), findsOneWidget);
+    expect(find.text('Child'), findsOneWidget);
   });
 
   testWidgets('chart can defer and resume a branch at its saved step',
