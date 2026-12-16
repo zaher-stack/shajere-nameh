@@ -391,13 +391,20 @@ jobs:
           path = Path('flutter-app/ui-logs/ui-test.log')
           text = path.read_text(errors='replace') if path.exists() else '(test log missing)'
           lines = text.splitlines()
-          pattern = re.compile(r'EXCEPTION CAUGHT|Expected:|Actual:|TestFailure|Exception:|Error:|device offline|not found|RenderFlex overflow|failed to', re.I)
+          pattern = re.compile(
+              r'EXCEPTION CAUGHT|Expected:|Actual:|TestFailure|Exception:|Error:|'
+              r'device offline|not found|RenderFlex overflow|failed to|'
+              r'FAILURE: Build failed|What went wrong|Execution failed for task|'
+              r'Could not (?:resolve|find)|Caused by:|OutOfMemoryError|'
+              r'No space left on device|Kotlin daemon|BUILD FAILED|\bFAILED\b',
+              re.I,
+          )
           hits = [i for i, line in enumerate(lines) if pattern.search(line)]
           selected = set()
-          for i in hits[:8]:
-              selected.update(range(max(0, i - 3), min(len(lines), i + 18)))
-          details = '\n'.join(lines[i] for i in sorted(selected)) or '\n'.join(lines[-80:])
-          details = details[-8000:]
+          for i in hits[-12:]:
+              selected.update(range(max(0, i - 5), min(len(lines), i + 22)))
+          details = '\n'.join(lines[i] for i in sorted(selected)) or '\n'.join(lines[-100:])
+          details = details[-12000:]
           print('Likely failure context:\n' + details)
           escaped = details.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
           print(f'::error title=Android integration failure::{escaped}')
