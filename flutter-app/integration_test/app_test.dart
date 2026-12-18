@@ -62,6 +62,21 @@ Future<bool> waitForHome(WidgetTester t) {
       maxSec: 45);
 }
 
+/// Reports only generic UI states on failure; never logs invitation codes or
+/// private person details from the encrypted family data.
+String memberLoginDiagnostic(WidgetTester t) {
+  bool hasText(String value) => find.textContaining(value).evaluate().isNotEmpty;
+  return 'inviteField=${find.byType(TextField).evaluate().isNotEmpty}, '
+      'inviteButton=${find.text('ورود با کد دعوت').evaluate().isNotEmpty}, '
+      'blocked=${hasText('این دستگاه توسط مدیر مسدود شده است')}, '
+      'invalidCode=${hasText('کد دعوت معتبر نیست')}, '
+      'outsideLineage=${hasText('ورود فقط از خط پدری مجاز است')}, '
+      'emptyCode=${hasText('کد دعوت را وارد کنید')}, '
+      'welcome=${hasText('خوش آمدید! ورود با موفقیت انجام شد')}, '
+      'busy=${find.byType(CircularProgressIndicator).evaluate().isNotEmpty}, '
+      'homeNavigation=${find.byType(BottomNavigationBar).evaluate().isNotEmpty}';
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -150,9 +165,12 @@ void main() {
   testWidgets('نقش عضو: ورود احمد بگ بدون دسترسی به پنل مدیریت',
       (t) async {
     await freshInstall(t);
+    expect(find.text('ورود با کد دعوت'), findsOneWidget,
+        reason: 'درگاه دعوت باید پیش از آزمون ورود عضو دیده شود');
     await loginWith(t, 'MUG2Y-V5TBV7');
     final home = await waitForHome(t);
-    expect(home, isTrue, reason: 'خانه باید بعد از ورود عضو دیده شود');
+    expect(home, isTrue,
+        reason: 'خانه باید بعد از ورود عضو دیده شود (${memberLoginDiagnostic(t)})');
     expect(find.textContaining('احمد'), findsWidgets,
         reason: 'سلام باید نام عضو را نشان دهد');
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
