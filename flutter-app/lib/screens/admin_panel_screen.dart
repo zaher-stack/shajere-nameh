@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../channels.dart';
 import '../funds.dart';
 import '../payment_gateway.dart';
-import '../privacy.dart';
 import 'channel_admin_screen.dart';
 import '../view_scope.dart';
 import 'package:local_auth/local_auth.dart';
@@ -19,6 +18,8 @@ import '../invite_sheet.dart';
 import '../notify_admin.dart';
 import '../theme.dart';
 import '../updater.dart';
+import '../search/advanced_search_field.dart';
+import '../search/search_options.dart';
 import 'person_screen.dart';
 
 const String kDefaultAdminPassLocal = '@Razaraza7070';
@@ -448,13 +449,20 @@ class _UsersTabState extends State<_UsersTab> {
       children: [
         Padding(
           padding: const EdgeInsets.all(12),
-          child: TextField(
+          child: AdvancedSearchField(
             controller: ctrl,
-            onChanged: (q) => setState(() {
-              results = data.search(q, limit: 30);
+            initialOptions: const SearchOptions(),
+            textDirection: TextDirection.rtl,
+            onChanged: (query, options) => setState(() {
+              results = data.searchAdvanced(
+                query,
+                options: options,
+                limit: 30,
+                canSearchSensitive: (_) => true,
+              );
             }),
             decoration: const InputDecoration(
-              hintText: 'جستجوی نام عضو…',
+              hintText: 'نام، سال، مکان، تماس یا زندگینامه…',
               prefixIcon: Icon(Icons.search_rounded),
             ),
           ),

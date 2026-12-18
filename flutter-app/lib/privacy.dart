@@ -85,8 +85,9 @@ String? commonAncestorName(Person a, Person b) {
   return AppData.instance.byId(best!)?.displayName;
 }
 
-String describeFor(Person p, {String? myId, bool isAdmin = false}) {
-  final full = canViewFull(p, myId, isAdmin);
+String describeFor(Person p,
+    {String? myId, bool isAdmin = false, bool? fullAccess}) {
+  final full = fullAccess ?? canViewFull(p, myId, isAdmin);
   final data = AppData.instance;
   if (full) return data.describe(p);
   final parts = <String>[];
@@ -105,18 +106,103 @@ String describeFor(Person p, {String? myId, bool isAdmin = false}) {
   return parts.join(' · ');
 }
 
-
 /// نام نمایشی؛ comparison=true فقط برای صحنه‌های نسبت/مقایسه
 /// (بانوان نسل‌های قدیمی فقط در آن صحنه‌ها نمایش داده می‌شوند)
 String displayNameFor(Person p,
-    {String? myId, bool isAdmin = false, bool comparison = false}) {
+    {String? myId,
+    bool isAdmin = false,
+    bool comparison = false,
+    bool? fullAccess}) {
   if (p.gender != 'Female') return p.displayName;
   if (isAdmin) return p.displayName;
   if (myId != null && myId == p.id) return p.displayName;
-  if (canViewFull(p, myId, isAdmin)) return p.displayName;
-  if (isProtectedWoman(p)) return 'بانوی خانواده';
-  return comparison ? p.displayName : 'بانوی خانواده';
+  if (fullAccess ?? canViewFull(p, myId, isAdmin)) return p.displayName;
+  if (comparison) {
+    return isProtectedWoman(p) ? 'بانوی خانواده' : p.displayName;
+  }
+  return 'بانوی خانواده';
 }
 
+/// Precomputes a user's detail visibility once for a full search pass.
+/// Calling [canViewFull] separately for every result would repeat a graph walk
+/// per person, so search screens use this compact visibility snapshot.
+class PersonSearchPrivacy {
+  final String? myId;
+  final bool isAdmin;
+  final Set<String> _detailIds;
+
+  factory PersonSearchPrivacy({String? myId, bool isAdmin = false}) {
+    return PersonSearchPrivacy._(
+        myId, isAdmin, _detailAccessIdsFor(myId: myId, isAdmin: isAdmin));
+  }
+
+  PersonSearchPrivacy._(this.myId, this.isAdmin, this._detailIds);
+
+  bool canSearchDetails(Person person) => _detailIds.contains(person.id);
+
+  List<String> publicNameFields(Person person) => publicSearchNamesFor(
+        person,
+        myId: myId,
+        isAdmin: isAdmin,
+        fullAccess: canSearchDetails(person),
+      );
+}
+
+Set<String> _detailAccessIdsFor({String? myId, bool isAdmin = false}) {
+  final data = AppData.instance;
+  if (isAdmin) return data.persons.keys.toSet();
+  if (myId == null || myId.isEmpty || data.byId(myId) == null) {
+    return <String>{};
+  }
+
+  final distances = <String, int>{myId: 0};
+  final queue = <String>[myId];
+  while (queue.isNotEmpty) {
+    final id = queue.removeAt(0);
+    final distance = distances[id]!;
+    if (distance >= 4) continue;
+    final person = data.byId(id);
+    if (person == null) continue;
+    final neighbours = <String>[
+      person.fatherId,
+      person.motherId,
+      person.partnerId,
+      ...data.childrenIds(id),
+    ];
+    for (final other in neighbours) {
+      if (other.isEmpty ||
+          data.byId(other) == null ||
+          distances.containsKey(other)) {
+        continue;
+      }
+      distances[other] = distance + 1;
+      queue.add(other);
+    }
+  }
+
+  final accessible = distances.keys.toSet();
+  for (final person in data.persons.values) {
+    if (ChannelRegistry.isCouncilOf(myId, person.id)) {
+      accessible.add(person.id);
+    }
+  }
+  return accessible;
+}
+
+/// Whether a search screen may search private detail fields for this person.
+bool canSearchDetailsFor(Person person, {String? myId, bool isAdmin = false}) =>
+    canViewFull(person, myId, isAdmin);
+
+/// Only strings already safe to display are returned for name-only matching.
+/// This prevents search from revealing a protected person's hidden name or
+/// other private fields through result inclusion or ordering.
+List<String> publicSearchNamesFor(Person person,
+    {String? myId, bool isAdmin = false, bool? fullAccess}) {
+  return <String>[
+    displayNameFor(person,
+        myId: myId, isAdmin: isAdmin, fullAccess: fullAccess),
+    describeFor(person, myId: myId, isAdmin: isAdmin, fullAccess: fullAccess),
+  ].where((value) => value.trim().isNotEmpty).toList();
+}
 
 bool isLineageMember(Person? p) => p != null && p.rootDistance != null;

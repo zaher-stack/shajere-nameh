@@ -5,6 +5,8 @@ import '../data.dart';
 import '../privacy.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../search/advanced_search_field.dart';
+import '../search/search_options.dart';
 import 'person_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -18,6 +20,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final ctrl = TextEditingController();
   List<Person> results = [];
   bool searched = false;
+  SearchOptions _searchOptions = const SearchOptions();
   Timer? _debounce;
 
   @override
@@ -27,14 +30,22 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _onChanged(String q) {
+  void _onChanged(String q, SearchOptions options) {
+    _searchOptions = options;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 220), () => _run(q));
   }
 
   void _run(String q) {
+    final searchPrivacy =
+        PersonSearchPrivacy(myId: Session.myId, isAdmin: Session.isAdmin);
     setState(() {
-      results = AppData.instance.search(q);
+      results = AppData.instance.searchAdvanced(
+        q,
+        options: _searchOptions,
+        canSearchSensitive: searchPrivacy.canSearchDetails,
+        visibleNameFields: searchPrivacy.publicNameFields,
+      );
       searched = q.trim().isNotEmpty;
     });
   }
@@ -70,12 +81,15 @@ class _SearchScreenState extends State<SearchScreen> {
                       fontSize: 19,
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
-              TextField(
+              AdvancedSearchField(
                 controller: ctrl,
+                initialOptions: _searchOptions,
                 onChanged: _onChanged,
                 autofocus: false,
+                textDirection: TextDirection.rtl,
+                onSubmitted: (_) => _run(ctrl.text),
                 decoration: const InputDecoration(
-                  hintText: 'نام، نام خانوادگی یا روستا…',
+                  hintText: 'نام، سال، مکان، تماس یا زندگینامه…',
                   prefixIcon: Icon(Icons.search_rounded),
                 ),
               ),
@@ -94,7 +108,8 @@ class _SearchScreenState extends State<SearchScreen> {
                           style: TextStyle(color: Brand.textMuted)),
                       SizedBox(height: 4),
                       Text('مثلاً: رضا احمدی',
-                          style: TextStyle(color: Brand.textMuted, fontSize: 12)),
+                          style:
+                              TextStyle(color: Brand.textMuted, fontSize: 12)),
                     ],
                   ),
                 )
@@ -112,7 +127,8 @@ class _SearchScreenState extends State<SearchScreen> {
                         return Card(
                           child: ListTile(
                             leading: CircleAvatar(
-                              backgroundColor: _avatarColor(p).withOpacity(0.16),
+                              backgroundColor:
+                                  _avatarColor(p).withOpacity(0.16),
                               child: Text(nm.characters.first,
                                   style: TextStyle(
                                       color: _avatarColor(p),
@@ -138,15 +154,14 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                             subtitle: Text(
                               describeFor(p,
-                                  myId: Session.myId,
-                                  isAdmin: Session.isAdmin),
+                                  myId: Session.myId, isAdmin: Session.isAdmin),
                               style: const TextStyle(
                                   fontSize: 11.5, color: Brand.textMuted),
                             ),
                             trailing: const Icon(Icons.chevron_left_rounded,
                                 color: Brand.textMuted),
                             onTap: () =>
-                            openView(context, PersonScreen(personId: p.id)),
+                                openView(context, PersonScreen(personId: p.id)),
                           ),
                         );
                       },

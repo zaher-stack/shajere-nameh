@@ -1,0 +1,336 @@
+import 'package:flutter/material.dart';
+
+import '../theme.dart';
+import 'search_options.dart';
+
+/// A reusable search input with the same Family-Echo-style field filters
+/// throughout the app.
+class AdvancedSearchField extends StatefulWidget {
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final SearchOptions initialOptions;
+  final ValueChangedWithOptions onChanged;
+  final InputDecoration decoration;
+  final bool autofocus;
+  final TextDirection? textDirection;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onSubmitted;
+
+  const AdvancedSearchField({
+    super.key,
+    this.controller,
+    this.focusNode,
+    this.initialOptions = const SearchOptions(),
+    required this.onChanged,
+    this.decoration = const InputDecoration(),
+    this.autofocus = false,
+    this.textDirection,
+    this.textInputAction,
+    this.onSubmitted,
+  });
+
+  @override
+  State<AdvancedSearchField> createState() => _AdvancedSearchFieldState();
+}
+
+typedef ValueChangedWithOptions = void Function(
+    String query, SearchOptions options);
+
+class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
+  TextEditingController? _ownedController;
+  late SearchOptions _options;
+
+  TextEditingController get _controller =>
+      widget.controller ?? _ownedController!;
+
+  @override
+  void initState() {
+    super.initState();
+    _options = widget.initialOptions;
+    if (widget.controller == null) {
+      _ownedController = TextEditingController();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ownedController?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _editOptions() async {
+    FocusScope.of(context).unfocus();
+    final selected = await showModalBottomSheet<SearchOptions>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Brand.bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _SearchOptionsSheet(initial: _options),
+    );
+    if (!mounted || selected == null) return;
+    setState(() => _options = selected);
+    widget.onChanged(_controller.text, _options);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customSuffix = widget.decoration.suffixIcon;
+    return TextField(
+      controller: _controller,
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
+      textDirection: widget.textDirection,
+      textInputAction: widget.textInputAction,
+      onChanged: (query) => widget.onChanged(query, _options),
+      onSubmitted: widget.onSubmitted,
+      decoration: widget.decoration.copyWith(
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (customSuffix != null) customSuffix,
+            IconButton(
+              key: const ValueKey<String>('advanced-search-options'),
+              tooltip: 'تنظیمات جستجوی پیشرفته',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: _editOptions,
+            ),
+          ],
+        ),
+        suffixIconConstraints:
+            const BoxConstraints(minWidth: 48, minHeight: 48),
+      ),
+    );
+  }
+}
+
+class _SearchOptionsSheet extends StatefulWidget {
+  final SearchOptions initial;
+
+  const _SearchOptionsSheet({required this.initial});
+
+  @override
+  State<_SearchOptionsSheet> createState() => _SearchOptionsSheetState();
+}
+
+class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
+  late SearchOptions _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.initial;
+  }
+
+  void _toggle(SearchCategory category, bool value) {
+    setState(() {
+      _draft = switch (category) {
+        SearchCategory.names => _draft.copyWith(names: value),
+        SearchCategory.years => _draft.copyWith(years: value),
+        SearchCategory.places => _draft.copyWith(places: value),
+        SearchCategory.contact => _draft.copyWith(contact: value),
+        SearchCategory.biography => _draft.copyWith(biography: value),
+      };
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Brand.textMuted.withOpacity(0.35),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const ListTile(
+                dense: true,
+                leading: Icon(Icons.manage_search_rounded, color: Brand.teal),
+                title: Text('جستجوی پیشرفته',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('بخش‌هایی را که باید جست‌وجو شوند انتخاب کنید.'),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    children: [
+                      _categoryTile(
+                        SearchCategory.names,
+                        _draft.names,
+                        'نام، نام کوچک، نام مستعار و نام خانوادگی',
+                      ),
+                      _categoryTile(
+                        SearchCategory.years,
+                        _draft.years,
+                        'سال تولد ثبت‌شده',
+                      ),
+                      _categoryTile(
+                        SearchCategory.places,
+                        _draft.places,
+                        'زادگاه و نشانی',
+                      ),
+                      _categoryTile(
+                        SearchCategory.contact,
+                        _draft.contact,
+                        'شمارهٔ تماس و راه‌های ارتباطی',
+                      ),
+                      _categoryTile(
+                        SearchCategory.biography,
+                        _draft.biography,
+                        'زندگینامه و شغل',
+                      ),
+                      const Divider(height: 18),
+                      SwitchListTile.adaptive(
+                        key: const ValueKey<String>('ignore-search-case'),
+                        dense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 8),
+                        title: const Text('نادیده گرفتن بزرگی و کوچکی حروف'),
+                        value: _draft.ignoreCase,
+                        onChanged: (value) => setState(() {
+                          _draft = _draft.copyWith(ignoreCase: value);
+                        }),
+                      ),
+                      SwitchListTile.adaptive(
+                        key: const ValueKey<String>('ignore-search-marks'),
+                        dense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 8),
+                        title: const Text('نادیده گرفتن اعراب و نشانه‌ها'),
+                        subtitle: const Text(
+                            'حروف عربی/فارسی و رقم‌های هم‌ارز همسان‌سازی می‌شوند.'),
+                        value: _draft.ignoreDiacriticsAndSymbols,
+                        onChanged: (value) => setState(() {
+                          _draft = _draft.copyWith(
+                              ignoreDiacriticsAndSymbols: value);
+                        }),
+                      ),
+                      const Divider(height: 18),
+                      const Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Padding(
+                          padding:
+                              EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          child: Text('تطبیق واژه‌ها',
+                              style: TextStyle(
+                                  color: Brand.navy,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13)),
+                        ),
+                      ),
+                      RadioListTile<SearchMatchMode>(
+                        key: const ValueKey<String>('match-all-words'),
+                        dense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 8),
+                        title: const Text('همهٔ واژه‌ها'),
+                        subtitle: const Text(
+                            'نتیجه باید همهٔ واژه‌های جست‌وجو را داشته باشد.'),
+                        value: SearchMatchMode.allWords,
+                        groupValue: _draft.matchMode,
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(
+                              () => _draft = _draft.copyWith(matchMode: value));
+                        },
+                      ),
+                      RadioListTile<SearchMatchMode>(
+                        key: const ValueKey<String>('match-any-word'),
+                        dense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 8),
+                        title: const Text('هرکدام از واژه‌ها'),
+                        subtitle: const Text(
+                            'نتیجه با یکی از واژه‌ها هم نمایش داده می‌شود.'),
+                        value: SearchMatchMode.anyWord,
+                        groupValue: _draft.matchMode,
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(
+                              () => _draft = _draft.copyWith(matchMode: value));
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      const Card(
+                        color: Color(0xFFEAF4F2),
+                        child: Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.lock_outline_rounded,
+                                  size: 18, color: Brand.teal),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'سال، مکان، تماس و زندگینامه فقط برای افرادی جست‌وجو می‌شود که دسترسی دیدن جزئیاتشان را دارید.',
+                                  style: TextStyle(fontSize: 11, height: 1.7),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('انصراف'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => Navigator.pop(context, _draft),
+                        icon: const Icon(Icons.search_rounded, size: 18),
+                        label: const Text('اعمال جستجو'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryTile(
+          SearchCategory category, bool enabled, String subtitle) =>
+      CheckboxListTile(
+        key: ValueKey<String>('search-category-${category.name}'),
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        title: Text(searchCategoryLabel(category)),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
+        value: enabled,
+        onChanged: (value) => _toggle(category, value ?? false),
+        controlAffinity: ListTileControlAffinity.leading,
+      );
+}

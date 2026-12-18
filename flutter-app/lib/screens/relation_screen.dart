@@ -5,8 +5,9 @@ import '../privacy.dart';
 import '../kinship.dart';
 import '../relation_paths.dart';
 import '../session.dart';
-import '../engine.dart';
 import '../theme.dart';
+import '../search/advanced_search_field.dart';
+import '../search/search_options.dart';
 
 class RelationScreen extends StatefulWidget {
   final String? initialA;
@@ -20,7 +21,7 @@ class _PersonPicker extends StatelessWidget {
   final String label;
   final Person? selected;
   final ValueChanged<Person> onPick;
-  final ValueChanged<String> onQuery;
+  final void Function(String query, SearchOptions options) onQuery;
   final List<Person> suggestions;
   final VoidCallback? onMe;
 
@@ -96,10 +97,12 @@ class _PersonPicker extends StatelessWidget {
             ),
           )
         else
-          TextField(
+          AdvancedSearchField(
             onChanged: onQuery,
+            initialOptions: const SearchOptions(),
+            textDirection: TextDirection.rtl,
             decoration: const InputDecoration(
-              hintText: 'نام را بنویسید…',
+              hintText: 'نام، سال، مکان یا اطلاعات مجاز را بنویسید…',
               prefixIcon: Icon(Icons.search_rounded),
             ),
           ),
@@ -213,9 +216,21 @@ class _RelationScreenState extends State<RelationScreen> {
               a = p.id.isEmpty ? null : p;
               sugA = [];
             }),
-            onQuery: (q) => setState(() {
-              sugA = q.trim().isEmpty ? [] : AppData.instance.search(q, limit: 6);
-            }),
+            onQuery: (q, options) {
+              final searchPrivacy = PersonSearchPrivacy(
+                  myId: Session.myId, isAdmin: Session.isAdmin);
+              setState(() {
+                sugA = q.trim().isEmpty
+                    ? []
+                    : AppData.instance.searchAdvanced(
+                        q,
+                        options: options,
+                        limit: 6,
+                        canSearchSensitive: searchPrivacy.canSearchDetails,
+                        visibleNameFields: searchPrivacy.publicNameFields,
+                      );
+              });
+            },
           ),
           const SizedBox(height: 14),
           _PersonPicker(
@@ -235,9 +250,21 @@ class _RelationScreenState extends State<RelationScreen> {
               b = p.id.isEmpty ? null : p;
               sugB = [];
             }),
-            onQuery: (q) => setState(() {
-              sugB = q.trim().isEmpty ? [] : AppData.instance.search(q, limit: 6);
-            }),
+            onQuery: (q, options) {
+              final searchPrivacy = PersonSearchPrivacy(
+                  myId: Session.myId, isAdmin: Session.isAdmin);
+              setState(() {
+                sugB = q.trim().isEmpty
+                    ? []
+                    : AppData.instance.searchAdvanced(
+                        q,
+                        options: options,
+                        limit: 6,
+                        canSearchSensitive: searchPrivacy.canSearchDetails,
+                        visibleNameFields: searchPrivacy.publicNameFields,
+                      );
+              });
+            },
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(

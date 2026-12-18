@@ -3,6 +3,8 @@ import 'data.dart';
 import 'privacy.dart';
 import 'session.dart';
 import 'theme.dart';
+import 'search/advanced_search_field.dart';
+import 'search/search_options.dart';
 
 Future<String?> showPersonPicker(BuildContext context,
     {String title = 'انتخاب شخص'}) async {
@@ -24,36 +26,46 @@ class _PersonPickerSheet extends StatefulWidget {
 }
 
 class _PersonPickerSheetState extends State<_PersonPickerSheet> {
-  String q = '';
   List<Person> results = [];
 
-  void _search(String s) {
-    q = s;
+  void _search(String s, SearchOptions options) {
+    final searchPrivacy =
+        PersonSearchPrivacy(myId: Session.myId, isAdmin: Session.isAdmin);
     setState(() {
-      results = s.trim().isEmpty ? [] : AppData.instance.search(s, limit: 30);
+      results = s.trim().isEmpty
+          ? []
+          : AppData.instance.searchAdvanced(
+              s,
+              options: options,
+              limit: 30,
+              canSearchSensitive: searchPrivacy.canSearchDetails,
+              visibleNameFields: searchPrivacy.publicNameFields,
+            );
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SizedBox(
         height: MediaQuery.of(context).size.height * 0.75,
         child: Column(
           children: [
             const SizedBox(height: 12),
             Text(widget.title,
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 15)),
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             Padding(
               padding: const EdgeInsets.all(12),
-              child: TextField(
+              child: AdvancedSearchField(
                 autofocus: true,
                 onChanged: _search,
+                initialOptions: const SearchOptions(),
+                textDirection: TextDirection.rtl,
                 decoration: const InputDecoration(
-                    hintText: 'نام را بنویسید…',
+                    hintText: 'نام، سال، مکان یا اطلاعات مجاز را بنویسید…',
                     prefixIcon: Icon(Icons.search_rounded)),
               ),
             ),
@@ -62,16 +74,16 @@ class _PersonPickerSheetState extends State<_PersonPickerSheet> {
                 itemCount: results.length,
                 itemBuilder: (ctx, i) {
                   final p = results[i];
+                  final visibleName = displayNameFor(p,
+                      myId: Session.myId, isAdmin: Session.isAdmin);
                   return ListTile(
                     dense: true,
                     leading: CircleAvatar(
                       backgroundColor: Brand.teal.withOpacity(0.15),
-                      child: Text(p.displayName.characters.first,
+                      child: Text(visibleName.characters.first,
                           style: const TextStyle(color: Brand.navy)),
                     ),
-                    title: Text(
-                        displayNameFor(p,
-                            myId: Session.myId, isAdmin: Session.isAdmin),
+                    title: Text(visibleName,
                         style: const TextStyle(
                             fontSize: 13, fontWeight: FontWeight.bold)),
                     subtitle: Text(describeFor(p,

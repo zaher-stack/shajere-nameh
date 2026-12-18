@@ -5,6 +5,8 @@ import '../privacy.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../view_scope.dart';
+import '../search/advanced_search_field.dart';
+import '../search/search_options.dart';
 
 class InvitePickerScreen extends StatefulWidget {
   const InvitePickerScreen({super.key});
@@ -23,9 +25,19 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
     super.dispose();
   }
 
-  void _search(String q) {
+  void _search(String q, SearchOptions options) {
+    final searchPrivacy =
+        PersonSearchPrivacy(myId: Session.myId, isAdmin: Session.isAdmin);
     setState(() {
-      results = q.trim().isEmpty ? [] : AppData.instance.search(q, limit: 30);
+      results = q.trim().isEmpty
+          ? []
+          : AppData.instance.searchAdvanced(
+              q,
+              options: options,
+              limit: 30,
+              canSearchSensitive: searchPrivacy.canSearchDetails,
+              visibleNameFields: searchPrivacy.publicNameFields,
+            );
     });
   }
 
@@ -71,11 +83,13 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                   style: TextStyle(color: Colors.white70, fontSize: 11),
                 ),
                 const SizedBox(height: 10),
-                TextField(
+                AdvancedSearchField(
                   controller: ctrl,
+                  initialOptions: const SearchOptions(),
                   onChanged: _search,
+                  textDirection: TextDirection.rtl,
                   decoration: InputDecoration(
-                    hintText: 'نام یا نام خانوادگی…',
+                    hintText: 'نام، سال، مکان یا اطلاعات مجاز…',
                     prefixIcon: const Icon(Icons.search_rounded),
                     filled: true,
                     fillColor: Colors.white,
@@ -99,7 +113,9 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                         'نام فرد مورد نظر را بنویسید.\nفقط فرزندان پدری طایفه‌ی میر محمد خان می‌توانند دعوت شوند.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                            color: Brand.textMuted, height: 1.9, fontSize: 12.5),
+                            color: Brand.textMuted,
+                            height: 1.9,
+                            fontSize: 12.5),
                       ),
                     ),
                   )

@@ -5,6 +5,26 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 import 'crypto.dart';
+import 'search/search_options.dart';
+
+String _normalizeSearchField(
+  String value,
+  SearchCategory category, {
+  bool ignoreCase = true,
+  bool ignoreDiacriticsAndSymbols = true,
+}) {
+  var normalized = normalizeSearchText(
+    value,
+    ignoreCase: ignoreCase,
+    ignoreDiacriticsAndSymbols: ignoreDiacriticsAndSymbols,
+  );
+  // Phone punctuation/spacing is formatting, not a word boundary. Compact
+  // both the stored number and a formatted query after the query is tokenized.
+  if (category == SearchCategory.contact && ignoreDiacriticsAndSymbols) {
+    normalized = normalized.replaceAll(RegExp(r'\s+'), '');
+  }
+  return normalized;
+}
 
 class Person {
   final String id, name, given, surnameNow, surnameAtBirth, nickname, gender;
@@ -149,14 +169,22 @@ String shortName(String full) {
 }
 
 class _SearchEntry {
-  final String nameKey;
-  final String givenKey;
-  final List<String> ownToks;
-  final List<String> relToks;
-  final String fullJoined;
+  /// Raw values are retained so strict case/diacritic options can be honored.
+  final Map<SearchCategory, List<String>> fields;
+  final Map<SearchCategory, List<String>> normalizedFields;
+  final Map<SearchCategory, List<List<String>>> normalizedFieldTokens;
+  final List<String> relatedNames;
+  final List<String> normalizedRelatedNames;
+  final List<List<String>> normalizedRelatedNameTokens;
 
-  _SearchEntry(
-      this.nameKey, this.givenKey, this.ownToks, this.relToks, this.fullJoined);
+  _SearchEntry({
+    required this.fields,
+    required this.normalizedFields,
+    required this.normalizedFieldTokens,
+    required this.relatedNames,
+    required this.normalizedRelatedNames,
+    required this.normalizedRelatedNameTokens,
+  });
 }
 
 class _ParsedBundle {
@@ -457,61 +485,213 @@ class AppData {
     return parts.join(' · ');
   }
 
-  List<Person> search(String q, {int limit = 100}) {
-    final qToks = q
-        .replaceAll(RegExp(r'[()\[\]{}،,._\-*/\\|~+=<>@#$%^&!?;:]'), ' ')
-        .split(RegExp(r'\s+'))
-        .map((x) => normKey(x))
-        .where((x) => x.isNotEmpty)
-        .toList();
-    if (qToks.isEmpty) return [];
-    final queryKey = qToks.join();
+  /// Backwards-compatible names-and-relatives search used by tree matching.
+  /// User-facing screens use [searchAdvanced] with their privacy policy.
+  List<Person> search(String q, {int limit = 100}) => searchAdvanced(
+        q,
+        options: const SearchOptions.namesOnly(),
+        limit: limit,
+        includeRelatedNames: true,
+        canSearchSensitive: (_) => true,
+      );
+
+  /// Searches the selected person fields and ranks the most relevant matches.
+  ///
+  /// `personFilter` limits the candidate set (for example, to a TreeScope).
+  /// Sensitive fields are searched only when `canSearchSensitive` permits it.
+  /// For people without full detail access, `visibleNameFields` supplies the
+  /// public name/description strings that may safely be matched.
+  List<Person> searchAdvanced(
+    String q, {
+    SearchOptions options = const SearchOptions(),
+    int limit = 100,
+    bool includeRelatedNames = true,
+    bool Function(Person person)? personFilter,
+    bool Function(Person person)? canSearchSensitive,
+    Iterable<String> Function(Person person)? visibleNameFields,
+  }) {
+    if (limit <= 0 || !options.hasAnyCategory) return const [];
+    final query = normalizeSearchText(
+      q,
+      ignoreCase: options.ignoreCase,
+      ignoreDiacriticsAndSymbols: options.ignoreDiacriticsAndSymbols,
+    );
+    final queryTokens = searchTokens(query);
+    if (queryTokens.isEmpty) return const [];
+
+    final useDefaultNormalization =
+        options.ignoreCase && options.ignoreDiacriticsAndSymbols;
     final scored = <Person, double>{};
-    for (final p in persons.values) {
-      final e = _index[p.id];
-      if (e == null) continue;
+    final sortKeys = <Person, String>{};
+
+    List<String> normalizedValues(
+      SearchCategory category,
+      List<String> raw,
+      List<String> cachedNormalized,
+    ) {
+      if (useDefaultNormalization) return cachedNormalized;
+      return raw
+          .map((value) => _normalizeSearchField(
+                value,
+                category,
+                ignoreCase: options.ignoreCase,
+                ignoreDiacriticsAndSymbols: options.ignoreDiacriticsAndSymbols,
+              ))
+          .where((value) => value.isNotEmpty)
+          .toList();
+    }
+
+    for (final person in persons.values) {
+      if (personFilter != null && !personFilter(person)) continue;
+      final entry = _index[person.id];
+      if (entry == null) continue;
+      final canSeeDetails = canSearchSensitive?.call(person) ?? false;
+      final activeFields = <SearchCategory, List<String>>{};
+      final activeFieldTokens = <SearchCategory, List<List<String>>>{};
+      var relatedNames = const <String>[];
+      var relatedNameTokens = const <List<String>>[];
+
+      for (final category in SearchCategory.values) {
+        if (!options.includes(category)) continue;
+        if (category != SearchCategory.names && !canSeeDetails) continue;
+
+        if (category == SearchCategory.names && !canSeeDetails) {
+          final visible =
+              visibleNameFields?.call(person) ?? <String>[person.displayName];
+          final normalizedVisible = visible
+              .where((value) => value.trim().isNotEmpty)
+              .map((value) => _normalizeSearchField(
+                    value,
+                    SearchCategory.names,
+                    ignoreCase: options.ignoreCase,
+                    ignoreDiacriticsAndSymbols:
+                        options.ignoreDiacriticsAndSymbols,
+                  ))
+              .where((value) => value.isNotEmpty)
+              .toList();
+          activeFields[category] = normalizedVisible;
+          activeFieldTokens[category] =
+              normalizedVisible.map(searchTokens).toList();
+          continue;
+        }
+
+        final raw = entry.fields[category] ?? const <String>[];
+        final cached = entry.normalizedFields[category] ?? const <String>[];
+        final normalized = normalizedValues(category, raw, cached);
+        activeFields[category] = normalized;
+        activeFieldTokens[category] = useDefaultNormalization
+            ? entry.normalizedFieldTokens[category] ?? const <List<String>>[]
+            : normalized.map(searchTokens).toList();
+        if (category == SearchCategory.names &&
+            includeRelatedNames &&
+            canSeeDetails) {
+          relatedNames = normalizedValues(
+            SearchCategory.names,
+            entry.relatedNames,
+            entry.normalizedRelatedNames,
+          );
+          relatedNameTokens = useDefaultNormalization
+              ? entry.normalizedRelatedNameTokens
+              : relatedNames.map(searchTokens).toList();
+        }
+      }
+
       var total = 0.0;
-      var ok = true;
-      for (final t in qToks) {
-        final s1 = _tokenScore(t, e.ownToks);
-        final s2 = _tokenScore(t, e.relToks);
-        final best = s1 >= s2 ? s1 : s2 * 0.85;
-        if (best <= 0) {
-          ok = false;
+      var matchedWords = 0;
+      for (final token in queryTokens) {
+        var best = 0.0;
+        for (final field in activeFieldTokens.entries) {
+          final fieldWeight = _categoryWeight(field.key);
+          for (final tokens in field.value) {
+            final score = _tokenScore(token, tokens) * fieldWeight;
+            if (score > best) best = score;
+          }
+        }
+        for (final tokens in relatedNameTokens) {
+          final score = _tokenScore(token, tokens) * 3.25;
+          if (score > best) best = score;
+        }
+        if (best > 0) {
+          matchedWords++;
+          total += best;
+        } else if (options.matchMode == SearchMatchMode.allWords) {
+          total = 0;
           break;
         }
-        total += best;
       }
-      if (!ok) continue;
-      if (e.nameKey == queryKey) {
-        total += 20;
-      } else if (e.fullJoined.contains(queryKey)) {
-        total += 8;
+
+      if (matchedWords == 0 ||
+          (options.matchMode == SearchMatchMode.allWords &&
+              matchedWords != queryTokens.length)) {
+        continue;
       }
-      scored[p] = total;
+
+      // Whole-name, year, and field-phrase matches outrank loose token hits.
+      final exactName = (activeFields[SearchCategory.names] ?? const <String>[])
+          .any((value) => value == query);
+      final exactYear = (activeFields[SearchCategory.years] ?? const <String>[])
+          .any((value) => value == query);
+      if (exactName) {
+        total += 24;
+      } else if (exactYear) {
+        total += 14;
+      } else {
+        var phraseBoost = 0.0;
+        for (final field in activeFields.entries) {
+          for (final value in field.value) {
+            if (value.contains(query)) {
+              final boost = field.key == SearchCategory.names ? 5.0 : 2.5;
+              if (boost > phraseBoost) phraseBoost = boost;
+            }
+          }
+        }
+        total += phraseBoost;
+      }
+      if (options.matchMode == SearchMatchMode.anyWord) {
+        total += matchedWords / queryTokens.length;
+      }
+
+      scored[person] = total;
+      var sortName = person.displayName;
+      if (!canSeeDetails && visibleNameFields != null) {
+        final iterator = visibleNameFields(person).iterator;
+        if (iterator.moveNext()) sortName = iterator.current;
+      }
+      sortKeys[person] = normalizeSearchText(sortName);
     }
+
     final list = scored.keys.toList()
       ..sort((a, b) {
-        final c = scored[b]!.compareTo(scored[a]!);
-        if (c != 0) return c;
-        return a.displayName.compareTo(b.displayName);
+        final scoreOrder = scored[b]!.compareTo(scored[a]!);
+        if (scoreOrder != 0) return scoreOrder;
+        final nameOrder = sortKeys[a]!.compareTo(sortKeys[b]!);
+        if (nameOrder != 0) return nameOrder;
+        return a.id.compareTo(b.id);
       });
     return list.take(limit).toList();
   }
 
-  static double _tokenScore(String qtok, List<String> toks) {
-    for (final t in toks) {
-      if (t == qtok) return 2.0;
+  static double _categoryWeight(SearchCategory category) => switch (category) {
+        SearchCategory.names => 4.8,
+        SearchCategory.years => 5.2,
+        SearchCategory.places => 3.7,
+        SearchCategory.contact => 3.5,
+        SearchCategory.biography => 2.8,
+      };
+
+  static double _tokenScore(String queryToken, List<String> values) {
+    for (final value in values) {
+      if (value == queryToken) return 2.0;
     }
-    for (final t in toks) {
-      if (t.startsWith(qtok)) return 1.6;
+    for (final value in values) {
+      if (value.startsWith(queryToken)) return 1.6;
     }
-    for (final t in toks) {
-      if (t.contains(qtok)) return 1.3;
+    for (final value in values) {
+      if (value.contains(queryToken)) return 1.3;
     }
-    if (qtok.length >= 4) {
-      for (final t in toks) {
-        if (t.length >= 3 && _close(t, qtok)) return 1.0;
+    if (queryToken.length >= 4) {
+      for (final value in values) {
+        if (value.length >= 3 && _close(value, queryToken)) return 1.0;
       }
     }
     return 0;
@@ -526,35 +706,60 @@ class AppData {
   /// نسخهٔ خالص ایندکس جستجو — قابل اجرا در isolate
   static Map<String, _SearchEntry> indexMapPure(Map<String, Person> persons) {
     final out = <String, _SearchEntry>{};
-    for (final p in persons.values) {
-      final father = p.fatherId.isNotEmpty ? persons[p.fatherId] : null;
-      final ownParts = [
-        p.name,
-        p.given,
-        p.nickname,
-        p.surnameNow,
-        p.surnameAtBirth,
-      ].where((x) => x.isNotEmpty).join(' ');
-      final ownToks = ownParts
-          .split(RegExp(r'\s+'))
-          .map((x) => normKey(x))
-          .where((x) => x.length >= 2)
-          .toList();
-      final relParts = [
+    for (final person in persons.values) {
+      final father =
+          person.fatherId.isNotEmpty ? persons[person.fatherId] : null;
+      final partner =
+          person.partnerId.isNotEmpty ? persons[person.partnerId] : null;
+      final nameFields = <String>[
+        person.name,
+        person.given,
+        person.nickname,
+        person.surnameNow,
+        person.surnameAtBirth,
+      ].where((value) => value.trim().isNotEmpty).toList();
+      final relatedNames = <String>[
         father?.name ?? '',
-        p.partnerName,
-      ].where((x) => x.isNotEmpty).join(' ');
-      final relToks = relParts
-          .split(RegExp(r'\s+'))
-          .map((x) => normKey(x))
-          .where((x) => x.length >= 2)
+        person.partnerName.isNotEmpty
+            ? person.partnerName
+            : (partner?.name ?? ''),
+      ].where((value) => value.trim().isNotEmpty).toList();
+      final fields = <SearchCategory, List<String>>{
+        SearchCategory.names: nameFields,
+        SearchCategory.years: <String>[person.birthYear],
+        SearchCategory.places: <String>[person.birthPlace, person.address]
+            .where((value) => value.trim().isNotEmpty)
+            .toList(),
+        SearchCategory.contact: <String>[person.mobile]
+            .where((value) => value.trim().isNotEmpty)
+            .toList(),
+        SearchCategory.biography: <String>[person.bio, person.profession]
+            .where((value) => value.trim().isNotEmpty)
+            .toList(),
+      };
+      final normalizedFields = <SearchCategory, List<String>>{
+        for (final field in fields.entries)
+          field.key: field.value
+              .map((value) => _normalizeSearchField(value, field.key))
+              .where((value) => value.isNotEmpty)
+              .toList(),
+      };
+      final normalizedFieldTokens = <SearchCategory, List<List<String>>>{
+        for (final field in normalizedFields.entries)
+          field.key: field.value.map(searchTokens).toList(),
+      };
+      final normalizedRelatedNames = relatedNames
+          .map((value) => _normalizeSearchField(value, SearchCategory.names))
+          .where((value) => value.isNotEmpty)
           .toList();
-      out[p.id] = _SearchEntry(
-        normKey(p.name),
-        normKey(p.given),
-        ownToks,
-        relToks,
-        normKey(ownParts),
+      out[person.id] = _SearchEntry(
+        fields: fields,
+        normalizedFields: normalizedFields,
+        normalizedFieldTokens: normalizedFieldTokens,
+        relatedNames: relatedNames,
+        normalizedRelatedNames: normalizedRelatedNames,
+        normalizedRelatedNameTokens:
+            normalizedRelatedNames.map(searchTokens).toList(),
       );
     }
     return out;

@@ -20,6 +20,8 @@ import 'tree_scope.dart';
 import 'tree_screen.dart';
 import 'tree_store.dart';
 import 'view_scope.dart';
+import 'search/advanced_search_field.dart';
+import 'search/search_options.dart';
 
 class TreeChartScreen extends StatefulWidget {
   final String initialSection;
@@ -43,6 +45,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   String section = 'family';
   String focusId = '';
   String searchQuery = '';
+  SearchOptions _searchOptions = const SearchOptions();
   int parentGenerations = 3;
   int childGenerations = 2;
   int otherGenerations = 1;
@@ -130,21 +133,15 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   List<Person> _searchResults() {
     final currentScope = scope;
     if (currentScope == null || searchQuery.trim().length < 2) return const [];
-    final q = searchQuery.trim().toLowerCase();
-    return data.persons.values
-        .where((p) => currentScope.canSeePerson(p))
-        .where((p) {
-          final visible = currentScope.nameFor(p);
-          if (visible == 'اطلاعات محفوظ') return false;
-          if (!currentScope.canSeeDetails(p.id)) {
-            return visible.toLowerCase().contains(q);
-          }
-          return visible.toLowerCase().contains(q) ||
-              p.given.toLowerCase().contains(q) ||
-              p.nickname.toLowerCase().contains(q);
-        })
-        .take(8)
-        .toList();
+    return data.searchAdvanced(
+      searchQuery,
+      options: _searchOptions,
+      limit: 8,
+      personFilter: currentScope.canSeePerson,
+      canSearchSensitive: (person) => currentScope.canSeeDetails(person.id),
+      visibleNameFields: (person) => <String>[currentScope.nameFor(person)],
+      includeRelatedNames: false,
+    );
   }
 
   void _focusPerson(Person p) {
@@ -1498,10 +1495,14 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
       child: Column(
         children: [
-          TextField(
+          AdvancedSearchField(
             controller: _searchController,
             focusNode: _searchFocusNode,
-            onChanged: (v) => setState(() => searchQuery = v),
+            initialOptions: _searchOptions,
+            onChanged: (query, options) => setState(() {
+              searchQuery = query;
+              _searchOptions = options;
+            }),
             onSubmitted: (_) {
               if (results.isNotEmpty) _focusPerson(results.first);
             },
