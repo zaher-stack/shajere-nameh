@@ -405,8 +405,11 @@ void main() {
   testWidgets('خروج از حساب: دیالوگ و بازگشت به درگاه', (t) async {
     await freshInstall(t);
     await loginWith(t, 'I9I3B-8MHMKX');
+    final afterSubmit = await inviteUiDiagnostic(t);
+    debugPrint('[AUTH-DIAG] signout pre-home: $afterSubmit');
     final home = await waitForHome(t);
-    expect(home, isTrue, reason: 'خانه باید دیده شود');
+    final diagnostic = await inviteUiDiagnostic(t);
+    expect(home, isTrue, reason: 'خانه باید دیده شود ($diagnostic)');
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
     await wait(t, 2);
     expect(find.text('⚙️ بیشتر'), findsOneWidget);
