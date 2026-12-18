@@ -312,8 +312,8 @@ jobs:
 
 
   ui-tests:
-    # [skip-ui-tests] avoids live-account UI tests; [chart-ui-tests] selects the
-    # isolated synthetic-data chart test and does not call the live backend.
+    # [skip-ui-tests] skips emulator UI coverage. [chart-ui-tests] runs the
+    # deterministic synthetic-data chart/search suite without live accounts.
     if: github.repository_owner == 'zaher-stack' && !contains(github.event.head_commit.message, '[skip-ui-tests]')
     name: Android UI Tests (Emulator)
     runs-on: ubuntu-latest
