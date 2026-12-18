@@ -5,8 +5,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bagzadeh_baneh/main.dart' as app;
 
 Future<void> wait(WidgetTester t, int sec) async {
-  await Future.delayed(Duration(seconds: sec));
-  await t.pump();
+  // Keep rendering while waiting so the app's frame watchdog does not mistake
+  // an idle integration-test delay for a device that has stopped drawing.
+  for (var i = 0; i < sec; i++) {
+    await Future.delayed(const Duration(seconds: 1));
+    await t.pump();
+  }
 }
 
 /// انتظار هوشمند: هر ۳ ثانیه بررسی می‌کند تا شرط برقرار شود
