@@ -7,9 +7,12 @@ import 'package:bagzadeh_baneh/main.dart' as app;
 Future<void> wait(WidgetTester t, int sec) async {
   // Keep rendering while waiting so the app's frame watchdog does not mistake
   // an idle integration-test delay for a device that has stopped drawing.
-  for (var i = 0; i < sec; i++) {
-    await Future.delayed(const Duration(seconds: 1));
+  var remaining = sec;
+  while (remaining > 0) {
+    final interval = remaining > 2 ? 2 : remaining;
+    await Future.delayed(Duration(seconds: interval));
     await t.pump();
+    remaining -= interval;
   }
 }
 

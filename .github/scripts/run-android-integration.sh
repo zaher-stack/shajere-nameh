@@ -82,11 +82,11 @@ else
   if [ "$TEST_EXIT" -eq 0 ]; then
     if [ "$CHART_ONLY_TESTS" = 'true' ]; then
       echo 'Running isolated synthetic-data tree-chart emulator tests.' | tee /tmp/ui-test.log
-      flutter test --verbose --no-pub --reporter expanded integration_test/tree_chart_test.dart \
+      flutter test --verbose --no-pub --concurrency=1 --reporter expanded integration_test/tree_chart_test.dart \
         -d "$SERIAL" --timeout 600s >> /tmp/ui-test.log 2>&1
       TEST_EXIT=$?
     else
-      flutter test --verbose --no-pub --reporter expanded integration_test \
+      flutter test --verbose --no-pub --concurrency=1 --reporter expanded integration_test \
         -d "$SERIAL" --timeout 600s >> /tmp/ui-test.log 2>&1
       TEST_EXIT=$?
     fi
