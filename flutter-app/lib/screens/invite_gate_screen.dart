@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
@@ -11,7 +13,6 @@ import '../theme.dart';
 import 'admin_panel_screen.dart';
 import 'identity_screen.dart';
 import 'scan_screen.dart';
-import 'wizard_screen.dart';
 
 class InviteGateScreen extends StatefulWidget {
   final VoidCallback? onDone;
@@ -111,14 +112,16 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
         ts: ts,
       ),
     );
-    await sendToAdmin(
+    // Registration notifications are best-effort; network latency must not
+    // keep a successfully authenticated person at the invite gate.
+    unawaited(sendToAdmin(
       'ثبت‌نام جدید: ${target?.displayName ?? parsed.targetId}',
       'از طرف: ${creator?.displayName ?? 'مدیر'}\nزمان: $ts',
-    );
+    ));
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('خوش آمدید! ورود شما برای مدیر ارسال شد ✓')));
+        content: Text('خوش آمدید! ورود با موفقیت انجام شد ✓')));
     await Future.delayed(const Duration(milliseconds: 900));
     _finish();
   }

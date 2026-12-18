@@ -1,3 +1,4 @@
+import 'package:bagzadeh_baneh/channels.dart';
 import 'package:bagzadeh_baneh/data.dart';
 import 'package:bagzadeh_baneh/privacy.dart';
 import 'package:bagzadeh_baneh/search/search_options.dart';
@@ -55,6 +56,8 @@ void main() {
     data.ensureLoaded();
     data.clans = <SubClan>[];
     data.events = <Map<String, dynamic>>[];
+    ChannelRegistry.channels = <ChannelDef>[];
+    ChannelRegistry.loadedOnce = false;
     await data.replacePersons(<String, Person>{
       'root': _person(id: 'root', name: 'کاربر'),
       'catalogue': _person(
@@ -316,6 +319,44 @@ void main() {
           .map((person) => person.id),
       contains('catalogue'),
     );
+  });
+
+  test('search detail access matches the full-visibility privacy policy', () {
+    final privacy = PersonSearchPrivacy(myId: 'root');
+    for (final person in data.persons.values) {
+      expect(
+        privacy.canSearchDetails(person),
+        canViewFull(person, 'root', false),
+        reason: 'search access should match canViewFull for ${person.id}',
+      );
+    }
+
+    final adminPrivacy = PersonSearchPrivacy(myId: 'missing', isAdmin: true);
+    for (final person in data.persons.values) {
+      expect(adminPrivacy.canSearchDetails(person),
+          canViewFull(person, 'missing', true));
+    }
+
+    ChannelRegistry.channels = <ChannelDef>[
+      ChannelDef(
+        id: 'test-council',
+        name: 'test council',
+        anchorId: 'far-private',
+        councilId: 'root',
+      ),
+    ];
+    final councilPrivacy = PersonSearchPrivacy(myId: 'root');
+    final far = data.byId('far-private')!;
+    expect(councilPrivacy.canSearchDetails(far), isTrue,
+        reason: 'council scope is an explicit full-detail grant');
+    for (final person in data.persons.values) {
+      expect(
+        councilPrivacy.canSearchDetails(person),
+        canViewFull(person, 'root', false),
+        reason:
+            'council search access should match canViewFull for ${person.id}',
+      );
+    }
   });
 
   test('sensitive categories follow the four-degree privacy boundary', () {

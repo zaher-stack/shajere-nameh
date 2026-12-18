@@ -165,7 +165,8 @@ void main() {
     await loginWith(t, 'MVDU1-W2E8C9');
     final rejected = await waitFor(
         t,
-        () => find.textContaining('فقط اعضای نسل').evaluate().isNotEmpty,
+        () =>
+            find.textContaining('ورود فقط از خط پدری مجاز است').evaluate().isNotEmpty,
         maxSec: 30);
     expect(rejected, isTrue,
         reason: 'کد غیرنسلی باید با پیام رد شدن مواجه شود');

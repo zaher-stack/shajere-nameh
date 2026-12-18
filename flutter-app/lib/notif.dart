@@ -337,16 +337,50 @@ class SeenReceipts {
 /// لیست سیاه دستگاه‌ها (غیرقابل ورود با هر حساب)
 class Blocklist {
   static Set<String> devices = {};
+  static Future<void>? _refreshInFlight;
 
-  static Future<void> load() async {
+  static void _apply(List<Map<String, dynamic>> list) {
+    final blocked = <String>{};
+    for (final m in list) {
+      final device = '${m['dv'] ?? ''}';
+      if (device.isNotEmpty) blocked.add(device);
+    }
+    devices = blocked;
+  }
+
+  static Future<void> _refreshLatest() async {
     try {
       final list =
           await ChatService.syncLatest('blocklist', 'blocklist_cache', 'id');
-      devices = {};
-      for (final m in list) {
-        final d = '${m['dv'] ?? ''}';
-        if (d.isNotEmpty) devices.add(d);
-      }
+      _apply(list);
+    } catch (_) {}
+  }
+
+  static Future<void> load() async {
+    // Use the last-known list immediately; a slow ntfy request must not hold
+    // the invite gate open indefinitely or discard cached block decisions.
+    try {
+      _apply(await ChatService.loadLocal('blocklist_cache'));
+    } catch (_) {}
+
+    final inFlight = _refreshInFlight;
+    late final Future<void> refresh;
+    if (inFlight != null) {
+      refresh = inFlight;
+    } else {
+      refresh = _refreshLatest();
+      _refreshInFlight = refresh;
+      unawaited(refresh.then<void>((_) {
+        if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
+      }, onError: (Object _) {
+        if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
+      }));
+    }
+
+    // The remote refresh still applies to the cache/device set when it
+    // finishes, but login checks need only wait briefly for a fresh result.
+    try {
+      await refresh.timeout(const Duration(seconds: 5), onTimeout: () {});
     } catch (_) {}
   }
 
