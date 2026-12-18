@@ -32,24 +32,43 @@ Future<void> tryLogin(WidgetTester t) async {
 }
 
 // ===== role tests helpers =====
-Future<void> freshInstall(WidgetTester t) async {
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.clear();
-  await prefs.setBool('fam_review_done', true);
+Future<void> launchApp(WidgetTester t,
+    {Future<void> Function()? beforeLaunch}) async {
+  // Detach any prior route/tab tree before changing persisted auth state or
+  // calling runApp again; a stale TextField must not be mistaken for the gate.
+  await t.pumpWidget(const SizedBox.shrink());
+  if (beforeLaunch != null) {
+    await beforeLaunch();
+  }
   app.main();
-  await waitFor(t, () => find.byType(TextField).evaluate().isNotEmpty,
+  await t.pump();
+}
+
+Future<void> freshInstall(WidgetTester t) async {
+  await launchApp(t, beforeLaunch: () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+    await prefs.setBool('fam_review_done', true);
+  });
+  final gateReady = await waitFor(
+      t, () => find.text('ورود با کد دعوت').evaluate().isNotEmpty,
       maxSec: 60);
+  final diagnostic = await inviteUiDiagnostic(t);
+  expect(gateReady, isTrue,
+      reason: 'درگاه دعوت باید پس از نصب تازه دیده شود ($diagnostic)');
 }
 
 Future<void> loginWith(WidgetTester t, String code) async {
   final fields = find.byType(TextField);
+  final diagnostic = await inviteUiDiagnostic(t);
+  expect(fields, findsOneWidget,
+      reason: 'ورودی کد دعوت باید دقیقاً یک فیلد داشته باشد ($diagnostic)');
+  expect(find.text('ورود با کد دعوت'), findsOneWidget,
+      reason: 'دکمهٔ ورود با کد دعوت باید پیش از ثبت کد دیده شود ($diagnostic)');
   await t.enterText(fields.first, code);
   await wait(t, 1);
-  final btn = find.textContaining('ورود با کد دعوت');
-  if (btn.evaluate().isNotEmpty) {
-    await t.tap(btn.first);
-    await wait(t, 8);
-  }
+  await t.tap(find.text('ورود با کد دعوت'));
+  await wait(t, 8);
 }
 
 Future<bool> waitForHome(WidgetTester t) {
@@ -62,11 +81,16 @@ Future<bool> waitForHome(WidgetTester t) {
       maxSec: 45);
 }
 
-/// Reports only generic UI states on failure; never logs invitation codes or
-/// private person details from the encrypted family data.
-String memberLoginDiagnostic(WidgetTester t) {
-  bool hasText(String value) => find.textContaining(value).evaluate().isNotEmpty;
-  return 'inviteField=${find.byType(TextField).evaluate().isNotEmpty}, '
+/// Reports generic UI and authentication flags only. Never logs invitation
+/// codes, identity values, or private person details from the encrypted data.
+Future<String> inviteUiDiagnostic(WidgetTester t) async {
+  final prefs = await SharedPreferences.getInstance();
+  final hasText = (String value) =>
+      find.textContaining(value).evaluate().isNotEmpty;
+  final identityStored = (prefs.getString('my_id') ?? '').isNotEmpty;
+  final unlocked = prefs.getBool('unlocked') == true;
+  return 'unlocked=$unlocked, identityStored=$identityStored, '
+      'inviteField=${find.byType(TextField).evaluate().isNotEmpty}, '
       'inviteButton=${find.text('ورود با کد دعوت').evaluate().isNotEmpty}, '
       'blocked=${hasText('این دستگاه توسط مدیر مسدود شده است')}, '
       'invalidCode=${hasText('کد دعوت معتبر نیست')}, '
@@ -74,6 +98,7 @@ String memberLoginDiagnostic(WidgetTester t) {
       'emptyCode=${hasText('کد دعوت را وارد کنید')}, '
       'welcome=${hasText('خوش آمدید! ورود با موفقیت انجام شد')}, '
       'busy=${find.byType(CircularProgressIndicator).evaluate().isNotEmpty}, '
+      'homeShell=${find.byType(app.HomeShell).evaluate().isNotEmpty}, '
       'homeNavigation=${find.byType(BottomNavigationBar).evaluate().isNotEmpty}';
 }
 
@@ -95,8 +120,28 @@ void main() {
     };
   });
 
+  testWidgets('نقش عضو: ورود احمد بگ بدون دسترسی به پنل مدیریت',
+      (t) async {
+    await freshInstall(t);
+    expect(find.text('ورود با کد دعوت'), findsOneWidget,
+        reason: 'درگاه دعوت باید پیش از آزمون ورود عضو دیده شود');
+    await loginWith(t, 'MUG2Y-V5TBV7');
+    final afterSubmit = await inviteUiDiagnostic(t);
+    debugPrint('[AUTH-DIAG] member post-submit: $afterSubmit');
+    final home = await waitForHome(t);
+    final diagnostic = await inviteUiDiagnostic(t);
+    expect(home, isTrue,
+        reason: 'خانه باید بعد از ورود عضو دیده شود ($diagnostic)');
+    expect(find.textContaining('احمد'), findsWidgets,
+        reason: 'سلام باید نام عضو را نشان دهد');
+    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
+    await wait(t, 3);
+    expect(find.textContaining('پنل مدیریت'), findsNothing,
+        reason: 'عضو عادی نباید پنل مدیریت ببیند');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   testWidgets('برنامه باز می‌شود (درگاه امن یا خانه)', (t) async {
-    app.main();
+    await launchApp(t);
     final ok = await waitFor(t, () =>
         find.textContaining('بگ‌زاده‌های بانه').evaluate().isNotEmpty ||
         find.textContaining('کد دعوت').evaluate().isNotEmpty ||
@@ -105,7 +150,7 @@ void main() {
   });
 
   testWidgets('ورود با کد دعوت', (t) async {
-    app.main();
+    await freshInstall(t);
     await waitFor(t, () =>
         find.byType(TextField).evaluate().isNotEmpty ||
         find.byType(BottomNavigationBar).evaluate().isNotEmpty);
@@ -117,7 +162,7 @@ void main() {
   });
 
   testWidgets('نوار پیمایش و گفتگو', (t) async {
-    app.main();
+    await launchApp(t);
     await waitFor(t, () =>
         find.byType(TextField).evaluate().isNotEmpty ||
         find.byType(BottomNavigationBar).evaluate().isNotEmpty);
@@ -133,7 +178,7 @@ void main() {
   });
 
   testWidgets('جستجو سالم است', (t) async {
-    app.main();
+    await launchApp(t);
     await waitFor(t, () =>
         find.byType(TextField).evaluate().isNotEmpty ||
         find.byType(BottomNavigationBar).evaluate().isNotEmpty);
@@ -151,7 +196,9 @@ void main() {
     await freshInstall(t);
     await loginWith(t, 'I9I3B-8MHMKX');
     final home = await waitForHome(t);
-    expect(home, isTrue, reason: 'خانه باید بعد از ورود مدیر دیده شود');
+    final diagnostic = await inviteUiDiagnostic(t);
+    expect(home, isTrue,
+        reason: 'خانه باید بعد از ورود مدیر دیده شود ($diagnostic)');
     expect(find.textContaining('رضا'), findsWidgets,
         reason: 'سلام باید نام مدیر را نشان دهد');
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
@@ -160,23 +207,6 @@ void main() {
         reason: 'مدیر باید به پنل مدیریت دسترسی داشته باشد');
     expect(find.textContaining('داشبورد شورا'), findsWidgets,
         reason: 'مدیر باید داشبورد شورا را ببیند');
-  }, timeout: const Timeout(Duration(minutes: 8)));
-
-  testWidgets('نقش عضو: ورود احمد بگ بدون دسترسی به پنل مدیریت',
-      (t) async {
-    await freshInstall(t);
-    expect(find.text('ورود با کد دعوت'), findsOneWidget,
-        reason: 'درگاه دعوت باید پیش از آزمون ورود عضو دیده شود');
-    await loginWith(t, 'MUG2Y-V5TBV7');
-    final home = await waitForHome(t);
-    expect(home, isTrue,
-        reason: 'خانه باید بعد از ورود عضو دیده شود (${memberLoginDiagnostic(t)})');
-    expect(find.textContaining('احمد'), findsWidgets,
-        reason: 'سلام باید نام عضو را نشان دهد');
-    await t.tap(find.byIcon(Icons.grid_view_rounded).first);
-    await wait(t, 3);
-    expect(find.textContaining('پنل مدیریت'), findsNothing,
-        reason: 'عضو عادی نباید پنل مدیریت ببیند');
   }, timeout: const Timeout(Duration(minutes: 8)));
 
   testWidgets('نقش غیرعضو: کد فرد خارج از نسل رد می‌شود', (t) async {
