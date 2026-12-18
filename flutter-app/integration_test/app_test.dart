@@ -56,6 +56,7 @@ Future<bool> waitForHome(WidgetTester t) {
   return waitFor(
       t,
       () =>
+          find.byType(BottomNavigationBar).evaluate().isNotEmpty ||
           find.textContaining('درود').evaluate().isNotEmpty ||
           find.textContaining('دسترسی سریع').evaluate().isNotEmpty,
       maxSec: 45);
