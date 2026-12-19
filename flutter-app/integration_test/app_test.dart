@@ -27,15 +27,8 @@ Future<bool> waitFor(WidgetTester t, bool Function() cond,
 }
 
 Future<void> tryLogin(WidgetTester t) async {
-  final fields = find.byType(TextField);
-  if (fields.evaluate().isEmpty) return; // خانه یا درگاه بدون فیلد
-  await t.enterText(fields.first, 'I9I3B-8MHMKX');
-  await wait(t, 1);
-  final btn = find.textContaining('ورود با کد دعوت');
-  if (btn.evaluate().isNotEmpty) {
-    await t.tap(btn.first);
-    await wait(t, 10);
-  }
+  if (find.byType(TextField).evaluate().isEmpty) return; // خانه یا درگاه بدون فیلد
+  await loginWith(t, 'I9I3B-8MHMKX');
 }
 
 // ===== role tests helpers =====
@@ -76,6 +69,8 @@ Future<void> loginWith(WidgetTester t, String code) async {
   await wait(t, 1);
   await t.tap(find.text('ورود با کد دعوت'));
   await wait(t, 8);
+  final afterSubmit = await inviteUiDiagnostic(t);
+  debugPrint('[AUTH-DIAG] invite post-submit: $afterSubmit');
 }
 
 Future<bool> waitForHome(WidgetTester t) {
@@ -133,8 +128,6 @@ void main() {
     expect(find.text('ورود با کد دعوت'), findsOneWidget,
         reason: 'درگاه دعوت باید پیش از آزمون ورود عضو دیده شود');
     await loginWith(t, 'MUG2Y-V5TBV7');
-    final afterSubmit = await inviteUiDiagnostic(t);
-    debugPrint('[AUTH-DIAG] member post-submit: $afterSubmit');
     final home = await waitForHome(t);
     final diagnostic = await inviteUiDiagnostic(t);
     expect(home, isTrue,
@@ -165,7 +158,9 @@ void main() {
     final home = await waitFor(t, () =>
         find.byType(BottomNavigationBar).evaluate().isNotEmpty ||
         find.textContaining('دسترسی سریع').evaluate().isNotEmpty);
-    expect(home, isTrue, reason: 'پس از ورود، خانه باید دیده شود');
+    final diagnostic = await inviteUiDiagnostic(t);
+    expect(home, isTrue,
+        reason: 'پس از ورود، خانه باید دیده شود ($diagnostic)');
   });
 
   testWidgets('نوار پیمایش و گفتگو', (t) async {
@@ -303,7 +298,9 @@ void main() {
     await freshInstall(t);
     await loginWith(t, 'I9I3B-8MHMKX');
     final home = await waitForHome(t);
-    expect(home, isTrue, reason: 'خانه باید بعد از ورود دیده شود');
+    final diagnostic = await inviteUiDiagnostic(t);
+    expect(home, isTrue,
+        reason: 'خانه باید بعد از ورود دیده شود ($diagnostic)');
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
     await wait(t, 2);
     expect(find.text('⚙️ بیشتر'), findsOneWidget,
@@ -336,7 +333,9 @@ void main() {
     await freshInstall(t);
     await loginWith(t, 'I9I3B-8MHMKX');
     final home = await waitForHome(t);
-    expect(home, isTrue, reason: 'خانه باید بعد از ورود دیده شود');
+    final diagnostic = await inviteUiDiagnostic(t);
+    expect(home, isTrue,
+        reason: 'خانه باید بعد از ورود دیده شود ($diagnostic)');
     await t.tap(find.byIcon(Icons.forum_rounded).first);
     await wait(t, 2);
     expect(find.text('گفتگوی خانواده'), findsOneWidget,
@@ -412,8 +411,6 @@ void main() {
   testWidgets('خروج از حساب: دیالوگ و بازگشت به درگاه', (t) async {
     await freshInstall(t);
     await loginWith(t, 'I9I3B-8MHMKX');
-    final afterSubmit = await inviteUiDiagnostic(t);
-    debugPrint('[AUTH-DIAG] signout pre-home: $afterSubmit');
     final home = await waitForHome(t);
     final diagnostic = await inviteUiDiagnostic(t);
     expect(home, isTrue, reason: 'خانه باید دیده شود ($diagnostic)');
