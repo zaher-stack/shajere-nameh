@@ -237,14 +237,19 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 8)));
 
   testWidgets('احراز هویت پله‌به‌پله: از نام تا فاز سؤالات', (t) async {
+    debugPrint('[WIZARD-DIAG] fresh-install-start');
     await freshInstall(t);
+    debugPrint('[WIZARD-DIAG] fresh-install-ready');
     final entry = find.text('احراز هویت پله‌به‌پله (بدون کد)');
     final hasEntry = await waitFor(t, () => entry.evaluate().isNotEmpty);
     expect(hasEntry, isTrue, reason: 'دکمهٔ احراز هویت باید در درگاه باشد');
+    debugPrint('[WIZARD-DIAG] entry-visible');
     await t.ensureVisible(entry.first);
     await wait(t, 1);
+    debugPrint('[WIZARD-DIAG] open-tap-start');
     await t.tap(entry.first);
     await wait(t, 2);
+    debugPrint('[WIZARD-DIAG] open-tap-done');
     expect(find.text('🪪 احراز هویت پله‌به‌پله'), findsOneWidget,
         reason: 'صفحهٔ احراز هویت باید باز شود');
     expect(find.text('نام شما چیست؟'), findsOneWidget,
@@ -252,23 +257,29 @@ void main() {
     expect(find.textContaining('گام 1 از'), findsOneWidget);
 
     // توجه: فیلد درگاه هم در درخت هست — از آخرین TextField استفاده می‌شود
+    debugPrint('[WIZARD-DIAG] name-submit-start');
     await t.enterText(find.byType(TextField).last, 'رضا');
     await t.tap(find.text('تأیید و ادامه'));
     await wait(t, 1);
+    debugPrint('[WIZARD-DIAG] name-submit-done');
     expect(find.text('فامیلی شما چیست؟'), findsOneWidget,
         reason: 'گام دوم (فامیلی) باید باز شود');
     expect(find.textContaining('افراد منطبق'), findsOneWidget);
     expect(find.text('عراقی هستم و فامیلی ندارم (رد شود)'), findsOneWidget);
 
+    debugPrint('[WIZARD-DIAG] surname-submit-start');
     await t.enterText(find.byType(TextField).last, 'احمدی');
     await t.tap(find.text('تأیید و ادامه'));
     await wait(t, 1);
+    debugPrint('[WIZARD-DIAG] surname-submit-done');
     expect(find.text('نام پدر شما چیست؟'), findsOneWidget,
         reason: 'گام سوم (نام پدر) باید باز شود');
 
+    debugPrint('[WIZARD-DIAG] father-submit-start');
     await t.enterText(find.byType(TextField).last, 'ظاهر بگ احمدی');
     await t.tap(find.text('تأیید و ادامه'));
     await wait(t, 1);
+    debugPrint('[WIZARD-DIAG] father-submit-done');
     expect(find.textContaining('یافت نشد').evaluate(), isEmpty,
         reason: 'نام پدر باید با داده منطبق باشد');
     final atGf = find.text('نام پدربزرگ پدری شما چیست؟').evaluate().isNotEmpty;
@@ -277,8 +288,10 @@ void main() {
         reason: 'گام پدربزرگ یا پیام ردگیری باید بیاید');
     if (atGf && find.byType(TextField).evaluate().isNotEmpty) {
       await t.enterText(find.byType(TextField).last, 'محمد بگ دارینه');
+      debugPrint('[WIZARD-DIAG] grandfather-submit-start');
       await t.tap(find.text('تأیید و ادامه'));
       await wait(t, 1);
+      debugPrint('[WIZARD-DIAG] grandfather-submit-done');
       expect(find.textContaining('یافت نشد').evaluate(), isEmpty,
           reason: 'نام پدربزرگ باید با داده منطبق باشد');
     } else if (skipped) {
