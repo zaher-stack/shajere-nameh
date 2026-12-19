@@ -40,6 +40,7 @@ Future<void> launchApp(WidgetTester t,
   if (beforeLaunch != null) {
     await beforeLaunch();
   }
+  app.disableAutomaticUpdateChecksForTesting();
   app.main();
   await t.pump();
 }

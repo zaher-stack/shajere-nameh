@@ -33,6 +33,14 @@ import 'screens/relation_screen.dart';
 import 'screens/card_screen.dart';
 import 'screens/book_screen.dart';
 
+bool _automaticUpdateChecksEnabled = true;
+
+/// Keep integration tests on the bundled data snapshot instead of letting a
+/// network metadata refresh replace it while a UI scenario is running.
+void disableAutomaticUpdateChecksForTesting() {
+  _automaticUpdateChecksEnabled = false;
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // خواندن زودهنگام تنظیمات اعلان تا قبل از اولین رندر اعمال شود
@@ -199,9 +207,11 @@ class _SplashGateState extends State<SplashGate> {
       });
     }
     await prefs.setString('last_run_version', Updater.currentAppVersion);
-    Future.delayed(const Duration(seconds: 5), () {
-      Updater.checkAll();
-    });
+    if (_automaticUpdateChecksEnabled) {
+      Future.delayed(const Duration(seconds: 5), () {
+        Updater.checkAll();
+      });
+    }
   }
 
   @override
@@ -304,6 +314,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _maybeCheckUpdate() {
+    if (!_automaticUpdateChecksEnabled) return;
     final now = DateTime.now();
     if (now.difference(_lastUpdateCheck).inMinutes < 30) return;
     _lastUpdateCheck = now;
