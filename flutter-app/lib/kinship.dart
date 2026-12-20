@@ -276,13 +276,14 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
   }
 
   if (dA == 0) {
-    final rev = pathB.reversed.toList();
+    // pathB از خودِ b شروع می‌شود (b، پدرش، پدربزرگش…)؛ routeSentence هم
+    // همین ترتیب را می‌خواهد — برگرداندن آن باعث می‌شد فرزند «فرزندِ خودش» شود.
     return _Answer(
       _descTerm(dB, b.gender),
       [
         '${_name(b)} ${_descPhrase(dB, b.gender)} ${_name(a)} است؛ '
             'یعنی ${_descTerm(dB, b.gender)} ${_is(you)}',
-        'مسیر اتصال: ${routeSentence(rev, _name(b))}',
+        'مسیر اتصال: ${routeSentence(pathB, _name(b))}',
       ],
     );
   }
@@ -449,6 +450,9 @@ Kinship kinship(Person a, Person b, {String you = 'شما'}) {
 
 /// آیا b با یکی از خویشاوندان خونی a ازدواج کرده است؟
 _Hit? _marriedIntoBlood(Person a, Person b, String you) {
+  // خانوادهٔ مستقیم (پدر/مادر/فرزند/خواهر/برادر): نسبت خونی مقدم است؛
+  // والدِ واقعی هرگز «پدرخوانده/نامادری» و فرزند واقعی هرگز «عروس/داماد» نامیده نمی‌شود.
+  if (isDirectFamily(a, b)) return null;
   final data = AppData.instance;
   // کاندیدا: خویشاوندان خونی a (نیاها + فرزندان هر نیا + فرزندان و نوه‌های a)
   final anc = ancestorMap(a);

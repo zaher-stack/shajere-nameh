@@ -3,6 +3,7 @@ import '../view_scope.dart';
 import '../data.dart';
 import '../engine.dart';
 import '../invite_sheet.dart';
+import '../kinship.dart';
 import '../privacy.dart';
 import '../profile_photo.dart';
 import '../profile_photos.dart';
@@ -1230,18 +1231,20 @@ class _RelationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final myId = Session.myId;
+    final myPerson = myId.isEmpty ? null : AppData.instance.byId(myId);
+    final isDirect = myPerson != null && isDirectFamily(myPerson, target);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.link_rounded, size: 18, color: Brand.teal),
-                SizedBox(width: 8),
-                Text('نقطه‌ی اشتراک شما',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const Icon(Icons.link_rounded, size: 18, color: Brand.teal),
+                const SizedBox(width: 8),
+                Text(isDirect ? 'رابطهٔ خانوادگی' : 'نقطه‌ی اشتراک شما',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 10),

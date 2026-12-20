@@ -12,7 +12,8 @@ Person _p(String id,
         {String fatherId = '',
         String motherId = '',
         String gender = 'Male',
-        String name = ''}) =>
+        String name = '',
+        String partnerId = ''}) =>
     Person(
       id: id,
       name: name.isEmpty ? id : name,
@@ -24,7 +25,7 @@ Person _p(String id,
       deceased: false,
       fatherId: fatherId,
       motherId: motherId,
-      partnerId: '',
+      partnerId: partnerId,
       partnerName: '',
       birthYear: '',
       birthPlace: '',
@@ -71,6 +72,44 @@ void main() {
           reason: 'پسرعمو خانوادهٔ مستقیم نیست');
       expect(isDirectFamily(me, data.byId('f2')!), isFalse,
           reason: 'پدربزرگ خانوادهٔ مستقیم نیست');
+    });
+  });
+
+  group('خانوادهٔ مستقیم: مسیر اتصال درست و بدون برچسب ازدواجی', () {
+    test('مسیر اتصال فرزند، نام پدر را درست می‌گوید نه خودِ فرزند را',
+        () async {
+      await data.replacePersons(<String, Person>{
+        'G': _p('G'),
+        'F': _p('F', fatherId: 'G'),
+        'ME': _p('ME', fatherId: 'F'),
+        'S': _p('S', fatherId: 'ME'),
+      });
+      final k = kinship(data.byId('ME')!, data.byId('S')!, you: 'شما');
+      expect(k.explanation, contains('مسیر اتصال: S فرزندِ ME است.'),
+          reason: 'باید از فرزند به پدر جلو برود، نه برعکس');
+      expect(k.explanation, isNot(contains('S فرزندِ S')),
+          reason: 'هرگز فرزند نباید فرزندِ خودش نامیده شود');
+    });
+
+    test('والدِ واقعی با وجود ازدواج والدین، پدرخوانده/نامادری نمی‌شود',
+        () async {
+      await data.replacePersons(<String, Person>{
+        'G': _p('G'),
+        'F': _p('F', fatherId: 'G', partnerId: 'M'),
+        'M': _p('M', gender: 'Female', fatherId: 'G', partnerId: 'F'),
+        'ME': _p('ME', fatherId: 'F', motherId: 'M'),
+      });
+      final me = data.byId('ME')!;
+      final kf = kinship(me, data.byId('F')!, you: 'شما');
+      expect(kf.explanation, contains('پدر شماست'),
+          reason: 'نسبت خونی پدر باید بیاید');
+      expect(kf.explanation, isNot(contains('پدرخوانده')),
+          reason: 'پدر واقعی نباید پدرخوانده نامیده شود');
+      final km = kinship(me, data.byId('M')!, you: 'شما');
+      expect(km.explanation, contains('مادر شماست'),
+          reason: 'نسبت خونی مادر باید بیاید');
+      expect(km.explanation, isNot(contains('نامادری')),
+          reason: 'مادر واقعی نباید نامادری نامیده شود');
     });
   });
 
