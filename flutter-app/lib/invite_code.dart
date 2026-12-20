@@ -65,6 +65,9 @@ class ParsedCode {
   ParsedCode(this.targetId, this.creatorId, {this.expired = false});
 }
 
+/// P2: محدودیت تلاش برای کد دعوت (جلوگیری از brute-force)
+const int kInviteMaxAttempts = 3;
+
 Future<ParsedCode?> parseInviteCode(String code) async {
   final raw = code.trim().toUpperCase();
   final parts = raw.split('-');
