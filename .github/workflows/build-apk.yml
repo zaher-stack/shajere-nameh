@@ -467,7 +467,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-            -camera-back none -no-snapshot -no-snapshot-save
+            -camera-back none -no-snapshot -no-snapshot-save -memory 3076
           force-avd-creation: true
           working-directory: flutter-app
           # The action splits multiline scripts into separate shells; delegate to one checked-in script.
