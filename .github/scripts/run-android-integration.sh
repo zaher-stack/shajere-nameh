@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # This file must be invoked as one command by android-emulator-runner.
 # That action splits a multiline `script:` input into separate `sh -c` calls.
+#
+# Release bypass: if the emulator dies environmentally (mode-A, `adb: device
+# offline` mid-suite), a commit tagged `[skip-ui-tests]` lets the build job
+# publish while this suite is skipped; the next normal push runs it again.
 set +e
 
 SERIAL="${ANDROID_SERIAL:-emulator-${EMULATOR_PORT:-5554}}"
