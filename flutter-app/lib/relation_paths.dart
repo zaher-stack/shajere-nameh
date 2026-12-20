@@ -39,16 +39,12 @@ List<CommonLink> distinctCommons(List<CommonLink> commons) {
   return keep;
 }
 
-/// نزدیک‌ترین مسیر: از خط پدریِ مادر (مادر ← پدر) و با حداقل فاصله
-bool _isMotherPaternal(List<String> path) {
-  if (path.length < 3) return false;
-  return sideOfPath([path[0], path[1]]) == 'M' &&
-      sideOfPath([path[1], path[2]]) == 'P';
-}
-
-int _prefScore(CommonLink c) {
-  final mp = (_isMotherPaternal(c.pathA) && _isMotherPaternal(c.pathB)) ? 0 : 1;
-  return (c.dA + c.dB) * 2 + mp;
+/// ترتیب نمایش نقطه‌های اشتراک:
+/// ۱) پدری  ۲) ترکیبی (پدری و مادری)  ۳) مادری — و در هر گروه، نزدیک‌ترین اول
+int _typeRank(String type) {
+  if (type == 'P') return 0;
+  if (type == 'X') return 1;
+  return 2;
 }
 
 class RelationPathsCard extends StatelessWidget {
@@ -67,15 +63,33 @@ class RelationPathsCard extends StatelessWidget {
     if (a.id == b.id) {
       return _note('هر دو نفر یک شخص هستید.');
     }
+    // خانوادهٔ مستقیم (پدر/فرزند، برادر/خواهر): نسبت مستقیم کافی است؛
+    // نقطهٔ اشتراک نیاکان فقط برای بستگان دورتر نمایش داده می‌شود.
+    if (isDirectFamily(a, b)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _kinshipBox(a, b, k),
+          const SizedBox(height: 6),
+          _note(
+              'شما عضو خانوادهٔ مستقیم هستید؛ نسبت شما همین‌جا روشن است و '
+              'نقطهٔ اشتراک نیاکان برای بستگان دورتر نمایش داده می‌شود.'),
+        ],
+      );
+    }
     var commons = distinctCommons(commonLinks(a, b));
-    commons.sort((x, y) => _prefScore(x).compareTo(_prefScore(y)));
+    commons.sort((x, y) {
+      final r = _typeRank(x.type).compareTo(_typeRank(y.type));
+      if (r != 0) return r;
+      final d = (x.dA + x.dB).compareTo(y.dA + y.dB);
+      if (d != 0) return d;
+      return x.dA.compareTo(y.dA);
+    });
     if (commons.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _note('نسبت شما: ${k.term}'),
-          const SizedBox(height: 6),
-          _note(k.explanation),
+          _kinshipBox(a, b, k),
         ],
       );
     }
@@ -85,47 +99,7 @@ class RelationPathsCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAF4F2),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                a.id == Session.myId
-                    ? 'نسبت شما با ${_nameOf(b.id)}: ${k.term}'
-                    : 'نسبت ${_nameOf(b.id)} به ${_nameOf(a.id)}: ${k.term}',
-                style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
-                    color: Brand.navy),
-              ),
-              const SizedBox(height: 6),
-              ...k.explanation.split('\n').where((l) => l.trim().isNotEmpty).map(
-                    (line) => Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        line,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 2,
-                          fontWeight: k.bold.contains(line)
-                              ? FontWeight.w900
-                              : FontWeight.normal,
-                          color: k.bold.contains(line)
-                              ? Brand.navy
-                              : Colors.black87,
-                        ),
-                      ),
-                    ),
-                  ),
-            ],
-          ),
-        ),
+        _kinshipBox(a, b, k),
         const SizedBox(height: 12),
         _Section(a: a, b: b, link: primary, primary: true),
         if (others.isNotEmpty) ...[
@@ -133,6 +107,49 @@ class RelationPathsCard extends StatelessWidget {
           _OtherPaths(a: a, b: b, others: others),
         ],
       ],
+    );
+  }
+
+  /// جعبهٔ نسبت: عنوان + توضیح چندخطیِ بولدشده
+  Widget _kinshipBox(Person a, Person b, Kinship k) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF4F2),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            a.id == Session.myId
+                ? 'نسبت شما با ${_nameOf(b.id)}: ${k.term}'
+                : 'نسبت ${_nameOf(b.id)} به ${_nameOf(a.id)}: ${k.term}',
+            style: const TextStyle(
+                fontSize: 13.5, fontWeight: FontWeight.w900, color: Brand.navy),
+          ),
+          const SizedBox(height: 6),
+          ...k.explanation.split('\n').where((l) => l.trim().isNotEmpty).map(
+                (line) => Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    line,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 2,
+                      fontWeight: k.bold.contains(line)
+                          ? FontWeight.w900
+                          : FontWeight.normal,
+                      color: k.bold.contains(line)
+                          ? Brand.navy
+                          : Colors.black87,
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      ),
     );
   }
 

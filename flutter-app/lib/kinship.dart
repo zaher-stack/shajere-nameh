@@ -111,6 +111,25 @@ List<CommonLink> commonLinks(Person a, Person b) {
   return out;
 }
 
+/// آیا a و b عضو خانوادهٔ مستقیم (پدر/فرزند یا برادر/خواهر) هستند؟
+/// برای چنین افرادی «نقطهٔ اشتراک نیاکان» نمایش داده نمی‌شود؛
+/// خودِ نسبت مستقیم کافی است.
+bool isDirectFamily(Person a, Person b) {
+  if (a.id == b.id) return false;
+  if (a.fatherId == b.id ||
+      a.motherId == b.id ||
+      b.fatherId == a.id ||
+      b.motherId == a.id) {
+    return true;
+  }
+  // برادر/خواهر (کامل یا ناتنی): والد مشترک
+  for (final p in [a.fatherId, a.motherId]) {
+    if (p.isEmpty) continue;
+    if (p == b.fatherId || p == b.motherId) return true;
+  }
+  return false;
+}
+
 List<String> fullChain(Person p, String throughId) {
   final up = upwardPathTo(p, throughId) ?? [p.id];
   final node = AppData.instance.byId(throughId) ?? p;
@@ -227,7 +246,8 @@ String _uncleWordForLevel(String g, String side, int dA) {
   return '$base درجه‌ی ${dA - 1}';
 }
 
-_Answer _solve(Person a, Person b, CommonLink c, String you) {
+_Answer _solve(Person a, Person b, CommonLink c, String you,
+    {bool withAnchor = true}) {
   final data = AppData.instance;
   final pathA = c.pathA;
   final pathB = c.pathB;
@@ -236,6 +256,24 @@ _Answer _solve(Person a, Person b, CommonLink c, String you) {
   final C = data.byId(c.id)!;
   final Y = data.byId(pathA[dA > 0 ? dA - 1 : 0])!;
   final X = data.byId(pathB[dB > 0 ? dB - 1 : 0])!;
+
+  /// جملهٔ لنگر: نسبتِ نزدیک‌ترین بستگانِ هم‌سطحِ دو طرف —
+  /// مثلاً «پدر او پسرخالهٔ پدر شما است» یا «مادر او خالهٔ پدر شما است».
+  /// همین جمله، نسبت‌هایی مثل «پسرخالهٔ پدرم» و «پدرهایمان پسرخاله‌اند» را
+  /// صریح و حرفه‌ای بیان می‌کند.
+  String? _anchorLine() {
+    if (!withAnchor || dA < 2 || dB < 2) return null;
+    if (pathA.length < 2 || pathB.length < 2) return null;
+    final u = data.byId(pathA[1]);
+    final v = data.byId(pathB[1]);
+    if (u == null || v == null || u.id == v.id) return null;
+    final uc = commonLinks(u, v);
+    if (uc.isEmpty) return null;
+    final t = _solve(u, v, uc.first, you, withAnchor: false).term;
+    final uRel = _ancTerm(1, u.gender);
+    final vRel = _ancTerm(1, v.gender);
+    return '${_name(v)} ($vRelِ ${_name(b)}) $tِ ${_name(u)} ($uRelِ $you) است';
+  }
 
   if (dA == 0) {
     final rev = pathB.reversed.toList();
@@ -338,14 +376,17 @@ _Answer _solve(Person a, Person b, CommonLink c, String you) {
   final conclusion =
       '${_name(b)} ${_descPhrase(dB - 1, b.gender)} ${_name(X)} است، '
       'یعنی $term $you.';
+  final anchor = _anchorLine();
+  final lines = <String>[
+    if (anchor != null) anchor,
+    siblingLine,
+    '${_name(X)} $uncleForA ${_is(you)}',
+    conclusion,
+  ];
   return _Answer(
     term,
-    [
-      siblingLine,
-      '${_name(X)} $uncleForA ${_is(you)}',
-      conclusion,
-    ],
-    [siblingLine, conclusion],
+    lines,
+    [if (anchor != null) anchor, siblingLine, conclusion],
   );
 }
 

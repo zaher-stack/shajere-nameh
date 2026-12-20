@@ -721,6 +721,10 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 8),
         if (me != null)
           Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Brand.teal.withOpacity(0.4)),
+            ),
             child: ListTile(
               leading: GestureDetector(
                 onTap: () async {
@@ -794,8 +798,50 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               title: Text(me!.displayName,
                   style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text(data.describe(me!)),
-              trailing: const Icon(Icons.chevron_left_rounded),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(data.describe(me!)),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Icon(Icons.touch_app_rounded,
+                          size: 13, color: Brand.teal),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          'برای مشاهدهٔ کامل پروفایل ضربه بزنید',
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              color: Brand.teal,
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              trailing: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Brand.teal.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('پروفایل',
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Brand.teal)),
+                    const SizedBox(width: 2),
+                    Icon(Icons.chevron_left_rounded,
+                        size: 16, color: Brand.teal),
+                  ],
+                ),
+              ),
               onTap: () => openView(context, PersonScreen(personId: me!.id)),
             ),
           ),
