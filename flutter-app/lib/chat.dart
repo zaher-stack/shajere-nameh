@@ -163,7 +163,21 @@ class ChatService {
   static Future<List<Map<String, dynamic>>> syncLatest(
       String channel, String key, String idField) async {
     final local = await loadLocal(key);
-    final fresh = await poll(channel);
+    // به‌روزرسانی تدریجی: از نزدیک‌ترین پیام ذخیره‌شده (با ۶ ساعت هم‌پوشانی)
+    // تا حداکثر ۳۰ روز — به‌جای دانلود کل بازه در هر بار.
+    var sinceHours = 24 * 30;
+    if (local.isNotEmpty) {
+      var newest = 0;
+      for (final m in local) {
+        final t = ((m['t'] ?? 0) as num).toInt();
+        if (t > newest) newest = t;
+      }
+      final ageH =
+          (DateTime.now().millisecondsSinceEpoch - newest) / 3600000;
+      final h = (ageH + 6).ceil();
+      if (h >= 1 && h < sinceHours) sinceHours = h;
+    }
+    final fresh = await poll(channel, sinceHours: sinceHours);
     final best = <String, Map<String, dynamic>>{};
     for (final m in [...local, ...fresh]) {
       final id = '${m[idField]}';

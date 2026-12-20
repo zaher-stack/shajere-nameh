@@ -21,16 +21,45 @@ import '../updater.dart';
 import '../search/advanced_search_field.dart';
 import '../search/search_options.dart';
 import 'person_screen.dart';
+import '../app_secret.dart';
+import 'dart:convert';
+import 'dart:math';
 
-const String kDefaultAdminPassLocal = '@Razaraza7070';
 
 Future<bool> reportPersonProblem(Person p, String note) async {
   return sendToAdmin(
     'گزارش مشکل: ${p.displayName} (${p.id})',
     'شخص مورد نظر: ${p.displayName} — شناسه: ${p.id}\n'
         'اصلاح مورد نیاز در Family Echo:\n$note',
+    uid: Session.myId,
   );
 }
+
+/// ساخت هش PBKDF2 (با نمک) برای رمز پنل
+Future<String> _deriveAdminHash(String pass, String saltB64) async {
+  final key = await deriveKey(pass, base64Decode(saltB64));
+  final bytes = await key.extractBytes();
+  return 'pbkdf2\$$pbkdf2Iterations\$$saltB64\$${base64Encode(bytes)}';
+}
+
+/// ذخیرهٔ رمز پنل با نمک تصادفی (فرمت pbkdf2$iterations$salt$hash)
+Future<void> _setAdminPass(String pass) async {
+  final rnd = Random.secure();
+  final salt = List<int>.generate(16, (_) => rnd.nextInt(256));
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(
+      'admin_pass_hash', await _deriveAdminHash(pass, base64Encode(salt)));
+}
+
+/// بررسی رمز: فرمت جدید pbkdf2 یا مهاجرت خودکار از هش قدیمی sha256
+Future<bool> _verifyAdminPass(String input, String stored) async {
+  final parts = stored.split('\$');
+  if (parts.length == 4 && parts[0] == 'pbkdf2') {
+    return await _deriveAdminHash(input, parts[2]) == stored;
+  }
+  return await sha256Hex(input) == stored;
+}
+
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -70,7 +99,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _grant() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('admin_until',
-        DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch);
+        DateTime.now().add(const Duration(days: 7)).millisecondsSinceEpoch);
     setState(() => gateOpen = true);
   }
 
@@ -100,14 +129,39 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _openGate() async {
     final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lockUntil = prefs.getInt('admin_lock_until') ?? 0;
+    if (now < lockUntil) {
+      final mins = ((lockUntil - now) / 60000).ceil();
+      setState(() => message =
+          'چند بار رمز اشتباه وارد شده؛ $mins دقیقه دیگر دوباره تلاش کنید.');
+      return;
+    }
     final stored = prefs.getString('admin_pass_hash') ?? '';
-    final inputHash = await sha256Hex(gateCtrl.text.trim());
-    final defaultHash = await sha256Hex(kDefaultAdminPassLocal);
-    final ok = stored.isNotEmpty ? inputHash == stored : inputHash == defaultHash;
+    final input = gateCtrl.text.trim();
+    bool ok;
+    if (stored.isEmpty) {
+      // رمز پیش‌فرض فقط تا نخستین ورود؛ بعد از آن ذخیره و غیرفعال می‌شود
+      ok = await sha256Hex(input) == await sha256Hex(kDefaultAdminPass);
+      if (ok) await _setAdminPass(input);
+    } else {
+      ok = await _verifyAdminPass(input, stored);
+      if (ok && !stored.startsWith('pbkdf2\$')) await _setAdminPass(input);
+    }
     if (ok) {
+      await prefs.setInt('admin_fail_count', 0);
       await _grant();
     } else {
-      setState(() => message = 'رمز پنل اشتباه است.');
+      final fails = (prefs.getInt('admin_fail_count') ?? 0) + 1;
+      await prefs.setInt('admin_fail_count', fails);
+      if (fails >= 5) {
+        await prefs.setInt('admin_lock_until', now + 15 * 60 * 1000);
+        await prefs.setInt('admin_fail_count', 0);
+        setState(() => message = '۵ بار رمز اشتباه — پنل تا ۱۵ دقیقه قفل شد.');
+      } else {
+        setState(() =>
+            message = 'رمز پنل اشتباه است. (${5 - fails} تلاش تا قفل موقت)');
+      }
     }
   }
 
@@ -204,6 +258,16 @@ class _AdminShellState extends State<_AdminShell> {
       appBar: AppBar(
         title: const Text('پنل مدیریت برنامه'),
         actions: [
+          IconButton(
+            tooltip: 'خروج از پنل',
+            icon: const Icon(Icons.logout_rounded, size: 20),
+            onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setInt('admin_until', 0);
+              // خروج کامل: دفعهٔ بعد دوباره رمز/بیومتریک لازم است
+              if (context.mounted) backView(context);
+            },
+          ),
           TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: Brand.navy),
             icon: const Icon(Icons.arrow_forward_rounded, size: 18),
@@ -769,11 +833,12 @@ class _MessagesTabState extends State<_MessagesTab> {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              final ok = await replyToUser(name, ctrl.text.trim());
+              final ok = await replyToUser(m.uid, name, ctrl.text.trim());
               if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(
-                      ok ? 'پاسخ ارسال شد ✓' : 'ارسال ممکن نشد')));
+                  content: Text(ok
+                      ? 'پاسخ برای کاربر ارسال شد ✓'
+                      : 'این پیام شناسهٔ کاربر ندارد — پاسخ ارسال نشد؛ لطفاً خودتان تماس بگیرید.')));
             },
             child: const Text('ارسال پاسخ'),
           ),
@@ -1057,10 +1122,13 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
     final done = <String, int>{};
     for (final m in list) {
       if ('${m['ty']}' == 'famrep_done') {
+        // کلید اصلی، شناسهٔ خودِ گزارش است؛ uid برای پیام‌های قدیمی
+        final rid = '${m['rid']}';
         final uid = '${m['uid']}';
+        final key = rid.isNotEmpty ? rid : uid;
         final t = ((m['t'] ?? 0) as num).toInt();
-        if (uid.isNotEmpty && (done[uid] == null || t > done[uid]!)) {
-          done[uid] = t;
+        if (key.isNotEmpty && (done[key] == null || t > done[key]!)) {
+          done[key] = t;
         }
       }
     }
@@ -1085,6 +1153,7 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
       'ty': 'famrep_done',
       'id': 'frd_${uid}_$now',
       'uid': uid,
+      'rid': '${r['id']}',
       'name': name,
       't': now,
     });
@@ -1138,7 +1207,7 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
       }
     }
     final uid = '${r['uid']}';
-    final okT = approvedAt[uid];
+    final okT = approvedAt['${r['id']}'] ?? approvedAt[uid];
     final ts = ((r['t'] ?? 0) as num).toInt();
     final d = DateTime.fromMillisecondsSinceEpoch(ts);
     return Card(
@@ -1550,11 +1619,13 @@ class _SettingsTabState extends State<_SettingsTab> {
                 const SizedBox(height: 10),
                 ElevatedButton(
                   onPressed: () async {
-                    final oldHash = await sha256Hex(oldCtrl.text.trim());
                     final prefs = await SharedPreferences.getInstance();
-                    final stored = prefs.getString('admin_pass_hash') ??
-                        await sha256Hex(kDefaultAdminPassLocal);
-                    if (oldHash != stored) {
+                    final stored = prefs.getString('admin_pass_hash') ?? '';
+                    final oldOk = stored.isEmpty
+                        ? await sha256Hex(oldCtrl.text.trim()) ==
+                            await sha256Hex(kDefaultAdminPass)
+                        : await _verifyAdminPass(oldCtrl.text.trim(), stored);
+                    if (!oldOk) {
                       setState(() => msg = 'رمز فعلی اشتباه است.');
                       return;
                     }
@@ -1563,8 +1634,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                       setState(() => msg = 'رمز جدید معتبر نیست یا تکرار آن متفاوت است.');
                       return;
                     }
-                    await prefs.setString('admin_pass_hash',
-                        await sha256Hex(newCtrl.text.trim()));
+                    await _setAdminPass(newCtrl.text.trim());
                     oldCtrl.clear();
                     newCtrl.clear();
                     new2Ctrl.clear();

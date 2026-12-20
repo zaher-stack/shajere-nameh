@@ -89,7 +89,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     final msg = ReportStore.buildMessage(
         me?.displayName ?? '', phoneCtrl.text.trim(), birth, pending);
-    final ok = await sendToAdmin('گزارش از ${me?.displayName ?? ''}', msg);
+    final ok = await sendToAdmin('گزارش از ${me?.displayName ?? ''}', msg,
+        uid: me?.id ?? '');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok

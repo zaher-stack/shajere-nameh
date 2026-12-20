@@ -243,6 +243,8 @@ class _ChatScreenState extends State<ChatScreen> {
     if (bg && silent) {
       for (final m in list.take(3)) {
         if ('${m['i']}' == Session.myId) continue;
+        final toA = '${m['to'] ?? ''}';
+        if (toA.isNotEmpty && toA != Session.myId) continue;
         final txt = '${m['x'] ?? ''}';
         await Reminders.notifyNow(
             id: 6000 + (DateTime.now().millisecondsSinceEpoch & 0x7fff),
@@ -255,6 +257,8 @@ class _ChatScreenState extends State<ChatScreen> {
     for (final m in list) {
       final who = '${m['i'] ?? m['pid'] ?? ''}';
       if (who == Session.myId) continue;
+      final toB = '${m['to'] ?? ''}';
+      if (toB.isNotEmpty && toB != Session.myId) continue;
       final t = ((m['t'] ?? 0) as num).toInt();
       if ('${m['ty'] ?? ''}' == 'seen') {
         if (t > oSeen) oSeen = t;
@@ -263,7 +267,12 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     }
     setState(() {
-      items = list.where((m) => '${m['ty'] ?? ''}' != 'seen').toList();
+      items = list.where((m) {
+        if ('${m['ty'] ?? ''}' == 'seen') return false;
+        final to = '${m['to'] ?? ''}';
+        // پیام‌های هدف‌دار (مثل پاسخ/تأیید مدیر) فقط برای گیرنده نمایش داده شوند
+        return to.isEmpty || to == Session.myId;
+      }).toList();
       _otherSeen = oSeen;
       _otherActive = oAct;
     });

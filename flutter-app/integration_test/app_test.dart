@@ -28,7 +28,7 @@ Future<bool> waitFor(WidgetTester t, bool Function() cond,
 
 Future<void> tryLogin(WidgetTester t) async {
   if (find.byType(TextField).evaluate().isEmpty) return; // خانه یا درگاه بدون فیلد
-  await loginWith(t, 'I9I3B-8MHMKX');
+  await loginWith(t, 'I9I3B-ADMIN-BQM3-W96QG9');
 }
 
 // ===== role tests helpers =====
@@ -128,7 +128,7 @@ void main() {
     await freshInstall(t);
     expect(find.text('ورود با کد دعوت'), findsOneWidget,
         reason: 'درگاه دعوت باید پیش از آزمون ورود عضو دیده شود');
-    await loginWith(t, 'MUG2Y-V5TBV7');
+    await loginWith(t, 'MUG2Y-ADMIN-BQM3-CQF885');
     final home = await waitForHome(t);
     final diagnostic = await inviteUiDiagnostic(t);
     expect(home, isTrue,
@@ -197,7 +197,7 @@ void main() {
 
   testWidgets('نقش مدیر: ورود با کد مدیر، دسترسی به پنل و شورا', (t) async {
     await freshInstall(t);
-    await loginWith(t, 'I9I3B-8MHMKX');
+    await loginWith(t, 'I9I3B-ADMIN-BQM3-W96QG9');
     final home = await waitForHome(t);
     final diagnostic = await inviteUiDiagnostic(t);
     expect(home, isTrue,
@@ -214,7 +214,7 @@ void main() {
 
   testWidgets('نقش غیرعضو: کد فرد خارج از نسل رد می‌شود', (t) async {
     await freshInstall(t);
-    await loginWith(t, 'MVDU1-W2E8C9');
+    await loginWith(t, 'MVDU1-ADMIN-BQM3-NURXZL');
     final rejected = await waitFor(
         t,
         () =>
@@ -310,7 +310,7 @@ void main() {
 
   testWidgets('تنظیمات نوتیفیکیشن: باز شدن از بیشتر و تغییر سوییچ', (t) async {
     await freshInstall(t);
-    await loginWith(t, 'I9I3B-8MHMKX');
+    await loginWith(t, 'I9I3B-ADMIN-BQM3-W96QG9');
     final home = await waitForHome(t);
     final diagnostic = await inviteUiDiagnostic(t);
     expect(home, isTrue,
@@ -345,7 +345,7 @@ void main() {
 
   testWidgets('گفتگو: هدر و کانال‌های پیش‌فرض', (t) async {
     await freshInstall(t);
-    await loginWith(t, 'I9I3B-8MHMKX');
+    await loginWith(t, 'I9I3B-ADMIN-BQM3-W96QG9');
     final home = await waitForHome(t);
     final diagnostic = await inviteUiDiagnostic(t);
     expect(home, isTrue,
@@ -363,7 +363,7 @@ void main() {
 
   testWidgets('دعوت عضو جدید: باز شدن و جستجوی فرد', (t) async {
     await freshInstall(t);
-    await loginWith(t, 'I9I3B-8MHMKX');
+    await loginWith(t, 'I9I3B-ADMIN-BQM3-W96QG9');
     final home = await waitForHome(t);
     expect(home, isTrue, reason: 'خانه باید دیده شود');
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
@@ -393,7 +393,7 @@ void main() {
 
   testWidgets('نشست‌های فعال: باز شدن از بیشتر و نمایش نشست', (t) async {
     await freshInstall(t);
-    await loginWith(t, 'I9I3B-8MHMKX');
+    await loginWith(t, 'I9I3B-ADMIN-BQM3-W96QG9');
     final home = await waitForHome(t);
     expect(home, isTrue, reason: 'خانه باید دیده شود');
     await t.tap(find.byIcon(Icons.grid_view_rounded).first);
@@ -424,7 +424,7 @@ void main() {
 
   testWidgets('خروج از حساب: دیالوگ و بازگشت به درگاه', (t) async {
     await freshInstall(t);
-    await loginWith(t, 'I9I3B-8MHMKX');
+    await loginWith(t, 'I9I3B-ADMIN-BQM3-W96QG9');
     final home = await waitForHome(t);
     final diagnostic = await inviteUiDiagnostic(t);
     expect(home, isTrue, reason: 'خانه باید دیده شود ($diagnostic)');

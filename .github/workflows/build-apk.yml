@@ -107,6 +107,21 @@ jobs:
           print(f'Validated release summary for {version}')
           PY
 
+      - name: Inject app secrets (generated app_secret.dart)
+        env:
+          K_APP_SECRET: ${{ secrets.K_APP_SECRET }}
+          ADMIN_DEFAULT_PASS: ${{ secrets.ADMIN_DEFAULT_PASS }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          cat > flutter-app/lib/app_secret.dart <<EOF
+          // ساخته‌شده در CI از GitHub Secrets — در گیت ذخیره نمی‌شود.
+          const String kAppSecret = '${K_APP_SECRET}';
+          const String kDefaultAdminPass = '${ADMIN_DEFAULT_PASS}';
+          const Set<String> kAdminPersonIds = {'I9I3B'};
+          const String kNtfyTopic = '${NTFY_TOPIC}';
+          EOF
+          echo "app_secret.dart generated from secrets"
+
       - name: Resolve Flutter dependencies
         working-directory: flutter-app
         run: flutter pub get
@@ -121,8 +136,18 @@ jobs:
           APP_VERSION=$(grep -E '^version:' pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
           flutter test --no-pub --dart-define=APP_VERSION="$APP_VERSION" test
 
+      - name: Prepare release keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > flutter-app/android/keystore.jks
+          test -s flutter-app/android/keystore.jks && echo "keystore ready"
+
       - name: Build Flutter APK
         working-directory: flutter-app
+        env:
+          BAGZADEH_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BAGZADEH_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_KEY_PASSWORD }}
         run: |
           flutter build apk --release --dart-define=APP_VERSION=${{ steps.prev.outputs.new }}
           cp build/app/outputs/flutter-apk/app-release.apk ../bagzadeh-baneh.apk
@@ -412,6 +437,21 @@ jobs:
             sleep 15
           done
           emulator -version | head -1
+
+      - name: Inject app secrets (generated app_secret.dart)
+        env:
+          K_APP_SECRET: ${{ secrets.K_APP_SECRET }}
+          ADMIN_DEFAULT_PASS: ${{ secrets.ADMIN_DEFAULT_PASS }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          cat > flutter-app/lib/app_secret.dart <<EOF
+          // ساخته‌شده در CI از GitHub Secrets — در گیت ذخیره نمی‌شود.
+          const String kAppSecret = '${K_APP_SECRET}';
+          const String kDefaultAdminPass = '${ADMIN_DEFAULT_PASS}';
+          const Set<String> kAdminPersonIds = {'I9I3B'};
+          const String kNtfyTopic = '${NTFY_TOPIC}';
+          EOF
+          echo "app_secret.dart generated from secrets"
 
       - name: Resolve Flutter dependencies before emulator boot
         working-directory: flutter-app

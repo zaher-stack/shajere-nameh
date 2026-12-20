@@ -77,6 +77,14 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       });
       return;
     }
+    if (parsed.expired) {
+      setState(() {
+        busy = false;
+        message =
+            'مهلت این کد دعوت تمام شده است. برای کد جدید با شخص دعوت‌کننده یا مدیر تماس بگیرید.';
+      });
+      return;
+    }
 
     var checkTarget = AppData.instance.byId(parsed.targetId);
     if (!isLineageMember(checkTarget)) {
@@ -206,7 +214,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                               letterSpacing: 1.5,
                               fontWeight: FontWeight.bold),
                           decoration: const InputDecoration(
-                              hintText: 'XXXXX-XXXXXX'),
+                              hintText: 'XXXXX-XXXXX-XXX-XXXXXX'),
                           onSubmitted: (_) => _submit(),
                         ),
                         const SizedBox(height: 10),

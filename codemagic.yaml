@@ -11,6 +11,13 @@ workflows:
         - push
       cancel_previous_builds: true
     scripts:
+      - name: Inject app secret (APP_SECRET_DART env var)
+        script: |
+          if [ -z "${APP_SECRET_DART:-}" ]; then
+            echo "ERROR: APP_SECRET_DART environment variable is not set (Codemagic UI → Environment groups)."
+            exit 1
+          fi
+          printf '%s\n' "$APP_SECRET_DART" > lib/app_secret.dart
       - name: Set up debug keystore
         script: |
           rm -f ~/.android/debug.keystore
@@ -29,6 +36,20 @@ workflows:
     environment:
       flutter: stable
     scripts:
+      - name: Inject app secret (APP_SECRET_DART env var)
+        script: |
+          if [ -z "${APP_SECRET_DART:-}" ]; then
+            echo "ERROR: APP_SECRET_DART environment variable is not set (Codemagic UI → Environment groups)."
+            exit 1
+          fi
+          printf '%s\n' "$APP_SECRET_DART" > lib/app_secret.dart
+      - name: Decode release keystore (ANDROID_KEYSTORE_B64 env var)
+        script: |
+          if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > android/keystore.jks
+          else
+            echo "WARNING: ANDROID_KEYSTORE_B64 not set; release signing will fail."
+          fi
       - name: Get Flutter packages
         script: flutter pub get
       - name: Build release APK

@@ -38,9 +38,10 @@ android {
     signingConfigs {
         create("bagzadeh") {
             storeFile = file("../keystore.jks")
-            storePassword = "bagzadeh1405"
+            // رمزها از متغیر محیطی می‌آیند (در CI از Secrets و محلی از env).
+            storePassword = System.getenv("BAGZADEH_STORE_PASSWORD") ?: ""
             keyAlias = "bagzadeh"
-            keyPassword = "bagzadeh1405"
+            keyPassword = System.getenv("BAGZADEH_KEY_PASSWORD") ?: ""
         }
     }
 

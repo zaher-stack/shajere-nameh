@@ -5,6 +5,35 @@ import 'data.dart';
 
 const _b32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+/// مدت اعتبار کد دعوت (روز)
+const int inviteValidDays = 7;
+
+/// رشتهٔ عددی به الفبای بی‌سی‌۳۲ (بدون حروف مبهم)
+String _b32Int(int n) {
+  if (n <= 0) return 'A';
+  var s = '';
+  var v = n;
+  while (v > 0) {
+    s = _b32[v % 32] + s;
+    v ~/= 32;
+  }
+  return s;
+}
+
+int? _b32Decode(String s) {
+  if (s.isEmpty) return null;
+  var n = 0;
+  for (final ch in s.split('')) {
+    final i = _b32.indexOf(ch);
+    if (i < 0) return null;
+    n = n * 32 + i;
+  }
+  return n;
+}
+
+int _todayDays() =>
+    DateTime.now().toUtc().millisecondsSinceEpoch ~/ 86400000;
+
 Future<String> _mac(String payload) async {
   final mac = await Hmac.sha256().calculateMac(
     utf8.encode(payload),
@@ -17,41 +46,43 @@ Future<String> _mac(String payload) async {
   return suffix;
 }
 
-Future<String> makeInviteCode(String personId, String creatorId) async {
+Future<String> makeInviteCode(String personId, String creatorId,
+    {DateTime? validUntil}) async {
   final creator = creatorId.isEmpty ? 'ADMIN' : creatorId;
-  final suffix = await _mac('invite:$personId.$creator');
-  return '$personId-$creator-$suffix';
+  final until = validUntil ??
+      DateTime.now().toUtc().add(Duration(days: inviteValidDays));
+  final days = until.millisecondsSinceEpoch ~/ 86400000;
+  final suffix = await _mac('invite:$personId.$creator.$days');
+  return '$personId-$creator-${_b32Int(days)}-$suffix';
 }
 
 class ParsedCode {
   final String targetId;
   final String creatorId;
-  ParsedCode(this.targetId, this.creatorId);
+
+  /// کد سالم است ولی مهلت آن گذشته
+  final bool expired;
+  ParsedCode(this.targetId, this.creatorId, {this.expired = false});
 }
 
 Future<ParsedCode?> parseInviteCode(String code) async {
   final raw = code.trim().toUpperCase();
   final parts = raw.split('-');
-  if (parts.length == 2) {
-    final pid = parts[0];
-    if (AppData.instance.byId(pid) == null) return null;
-    final suffix = await _mac('invite:$pid.ADMIN');
-    final legacy = await _mac('invite:$pid');
-    if (parts[1] == suffix || parts[1] == legacy) {
-      return ParsedCode(pid, '');
-    }
-    return null;
-  }
-  if (parts.length == 3) {
+  // قالب جدید: شناسه-سازنده-تاریخ-امضا (انقضا لازم است)
+  if (parts.length == 4) {
     final pid = parts[0];
     final creator = parts[1];
+    final days = _b32Decode(parts[2]);
+    if (days == null) return null;
     if (AppData.instance.byId(pid) == null) return null;
-    final suffix = await _mac('invite:$pid.$creator');
-    if (parts[2] == suffix) {
-      return ParsedCode(pid, creator);
+    final suffix = await _mac('invite:$pid.$creator.$days');
+    if (parts[3] != suffix) return null;
+    if (_todayDays() > days) {
+      return ParsedCode(pid, creator, expired: true);
     }
-    return null;
+    return ParsedCode(pid, creator);
   }
+  // قالب‌های قدیمی (بدون انقضا) دیگر پذیرفته نمی‌شوند
   return null;
 }
 
@@ -59,5 +90,6 @@ String inviteMessage(String name, String code, String creatorName) {
   return '🎁 شما به شبکه‌ی خانواده‌ی بگ‌زاده‌های بانه دعوت شدید!\n\n'
       'کد دعوت شما: $code\n\n'
       'در برنامه، این کد را وارد کنید تا مستقیم وارد شوید.\n'
-      '(دعوت‌نامه‌ی $name${creatorName.isNotEmpty ? ' — از طرف $creatorName' : ''})';
+      '(دعوت‌نامه‌ی $name${creatorName.isNotEmpty ? ' — از طرف $creatorName' : ''})\n'
+      'این کد تا $inviteValidDays روز معتبر است.';
 }

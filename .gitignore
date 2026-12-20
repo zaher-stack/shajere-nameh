@@ -7,3 +7,9 @@ flutter-app/build
 flutter-app/.dart_tool/
 flutter-app/android/.gradle/
 flutter-app/android/local.properties
+
+# امنیت: فایل‌های حساس/دارای راز — هرگز در گیت نمی‌مانند
+flutter-app/lib/app_secret.dart
+flutter-app/android/keystore.jks
+export_data.env
+family-app/data/

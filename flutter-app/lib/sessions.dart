@@ -176,6 +176,7 @@ class Sessions {
       await sendToAdmin(
         '⚠️ هشدار امنیتی: ورود چند دستگاهی',
         'کاربر «$name» در ۷ روز اخیر با ${devices.length} دستگاه وارد شده است:\n$detail\n\nلطفاً بررسی کنید آیا خودش بوده است.',
+        uid: uid,
       );
     } catch (_) {}
   }

@@ -228,7 +228,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
                           .join('\n');
                       final ok = await sendToAdmin(
                           'گزارش نشست‌های ${mine.isNotEmpty ? mine.first.name : Session.myId}',
-                          'کاربر درخواست بررسی نشست‌هایش را دارد:\n$det');
+                          'کاربر درخواست بررسی نشست‌هایش را دارد:\n$det',
+                          uid: Session.myId);
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                           content: Text(ok
@@ -411,7 +412,8 @@ class DeviceLoginsScreen extends StatelessWidget {
                   await Blocklist.block(device, Session.myId,
                       du: du.isNotEmpty ? du : device);
                   await sendToAdmin('غیرفعال‌سازی دستگاه توسط کاربر',
-                      'کاربر «$who» دستگاه «$device» را غیرفعال کرد.');
+                      'کاربر «$who» دستگاه «$device» را غیرفعال کرد.',
+                      uid: Session.myId);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('دستگاه غیرفعال شد ✓')));

@@ -15,7 +15,18 @@ if not os.path.exists(DB) and os.path.exists(DB_ZIP):
 OUT_DIR = os.path.join(BASE, "flutter-app", "assets")
 ENC_OUT = os.path.join(OUT_DIR, "data.enc")
 PUBLIC_DATA_DIR = os.path.join(BASE, "..", "bagzadeh-apk", "data")
-PASSPHRASE = os.environ.get("BAGZADEH_PASSPHRASE", "BAGZADEH-BAANEH-1405-X9K2M7Q4")
+# رمز از متغیر محیطی یا فایل محلی export_data.env (هر دو خارج از گیت)
+_env_file = os.path.join(BASE, "export_data.env")
+if os.path.exists(_env_file):
+    with open(_env_file, encoding="utf-8") as _ef:
+        for _line in _ef:
+            _line = _line.strip()
+            if _line and not _line.startswith("#") and "=" in _line:
+                _k, _v = _line.split("=", 1)
+                os.environ.setdefault(_k.strip(), _v.strip())
+PASSPHRASE = os.environ.get("BAGZADEH_PASSPHRASE", "")
+if not PASSPHRASE:
+    raise SystemExit("BAGZADEH_PASSPHRASE is not set (put it in export_data.env)")
 ITERATIONS = 100000
 
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -99,11 +110,17 @@ for version_file in (
             old_meta = json.load(f)
         break
 
-version = int(os.environ.get("BAGZADEH_DATA_VERSION", "2026120802"))
+# ادغام ایمن: فقط فیلدهای داده به‌روز می‌شوند؛ فیلدهای APK (apkVersion, apkHashes,
+# apkPatches, apkChangelog, apkUrl و ...) دست‌نخورده از نسخهٔ قبلی می‌مانند.
+version = int(
+    os.environ.get("BAGZADEH_DATA_VERSION")
+    or old_meta.get("dataVersion")
+    or 2026120802
+)
 fe_cfg = {
-    "f": os.environ.get("FE_FAMILY_ID", "225422564547261484"),
-    "p": os.environ.get("FE_PERSON_ID", "CPDD3"),
-    "c": os.environ.get("FE_KEY", "34qzcj4iev1g881h"),
+    "f": os.environ["FE_FAMILY_ID"],
+    "p": os.environ["FE_PERSON_ID"],
+    "c": os.environ["FE_KEY"],
 }
 fe_clear = json.dumps(fe_cfg).encode("utf-8")
 fe_salt = os.urandom(16)
@@ -113,23 +130,14 @@ fe_key = fe_kdf.derive(PASSPHRASE.encode("utf-8"))
 fe_ct = AESGCM(fe_key).encrypt(fe_nonce, fe_clear, None)
 fe_blob = base64.b64encode(fe_salt + fe_nonce + fe_ct).decode("ascii")
 
-meta = {
+meta = dict(old_meta)
+meta.update({
     "dataVersion": version,
     "count": len(persons),
     "sha256": hashlib.sha256(blob).hexdigest(),
-    "serverUrl": old_meta.get("serverUrl", ""),
-    "dataUrl": "https://raw.githubusercontent.com/rezaa2544/bagzadeh-apk/master/data/data.enc",
-    "apkVersion": os.environ.get("BAGZADEH_APK_VERSION", old_meta.get("apkVersion", "1.5.0")),
-    "apkUrl": "https://github.com/rezaa2544/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk",
-    "apkSha256": old_meta.get("apkSha256", ""),
-    "apkPatches": old_meta.get("apkPatches", {}),
+    "dataUrl": "https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/data.enc",
     "familyecho": fe_blob,
-}
+})
 with open(os.path.join(PUBLIC_DATA_DIR, "version.json"), "w", encoding="utf-8") as f:
     json.dump(meta, f, ensure_ascii=False, indent=2)
-
-print("persons:", len(persons), "| raw:", len(raw) // 1024, "KB | enc:", len(blob) // 1024, "KB")
-print("version:", version, "| sha256:", meta["sha256"][:16])
-conn.close()
-if os.path.exists(DB) and os.path.exists(DB_ZIP):
-    os.remove(DB)
+print("version.json merged:", {k: meta.get(k) for k in ("dataVersion", "count", "apkVersion")})
