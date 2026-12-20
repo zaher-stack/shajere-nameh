@@ -342,8 +342,11 @@ class Blocklist {
   static void _apply(List<Map<String, dynamic>> list) {
     final blocked = <String>{};
     for (final m in list) {
-      final device = '${m['dv'] ?? ''}';
-      if (device.isNotEmpty) blocked.add(device);
+      // 'rm' -> entferne einen spezifischen Schlüssel; 'dv' -> füge hinzu
+      final rm = '${m['rm'] ?? ''}';
+      final dv = '${m['dv'] ?? ''}';
+      if (rm.isNotEmpty) blocked.remove(rm);
+      if (dv.isNotEmpty) blocked.add(dv);
     }
     devices = blocked;
   }
