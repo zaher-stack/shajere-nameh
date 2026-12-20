@@ -213,6 +213,12 @@ class AppData {
   late List<SubClan> clans;
   late List<Map<String, dynamic>> events;
   final Map<String, _SearchEntry> _index = {};
+
+  /// ایندکس وارونه: حرف → شناسهٔ افرادی که دست‌کم یک توکنِ نرمال‌شدهٔ آن‌ها
+  /// حاوی این حرف است. برای هر کوئری، مجموعهٔ کاندیدها با تقاطع/اتحاد این
+  /// مجموعه‌ها ساخته می‌شود تا به‌جای پیمایش ده‌ها هزار نفر، فقط چندصد نفر
+  /// امتیازدهی شوند (سرچ در کسری از ثانیه).
+  final Map<String, Set<String>> _post = {};
   bool loaded = false;
   int feVersion = 0;
 
@@ -320,17 +326,17 @@ class AppData {
     // وگرنه در پنجرهٔ جایگزینی، افراد rootDistance خالی دارند و ورود با کد
     // معتبر به‌طور موقت با پیام «ورود فقط از خط پدری مجاز است» رد می‌شود.
     Map<String, int> rd;
-    Map<String, _SearchEntry> idx;
+    Map<String, Object?> idxBundle;
     try {
       final res = await Isolate.run(() => <String, Object?>{
             'rd': AppData.rdMapPure(newPersons),
-            'idx': AppData.indexMapPure(newPersons),
+            'idx': AppData.searchIndexPure(newPersons),
           });
       rd = (res['rd'] as Map).cast<String, int>();
-      idx = (res['idx'] as Map).cast<String, _SearchEntry>();
+      idxBundle = (res['idx'] as Map).cast<String, Object?>();
     } catch (_) {
       rd = rdMapPure(newPersons);
-      idx = indexMapPure(newPersons);
+      idxBundle = searchIndexPure(newPersons);
     }
     for (final p in newPersons.values) {
       p.rootDistance = rd[p.id];
@@ -347,9 +353,7 @@ class AppData {
     // انتشار اتمی: از این لحظه به بعد همهچیز سازگار است.
     persons = newPersons;
     children = newChildren;
-    _index
-      ..clear()
-      ..addAll(idx);
+    _applyIndexFromBundle(idxBundle);
     _computeSubClan();
     if (version != null) feVersion = version;
     loaded = true;
@@ -431,22 +435,32 @@ class AppData {
       final res = await Isolate.run(() {
         return <String, Object?>{
           'rd': AppData.rdMapPure(ps),
-          'idx': AppData.indexMapPure(ps),
+          'idx': AppData.searchIndexPure(ps),
         };
       });
       final rd = (res['rd'] as Map).cast<String, int>();
-      final idx = (res['idx'] as Map).cast<String, _SearchEntry>();
+      final idxBundle = (res['idx'] as Map).cast<String, Object?>();
       for (final p in ps.values) {
         p.rootDistance = rd[p.id];
       }
-      _index
-        ..clear()
-        ..addAll(idx);
+      _applyIndex(
+        (idxBundle['idx'] as Map).cast<String, _SearchEntry>(),
+        (idxBundle['post'] as Map).cast<String, Set<String>>(),
+      );
     } catch (_) {
       // در صورت شکست isolate، همان محاسبهٔ همگام
       recomputeLineageDistances();
       _buildSearchIndex();
     }
+  }
+
+  void _applyIndex(Map<String, _SearchEntry> idx, Map<String, Set<String>> post) {
+    _index
+      ..clear()
+      ..addAll(idx);
+    _post
+      ..clear()
+      ..addAll(post);
   }
 
   /// نسل تا ریشه (میر محمد خان) — فقط از خط پدری.
@@ -547,6 +561,24 @@ class AppData {
     final scored = <Person, double>{};
     final sortKeys = <Person, String>{};
 
+    // پیش‌فیلتر با ایندکس وارونهٔ حروفی: به‌جای پیمایش همهٔ افراد، فقط
+    // کاندیداهای ممکن امتیازدهی می‌شوند (سرچ فوری حتی با ده‌ها هزار نفر).
+    Iterable<Person> source = persons.values;
+    if (useDefaultNormalization) {
+      final pool = _candidatesFor(queryTokens, options.matchMode);
+      if (pool != null) {
+        if (pool.isEmpty) {
+          // هیچ کاندیدایی با حروف کوئری نمی‌خواند؛ فقط در صورت امکان
+          // تطابق تقریبی (غلط املایی، کوئری بلند) جستجوی کامل انجام می‌شود.
+          source = queryTokens.any((t) => t.length >= 4)
+              ? persons.values
+              : const <Person>[];
+        } else {
+          source = pool.map(byId).whereType<Person>();
+        }
+      }
+    }
+
     List<String> normalizedValues(
       SearchCategory category,
       List<String> raw,
@@ -564,7 +596,7 @@ class AppData {
           .toList();
     }
 
-    for (final person in persons.values) {
+    for (final person in source) {
       if (personFilter != null && !personFilter(person)) continue;
       final entry = _index[person.id];
       if (entry == null) continue;
@@ -694,6 +726,45 @@ class AppData {
     return list.take(limit).toList();
   }
 
+  /// مجموعهٔ کاندیداهای جستجو از روی ایندکس وارونهٔ حروفی.
+  /// برای هر توکن کوئری: افرادی که دست‌کم یک توکنِ آن‌ها حاوی همهٔ حروف
+  /// توکل باشد (پوشش‌دهندهٔ تطابق دقیق/پیشوند/داخل‌بودن). در حالت allWords
+  /// تقاطع و در حالت anyWord اتحاد مجموعه‌ها. null = بدون ایندکس (کامل).
+  Set<String>? _candidatesFor(
+      List<String> queryTokens, SearchMatchMode mode) {
+    if (_post.isEmpty || queryTokens.isEmpty) return null;
+    final per = <Set<String>>[];
+    for (final tok in queryTokens) {
+      Set<String>? cur;
+      for (final ch in tok.split('').toSet()) {
+        final s = _post[ch];
+        if (s == null || s.isEmpty) {
+          cur = const <String>{};
+          break;
+        }
+        if (cur == null) {
+          cur = Set<String>.of(s);
+        } else {
+          cur.retainAll(s);
+        }
+        if (cur.isEmpty) break;
+      }
+      per.add(cur ?? const <String>{});
+    }
+    if (mode == SearchMatchMode.allWords) {
+      final res = Set<String>.of(per.first);
+      for (var i = 1; i < per.length; i++) {
+        res.retainAll(per[i]);
+      }
+      return res;
+    }
+    final union = <String>{};
+    for (final s in per) {
+      union.addAll(s);
+    }
+    return union;
+  }
+
   static double _categoryWeight(SearchCategory category) => switch (category) {
         SearchCategory.names => 4.8,
         SearchCategory.years => 5.2,
@@ -721,9 +792,47 @@ class AppData {
   }
 
   void _buildSearchIndex() {
-    _index
-      ..clear()
-      ..addAll(indexMapPure(persons));
+    _applyIndexFromBundle(searchIndexPure(persons));
+  }
+
+  void _applyIndexFromBundle(Map<String, Object?> bundle) {
+    _applyIndex(
+      (bundle['idx'] as Map).cast<String, _SearchEntry>(),
+      (bundle['post'] as Map).cast<String, Set<String>>(),
+    );
+  }
+
+  /// ایندکس جستجو + ایندکس وارونهٔ حروفی — نسخهٔ خالص برای isolate.
+  static Map<String, Object?> searchIndexPure(Map<String, Person> persons) {
+    final idx = indexMapPure(persons);
+    final post = <String, Set<String>>{};
+    // واژه‌هایی که فقط در مقادیرِ قابل‌نمایشِ کاربران عادی می‌آیند (توضیح
+    // «فرزند X · اهل Y»، «بانوی خانواده»، «نام محفوظ»)؛ حروف‌شان برای همه
+    // ثبت می‌شود تا پیش‌فیلتر هرگز نتیجهٔ مجاز را حذف نکند.
+    const visibleBoilerplate = 'بانویخانوادهفرزنداهلناممحفوظ';
+    idx.forEach((id, e) {
+      final seen = <String>{};
+      void addChars(String text) {
+        for (final c in text.split('')) {
+          if (seen.add(c)) {
+            (post[c] ??= <String>{}).add(id);
+          }
+        }
+      }
+
+      void addTokens(List<List<String>> tokenLists) {
+        for (final tokens in tokenLists) {
+          for (final t in tokens) {
+            addChars(t);
+          }
+        }
+      }
+
+      addTokens(e.normalizedFieldTokens.values.toList());
+      addTokens([e.normalizedRelatedNameTokens]);
+      addChars(visibleBoilerplate);
+    });
+    return {'idx': idx, 'post': post};
   }
 
   /// نسخهٔ خالص ایندکس جستجو — قابل اجرا در isolate

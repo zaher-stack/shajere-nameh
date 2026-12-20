@@ -146,17 +146,22 @@ class _SplashGateState extends State<SplashGate> {
     final appVersionFuture = Updater.loadAppVersion();
     setState(() => status = 'در حال باز کردن اطلاعات خانواده…');
     AppData.instance.setPassphrase(kAppSecret);
-    try {
-      await AppData.instance.load(kAppSecret);
-    } catch (_) {
+    // همهٔ آماده‌سازی‌های مستقل همزمان اجرا می‌شوند تا برنامه
+    // در کسری از ثانیه بالا بیاید (شبکه هم مهلت ۳ ثانیه‌ای دارد).
+    final dataFuture = AppData.instance.load(kAppSecret).catchError((_) {
       AppData.instance.ensureLoaded();
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await Session.load();
+    });
+    final prefsFuture = SharedPreferences.getInstance();
+    final sessionFuture = Session.load();
+    final blockedFuture = Sessions.deviceBlocked()
+        .timeout(const Duration(seconds: 3), onTimeout: () => false);
+    await dataFuture;
+    final prefs = await prefsFuture;
+    await sessionFuture;
     var storedUnlock = prefs.getBool('unlocked') ?? false;
     final mePerson = AppData.instance.byId(Session.myId);
     var member = isLineageMember(mePerson);
-    if (storedUnlock && await Sessions.deviceBlocked()) {
+    if (storedUnlock && await blockedFuture) {
       storedUnlock = false;
       member = false;
       await prefs.setBool('unlocked', false);
@@ -1130,7 +1135,7 @@ class SiteSyncPill extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text(busy ? 'در حال دریافت…' : 'بروزرسانی سایت',
+                Text(busy ? 'در حال دریافت…' : 'بروزرسانی شجره',
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 11.5,

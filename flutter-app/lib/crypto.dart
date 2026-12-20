@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
@@ -73,12 +74,17 @@ Future<Uint8List?> decryptBundle(Uint8List blob, String passphrase) async {
     final mac = rest.sublist(rest.length - 16);
     final cipherText = rest.sublist(0, rest.length - 16);
     final key = await deriveKey(passphrase, salt);
-    final algo = AesGcm.with256bits();
-    final clear = await algo.decrypt(
-      SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
-      secretKey: key,
-    );
-    return Uint8List.fromList(clear);
+    final keyBytes = await key.extractBytes();
+    // AES-GCM روی کل فایل داده سنگین است؛ در isolate جدا انجام می‌شود
+    // تا نخ اصلی (UI) قفل نشود و برنامه در کسری از ثانیه بالا بیاید.
+    return await Isolate.run(() async {
+      final algo = AesGcm.with256bits();
+      final clear = await algo.decrypt(
+        SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
+        secretKey: SecretKey(keyBytes),
+      );
+      return Uint8List.fromList(clear);
+    });
   } catch (_) {
     return null;
   }

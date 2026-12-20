@@ -78,9 +78,9 @@ class _SearchScreenState extends State<SearchScreen> {
               const Text('🔍 جستجو در شجره',
                   style: TextStyle(
                       color: Colors.white,
-                      fontSize: 19,
+                      fontSize: 21,
                       fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               AdvancedSearchField(
                 controller: ctrl,
                 initialOptions: _searchOptions,
@@ -126,12 +126,16 @@ class _SearchScreenState extends State<SearchScreen> {
                             myId: Session.myId, isAdmin: Session.isAdmin);
                         return Card(
                           child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 6),
                             leading: CircleAvatar(
+                              radius: 26,
                               backgroundColor:
                                   _avatarColor(p).withOpacity(0.16),
                               child: Text(nm.characters.first,
                                   style: TextStyle(
                                       color: _avatarColor(p),
+                                      fontSize: 19,
                                       fontWeight: FontWeight.bold)),
                             ),
                             title: Text.rich(
@@ -139,7 +143,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 text: nm,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 14.5),
+                                    fontSize: 16.5),
                                 children: [
                                   if (p.deceased)
                                     const TextSpan(
@@ -156,7 +160,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               describeFor(p,
                                   myId: Session.myId, isAdmin: Session.isAdmin),
                               style: const TextStyle(
-                                  fontSize: 11.5, color: Brand.textMuted),
+                                  fontSize: 13, color: Brand.textMuted),
                             ),
                             trailing: const Icon(Icons.chevron_left_rounded,
                                 color: Brand.textMuted),

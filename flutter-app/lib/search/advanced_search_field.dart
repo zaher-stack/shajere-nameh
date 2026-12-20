@@ -85,7 +85,31 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
       textInputAction: widget.textInputAction,
       onChanged: (query) => widget.onChanged(query, _options),
       onSubmitted: widget.onSubmitted,
+      // کادر سرچ بزرگ‌تر و خوانا‌تر: متن ۱۶.۵ و جای کافی برای انگشت
+      style: const TextStyle(fontSize: 16.5, height: 1.5),
       decoration: widget.decoration.copyWith(
+        isDense: false,
+        contentPadding: widget.decoration.contentPadding ??
+            const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+        hintStyle: (widget.decoration.hintStyle ?? const TextStyle())
+            .copyWith(fontSize: 15.5),
+        filled: widget.decoration.filled ?? true,
+        fillColor: widget.decoration.fillColor ?? Colors.white,
+        border: widget.decoration.border ??
+            OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide.none,
+            ),
+        enabledBorder: widget.decoration.enabledBorder ??
+            OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide.none,
+            ),
+        focusedBorder: widget.decoration.focusedBorder ??
+            OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: const BorderSide(color: Brand.teal, width: 1.6),
+            ),
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
