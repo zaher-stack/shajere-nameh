@@ -316,18 +316,41 @@ class AppData {
 
   Future<bool> replacePersons(Map<String, Person> newPersons,
       {int? version, String? passphrase}) async {
-    persons = newPersons;
-    children = {};
-    for (final per in persons.values) {
+    // ابتدا کل وضعیت جدید (فاصلهٔ نسل و ایندکس جستجو) را بساز و بعد منتشر کن؛
+    // وگرنه در پنجرهٔ جایگزینی، افراد rootDistance خالی دارند و ورود با کد
+    // معتبر به‌طور موقت با پیام «ورود فقط از خط پدری مجاز است» رد می‌شود.
+    Map<String, int> rd;
+    Map<String, _SearchEntry> idx;
+    try {
+      final res = await Isolate.run(() => <String, Object?>{
+            'rd': AppData.rdMapPure(newPersons),
+            'idx': AppData.indexMapPure(newPersons),
+          });
+      rd = (res['rd'] as Map).cast<String, int>();
+      idx = (res['idx'] as Map).cast<String, _SearchEntry>();
+    } catch (_) {
+      rd = rdMapPure(newPersons);
+      idx = indexMapPure(newPersons);
+    }
+    for (final p in newPersons.values) {
+      p.rootDistance = rd[p.id];
+    }
+    final newChildren = <String, List<String>>{};
+    for (final per in newPersons.values) {
       if (per.fatherId.isNotEmpty) {
-        children.putIfAbsent(per.fatherId, () => []).add(per.id);
+        newChildren.putIfAbsent(per.fatherId, () => []).add(per.id);
       }
       if (per.motherId.isNotEmpty) {
-        children.putIfAbsent(per.motherId, () => []).add(per.id);
+        newChildren.putIfAbsent(per.motherId, () => []).add(per.id);
       }
     }
+    // انتشار اتمی: از این لحظه به بعد همهچیز سازگار است.
+    persons = newPersons;
+    children = newChildren;
+    _index
+      ..clear()
+      ..addAll(idx);
     _computeSubClan();
-    await _rebuildDerived();
     if (version != null) feVersion = version;
     loaded = true;
     final pass = passphrase ?? _passphrase;

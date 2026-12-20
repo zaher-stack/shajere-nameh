@@ -24,6 +24,8 @@ capture_diagnostics() {
   else
     printf 'adb executable not found in PATH\n' > "$LOG_DIR/adb-devices.txt"
   fi
+  # علت مرگ احتمالی شبیه‌ساز در سطح میزبان (مثلاً کشتن به خاطر کمبود حافظه)
+  (sudo -n dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | tail -n 300 > "$LOG_DIR/dmesg.txt" || true
   df -h / > "$LOG_DIR/df.txt" 2>&1 || true
   free -h > "$LOG_DIR/memory.txt" 2>&1 || true
   ps -eo pid,comm,rss,args | grep -E '[e]mulator|[q]emu' > "$LOG_DIR/emulator-processes.txt" 2>&1 || true

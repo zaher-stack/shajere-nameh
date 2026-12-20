@@ -78,14 +78,21 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       return;
     }
 
-    final checkTarget = AppData.instance.byId(parsed.targetId);
+    var checkTarget = AppData.instance.byId(parsed.targetId);
     if (!isLineageMember(checkTarget)) {
-      setState(() {
-        busy = false;
-        message =
-            'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد. این کد پذیرفته نشد.';
-      });
-      return;
+      // به‌روزرسانی پس‌زمینه ممکن است همین حالا داده را جایگزین کرده باشد؛
+      // پس از آرام‌شدن، یک‌بار دیگر از روی دادهٔ تازه بررسی کن.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (!mounted) return;
+      checkTarget = AppData.instance.byId(parsed.targetId);
+      if (!isLineageMember(checkTarget)) {
+        setState(() {
+          busy = false;
+          message =
+              'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد. این کد پذیرفته نشد.';
+        });
+        return;
+      }
     }
 
     final prefs = await SharedPreferences.getInstance();
