@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../privacy.dart';
 import '../invite_code.dart';
+import '../invite_code_attempt_lock.dart';
 import '../notify_admin.dart';
 import '../sessions.dart';
 import '../report_store.dart';
@@ -40,23 +41,50 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     }
   }
 
+  String _inviteLockMessage(Duration remaining) {
+    final minutes = (remaining.inSeconds + 59) ~/ 60;
+    return 'به‌دلیل چند تلاش ناموفق، ورود با کد دعوت موقتاً قفل شده است. '
+        '$minutes دقیقهٔ دیگر دوباره تلاش کنید.';
+  }
+
+  Future<void> _rejectInvite(String reason) async {
+    final status = await InviteCodeAttemptLock.recordFailure();
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      message = status.lockRemaining != null
+          ? _inviteLockMessage(status.lockRemaining!)
+          : '$reason\nتلاش باقی‌مانده: ${status.attemptsRemaining}';
+    });
+  }
+
   Future<void> _submit() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      message = '';
+    });
+
     if (await Sessions.deviceBlocked()) {
-      setState(() =>
-          message = 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.');
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        message = 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.';
+      });
       return;
     }
+    if (!mounted) return;
+
     final code = ctrl.text.trim();
     if (code.isEmpty) {
-      setState(() => message = 'کد دعوت را وارد کنید.');
+      setState(() {
+        busy = false;
+        message = 'کد دعوت را وارد کنید.';
+      });
       return;
     }
     final norm = code.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
     if (norm.contains('مدیر')) {
-      setState(() {
-        busy = true;
-        message = '';
-      });
       await Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const AdminPanelScreen()),
@@ -64,25 +92,26 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       if (mounted) setState(() => busy = false);
       return;
     }
-    setState(() {
-      busy = true;
-      message = '';
-    });
-    final parsed = await parseInviteCode(code);
+
+    final lockRemaining = await InviteCodeAttemptLock.remainingLock();
     if (!mounted) return;
-    if (parsed == null) {
+    if (lockRemaining != null) {
       setState(() {
         busy = false;
-        message = 'کد دعوت معتبر نیست. بررسی کنید یا کد جدید بگیرید.';
+        message = _inviteLockMessage(lockRemaining);
       });
       return;
     }
+
+    final parsed = await parseInviteCode(code);
+    if (!mounted) return;
+    if (parsed == null) {
+      await _rejectInvite('کد دعوت معتبر نیست. بررسی کنید یا کد جدید بگیرید.');
+      return;
+    }
     if (parsed.expired) {
-      setState(() {
-        busy = false;
-        message =
-            'مهلت این کد دعوت تمام شده است. برای کد جدید با شخص دعوت‌کننده یا مدیر تماس بگیرید.';
-      });
+      await _rejectInvite(
+          'مهلت این کد دعوت تمام شده است. برای کد جدید با شخص دعوت‌کننده یا مدیر تماس بگیرید.');
       return;
     }
 
@@ -94,15 +123,13 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       if (!mounted) return;
       checkTarget = AppData.instance.byId(parsed.targetId);
       if (!isLineageMember(checkTarget)) {
-        setState(() {
-          busy = false;
-          message =
-              'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد. این کد پذیرفته نشد.';
-        });
+        await _rejectInvite(
+            'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد. این کد پذیرفته نشد.');
         return;
       }
     }
 
+    await InviteCodeAttemptLock.reset();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('unlocked', true);
     await prefs.setString('my_id', parsed.targetId);
