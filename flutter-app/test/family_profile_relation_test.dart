@@ -243,8 +243,8 @@ void main() {
     test('متن خانوادگی: نام همسر پررنگ + جملهٔ نسبت زوج و جملهٔ فرزند',
         () async {
       await seedCouple();
-      final proseX = buildFamilyProse(data.byId('X')!, myId: 'Z');
-      expect(proseX, contains('همسرش دخترعموی بزرگ است.'));
+      final proseX = buildFamilyProse(data.byId('X')!, myId: 'X');
+      expect(proseX, contains('همسر شما دخترعموی بزرگ است.'));
       expect(proseX, contains('علاوه بر زن و شوهری'));
       expect(proseX, contains('پسر عمو و دختر عموِ یکدیگر نیز هستند'));
 
