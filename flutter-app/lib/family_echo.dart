@@ -59,7 +59,8 @@ class FamilyEchoSync {
           continue;
         }
         final bytes = <int>[];
-        await for (final chunk in resp) {
+        // جریان قطع‌شده نباید همگام‌سازی را برای همیشه نگه دارد
+        await for (final chunk in resp.timeout(const Duration(seconds: 30))) {
           bytes.addAll(chunk);
         }
         client.close();

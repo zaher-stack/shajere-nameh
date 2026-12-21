@@ -94,6 +94,10 @@ class Updater {
   static bool deltaUpdateFailed = false;
   static bool _apkUpdateRunning = false;
   static String dataInfo = '—';
+
+  /// مرحلهٔ کارِ در حال اجرا — برای نمایش روی قرص «نسخه»
+  /// (مثلاً «در حال دریافت شجرهٔ سایت…») تا کاربر ببیند چه خبر است.
+  static final ValueNotifier<String> phase = ValueNotifier<String>('');
   static final ValueNotifier<String> updateStatus = ValueNotifier('');
 
   static bool _metaNewer(Map<String, dynamic> a, Map<String, dynamic> b) {
@@ -171,8 +175,10 @@ class Updater {
     await loadAppVersion();
     await detectInstaller();
     checkState.value = 'checking';
+    phase.value = '';
     final meta = await _fetchMeta();
     if (meta == null) {
+      phase.value = '';
       checkState.value = 'error';
       return;
     }
@@ -217,13 +223,16 @@ class Updater {
     if (remoteVersion > localVersion) {
       final dataUrl = (meta['dataUrl'] ?? '') as String;
       if (dataUrl.isNotEmpty) {
+        phase.value = 'در حال دریافت شجرهٔ سایت…';
         final ok = await _downloadData(dataUrl, prefs);
+        phase.value = '';
         if (ok) {
           await prefs.setInt('data_version', remoteVersion);
           dataVersionNotifier.value = remoteVersion;
         }
       }
     }
+    phase.value = '';
 
     final feB64 = (meta['familyecho'] ?? '') as String;
     if (feB64.isNotEmpty) {
@@ -247,20 +256,26 @@ class Updater {
     ];
     for (final u in urls) {
       try {
-        final c2 = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 25);
-        final req2 = await c2.getUrl(Uri.parse(u));
-        final resp2 = await req2.close();
-        if (resp2.statusCode != 200) {
-          c2.close();
-          continue;
-        }
-        final bytes = <int>[];
-        await for (final chunk in resp2) {
-          bytes.addAll(chunk);
-        }
-        c2.close();
-        final ok = await AppData.instance.swapData(Uint8List.fromList(bytes));
+        // هر مسیر حداکثر ۹۰ ثانیه فرصت دارد؛ جریانِ قطع‌شده (VPN/شبکه)
+        // دیگر برای همیشه «در حال بررسی…» نمی‌ماند.
+        final ok = await Future(() async {
+          final c2 = HttpClient()
+            ..connectionTimeout = const Duration(seconds: 25);
+          try {
+            final req2 = await c2.getUrl(Uri.parse(u));
+            final resp2 = await req2.close().timeout(const Duration(seconds: 25));
+            if (resp2.statusCode != 200) return false;
+            final bytes = <int>[];
+            await for (final chunk
+                in resp2.timeout(const Duration(seconds: 30))) {
+              bytes.addAll(chunk);
+            }
+            return await AppData.instance
+                .swapData(Uint8List.fromList(bytes));
+          } finally {
+            c2.close();
+          }
+        }).timeout(const Duration(seconds: 90));
         if (ok) return true;
       } catch (_) {}
     }
@@ -436,7 +451,9 @@ class Updater {
   static Future<void> detectInstaller() async {
     try {
       const channel = MethodChannel('bagzadeh/install');
-      final who = await channel.invokeMethod('getInstaller') as String? ?? '';
+      final who = await channel
+          .invokeMethod('getInstaller')
+          .timeout(const Duration(seconds: 5)) as String? ?? '';
       storeManaged = who.contains('bazaar') ||
           who.contains('farsitel') ||
           who.contains('mservices') ||

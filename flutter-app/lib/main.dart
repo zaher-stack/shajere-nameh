@@ -28,6 +28,8 @@ import 'tree_screen.dart';
 import 'tree_store.dart';
 import 'screens/search_screen.dart';
 import 'screens/chat_screen.dart';
+import 'screens/branches_screen.dart';
+import 'stats_sheets.dart';
 import 'screens/more_screen.dart';
 import 'screens/person_screen.dart';
 import 'screens/relation_screen.dart';
@@ -683,19 +685,23 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 7),
                   Expanded(
-                    child:
-                        _statChip('${data.clans.length} شاخه', 'شاخه‌های خاندان'),
+                    child: _statChip('${data.clans.length} شاخه',
+                        'شاخه‌های خاندان',
+                        onTap: () =>
+                            openView(context, const BranchesScreen())),
                   ),
                   const SizedBox(width: 7),
                   Expanded(
                     child: _statChip('${data.paternalCount} نفر',
-                        'نوهٔ میرمحمدخان'),
+                        'نوهٔ میرمحمدخان',
+                        onTap: () => showPaternalStatsSheet(context)),
                   ),
                   if (me?.rootDistance != null) ...[
                     const SizedBox(width: 7),
                     Expanded(
                       child: _statChip('${me!.rootDistance} نسل',
-                          'تا میرمحمدخان'),
+                          'تا میرمحمدخان',
+                          onTap: () => showGenerationStatsSheet(context)),
                     ),
                   ],
                 ],
@@ -1023,8 +1029,8 @@ class _HomeScreenState extends State<HomeScreen> {
     state?._selectTab(tab.index);
   }
 
-  Widget _statChip(String v, String label) {
-    return Container(
+  Widget _statChip(String v, String label, {VoidCallback? onTap}) {
+    final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.16),
@@ -1050,6 +1056,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+    if (onTap == null) return chip;
+    return GestureDetector(
+      onTap: onTap,
+      child: chip,
+    );
   }
 }
 
@@ -1060,6 +1071,8 @@ class UpdatePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<String>(
+      valueListenable: Updater.phase,
+      builder: (ctx, phase, _) => ValueListenableBuilder<String>(
       valueListenable: Updater.checkState,
       builder: (ctx, state, _) {
         Color dot;
@@ -1068,7 +1081,7 @@ class UpdatePill extends StatelessWidget {
         switch (state) {
           case 'checking':
             dot = Colors.amber;
-            label = 'در حال بررسی…';
+            label = phase.isNotEmpty ? phase : 'در حال بررسی…';
             icon = const SizedBox(
                 width: 13,
                 height: 13,
@@ -1123,6 +1136,7 @@ class UpdatePill extends StatelessWidget {
           ),
         );
       },
+      ),
     );
   }
 }

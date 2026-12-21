@@ -10,16 +10,19 @@ Person _person(String id,
         String motherId = '',
         String gender = 'Male',
         String birthYear = '',
+        bool deceased = false,
+        String surnameNow = '',
+        String surnameAtBirth = '',
         int? rd}) =>
     Person(
       id: id,
       name: id,
       given: '',
-      surnameNow: '',
-      surnameAtBirth: '',
+      surnameNow: surnameNow,
+      surnameAtBirth: surnameAtBirth,
       nickname: '',
       gender: gender,
-      deceased: false,
+      deceased: deceased,
       fatherId: fatherId,
       motherId: motherId,
       partnerId: '',
@@ -73,6 +76,60 @@ void main() {
       final depths = (r['depths'] as Map).cast<int, int>();
       final sum = depths.values.fold<int>(0, (a, b) => a + b);
       expect(sum, r['live']);
+    });
+  });
+
+  group('آمار شاخه/نوه/نسل', () {
+    test('personStats جنسیت و زنده/فوتی را می‌شمارد', () {
+      final list = [
+        _person('a', gender: 'Male'),
+        _person('b', gender: 'Male', deceased: true),
+        _person('c', gender: 'Female'),
+        _person('d', gender: 'Female', deceased: true),
+        _person('e', gender: ''),
+      ];
+      final s = AppData.personStats(list);
+      expect(s['total'], 5);
+      expect(s['male'], 2);
+      expect(s['female'], 2);
+      expect(s['other'], 1);
+      expect(s['live'], 3);
+      expect(s['dead'], 2);
+    });
+
+    test('subtreeIds زیرشاخه و paternalIdSet زنجیرهٔ پدری را جمع می‌کند', () {
+      final data = AppData.instance;
+      data.persons = {
+        'START': _person('START'),
+        'A': _person('A', fatherId: 'START'),
+        'B': _person('B', fatherId: 'A'),
+        'C': _person('C', fatherId: 'A'),
+        // لینک خراب ولی تأییدشده در ورود داده — باید جزو نوه‌ها باشد
+        'V': _person('V', fatherId: 'GONE', rd: 9),
+        // فقط مادری — جزو نوه‌ها نیست
+        'M': _person('M', motherId: 'START', fatherId: ''),
+      };
+      data.children = {
+        'START': ['A'],
+        'A': ['B', 'C'],
+      };
+      expect(data.subtreeIds('A'), {'A', 'B', 'C'});
+      expect(data.subtreeIds('NOPE'), isEmpty);
+      expect(data.paternalIdSet(), {'START', 'A', 'B', 'C', 'V'});
+      data.persons = {};
+      data.children = {};
+    });
+
+    test('surnameTally فامیلی امروز را بر شهرت قدیمی ترجیح می‌دهد', () {
+      final t = AppData.surnameTally([
+        _person('1', surnameNow: 'تیمار', surnameAtBirth: 'کهن'),
+        _person('2', surnameNow: 'تیمار'),
+        _person('3', surnameNow: '', surnameAtBirth: 'کهن'),
+        _person('4', surnameNow: '', surnameAtBirth: ''),
+      ]);
+      expect(t['تیمار'], 2);
+      expect(t['کهن'], 2);
+      expect(t.containsKey(''), isFalse);
     });
   });
 

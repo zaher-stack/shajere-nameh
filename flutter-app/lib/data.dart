@@ -1126,6 +1126,84 @@ class AppData {
     return seen.length;
   }
 
+  /// شناسه‌های «نوهٔ میرمحمدخان» — همان مبنای patentCount (زنجیرهٔ پدری
+  /// تا START یا تأییدشده در ورود داده).
+  Set<String> paternalIdSet() {
+    final out = <String>{};
+    for (final p in persons.values) {
+      var cur = p.id;
+      var hops = 0;
+      final seen = <String>{};
+      var reached = false;
+      while (hops < 64) {
+        if (cur == 'START') {
+          reached = true;
+          break;
+        }
+        if (!seen.add(cur)) break;
+        final f = cur == p.id ? p.fatherId : (persons[cur]?.fatherId ?? '');
+        if (f.isEmpty) break;
+        cur = f;
+        hops++;
+      }
+      if (reached || p.importRd != null) out.add(p.id);
+    }
+    return out;
+  }
+
+  /// همهٔ افراد زیرِ یک لنگر (شامل خودش) — همان BFS عضوگیری memberCount
+  Set<String> subtreeIds(String anchorId) {
+    if (anchorId.isEmpty || !persons.containsKey(anchorId)) return <String>{};
+    final seen = <String>{anchorId};
+    final q = <String>[anchorId];
+    while (q.isNotEmpty) {
+      final cur = q.removeAt(0);
+      for (final ch in childrenIds(cur)) {
+        if (seen.add(ch)) q.add(ch);
+      }
+    }
+    return seen;
+  }
+
+  /// آمار جنسیت و زنده/فوتی یک مجموعه افراد — برای نمودارهای آماری
+  static Map<String, int> personStats(Iterable<Person> people) {
+    var total = 0, male = 0, female = 0, other = 0, live = 0, dead = 0;
+    for (final p in people) {
+      total++;
+      if (p.gender == 'Male') {
+        male++;
+      } else if (p.gender == 'Female') {
+        female++;
+      } else {
+        other++;
+      }
+      if (p.deceased) {
+        dead++;
+      } else {
+        live++;
+      }
+    }
+    return {
+      'total': total,
+      'male': male,
+      'female': female,
+      'other': other,
+      'live': live,
+      'dead': dead,
+    };
+  }
+
+  /// بسامد فامیلی/شهرت‌ها (شهرت امروز، وگرنه شهرت هنگام تولد)
+  static Map<String, int> surnameTally(Iterable<Person> people) {
+    final m = <String, int>{};
+    for (final p in people) {
+      var s = p.surnameNow.trim();
+      if (s.isEmpty) s = p.surnameAtBirth.trim();
+      if (s.isNotEmpty) m[s] = (m[s] ?? 0) + 1;
+    }
+    return m;
+  }
+
   int memberCount(int clanId) {
     for (final c in clans) {
       if (c.id == clanId && c.anchor.isNotEmpty) {

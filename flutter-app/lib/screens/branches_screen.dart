@@ -4,6 +4,7 @@ import '../data.dart';
 import '../privacy.dart';
 import '../session.dart';
 import 'person_screen.dart';
+import '../stats_sheets.dart';
 
 class BranchesScreen extends StatelessWidget {
   const BranchesScreen({super.key});
@@ -19,18 +20,31 @@ class BranchesScreen extends StatelessWidget {
       final widgets = <Widget>[
         Card(
           margin: EdgeInsets.fromLTRB(8.0 + depth * 12, 6, 8, 0),
-          child: Padding(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => showBranchStatsSheet(context, c),
+            child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  c.name,
-                  style: TextStyle(
-                    fontSize: depth == 0 ? 17 : 15,
-                    fontWeight: FontWeight.bold,
-                    color: depth == 0 ? const Color(0xFF1D3557) : Colors.black87,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        c.name,
+                        style: TextStyle(
+                          fontSize: depth == 0 ? 17 : 15,
+                          fontWeight: FontWeight.bold,
+                          color: depth == 0
+                              ? const Color(0xFF1D3557)
+                              : Colors.black87,
+                        ),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_left_rounded,
+                        size: 20, color: Colors.black38),
+                  ],
                 ),
                 if (anchor != null)
                   TextButton.icon(
@@ -53,9 +67,14 @@ class BranchesScreen extends StatelessWidget {
                         label: Text('شورا: تعیین‌شده'),
                         visualDensity: VisualDensity.compact,
                       ),
+                    const Spacer(),
+                    const Text('جزئیات آماری ›',
+                        style:
+                            TextStyle(fontSize: 10.5, color: Colors.black38)),
                   ],
                 ),
               ],
+            ),
             ),
           ),
         ),
