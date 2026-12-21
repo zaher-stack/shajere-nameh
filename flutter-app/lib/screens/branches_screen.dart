@@ -15,11 +15,44 @@ class BranchesScreen extends StatelessWidget {
     final roots = data.clans.where((c) => c.parent == null).toList();
 
     List<Widget> buildClan(SubClan c, int depth) {
-      final kids = data.clans.where((x) => x.parent == c.id).toList();
+      final kids = data.clans.where((x) => x.parent == c.id).toList()
+        // ترتیب پسران: از بزرگ به کوچک دقیقاً بر اساس سال تولدِ جدّ هر شاخه
+        ..sort((a, b) {
+          final pa = a.anchor.isNotEmpty ? data.byId(a.anchor) : null;
+          final pb = b.anchor.isNotEmpty ? data.byId(b.anchor) : null;
+          final ea = pa == null ? 1 << 30 : AppData.birthYearOrder(pa);
+          final eb = pb == null ? 1 << 30 : AppData.birthYearOrder(pb);
+          final r = ea.compareTo(eb);
+          return r != 0 ? r : a.id.compareTo(b.id);
+        });
       final anchor = c.anchor.isNotEmpty ? data.byId(c.anchor) : null;
+      // رنگ‌بندی بر اساس عمق تا شاخه‌ها از هم قابل تفکیک باشند
+      final bg = depth == 0
+          ? const Color(0xFF1D3557)
+          : depth == 1
+              ? Colors.white
+              : Colors.white;
+      final side = depth == 0
+          ? const Color(0xFF1D3557)
+          : depth == 1
+              ? const Color(0xFF2A9D8F)
+              : const Color(0xFFE8E2D8);
+      final titleColor = depth == 0
+          ? Colors.white
+          : depth == 1
+              ? const Color(0xFF1D3557)
+              : Colors.black87;
+      final subColor = depth == 0 ? Colors.white70 : Colors.grey;
       final widgets = <Widget>[
         Card(
           margin: EdgeInsets.fromLTRB(8.0 + depth * 12, 6, 8, 0),
+          color: bg,
+          elevation: depth == 0 ? 3 : 1.5,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+                color: side, width: depth == 0 ? 0 : (depth == 1 ? 1.6 : 1)),
+          ),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => showBranchStatsSheet(context, c),
@@ -30,47 +63,72 @@ class BranchesScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    // نشان عمق رنگی — تفکیک سریع شاخه‌ها
+                    Container(
+                      width: 8,
+                      height: 22,
+                      margin: const EdgeInsets.only(left: 8),
+                      decoration: BoxDecoration(
+                        color: depth == 0
+                            ? const Color(0xFF2A9D8F)
+                            : depth == 1
+                                ? const Color(0xFF457B9D)
+                                : const Color(0xFFBFE3DE),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
                     Expanded(
                       child: Text(
                         c.name,
                         style: TextStyle(
                           fontSize: depth == 0 ? 17 : 15,
                           fontWeight: FontWeight.bold,
-                          color: depth == 0
-                              ? const Color(0xFF1D3557)
-                              : Colors.black87,
+                          color: titleColor,
                         ),
                       ),
                     ),
-                    const Icon(Icons.chevron_left_rounded,
-                        size: 20, color: Colors.black38),
+                    Icon(Icons.chevron_left_rounded,
+                        size: 20,
+                        color: depth == 0 ? Colors.white54 : Colors.black38),
                   ],
                 ),
                 if (anchor != null)
                   TextButton.icon(
-                    icon: const Icon(Icons.person, size: 16),
-                    label: Text('جدّ این شاخه: ${displayNameFor(anchor, myId: Session.myId, isAdmin: Session.isAdmin)}'),
+                    icon: Icon(Icons.person,
+                        size: 16,
+                        color: depth == 0 ? Colors.white70 : null),
+                    label: Text('جدّ این شاخه: ${displayNameFor(anchor, myId: Session.myId, isAdmin: Session.isAdmin)}',
+                        style: TextStyle(
+                            color: depth == 0 ? Colors.white : null)),
                     onPressed: () => openView(context, PersonScreen(personId: anchor.id)),
                   ),
                 if (c.desc.isNotEmpty)
-                  Text(c.desc, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text(c.desc,
+                      style: TextStyle(fontSize: 12, color: subColor)),
                 const SizedBox(height: 4),
                 Row(
                   children: [
                     Chip(
                       label: Text('${data.memberCount(c.id)} نفر'),
                       visualDensity: VisualDensity.compact,
+                      backgroundColor:
+                          depth == 0 ? Colors.white.withOpacity(0.16) : null,
                     ),
                     const SizedBox(width: 6),
                     if (c.council != null)
-                      const Chip(
-                        label: Text('شورا: تعیین‌شده'),
+                      Chip(
+                        label: const Text('شورا: تعیین‌شده'),
                         visualDensity: VisualDensity.compact,
+                        backgroundColor:
+                            depth == 0 ? Colors.white.withOpacity(0.16) : null,
                       ),
                     const Spacer(),
-                    const Text('جزئیات آماری ›',
-                        style:
-                            TextStyle(fontSize: 10.5, color: Colors.black38)),
+                    Text('جزئیات آماری ›',
+                        style: TextStyle(
+                            fontSize: 10.5,
+                            color: depth == 0
+                                ? Colors.white60
+                                : Colors.black38)),
                   ],
                 ),
               ],

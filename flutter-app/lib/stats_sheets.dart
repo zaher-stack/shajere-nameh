@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
 import 'theme.dart';
+import 'view_scope.dart';
+import 'session.dart';
+import 'screens/person_screen.dart';
 
 // ─── عناصر نموداری مشترک ───────────────────────────────────────────────
 
@@ -358,6 +361,8 @@ void showBranchStatsSheet(BuildContext context, SubClan c) {
           ],
         ),
       ],
+      // — روستاها/آبادی‌های این شاخه (با توضیح طایفه و لینک پروفایل نیا) —
+      ..._villageSection(people, context),
       if (kids.isNotEmpty) ...[
         _sectionTitle('زیرشاخه‌های مستقیم'),
         Wrap(
@@ -375,5 +380,135 @@ void showBranchStatsSheet(BuildContext context, SubClan c) {
         ),
       ],
     ],
+  );
+}
+
+// ─── روستاها/آبادی‌های یک شاخه ─────────────────────────────────────────
+
+List<Widget> _villageSection(List<Person> people, BuildContext context) {
+  final byV = <String, List<Person>>{};
+  for (final p in people) {
+    final v = p.birthPlace.trim();
+    if (v.isEmpty) continue;
+    byV.putIfAbsent(v, () => <Person>[]).add(p);
+  }
+  if (byV.isEmpty) return const [];
+  final entries = byV.entries.toList()
+    ..sort((a, b) => b.value.length.compareTo(a.value.length));
+  return [
+    _sectionTitle('روستاها و آبادی‌ها'),
+    const Padding(
+      padding: EdgeInsets.only(bottom: 6),
+      child: Text('برای دیدن توضیح طایفه و نیای هر روستا، روی آن بزنید',
+          style: TextStyle(fontSize: 10.5, color: Colors.black45)),
+    ),
+    Wrap(
+      spacing: 7,
+      runSpacing: 7,
+      children: [
+        for (final e in entries)
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            backgroundColor: const Color(0xFFFDF6E9),
+            side: const BorderSide(color: Color(0xFFEAD9B5)),
+            avatar: const Icon(Icons.place_rounded,
+                size: 15, color: Color(0xFFB45309)),
+            label: Text('${e.key} (${_fa(e.value.length)})',
+                style: const TextStyle(fontSize: 11.5)),
+            onPressed: () => _showVillageSheet(context, e.key, e.value),
+          ),
+      ],
+    ),
+  ];
+}
+
+Person? _villageAncestor(String village, List<Person> villagers) {
+  // ۱) فردی که نامش شامل نام روستاست (مثل «آغال بگ دارینه»، «عبدالله بگ بلکه»)
+  for (final p in villagers) {
+    if (p.name.contains(village)) return p;
+  }
+  // ۲) در نبود چنین فردی: مرد فوت‌شدهٔ دارای بیشترین فرزند در همین روستا
+  final data = AppData.instance;
+  Person? best;
+  var bestKids = -1;
+  for (final p in villagers) {
+    if (!p.deceased || p.gender != 'Male') continue;
+    final n = data.persons.values
+        .where((x) => x.fatherId == p.id)
+        .length;
+    if (n > bestKids) {
+      bestKids = n;
+      best = p;
+    }
+  }
+  return best;
+}
+
+void _showVillageSheet(
+    BuildContext context, String village, List<Person> villagers) {
+  final data = AppData.instance;
+  final s = AppData.personStats(villagers);
+  final tally = AppData.surnameTally(villagers)
+    ..removeWhere((k, v) => v <= 0);
+  final top = tally.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  final top5 = top.take(5).toList();
+  final ancestor = _villageAncestor(village, villagers);
+
+  final children = <Widget>[
+    const SizedBox(height: 12),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _tile('${s['total']}', 'کل نفر', _cTotal),
+        _tile('${s['male']}', 'آقا', _cMale),
+        _tile('${s['female']}', 'خانم', _cFemale),
+        _tile('${s['live']}', 'زنده', _cLive),
+        _tile('${s['dead']}', 'فوتی', _cDead),
+      ],
+    ),
+    if (top5.isNotEmpty) ...[
+      _sectionTitle('شهرت‌های شاخص'),
+      Wrap(
+        spacing: 7,
+        runSpacing: 7,
+        children: [
+          for (final e in top5)
+            Chip(
+              visualDensity: VisualDensity.compact,
+              backgroundColor: const Color(0xFFEAF4F2),
+              side: const BorderSide(color: Color(0xFFBFE3DE)),
+              label: Text('${e.key} (${_fa(e.value)})',
+                  style: const TextStyle(fontSize: 11.5)),
+            ),
+        ],
+      ),
+    ],
+    _sectionTitle('توضیح طایفه'),
+    Text(
+      ancestor != null
+          ? 'اهالی «$village» در این شاخه از نوادگان ${displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)} هستند. برای دیدن واضع روستا و نوادگانش، روی دکمهٔ زیر بزنید.'
+          : 'اهالی «$village» در همین شاخه ثبت شده‌اند؛ نیای مشخصی برای این روستا شناسایی نشد.',
+      style: const TextStyle(fontSize: 12, height: 1.8),
+    ),
+  ];
+  if (ancestor != null) ...[
+    const SizedBox(height: 10),
+    ElevatedButton.icon(
+      icon: const Icon(Icons.person_rounded, size: 17),
+      label: Text('مشاهدهٔ پروفایل ${displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)}'),
+      onPressed: () {
+        Navigator.pop(context);
+        openView(context, PersonScreen(personId: ancestor!.id));
+      },
+    ),
+  ];
+
+  _showSheet(
+    context,
+    'روستای $village',
+    '${_fa(villagers.length)} نفر از این روستا در این شاخه',
+    children,
   );
 }

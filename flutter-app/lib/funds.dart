@@ -5,6 +5,7 @@ import 'session.dart';
 
 class FundDef {
   String id;
+  int no; // شمارهٔ صندوق (برای پیدا کردن سریع هنگام تعریف/جستجو)
   String title;
   String desc;
   String kind; // monthly | occasion | custom
@@ -38,6 +39,7 @@ class FundDef {
 
   FundDef({
     required this.id,
+    this.no = 0,
     required this.title,
     this.desc = '',
     this.kind = 'custom',
@@ -74,6 +76,7 @@ class FundDef {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'no': no,
         'title': title,
         'desc': desc,
         'kind': kind,
@@ -106,6 +109,7 @@ class FundDef {
 
   static FundDef fromJson(Map<String, dynamic> j) => FundDef(
         id: '${j['id'] ?? ''}',
+        no: ((j['no'] ?? 0) as num).toInt(),
         title: '${j['title'] ?? ''}',
         desc: '${j['desc'] ?? ''}',
         kind: '${j['kind'] ?? 'custom'}',
@@ -423,7 +427,10 @@ class FundRegistry {
 
   /// نشان قرمز «پرداخت نشده»: فعال، واجد شرایط، و پرداختِ ماه جاری ثبت
   /// نشده است (درخواستِ در انتظار تأیید کارت‌به‌کارت هم پرداخت محسوب می‌شود).
+  /// صندوق‌های همیشه‌باز (خیرات، سرفطره، زکات و…) هرگز نشان قرمز نمی‌گیرند —
+  /// فقط صندوق‌های دارای مهلت که برای همین کاربر باز و پرداخت‌نشده‌اند.
   static bool dueFor(FundDef f, String pid) {
+    if (f.alwaysOpen) return false;
     if (f.status != 'active' || !isEligible(f, pid)) return false;
     final cur = periodOf(DateTime.now());
     if (isPaid(f.id, cur, pid)) return false;
@@ -646,6 +653,14 @@ class FundRegistry {
   }
 
   static Future<bool> saveFund(FundDef f) async {
+    // شماره‌گذاری خودکار صندوق‌ها هنگام اولین ذخیره (برای جستجوی سریع)
+    if (f.no <= 0) {
+      var mx = 0;
+      for (final x in funds) {
+        if (x.no > mx) mx = x.no;
+      }
+      f.no = mx + 1;
+    }
     f.t = DateTime.now().millisecondsSinceEpoch;
     final ok = await ChatService.post('funds', {'ty': 'fund', ...f.toJson()});
     if (ok) {

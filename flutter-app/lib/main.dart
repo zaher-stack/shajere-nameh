@@ -1042,11 +1042,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _statChip(String v, String label, {VoidCallback? onTap}) {
+    final tappable = onTap != null;
     final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.16),
+        color: Colors.white.withOpacity(tappable ? 0.22 : 0.16),
         borderRadius: BorderRadius.circular(13),
+        // چیپ‌های قابل باز شدن کادر روشن‌تر + حاشیهٔ نقطه‌چین دارند تا
+        // کاربر بفهمد کلیک‌پذیرند
+        border: tappable
+            ? Border.all(color: Colors.white.withOpacity(0.65), width: 1)
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -1060,17 +1066,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   fontWeight: FontWeight.bold,
                   fontSize: 15)),
           const SizedBox(height: 1),
-          Text(label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 10)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(label,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: tappable ? Colors.white : Colors.white70,
+                        fontSize: 10)),
+              ),
+              if (tappable) ...[
+                const SizedBox(width: 2),
+                const Icon(Icons.chevron_left_rounded,
+                    size: 13, color: Colors.white70),
+              ],
+            ],
+          ),
         ],
       ),
     );
-    if (onTap == null) return chip;
+    if (!tappable) return chip;
     return GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: chip,
     );
   }

@@ -63,6 +63,8 @@ class FundsScreen extends StatefulWidget {
 }
 
 class _FundsScreenState extends State<FundsScreen> {
+  String _q = ''; // جستجوی صندوق بر اساس نام یا شماره
+
   @override
   void initState() {
     super.initState();
@@ -94,6 +96,15 @@ class _FundsScreenState extends State<FundsScreen> {
                 f.memberIds.contains(me) ||
                 Session.isAdmin ||
                 FundRegistry.isManager(f, me, isAdmin: Session.isAdmin)))
+        .where((f) {
+          final q = _q.trim();
+          if (q.isEmpty) return true;
+          if (f.title.contains(q)) return true;
+          if (f.desc.contains(q)) return true;
+          final n = int.tryParse(q);
+          if (n != null && f.no == n) return true; // جستجو با شمارهٔ صندوق
+          return false;
+        })
         .toList();
     return Scaffold(
       backgroundColor: const Color(0xFFF4F1EC),
@@ -141,7 +152,29 @@ class _FundsScreenState extends State<FundsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            TextField(
+              onChanged: (v) => setState(() => _q = v),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'جستجوی صندوق با نام یا شماره…',
+                hintStyle: const TextStyle(fontSize: 12),
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             if (funds.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(24),
@@ -158,8 +191,18 @@ class _FundsScreenState extends State<FundsScreen> {
   Widget _fundCard(FundDef f) {
     final reqs = FundRegistry.reqsFor(f);
     final eligible = FundRegistry.isEligible(f, Session.myId);
+    // صندوقِ باز و پرداخت‌نشدهٔ همین کاربر: برجسته‌تر از بقیه نمایش داده شود
+    final due = FundRegistry.dueFor(f, Session.myId);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
+      elevation: due ? 3 : 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: due
+            ? const BorderSide(color: Color(0xFFE53935), width: 1.4)
+            : BorderSide(color: Colors.grey.shade300, width: 0.6),
+      ),
+      color: due ? const Color(0xFFFFF6F5) : null,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -174,6 +217,21 @@ class _FundsScreenState extends State<FundsScreen> {
                     margin: const EdgeInsets.only(left: 6),
                     decoration: const BoxDecoration(
                         color: Color(0xFFE53935), shape: BoxShape.circle),
+                  ),
+                ],
+                if (f.no > 0) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 6, vertical: 2),
+                    margin: const EdgeInsets.only(left: 5),
+                    decoration: BoxDecoration(
+                        color: const Color(0xFF1D3557),
+                        borderRadius: BorderRadius.circular(8)),
+                    child: Text('صندوق ${_faNum(f.no)}',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold)),
                   ),
                 ],
                 Expanded(

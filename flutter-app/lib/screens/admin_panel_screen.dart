@@ -1527,6 +1527,8 @@ class _SettingsTab extends StatefulWidget {
 
 class _SettingsTabState extends State<_SettingsTab> {
   Widget _gwCard() {
+    final fundList = FundRegistry.funds.toList()
+      ..sort((a, b) => a.no.compareTo(b.no));
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1570,6 +1572,67 @@ class _SettingsTabState extends State<_SettingsTab> {
               }
             },
           ),
+          const Divider(height: 22),
+          const Text('تنظیمات اختصاصی هر صندوق',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          const SizedBox(height: 4),
+          const Text(
+              'هر صندوق می‌تواند شماره حساب/کارت و لینک پرداخت جداگانه داشته باشد؛ ابتدا صندوق را انتخاب کنید.',
+              style: TextStyle(fontSize: 10.5, color: Brand.textMuted)),
+          const SizedBox(height: 8),
+          DropdownButton<String>(
+            value: _gwFundId,
+            isExpanded: true,
+            hint: const Text('…انتخاب صندوق'),
+            items: [
+              for (final f in fundList)
+                DropdownMenuItem(
+                    value: f.id,
+                    child: Text(
+                        f.no > 0 ? 'صندوق ${f.no} — ${f.title}' : f.title,
+                        style: const TextStyle(fontSize: 12.5))),
+            ],
+            onChanged: _pickGwFund,
+          ),
+          if (_gwFundId != null) ...[
+            TextField(
+              controller: gwCardCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'شماره حساب/کارت شورا برای این صندوق',
+                  isDense: true),
+              keyboardType: TextInputType.number,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: gwLinkCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'لینک پرداخت اختصاصی این صندوق',
+                  isDense: true),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.save_rounded, size: 16),
+              label: const Text('ذخیرهٔ اطلاعات صندوق انتخاب‌شده'),
+              onPressed: () async {
+                final hit = FundRegistry.funds
+                    .where((x) => x.id == _gwFundId);
+                final f = hit.isEmpty ? null : hit.first;
+                if (f == null) return;
+                f.cardNumber = gwCardCtrl.text.trim();
+                f.gatewayLink = gwLinkCtrl.text.trim();
+                final ok = await FundRegistry.saveFund(f);
+                if (mounted) {
+                  setState(() => gwMsg =
+                      ok ? 'ذخیره شد ✓' : 'ذخیره ناموفق — دوباره تلاش کنید');
+                }
+              },
+            ),
+            if (gwMsg.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(gwMsg,
+                  style: const TextStyle(fontSize: 11, color: Brand.teal)),
+            ],
+          ],
         ],
       ),
     );
@@ -1580,12 +1643,39 @@ class _SettingsTabState extends State<_SettingsTab> {
   final new2Ctrl = TextEditingController();
   String msg = '';
 
+  // — درگاه هر صندوق: انتخاب صندوق + شماره حساب/لینک پرداخت اختصاصی —
+  String? _gwFundId;
+  final gwCardCtrl = TextEditingController();
+  final gwLinkCtrl = TextEditingController();
+  String gwMsg = '';
+
+  @override
+  void initState() {
+    super.initState();
+    FundRegistry.load().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   void dispose() {
     oldCtrl.dispose();
     newCtrl.dispose();
     new2Ctrl.dispose();
+    gwCardCtrl.dispose();
+    gwLinkCtrl.dispose();
     super.dispose();
+  }
+
+  void _pickGwFund(String? id) {
+    final hit = FundRegistry.funds.where((x) => x.id == id);
+    final f = hit.isEmpty ? null : hit.first;
+    setState(() {
+      _gwFundId = id;
+      gwCardCtrl.text = f?.cardNumber ?? '';
+      gwLinkCtrl.text = f?.gatewayLink ?? '';
+      gwMsg = '';
+    });
   }
 
   @override
@@ -1593,37 +1683,38 @@ class _SettingsTabState extends State<_SettingsTab> {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        // — ورودی پیشرفتهٔ امنیت — همان‌جا که مدیر همه‌چیز را کنترل می‌کند
+        // — ورودی پیشرفتهٔ امنیت — کارت جمع‌وجور (گرادیان بلند و خالی حذف شد)
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-                colors: [Color(0xFF1D3557), Color(0xFF457B9D)]),
-            borderRadius: BorderRadius.circular(16),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE8E2D8)),
           ),
           child: Row(
             children: [
-              const Icon(Icons.security_rounded, color: Colors.white, size: 28),
+              const Icon(Icons.security_rounded, color: Color(0xFF1D3557), size: 26),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                  mainAxisSize: MainAxisSize.min,
+                  children: const [
                     Text('امنیت و حریم خصوصی',
                         style: TextStyle(
-                            color: Colors.white,
+                            color: Brand.navy,
                             fontWeight: FontWeight.bold,
                             fontSize: 14)),
                     Text(
                         'محدودیت دیدن اطلاعات خانم‌ها، شماره تلفن، دستگاه‌ها و رمز پنل',
-                        style: TextStyle(color: Colors.white70, fontSize: 10.5)),
+                        style: TextStyle(color: Brand.textMuted, fontSize: 10.5)),
                   ],
                 ),
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF1D3557)),
+                    backgroundColor: Brand.navy,
+                    foregroundColor: Colors.white),
                 onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
