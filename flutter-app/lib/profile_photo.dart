@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
+import 'crop_screen.dart';
 import 'profile_photos.dart';
 import 'session.dart';
 
@@ -26,13 +27,23 @@ class ProfilePhoto {
     await prefs.remove('my_photo');
   }
 
-  static Future<String?> pickAndSave() async {
+  /// انتخاب از گالری → کراپ مربعی → ذخیره و همگام‌سازی با پروفایل خودم
+  static Future<String?> pickAndSave(BuildContext context) async {
     final x = await ImagePicker().pickImage(
-        source: ImageSource.gallery, maxWidth: 1024, imageQuality: 85);
+        source: ImageSource.gallery, maxWidth: 2048, imageQuality: 92);
     if (x == null) return null;
+    // کادر عکس: کاربر ناحیهٔ دلخواه را انتخاب می‌کند (انصراف = بدون تغییر)
+    final cropped = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => CropScreen(filePath: x.path)),
+    );
+    if (cropped == null || cropped.isEmpty) return null;
     final dir = await getApplicationDocumentsDirectory();
     final dest = File('${dir.path}/my_photo.jpg');
-    await File(x.path).copy(dest.path);
+    await File(cropped).copy(dest.path);
+    try {
+      File(cropped).deleteSync();
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('my_photo', dest.path);
     // همگام‌سازی برای نمایش به دیگر اعضا
@@ -43,6 +54,10 @@ class ProfilePhoto {
         final name = 'photo_$pid.jpg';
         final syncPath = await ChatService.mediaPath(name);
         await File(syncPath).writeAsBytes(bytes);
+        // برچسب مالکیت: فایل رسانه متعلق به همین pid است
+        try {
+          await File('$syncPath.owner').writeAsString(pid);
+        } catch (_) {}
         await ChatService.postWithFile('profiles', {
           'id': 'photo_$pid',
           'pid': pid,

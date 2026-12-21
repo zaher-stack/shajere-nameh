@@ -1,16 +1,33 @@
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'session.dart';
 import 'theme.dart';
 
 /// عکس پروفایل کاربران — همگام‌سازی از طریق کانال profiles
+///
+/// قاعدهٔ مالکیت: هر فایل عکس فقط متعلق به همان pid است:
+/// ۱) آدرس دانلود (aurl) باید نام فایل `photo_<pid>.jpg` داشته باشد؛
+/// ۲) هر فایل محلی برچسب `.owner` با pid خودش دارد و هنگام خواندن
+///    برچسب بررسی می‌شود (فایل بدون برچسب = قابل‌اعتماد نیست، پاک و
+///    از نو دانلود می‌شود)؛
+/// ۳) اگر پستی با pid دیگر، دقیقاً همان عکس من را داشته باشد (پست
+///    اشتباهِ قدیمی)، با پیام جایگزین (tombstone) باطل می‌شود تا روی
+///    همهٔ دستگاه‌ها از بین برود.
 class ProfilePhotos {
   static final Map<String, String> _urls = {};
   static final Map<String, String> _local = {};
   static final Map<String, Future<String?>> _futures = {};
   static bool loaded = false;
+
+  /// آدرس دانلود فقط اگر نام فایلش دقیقاً متعلق به همین pid باشد
+  static bool _urlBelongsTo(String url, String pid) {
+    final want = 'photo_$pid.jpg';
+    return url.endsWith(want);
+  }
 
   static Future<void> load() async {
     try {
@@ -18,10 +35,85 @@ class ProfilePhotos {
       for (final m in list) {
         final pid = '${m['pid'] ?? ''}';
         final aurl = '${m['aurl'] ?? ''}';
-        if (pid.isNotEmpty && aurl.isNotEmpty) _urls[pid] = aurl;
+        if (pid.isNotEmpty && aurl.isNotEmpty && _urlBelongsTo(aurl, pid)) {
+          _urls[pid] = aurl;
+        }
       }
       loaded = true;
     } catch (_) {}
+    // درمان پست‌های اشتباهِ قدیمی (عکس من زیر pid دیگر) — در پس‌زمینه
+    Future(() async {
+      try {
+        await _healWrongPosts();
+      } catch (_) {}
+    });
+  }
+
+  /// اگر پستی با pid دیگر دقیقاً همان بایت‌های عکس مرا داشته باشد،
+  /// پیام جایگزین (بدون pid و بدون عکس) می‌فرستیم تا همه جا حذف شود.
+  static Future<void> _healWrongPosts() async {
+    final myId = Session.myId;
+    if (myId.isEmpty || _urls.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final myPhoto = prefs.getString('my_photo') ?? '';
+    if (myPhoto.isEmpty || !File(myPhoto).existsSync()) return;
+    final checked =
+        (prefs.getStringList('photo_xchecked') ?? <String>[]).toSet();
+    final targets = _urls.entries
+        .where((e) => e.key != myId && !checked.contains(e.key))
+        .toList();
+    if (targets.isEmpty) return;
+    late final List<int> myHash;
+    try {
+      final bytes = await File(myPhoto).readAsBytes();
+      myHash = sha256.convert(bytes).bytes;
+    } catch (_) {
+      return;
+    }
+    for (final e in targets) {
+      try {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 10);
+        final req = await client.getUrl(Uri.parse(e.value));
+        final resp = await req.close().timeout(const Duration(seconds: 20));
+        if (resp.statusCode != 200) {
+          client.close();
+          continue; // بدون بررسی موفق، دوباره تلاش می‌شود
+        }
+        final bytes = await resp.fold<List<int>>(
+            <int>[], (acc, chunk) => acc..addAll(chunk));
+        client.close();
+        final h = sha256.convert(bytes).bytes;
+        if (h.length == myHash.length && !_bytesDiffer(h, myHash)) {
+          // پست اشتباه: باطل‌سازی با پیام جدیدتر با همان id
+          await ChatService.post('profiles', {
+            'id': 'photo_${e.key}',
+            't': DateTime.now().millisecondsSinceEpoch,
+          });
+          _urls.remove(e.key);
+          // فایل محلیِ آلوده (محتوای عکس من) هم پاک می‌شود
+          _local.remove(e.key);
+          _futures.remove(e.key);
+          try {
+            final lp = await ChatService.mediaPath('photo_${e.key}.jpg');
+            if (File(lp).existsSync()) File(lp).deleteSync();
+            final ow = File('$lp.owner');
+            if (ow.existsSync()) ow.deleteSync();
+          } catch (_) {}
+        }
+        checked.add(e.key); // بررسی شد — تکرار لازم نیست
+      } catch (_) {}
+    }
+    try {
+      await prefs.setStringList('photo_xchecked', checked.toList());
+    } catch (_) {}
+  }
+
+  static bool _bytesDiffer(List<int> a, List<int> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return true;
+    }
+    return false;
   }
 
   static Future<String?> pathFor(String pid, {bool fetch = true}) {
@@ -30,6 +122,22 @@ class ProfilePhotos {
     final fut = _pathFor(pid, fetch: fetch);
     _futures[pid] = fut;
     return fut;
+  }
+
+  static Future<void> _tagOwner(String pid, String path) async {
+    try {
+      await File('$path.owner').writeAsString(pid);
+    } catch (_) {}
+  }
+
+  static bool _ownerOk(String pid, String path) {
+    final t = File('$path.owner');
+    if (!t.existsSync()) return false;
+    try {
+      return t.readAsStringSync().trim() == pid;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<String?> _pathFor(String pid, {bool fetch = true}) async {
@@ -41,14 +149,36 @@ class ProfilePhotos {
     final name = 'photo_$pid.jpg';
     final path = await ChatService.mediaPath(name);
     if (File(path).existsSync()) {
-      _local[pid] = path;
-      return path;
+      if (_ownerOk(pid, path)) {
+        _local[pid] = path;
+        return path;
+      }
+      // بدون برچسب: یا از پیش اشتباه نوشته شده یا مال نسخهٔ قدیمی است؛
+      // اگر آدرس معتبر داریم از نو می‌گیریم، وگرنه حذف می‌شود.
+      final url = _urls[pid];
+      try {
+        File(path).deleteSync();
+      } catch (_) {}
+      _local.remove(pid);
+      if (url == null || url.isEmpty || !_urlBelongsTo(url, pid)) {
+        return null;
+      }
+      final got = await ChatService.ensureMedia(name, url);
+      if (got != null) {
+        await _tagOwner(pid, got);
+        _local[pid] = got;
+        return got;
+      }
+      return null;
     }
     if (!fetch) return null;
     final url = _urls[pid];
-    if (url == null || url.isEmpty) return null;
+    if (url == null || url.isEmpty || !_urlBelongsTo(url, pid)) return null;
     final got = await ChatService.ensureMedia(name, url);
-    if (got != null) _local[pid] = got;
+    if (got != null) {
+      await _tagOwner(pid, got);
+      _local[pid] = got;
+    }
     return got;
   }
 
@@ -62,6 +192,7 @@ class ProfilePhotos {
     final name = 'photo_$pid.jpg';
     final dest = await ChatService.mediaPath(name);
     await File(dest).writeAsBytes(bytes);
+    await _tagOwner(pid, dest);
     _local[pid] = dest;
     _futures.remove(pid);
     final meta = {

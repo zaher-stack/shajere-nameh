@@ -8,6 +8,7 @@ import '../kinship.dart';
 import '../privacy.dart';
 import '../profile_photo.dart';
 import '../profile_photos.dart';
+import '../photo_viewer.dart';
 import '../relation_paths.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -15,6 +16,22 @@ import 'admin_panel_screen.dart' show reportPersonProblem;
 import 'card_screen.dart';
 import 'relation_screen.dart';
 import 'chat_screen.dart';
+
+/// باز کردن عکس پروفایل به‌صورت تمام‌صفحه با بزرگ‌نمایی
+Future<void> _openProfilePhoto(BuildContext context, Person p) async {
+  String? path;
+  if (Session.myId.isNotEmpty && p.id == Session.myId) {
+    path = await ProfilePhoto.path();
+  } else {
+    path = await ProfilePhotos.pathFor(p.id);
+  }
+  if (path == null || path.isEmpty || !context.mounted) return;
+  Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) =>
+              PhotoViewerScreen(path: path, title: p.displayName)));
+}
 
 class PersonScreen extends StatelessWidget {
   final String personId;
@@ -80,16 +97,23 @@ class PersonScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                p.id == Session.myId
-                    ? MyAvatar(
-                        radius: 23,
-                        letter: p.displayName.characters.first,
-                        letterSize: 18)
-                    : UserAvatar(
-                        pid: p.id,
-                        name: p.displayName,
-                        radius: 23,
-                      ),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _openProfilePhoto(context, p),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: p.id == Session.myId
+                        ? MyAvatar(
+                            radius: 40,
+                            letter: p.displayName.characters.first,
+                            letterSize: 30)
+                        : UserAvatar(
+                            pid: p.id,
+                            name: p.displayName,
+                            radius: 40,
+                          ),
+                  ),
+                ),
                 const SizedBox(height: 5),
                 Text(
                   p.displayName,

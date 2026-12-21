@@ -6,6 +6,7 @@ import 'app_secret.dart';
 import 'privacy.dart';
 import 'profile_photo.dart';
 import 'profile_photos.dart';
+import 'photo_viewer.dart';
 import 'reminders.dart';
 import 'notif.dart';
 import 'sessions.dart';
@@ -781,6 +782,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             ListTile(
+                              leading:
+                                  const Icon(Icons.open_in_full_rounded),
+                              title: const Text('باز کردن عکس'),
+                              onTap: () => Navigator.pop(ctx, 'open'),
+                            ),
+                            ListTile(
                               leading: const Icon(Icons.photo_camera_rounded),
                               title: const Text('تغییر عکس پروفایل'),
                               onTap: () => Navigator.pop(ctx, 'change'),
@@ -801,9 +808,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       if (mounted) setState(() {});
                       return;
                     }
+                    if (choice == 'open') {
+                      final photo = await ProfilePhoto.path();
+                      if (photo != null && mounted) {
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => PhotoViewerScreen(
+                                    path: photo,
+                                    title: 'عکس پروفایل')));
+                      }
+                      return;
+                    }
                     if (choice != 'change') return;
                   }
-                  final p = await ProfilePhoto.pickAndSave();
+                  final p = await ProfilePhoto.pickAndSave(context);
                   if (p != null && mounted) setState(() {});
                 },
                 child: Stack(
