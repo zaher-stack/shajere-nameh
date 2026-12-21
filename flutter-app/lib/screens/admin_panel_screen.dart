@@ -21,6 +21,8 @@ import '../updater.dart';
 import '../search/advanced_search_field.dart';
 import '../search/search_options.dart';
 import 'person_screen.dart';
+import 'security_screens.dart';
+import '../security_settings.dart';
 import '../app_secret.dart';
 import 'dart:convert';
 import 'dart:math';
@@ -353,6 +355,8 @@ class _DashboardTab extends StatelessWidget {
             'دریافت پیام‌ها و پاسخ به کاربران', 3),
         _tile(context, Icons.bug_report_rounded, 'گزارش مشکلات',
             'مشکلات گزارش‌شده‌ی کاربران برای اصلاح در Family Echo', 4),
+        _tile(context, Icons.lock_rounded, 'امنیت و حریم خصوصی',
+            'محدودیت دیدن اطلاعات، شماره‌ها، دستگاه‌ها و رمز پنل', 9),
         _tile(context, Icons.settings_rounded, 'تنظیمات',
             'رمز مدیر، همگام‌سازی Family Echo، به‌روزرسانی‌ها', 4),
       ],
@@ -1589,6 +1593,47 @@ class _SettingsTabState extends State<_SettingsTab> {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        // — ورودی پیشرفتهٔ امنیت — همان‌جا که مدیر همه‌چیز را کنترل می‌کند
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+                colors: [Color(0xFF1D3557), Color(0xFF457B9D)]),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.security_rounded, color: Colors.white, size: 28),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('امنیت و حریم خصوصی',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14)),
+                    Text(
+                        'محدودیت دیدن اطلاعات خانم‌ها، شماره تلفن، دستگاه‌ها و رمز پنل',
+                        style: TextStyle(color: Colors.white70, fontSize: 10.5)),
+                  ],
+                ),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF1D3557)),
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const SecuritySettingsScreen())),
+                child: const Text('ورود', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         _gwCard(),
         const SizedBox(height: 12),
         Card(
@@ -2185,6 +2230,441 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
                   style: TextStyle(color: Brand.textMuted)),
             ),
           for (final g in groups) _groupCard(g),
+        ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  صفحهٔ پیشرفتهٔ «امنیت و حریم خصوصی» — همهٔ کنترل‌های امنیتی در یکجا
+// ═══════════════════════════════════════════════════════════════════
+class SecuritySettingsScreen extends StatefulWidget {
+  const SecuritySettingsScreen({super.key});
+
+  @override
+  State<SecuritySettingsScreen> createState() =>
+      _SecuritySettingsScreenState();
+}
+
+class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
+  late String mode;
+  late int degree;
+  late bool contactOn;
+  late int contactDegree;
+  bool busy = false;
+  String msg = '';
+  String syncMsg = '';
+
+  final oldCtrl = TextEditingController();
+  final newCtrl = TextEditingController();
+  final new2Ctrl = TextEditingController();
+  String passMsg = '';
+
+  static String _fa(int n) => '$n'
+      .replaceAll('0', '۰')
+      .replaceAll('1', '۱')
+      .replaceAll('2', '۲')
+      .replaceAll('3', '۳')
+      .replaceAll('4', '۴')
+      .replaceAll('5', '۵')
+      .replaceAll('6', '۶')
+      .replaceAll('7', '۷')
+      .replaceAll('8', '۸')
+      .replaceAll('9', '۹');
+
+  @override
+  void initState() {
+    super.initState();
+    final s = SecuritySettings.I;
+    mode = s.mode;
+    degree = s.degree;
+    contactOn = s.contactLimitOn;
+    contactDegree = s.contactDegree;
+  }
+
+  @override
+  void dispose() {
+    oldCtrl.dispose();
+    newCtrl.dispose();
+    new2Ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _savePrivacy() async {
+    setState(() => busy = true);
+    final s = SecuritySettings.I;
+    s.mode = mode;
+    s.degree = degree;
+    s.contactLimitOn = contactOn;
+    s.contactDegree = contactDegree;
+    final ok = await SecuritySettings.publish();
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      msg = ok
+          ? 'منتشر شد ✓ — روی همهٔ دستگاه‌ها اعمال می‌شود'
+          : 'ذخیرهٔ محلی شد؛ انتشار ناموفق بود (اتصال اینترنت را چک کنید)';
+    });
+  }
+
+  Widget _degreeChips(int value, void Function(int) onSelect) {
+    const options = [0, 1, 2, 3, 4, 5, 6, 8, 10];
+    return Wrap(
+      spacing: 7,
+      runSpacing: 7,
+      children: [
+        for (final d in options)
+          ChoiceChip(
+            label: Text(d == 0 ? 'بدون محدودیت' : 'درجهٔ ${_fa(d)}',
+                style: const TextStyle(fontSize: 12)),
+            selected: value == d,
+            selectedColor: const Color(0xFFDCEBF7),
+            onSelected: (_) => setState(() => onSelect(d)),
+          ),
+      ],
+    );
+  }
+
+  String get _preview {
+    if (degree <= 0) {
+      return 'بدون محدودیت: جزئیات پروفایل و توضیحاتِ همه برای همه قابل مشاهده است.';
+    }
+    if (mode == 'women') {
+      return 'پروفایل، توضیحات و جزئیات خانم‌ها فقط برای بستگان درجهٔ '
+          '${_fa(degree)} و نزدیک‌تر (به‌علاوهٔ مدیر و شورا) نمایش داده می‌شود؛ '
+          'اطلاعات مردان برای همهٔ کاربران قابل مشاهده است.';
+    }
+    return 'پروفایل و توضیحاتِ همه (زن و مرد) فقط برای بستگان درجهٔ '
+        '${_fa(degree)} و نزدیک‌تر نمایش داده می‌شود (رفتار کلاسیک).';
+  }
+
+  Future<void> _changePass() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getString('admin_pass_hash') ?? '';
+    final oldOk = stored.isEmpty
+        ? await sha256Hex(oldCtrl.text.trim()) ==
+            await sha256Hex(kDefaultAdminPass)
+        : await _verifyAdminPass(oldCtrl.text.trim(), stored);
+    if (!oldOk) {
+      setState(() => passMsg = 'رمز فعلی اشتباه است.');
+      return;
+    }
+    if (newCtrl.text.trim().length < 4 ||
+        newCtrl.text.trim() != new2Ctrl.text.trim()) {
+      setState(() => passMsg = 'رمز جدید معتبر نیست یا تکرار آن متفاوت است.');
+      return;
+    }
+    await _setAdminPass(newCtrl.text.trim());
+    oldCtrl.clear();
+    newCtrl.clear();
+    new2Ctrl.clear();
+    setState(() => passMsg = 'رمز پنل تغییر کرد ✓');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final blocked = Blocklist.devices.toList()..sort();
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('🔐 امنیت و حریم خصوصی'),
+      ),
+      backgroundColor: const Color(0xFFF4F1EC),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          // ── ۱) محدودیت دیدن پروفایل و اطلاعات ──
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('محدودیت دیدن پروفایل و اطلاعات',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  const SizedBox(height: 4),
+                  const Text(
+                      'این محدودیت تعیین می‌کند جزئیات پروفایل و «توضیحات» هر فرد برای چه کسی نمایش داده شود.',
+                      style: TextStyle(fontSize: 11, color: Colors.black54)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 7,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('فقط خانم‌ها (پیش‌فرض)',
+                            style: TextStyle(fontSize: 12)),
+                        selected: mode == 'women',
+                        selectedColor: const Color(0xFFDCEBF7),
+                        onSelected: (_) => setState(() => mode = 'women'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('همه — زن و مرد (کلاسیک)',
+                            style: TextStyle(fontSize: 12)),
+                        selected: mode == 'all',
+                        selectedColor: const Color(0xFFDCEBF7),
+                        onSelected: (_) => setState(() => mode = 'all'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _degreeChips(degree, (d) => degree = d),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFF4F1EC),
+                        borderRadius: BorderRadius.circular(10)),
+                    child: Text(_preview,
+                        style: const TextStyle(fontSize: 11.5, height: 1.8)),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Brand.navy),
+                      icon: busy
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white))
+                          : const Icon(Icons.cloud_upload_rounded, size: 16),
+                      label: const Text('ذخیره و انتشار برای همه'),
+                      onPressed: busy ? null : _savePrivacy,
+                    ),
+                  ),
+                  if (msg.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(msg,
+                        style:
+                            const TextStyle(fontSize: 11.5, color: Brand.teal)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          // ── ۲) شماره تلفن و نشانی ──
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('شماره تلفن و نشانی',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('فقط تا درجهٔ مشخص نمایش داده شود',
+                        style: TextStyle(fontSize: 12.5)),
+                    subtitle: const Text(
+                        'خاموش = شماره و نشانی برای همهٔ کاربران قابل مشاهده است',
+                        style: TextStyle(fontSize: 10.5)),
+                    value: contactOn,
+                    onChanged: (v) => setState(() => contactOn = v),
+                  ),
+                  if (contactOn)
+                    _degreeChips(contactDegree, (d) => contactDegree = d),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.save_rounded, size: 16),
+                      label: const Text('ذخیره و انتشار'),
+                      onPressed: busy ? null : _savePrivacy,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // ── ۳) رمز پنل مدیریت ──
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('رمز پنل مدیریت',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  const SizedBox(height: 4),
+                  const Text(
+                      'با ۵ بار رمز اشتباه، پنل ۱۵ دقیقه قفل می‌شود.',
+                      style: TextStyle(fontSize: 10.5, color: Colors.black54)),
+                  const SizedBox(height: 8),
+                  TextField(
+                      controller: oldCtrl,
+                      obscureText: true,
+                      decoration:
+                          const InputDecoration(labelText: 'رمز فعلی')),
+                  const SizedBox(height: 6),
+                  TextField(
+                      controller: newCtrl,
+                      obscureText: true,
+                      decoration:
+                          const InputDecoration(labelText: 'رمز جدید')),
+                  const SizedBox(height: 6),
+                  TextField(
+                      controller: new2Ctrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                          labelText: 'تکرار رمز جدید')),
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.key_rounded, size: 16),
+                    label: const Text('تغییر رمز'),
+                    onPressed: _changePass,
+                  ),
+                  if (passMsg.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(passMsg,
+                        style:
+                            const TextStyle(fontSize: 11.5, color: Brand.teal)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          // ── ۴) دستگاه‌ها و نشست‌ها ──
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading:
+                      const Icon(Icons.phonelink_lock_rounded, color: Brand.navy),
+                  title: const Text('نشست‌های فعال',
+                      style: TextStyle(fontSize: 13)),
+                  subtitle: const Text('ورودها و دستگاه‌های متصل',
+                      style: TextStyle(fontSize: 10.5)),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const SessionsScreen())),
+                ),
+                const Divider(height: 1),
+                ExpansionTile(
+                  leading:
+                      const Icon(Icons.block_rounded, color: Color(0xFFE53935)),
+                  title: Text('دستگاه‌های مسدودشده (${_fa(blocked.length)})',
+                      style: const TextStyle(fontSize: 13)),
+                  subtitle: const Text(
+                      'مسدودسازی از «جزئیات دستگاه» در نشست‌ها انجام می‌شود؛ اینجا آزاد می‌شود.',
+                      style: TextStyle(fontSize: 10.5)),
+                  children: [
+                    if (blocked.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text('دستگاه مسدودشده‌ای وجود ندارد.',
+                            style:
+                                TextStyle(fontSize: 12, color: Colors.black54)),
+                      ),
+                    for (final d in blocked)
+                      ListTile(
+                        dense: true,
+                        title: Text(d,
+                            style: const TextStyle(
+                                fontSize: 12, fontFamily: 'monospace')),
+                        trailing: TextButton(
+                          child: const Text('آزادسازی',
+                              style: TextStyle(fontSize: 12)),
+                          onPressed: () async {
+                            await Blocklist.unblock(d);
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text('به‌روزرسانی فهرست',
+                            style: TextStyle(fontSize: 12)),
+                        onPressed: () async {
+                          await Blocklist.load();
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          // ── ۵) وضعیت همگام‌سازی ──
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('همگام‌سازی تنظیمات امنیتی',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  const SizedBox(height: 4),
+                  Text(SecuritySettings.statusText,
+                      style: const TextStyle(
+                          fontSize: 11.5, color: Brand.textMuted)),
+                  if (syncMsg.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(syncMsg,
+                        style:
+                            const TextStyle(fontSize: 11.5, color: Brand.teal)),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.cloud_download_rounded,
+                              size: 16),
+                          label: const Text('دریافت از سرور',
+                              style: TextStyle(fontSize: 12)),
+                          onPressed: () async {
+                            await SecuritySettings.load();
+                            if (!mounted) return;
+                            setState(() {
+                              mode = SecuritySettings.I.mode;
+                              degree = SecuritySettings.I.degree;
+                              contactOn = SecuritySettings.I.contactLimitOn;
+                              contactDegree =
+                                  SecuritySettings.I.contactDegree;
+                              syncMsg = 'تنظیمات از سرور دریافت شد ✓';
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon:
+                              const Icon(Icons.publish_rounded, size: 16),
+                          label: const Text('انتشار دوباره',
+                              style: TextStyle(fontSize: 12)),
+                          onPressed: () async {
+                            final ok = await SecuritySettings.publish();
+                            if (!mounted) return;
+                            setState(() => syncMsg = ok
+                                ? 'منتشر شد ✓'
+                                : 'انتشار ناموفق بود');
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
         ],
       ),
     );

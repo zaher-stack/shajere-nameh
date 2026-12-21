@@ -3,6 +3,8 @@
 // یک‌بارمصرف، قسط عقب‌افتاده فقط برای ماهیانه، و مدیران صندوق.
 import 'package:bagzadeh_baneh/data.dart';
 import 'package:bagzadeh_baneh/funds.dart';
+import 'package:bagzadeh_baneh/privacy.dart';
+import 'package:bagzadeh_baneh/security_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Person _person(String id,
@@ -76,6 +78,58 @@ void main() {
       final depths = (r['depths'] as Map).cast<int, int>();
       final sum = depths.values.fold<int>(0, (a, b) => a + b);
       expect(sum, r['live']);
+    });
+  });
+
+  group('امنیت دیدن اطلاعات (تنظیمات مدیر)', () {
+    test('حالت «فقط خانم‌ها»: مردان آزاد، خانم‌ها تا درجه', () {
+      final data = AppData.instance;
+      data.persons = {
+        'me': _person('me'),
+        'son': _person('son', fatherId: 'me'),
+        'wNear': _person('wNear', gender: 'Female', fatherId: 'son'),
+        'manMid': _person('manMid', fatherId: 'wNear'),
+        'wFar': _person('wFar', gender: 'Female', fatherId: 'manMid'),
+        'wFarther': _person('wFarther', gender: 'Female', fatherId: 'wFar'),
+        'manDeeper': _person('manDeeper', fatherId: 'wFarther'),
+      };
+      data.children = {
+        'me': ['son'],
+        'son': ['wNear'],
+        'wNear': ['manMid'],
+        'manMid': ['wFar'],
+        'wFar': ['wFarther'],
+        'wFarther': ['manDeeper'],
+      };
+      final s = SecuritySettings.I;
+      s.apply({'mode': 'women', 'degree': 4, 'clo': true, 'cd': 4, 't': 1});
+
+      // خانم‌ها: درجه ۲ آزاد، درجه ۵ مسدود
+      expect(canViewFull(data.persons['wNear']!, 'me', false), isTrue);
+      expect(canViewFull(data.persons['wFarther']!, 'me', false), isFalse);
+      // مردان: بدون محدودیت درجه (حتی درجهٔ ۶)
+      expect(canViewFull(data.persons['manDeeper']!, 'me', false), isTrue);
+
+      // درجهٔ ۰ = بدون محدودیت برای همه
+      s.degree = 0;
+      expect(canViewFull(data.persons['wFarther']!, 'me', false), isTrue);
+
+      // حالت کلاسیک «همه»: مردِ دور هم مسدود می‌شود
+      s.apply({'mode': 'all', 'degree': 4, 'clo': true, 'cd': 4, 't': 1});
+      expect(canViewFull(data.persons['manDeeper']!, 'me', false), isFalse);
+      expect(canViewFull(data.persons['wFar']!, 'me', false), isTrue);
+
+      // شماره/نشانی: قانون جداگانه — درجه ۲ → درجه ۳ مسدود
+      s.apply({'mode': 'women', 'degree': 4, 'clo': true, 'cd': 2, 't': 1});
+      expect(canViewContact(data.persons['wNear']!, 'me', false), isTrue);
+      expect(canViewContact(data.persons['manMid']!, 'me', false), isFalse);
+      // خاموش = آزاد برای همه
+      s.contactLimitOn = false;
+      expect(canViewContact(data.persons['manMid']!, 'me', false), isTrue);
+
+      s.apply({'mode': 'women', 'degree': 4, 'clo': true, 'cd': 4, 't': 0});
+      data.persons = {};
+      data.children = {};
     });
   });
 

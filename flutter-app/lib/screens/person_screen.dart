@@ -141,7 +141,8 @@ class PersonScreen extends StatelessWidget {
                     style: const TextStyle(height: 1.8, fontSize: 12.5)),
               ),
             ),
-          _ContactCard(p: p),
+          if (canViewContact(p, Session.myId, Session.isAdmin))
+            _ContactCard(p: p),
           _FamilyProseCard(p: p),
           if (p.id != Session.myId) _RelationCard(target: p),
           if (line != null && line.length > 1)

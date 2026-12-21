@@ -30,6 +30,7 @@ import 'screens/search_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/branches_screen.dart';
 import 'stats_sheets.dart';
+import 'security_settings.dart';
 import 'screens/more_screen.dart';
 import 'screens/person_screen.dart';
 import 'screens/relation_screen.dart';
@@ -200,6 +201,7 @@ class _SplashGateState extends State<SplashGate> {
       try {
         await ChannelRegistry.load();
         await FundRegistry.load();
+        await SecuritySettings.load();
         await ContactBook.load();
         await Gateway.load();
         await VotingRegistry.load();

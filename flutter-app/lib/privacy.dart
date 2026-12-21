@@ -1,6 +1,7 @@
 import 'channels.dart';
 import 'data.dart';
 import 'engine.dart';
+import 'security_settings.dart';
 
 int relationDistance(Person a, Person b) {
   final data = AppData.instance;
@@ -10,7 +11,8 @@ int relationDistance(Person a, Person b) {
   while (q.isNotEmpty) {
     final cur = q.removeAt(0);
     final d = dist[cur]!;
-    if (d >= 5) continue;
+    // سقف جست‌وجو با توجه به حداکثر درجهٔ قابل تنظیم مدیر (۱۰) + حاشیه
+    if (d >= 15) continue;
     final p = data.byId(cur);
     if (p == null) continue;
     final next = <String>[
@@ -38,11 +40,30 @@ bool canViewFull(Person target, String? myId, bool isAdmin) {
   if (myId == null || myId.isEmpty) return false;
   if (myId == target.id) return true;
   if (ChannelRegistry.isCouncilOf(myId, target.id)) return true;
+  final s = SecuritySettings.I;
+  final limit = s.degreeLimit;
+  if (limit >= 999) return true; // بدون محدودیت
+  // حالت «فقط خانم‌ها»: پروفایل و اطلاعات مردان برای همه قابل مشاهده است؛
+  // محدودیت درجه فقط روی اطلاعات خانم‌ها اعمال می‌شود.
+  if (s.mode == 'women' && target.gender != 'Female') return true;
   final me = AppData.instance.byId(myId);
   if (me == null) return false;
   final d = relationDistance(me, target);
-  // جزئیات کامل برای بستگان درجه ۱ تا ۴
-  return d <= 4;
+  return d <= limit;
+}
+
+/// شماره تلفن و نشانی — قانون جداگانه و قابل تنظیم مدیر
+/// (پیش‌فرض مانند قبل: فقط تا درجهٔ مشخص؛ «خاموش» یا «بدون محدودیت» = آزاد)
+bool canViewContact(Person target, String? myId, bool isAdmin) {
+  if (isAdmin) return true;
+  if (myId == null || myId.isEmpty) return false;
+  if (myId == target.id) return true;
+  final s = SecuritySettings.I;
+  final limit = s.contactLimit;
+  if (limit >= 999) return true;
+  final me = AppData.instance.byId(myId);
+  if (me == null) return false;
+  return relationDistance(me, target) <= limit;
 }
 
 /// عمق نسل از پایین (تعداد نسل‌های ثبت‌شده زیر این شخص)
@@ -155,32 +176,47 @@ Set<String> _detailAccessIdsFor({String? myId, bool isAdmin = false}) {
     return <String>{};
   }
 
-  final distances = <String, int>{myId: 0};
-  final queue = <String>[myId];
-  while (queue.isNotEmpty) {
-    final id = queue.removeAt(0);
-    final distance = distances[id]!;
-    if (distance >= 4) continue;
-    final person = data.byId(id);
-    if (person == null) continue;
-    final neighbours = <String>[
-      person.fatherId,
-      person.motherId,
-      person.partnerId,
-      ...data.childrenIds(id),
-    ];
-    for (final other in neighbours) {
-      if (other.isEmpty ||
-          data.byId(other) == null ||
-          distances.containsKey(other)) {
-        continue;
+  final s = SecuritySettings.I;
+  final limit = s.degreeLimit;
+  final accessible = <String>{};
+
+  if (limit < 999) {
+    final distances = <String, int>{myId: 0};
+    final queue = <String>[myId];
+    while (queue.isNotEmpty) {
+      final id = queue.removeAt(0);
+      final distance = distances[id]!;
+      if (distance >= limit) continue;
+      final person = data.byId(id);
+      if (person == null) continue;
+      final neighbours = <String>[
+        person.fatherId,
+        person.motherId,
+        person.partnerId,
+        ...data.childrenIds(id),
+      ];
+      for (final other in neighbours) {
+        if (other.isEmpty ||
+            data.byId(other) == null ||
+            distances.containsKey(other)) {
+          continue;
+        }
+        distances[other] = distance + 1;
+        queue.add(other);
       }
-      distances[other] = distance + 1;
-      queue.add(other);
+    }
+    accessible.addAll(distances.keys);
+  } else {
+    accessible.addAll(data.persons.keys);
+  }
+
+  // در حالت «فقط خانم‌ها» اطلاعات مردان بدون محدودیت درجه است
+  if (s.mode == 'women') {
+    for (final person in data.persons.values) {
+      if (person.gender != 'Female') accessible.add(person.id);
     }
   }
 
-  final accessible = distances.keys.toSet();
   for (final person in data.persons.values) {
     if (ChannelRegistry.isCouncilOf(myId, person.id)) {
       accessible.add(person.id);
