@@ -12,6 +12,49 @@ import '../theme.dart';
 import '../view_scope.dart';
 import 'fund_manage_screen.dart';
 
+/// عدد فارسی با جداکنندهٔ هزارگان: ۲,۰۰۰,۰۰۰
+String _faNum(int n) {
+  final s = '$n';
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(_faDigit(s.codeUnitAt(i)));
+  }
+  return b.toString();
+}
+
+String _faDigit(int c) => String.fromCharCode(0x06F0 + (c - 0x30));
+
+/// مبلغ به حروف: «دو میلیون تومان» (تا میلیارد)
+String _faWords(int n) {
+  if (n <= 0) return 'صفر تومان';
+  const ones = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
+  const tens = ['', 'ده', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
+  const hunds = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
+  String three(int x) {
+    final h = x ~/ 100, t = (x % 100) ~/ 10, o = x % 10;
+    final parts = <String>[
+      if (h > 0) hunds[h],
+      if (t > 0 && o == 0) tens[t],
+      if (t > 0 && o > 0) '${tens[t]} و ${ones[o]}',
+      if (t == 0 && o > 0) ones[o],
+    ];
+    return parts.join(' و ');
+  }
+
+  var rest = n;
+  final chunks = <String>[];
+  const units = [(1000000000, 'میلیارد'), (1000000, 'میلیون'), (1000, 'هزار')];
+  for (final (div, name) in units) {
+    if (rest >= div) {
+      chunks.add('${three(rest ~/ div)} $name');
+      rest %= div;
+    }
+  }
+  if (rest > 0) chunks.add(three(rest));
+  return '${chunks.join(' و ')} تومان';
+}
+
 class FundsScreen extends StatefulWidget {
   const FundsScreen({super.key});
 
@@ -825,50 +868,6 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         ),
       ),
     );
-  }
-
-  /// عدد فارسی با جداکنندهٔ هزارگان: ۲,۰۰۰,۰۰۰
-  static String _faNum(int n) {
-    final s = '$n';
-    final b = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
-      b.write(_faDigit(s.codeUnitAt(i)));
-    }
-    return b.toString();
-  }
-
-  static String _faDigit(int c) =>
-      String.fromCharCode(0x06F0 + (c - 0x30));
-
-  /// مبلغ به حروف: «دو میلیون تومان» (تا میلیارد)
-  static String _faWords(int n) {
-    if (n <= 0) return 'صفر تومان';
-    const ones = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
-    const tens = ['', 'ده', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
-    const hunds = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
-    String three(int x) {
-      final h = x ~/ 100, t = (x % 100) ~/ 10, o = x % 10;
-      final parts = <String>[
-        if (h > 0) hunds[h],
-        if (t > 0 && o == 0) tens[t],
-        if (t > 0 && o > 0) '${tens[t]} و ${ones[o]}',
-        if (t == 0 && o > 0) ones[o],
-      ];
-      return parts.join(' و ');
-    }
-
-    var rest = n;
-    final chunks = <String>[];
-    const units = [(1000000000, 'میلیارد'), (1000000, 'میلیون'), (1000, 'هزار')];
-    for (final (div, name) in units) {
-      if (rest >= div) {
-        chunks.add('${three(rest ~/ div)} $name');
-        rest %= div;
-      }
-    }
-    if (rest > 0) chunks.add(three(rest));
-    return '${chunks.join(' و ')} تومان';
   }
 
   Future<void> _gatewayPay(String period, int amount) async {
