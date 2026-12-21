@@ -395,6 +395,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final periods = FundRegistry.activePeriods(f);
+    final obligated =
+        FundRegistry.obligatedPeriods(f, Session.myId).toSet();
     final eligible = FundRegistry.isEligible(f, Session.myId) ||
         f.alwaysOpen ||
         Session.isAdmin;
@@ -436,22 +438,28 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                 child: Text('هنوز ماه فعالی ثبت نشده است.',
                     style: TextStyle(color: Brand.textMuted)),
               ),
-            for (final p in periods) _monthTile(p, eligible),
+            for (final p in periods) _monthTile(p, eligible, obligated),
           ],
         ),
       ),
     );
   }
 
-  Widget _monthTile(String period, bool eligible) {
+  Widget _monthTile(
+      String period, bool eligible, Set<String> obligated) {
     final label = FundRegistry.faPeriodLabel(period);
+    final mine = obligated.contains(period);
     final paid = FundRegistry.isPaid(f.id, period, Session.myId);
     final pend = FundRegistry.pendingFor(f.id, period, Session.myId);
-    final payable = eligible && !paid && pend == null &&
+    final payable = mine &&
+        eligible &&
+        !paid &&
+        pend == null &&
         FundRegistry.canPay(f, period);
     final started =
         !DateTime.now().isBefore(FundRegistry.periodStart(f, period));
-    final overdue = !paid &&
+    final overdue = mine &&
+        !paid &&
         pend == null &&
         DateTime.now().isAfter(FundRegistry.payDeadline(f, period));
 
@@ -489,15 +497,17 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                         style: const TextStyle(
                             fontWeight: FontWeight.bold, fontSize: 13.5)),
                     Text(
-                      paid
-                          ? 'پرداخت شده ✓'
-                          : pend != null
-                              ? 'گزارش شده — در انتظار تأیید شورا'
-                              : !started
-                                  ? 'هنوز شروع نشده'
-                                  : overdue
-                                      ? 'مهلت گذشته${f.allowLate ? ' (با اجازهٔ شورا قابل پرداخت)' : ''}'
-                                      : 'قسط پرداخت‌نشده',
+                      !mine
+                          ? 'خارج از تعهد شما'
+                          : paid
+                              ? 'پرداخت شده ✓'
+                              : pend != null
+                                  ? 'گزارش شده — در انتظار تأیید شورا'
+                                  : !started
+                                      ? 'هنوز شروع نشده'
+                                      : overdue
+                                          ? 'مهلت گذشته${f.allowLate ? ' (با اجازهٔ شورا قابل پرداخت)' : ''}'
+                                          : 'قسط پرداخت‌نشده',
                       style: TextStyle(
                           fontSize: 11,
                           color: paid

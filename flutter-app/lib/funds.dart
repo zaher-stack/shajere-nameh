@@ -362,17 +362,22 @@ class FundRegistry {
       periodStart(f, period).add(Duration(days: f.payWindowDays));
 
   /// تعهدات یک عضو: ماه‌هایی که باید بپردازد
-  /// '' یا غایب = همهٔ ماه‌های فعال؛ YYYY-MM = از آن ماه به بعد؛
-  /// manual:a,b = فقط ماه‌های دستی تیک‌خورده
+  /// غایب = از ماهِ ساخت صندوق به بعد (ماه‌های قبل از تأسیس بدهی نیست)؛
+  /// '' = همهٔ ماه‌های فعال (انتخاب صریح «از گذشته»)؛
+  /// YYYY-MM = از آن ماه به بعد؛ manual:a,b = فقط ماه‌های تیک‌خورده
   static List<String> obligatedPeriods(FundDef f, String payerId) {
     final act = activePeriods(f).reversed.toList(); // صعودی
     final from = f.memberFrom[payerId];
-    if (from == null || from.isEmpty) return act;
-    if (from.startsWith('manual:')) {
+    if (from != null && from.startsWith('manual:')) {
       final ticks = from.substring(7).split(',').where((s) => s.isNotEmpty);
       return act.where(ticks.contains).toList();
     }
-    return act.where((p) => p.compareTo(from) >= 0).toList();
+    if (from != null && from.isEmpty) return act; // از گذشته (صریح)
+    // عضو خودکار: بدهی فقط از ماه ساخت صندوق
+    final created =
+        f.t > 0 ? periodOf(DateTime.fromMillisecondsSinceEpoch(f.t)) : '';
+    if (created.isEmpty) return act;
+    return act.where((p) => p.compareTo(created) >= 0).toList();
   }
 
   static bool isPaid(String fundId, String period, String payerId) =>
