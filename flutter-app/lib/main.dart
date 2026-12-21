@@ -507,6 +507,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _syncSite(BuildContext ctx) async {
+    // از همان لحظهٔ اول چراغ سایت در حال کار شود تا کاربر ببیند تلاشی در
+    // جریان است (قبلاً هیچ علامتی دیده نمی‌شد).
+    FamilyEchoSync.status.value = 'در حال دریافت…';
     ScaffoldMessenger.of(ctx).showSnackBar(
         const SnackBar(content: Text('در حال دریافت آخرین تغییرات از سایت…')));
     if (Updater.feConfig == null) {
@@ -599,8 +602,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     } else {
-      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
-          content: Text('همه‌چیز به‌روز است ✓ (${Updater.dataInfo})')));
+      // اگر همگام‌سازی سایت شکست خورده باشد، نباید پیام «همه‌چیز به‌روز»
+      // گمراه‌کننده باشد — علت دقیق نشان داده می‌شود.
+      final fe = FamilyEchoSync.status.value;
+      final feOk = fe.contains('✓') || fe.contains('به‌روز است');
+      final msg = (fe.isNotEmpty && !feOk)
+          ? 'نسخهٔ برنامه به‌روز است، اما همگام‌سازی سایت انجام نشد:\n$fe\n(${Updater.dataInfo})'
+          : 'همه‌چیز به‌روز است ✓ (${Updater.dataInfo})';
+      ScaffoldMessenger.of(ctx)
+          .showSnackBar(SnackBar(content: Text(msg)));
     }
   }
 
@@ -1154,6 +1164,10 @@ class SiteSyncPill extends StatelessWidget {
       builder: (ctx, status, _) {
         final busy = status.contains('در حال') || status.contains('دریافت');
         final ok = status.contains('✓') || status.contains('به‌روز است');
+        final err = status.contains('نشد') ||
+            status.contains('خطا') ||
+            status.contains('نیست') ||
+            status.contains('برقرار نشد');
         return GestureDetector(
           onTap: busy ? null : onTap,
           child: Container(
@@ -1174,7 +1188,9 @@ class SiteSyncPill extends StatelessWidget {
                         ? Colors.amber
                         : ok
                             ? Colors.greenAccent
-                            : Colors.white70,
+                            : err
+                                ? Colors.redAccent
+                                : Colors.white70,
                     shape: BoxShape.circle,
                   ),
                 ),

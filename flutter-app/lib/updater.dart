@@ -229,6 +229,11 @@ class Updater {
         if (ok) {
           await prefs.setInt('data_version', remoteVersion);
           dataVersionNotifier.value = remoteVersion;
+          // دادهٔ جدیدِ سایت جایگزین شد؛ همگام‌سازی Family Echo باید دوباره
+          // از صفر انجام شود تا افراد سایت (۴۰۸۸۹) دوباره روی دادهٔ
+          // بسته‌بندی‌شده بنشینند و «به‌روز است»ِ کهنه مانع ادغام نشود.
+          await prefs.setInt('fe_version', 0);
+          await prefs.setInt('fe_sync_time', 0);
         }
       }
     }
@@ -240,7 +245,13 @@ class Updater {
       if (cfg != null) {
         feConfig = cfg;
         await _syncFamilyEcho(cfg, prefs, force: forceFeSync);
+      } else {
+        // بدون پیکربندی، هیچ پیامی داده نمی‌شد و کاربر فکر می‌کرد همه‌چیز
+        // بروز است در حالی که سایت هرگز همگام نشده بود.
+        FamilyEchoSync.status.value = 'پیکربندی Family Echo در دسترس نیست';
       }
+    } else {
+      FamilyEchoSync.status.value = 'پیکربندی Family Echo در دسترس نیست';
     }
     dataInfo =
         'برنامه $currentAppVersion · داده ${prefs.getInt('data_version') ?? 0} · FE ${prefs.getInt('fe_version') ?? 0}';

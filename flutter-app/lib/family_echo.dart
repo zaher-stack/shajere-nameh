@@ -44,13 +44,17 @@ class FamilyEchoSync {
 
   static Future<Map<String, dynamic>?> _readFamily(FamilyEchoConfig cfg,
       {int retries = 2}) async {
+    // برخی شبکه‌ها زیردامنهٔ www را مسدود یا کند می‌کنند؛ میزبان جایگزین
+    // (بدون www) امتحان می‌شود تا اتصال به سایت از دست نرود.
+    const hosts = ['www.familyecho.com', 'familyecho.com'];
     for (var attempt = 0; attempt <= retries; attempt++) {
       HttpClient? client;
       try {
         client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
         final ts = DateTime.now().millisecondsSinceEpoch;
+        final host = hosts[attempt % hosts.length];
         final uri = Uri.parse(
-            'https://www.familyecho.com/ap/ap_family_read.php?f=${cfg.familyId}&i=&p=${cfg.personId}&c=${cfg.key}&s=&_=$ts');
+            'https://$host/ap/ap_family_read.php?f=${cfg.familyId}&i=&p=${cfg.personId}&c=${cfg.key}&s=&_=$ts');
         final req = await client.postUrl(uri);
         req.headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
         final resp = await req.close().timeout(const Duration(seconds: 30));
