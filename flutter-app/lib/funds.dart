@@ -319,6 +319,16 @@ class FundRegistry {
     return _faDigits('${j.jm}/${j.jd}');
   }
 
+  /// تاریخ و ساعت شمسی خوانا — مثال: «۱۴۰۵/۹/۳۰ ۲۳:۲۰»
+  /// برای همهٔ جاهایی که قبلاً تاریخ میلادی نشان می‌دادند (نشست‌ها،
+  /// گفتگو، اعلان‌ها، امنیت و…) استفاده می‌شود تا همهٔ تاریخ‌ها شمسی باشند.
+  static String faJalaliDateTime(DateTime g) {
+    final j = Jalali.fromGregorian(g.year, g.month, g.day);
+    final hm =
+        '${g.hour.toString().padLeft(2, '0')}:${g.minute.toString().padLeft(2, '0')}';
+    return _faDigits('${j.jy}/${j.jm}/${j.jd} $hm');
+  }
+
   /// تاریخ شمسی با ارقام لاتین (برای خروجی CSV / اکسل)
   static String jalaliDate(DateTime g) {
     final j = Jalali.fromGregorian(g.year, g.month, g.day);

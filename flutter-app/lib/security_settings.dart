@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
+import 'funds.dart';
 
 /// تنظیمات امنیتی و حریم خصوصی — مدیر در پنل تغییر می‌دهد و با انتشار از
 /// طریق ntfy به‌صورت خودکار روی همهٔ دستگاه‌ها اعمال می‌شود؛
@@ -90,6 +91,6 @@ class SecuritySettings {
     final d = DateTime.fromMillisecondsSinceEpoch(I.t);
     String two(int n) => n < 10 ? '0$n' : '$n';
     return 'آخرین انتشار: ${two(d.hour)}:${two(d.minute)} — '
-        '${d.year}/${two(d.month)}/${two(d.day)}';
+        '${FundRegistry.faJalaliDate(d)}';
   }
 }

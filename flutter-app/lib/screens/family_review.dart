@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../chat.dart';
 import '../data.dart';
 import '../privacy.dart';
+import '../funds.dart';
 import '../session.dart';
 import '../theme.dart';
 
@@ -232,8 +233,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
         final d = DateTime.fromMillisecondsSinceEpoch(ts);
         setState(() {
           approved = true;
-          approvedAt =
-              '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+          approvedAt = FundRegistry.faJalaliDate(d);
         });
       }
     } catch (_) {}

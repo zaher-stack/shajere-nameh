@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../notif.dart';
+import '../funds.dart';
 import '../privacy.dart';
 import '../session.dart';
 import '../sessions.dart';
@@ -287,7 +288,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
 
   String _fmt(int t) {
     final d = DateTime.fromMillisecondsSinceEpoch(t);
-    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} — ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return FundRegistry.faJalaliDateTime(d);
   }
 }
 
@@ -304,7 +305,7 @@ class DeviceLoginsScreen extends StatelessWidget {
 
   String _fmt(int t) {
     final d = DateTime.fromMillisecondsSinceEpoch(t);
-    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} — ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return FundRegistry.faJalaliDateTime(d);
   }
 
   @override

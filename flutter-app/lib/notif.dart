@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'channels.dart';
 import 'chat.dart';
 import 'session.dart';
+import 'funds.dart';
 
 /// سکوت/باصدا برای کانال‌ها، گروه‌ها و اشخاص
 class MuteStore {
@@ -298,7 +299,7 @@ class Presence {
     if (d.year == now.year && d.month == now.month && d.day == now.day) {
       return 'امروز $hm';
     }
-    return '${d.year}/${d.month}/${d.day} — $hm';
+    return FundRegistry.faJalaliDateTime(d);
   }
 }
 

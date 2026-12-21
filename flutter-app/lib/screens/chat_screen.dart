@@ -962,7 +962,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 child: Text(
                                   dt == null
                                       ? ''
-                                      : '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')}',
+                                      : FundRegistry.faJalaliDate(dt),
                                   style: const TextStyle(
                                       fontSize: 10.5, color: Colors.white),
                                 ),

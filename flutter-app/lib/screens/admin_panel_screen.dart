@@ -1097,7 +1097,7 @@ class _SessionsTabState extends State<_SessionsTab> {
 
   String _fmt(int t) {
     final d = DateTime.fromMillisecondsSinceEpoch(t);
-    return '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return FundRegistry.faJalaliDateTime(d);
   }
 }
 
@@ -1258,7 +1258,7 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                      '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}',
+                      FundRegistry.faJalaliDateTime(d),
                       style:
                           const TextStyle(fontSize: 9.5, color: Brand.textMuted)),
                 ],
@@ -1436,7 +1436,7 @@ class FamilyReportDetailScreen extends StatelessWidget {
                         fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 4),
                 Text(
-                    'ارسال: ${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'
+                    'ارسال: ${FundRegistry.faJalaliDateTime(d)}'
                     '${approvedAt != null ? '  ·  ✓ تأیید شد' : '  ·  در انتظار تأیید'}',
                     style: const TextStyle(
                         fontSize: 11,
@@ -2225,7 +2225,7 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
                   style: const TextStyle(
                       fontSize: 12, color: Brand.textMuted)),
               const Spacer(),
-              Text('${d.year}/${d.month}/${d.day}',
+              Text(FundRegistry.faJalaliDate(d),
                   style: const TextStyle(fontSize: 11, color: Brand.textMuted)),
             ],
           ),

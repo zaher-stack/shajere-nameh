@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'notif.dart';
 import 'notify_admin.dart';
+import 'funds.dart';
 
 class UserSession {
   String id;
@@ -183,6 +184,6 @@ class Sessions {
 
   static String _fmt(int t) {
     final d = DateTime.fromMillisecondsSinceEpoch(t);
-    return '${d.year}/${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return FundRegistry.faJalaliDateTime(d);
   }
 }
