@@ -382,7 +382,7 @@ class AppData {
       final res = await Isolate.run(() => <String, Object?>{
             'rd': AppData.rdMapPure(newPersons),
             'idx': AppData.searchIndexPure(newPersons),
-          });
+          }).timeout(const Duration(seconds: 120));
       rd = (res['rd'] as Map).cast<String, int>();
       idxBundle = (res['idx'] as Map).cast<String, Object?>();
     } catch (_) {
@@ -438,10 +438,12 @@ class AppData {
           'events': events,
         };
         // jsonEncode + gzip — سنگین‌ترین بخش ذخیره‌سازی؛ در isolate جدا
+        // سقف زمانی تا گیرکردن isolate همگام‌سازی را معطل نکند
+        // (در صورت timeout ذخیرهٔ محلی رد می‌شود ولی داده در حافظه سالم است).
         final gzBytes = await Isolate.run(() {
           final raw = utf8.encode(jsonEncode(map));
           return Uint8List.fromList(gzip.encode(raw));
-        });
+        }).timeout(const Duration(seconds: 120));
         final enc = await encryptBundle(gzBytes, pass);
         final dir = await getApplicationDocumentsDirectory();
         await File('${dir.path}/data.enc').writeAsBytes(enc);

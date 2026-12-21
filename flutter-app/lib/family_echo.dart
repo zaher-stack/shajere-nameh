@@ -63,8 +63,14 @@ class FamilyEchoSync {
           continue;
         }
         final bytes = <int>[];
-        // جریان قطع‌شده نباید همگام‌سازی را برای همیشه نگه دارد
+        // جریان قطع‌شده نباید همگام‌سازی را برای همیشه نگه دارد؛
+        // سقف کلی هم دارد تا جریانِ چکه‌کن (هر چند ثانیه یک بایت)
+        // که هرگز قطع نمی‌شود، دانلود را بی‌نهایت طول ندهد.
+        final sw = Stopwatch()..start();
         await for (final chunk in resp.timeout(const Duration(seconds: 30))) {
+          if (sw.elapsed > const Duration(seconds: 150)) {
+            throw Exception('family read timeout');
+          }
           bytes.addAll(chunk);
         }
         client.close();

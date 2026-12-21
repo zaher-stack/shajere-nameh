@@ -141,37 +141,62 @@ class Updater {
     Map<String, dynamic>? best;
     for (final u in urls) {
       for (var attempt = 0; attempt < 2; attempt++) {
-        HttpClient? client;
         try {
-          client = HttpClient()
-            ..connectionTimeout = const Duration(seconds: 12);
-          final uri =
-              Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
-          final req = await client.getUrl(uri);
-          final resp = await req.close().timeout(const Duration(seconds: 15));
-          if (resp.statusCode == 200) {
-            final body = await resp
-                .transform(utf8.decoder)
-                .join()
-                .timeout(const Duration(seconds: 15));
-            client.close();
-            final j = jsonDecode(body);
-            if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
-              if (best == null || _metaNewer(j, best)) best = j;
-              break;
+          // کل هر تلاش — از DNS تا آخرین بایت — حداکثر ۲۰ ثانیه.
+          // بدون این سقف، گیرکردن DNS یا پاسخِ معلقِ یک آینه (VPN/شبکه)
+          // بررسی را برای همیشه روی «در حال بررسی…» نگه می‌داشت.
+          final dynamic j = await Future<dynamic>(() async {
+            HttpClient? client;
+            try {
+              client = HttpClient()
+                ..connectionTimeout = const Duration(seconds: 12);
+              final uri =
+                  Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
+              final req = await client.getUrl(uri);
+              final resp =
+                  await req.close().timeout(const Duration(seconds: 15));
+              if (resp.statusCode != 200) return null;
+              final body = await resp
+                  .transform(utf8.decoder)
+                  .join()
+                  .timeout(const Duration(seconds: 15));
+              return jsonDecode(body);
+            } finally {
+              client?.close();
             }
-          } else {
-            client.close();
+          }).timeout(const Duration(seconds: 20));
+          if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
+            if (best == null || _metaNewer(j, best)) best = j;
+            break;
           }
-        } catch (_) {
-          client?.close();
-        }
+        } catch (_) {}
       }
     }
     return best;
   }
 
+  static Future<void>? _checkRunning;
+
   static Future<void> checkAll({bool forceFeSync = false}) async {
+    // همیشه فقط یک بررسی همزمان: فراخوانی موازی (شروع برنامه + ضربه روی
+    // قرص) قبلاً دو بررسی هم‌زمان می‌ساخت و وضعیت را گیج و کند می‌کرد.
+    while (true) {
+      final prev = _checkRunning;
+      if (prev == null) break;
+      try {
+        await prev;
+      } catch (_) {}
+    }
+    final f = _checkAllImpl(forceFeSync: forceFeSync);
+    _checkRunning = f;
+    try {
+      await f;
+    } finally {
+      if (identical(_checkRunning, f)) _checkRunning = null;
+    }
+  }
+
+  static Future<void> _checkAllImpl({bool forceFeSync = false}) async {
     await loadAppVersion();
     await detectInstaller();
     checkState.value = 'checking';
