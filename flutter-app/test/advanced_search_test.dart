@@ -2,6 +2,7 @@ import 'package:bagzadeh_baneh/channels.dart';
 import 'package:bagzadeh_baneh/data.dart';
 import 'package:bagzadeh_baneh/privacy.dart';
 import 'package:bagzadeh_baneh/search/search_options.dart';
+import 'package:bagzadeh_baneh/security_settings.dart';
 import 'package:bagzadeh_baneh/tree_scope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -360,6 +361,16 @@ void main() {
   });
 
   test('sensitive categories follow the four-degree privacy boundary', () {
+    final s = SecuritySettings.I;
+    final saved = <String, dynamic>{
+      'mode': s.mode,
+      'degree': s.degree,
+      'clo': s.contactLimitOn,
+      'cd': s.contactDegree,
+      't': s.t,
+    };
+    // مرز درجهٔ ۴ در حالت کلاسیک «همه» (زن و مرد)
+    s.apply({'mode': 'all', 'degree': 4, 'clo': true, 'cd': 4, 't': 1});
     final privacy = PersonSearchPrivacy(myId: 'root');
     final close = data.byId('close-private')!;
     final far = data.byId('far-private')!;
@@ -392,6 +403,13 @@ void main() {
           .map((person) => person.id),
       contains('close-private'),
     );
+
+    // حالت پیش‌فرض «فقط خانم‌ها»: مردِ دور آزاد است و جستجوی جزئیاتش مجاز
+    s.apply({'mode': 'women', 'degree': 4, 'clo': true, 'cd': 4, 't': 1});
+    expect(privacy.canSearchDetails(far), isTrue,
+        reason: 'in women-only mode men are not degree-limited');
+    expect(privacy.canSearchDetails(close), isTrue);
+    s.apply(saved);
   });
 
   test(
