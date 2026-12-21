@@ -327,7 +327,9 @@ class FundRegistry {
       return [periodOf(d)];
     }
     if (f.activeMonths.isNotEmpty) {
-      final list = f.activeMonths.where((p) => p <= periodOf(n)).toList()
+      final list = f.activeMonths
+          .where((p) => p.compareTo(periodOf(n)) <= 0)
+          .toList()
         ..sort();
       return list.reversed.toList();
     }
