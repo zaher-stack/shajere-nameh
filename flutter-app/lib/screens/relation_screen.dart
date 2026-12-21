@@ -165,6 +165,17 @@ class _RelationScreenState extends State<RelationScreen> {
               you: displayNameFor(a!,
                   myId: Session.myId, isAdmin: Session.isAdmin))
           .term;
+      // زوج‌هایی که علاوه بر زن و شوهری نسبت خونی دیگری هم دارند
+      extra = '';
+      final partnered =
+          a!.partnerId == b!.id || b!.partnerId == a!.id;
+      if (partnered) {
+        final tA = bloodKinshipTerm(b!, a!);
+        final tB = bloodKinshipTerm(a!, b!);
+        if (tA != null && tB != null) {
+          extra = 'علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.';
+        }
+      }
     });
   }
 
@@ -293,6 +304,16 @@ class _RelationScreenState extends State<RelationScreen> {
                             fontSize: 16,
                             height: 1.8,
                             fontWeight: FontWeight.bold)),
+                    if (extra.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(extra,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 13,
+                              height: 1.8,
+                              color: Brand.teal,
+                              fontWeight: FontWeight.w600)),
+                    ],
                   ],
                 ),
               ),

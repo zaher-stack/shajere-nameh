@@ -391,6 +391,16 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
   );
 }
 
+/// نسبتِ خونیِ خالص بین دو نفر (بدون احتساب پیوند ازدواج)؛
+/// برای بیانِ «علاوه بر زن و شوهری، X و Y نسبت دیگری نیز دارند».
+/// اگر نسبت خونی‌ای در کار نباشد null برمی‌گرداند.
+String? bloodKinshipTerm(Person a, Person b, {String you = 'شما'}) {
+  if (a.id == b.id) return null;
+  final cs = commonLinks(a, b);
+  if (cs.isEmpty) return null;
+  return _solve(a, b, cs.first, you, withAnchor: false).term;
+}
+
 Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   if (a.id == b.id) {
     return Kinship('خود شخص', 'هر دو نفر یک شخص هستید.');
@@ -442,6 +452,29 @@ Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   if (via != null) {
     return Kinship(via.term, via.line, [via.line]);
   }
+
+  // باجناق/جاری: همسرانشان خواهر یا برادر یکدیگرند
+  final data = AppData.instance;
+  final spA = a.partnerId.isNotEmpty ? data.byId(a.partnerId) : null;
+  final spB = b.partnerId.isNotEmpty ? data.byId(b.partnerId) : null;
+  if (spA != null && spB != null && spA.id != spB.id) {
+    final cs = commonLinks(spA, spB);
+    if (cs.isNotEmpty) {
+      final t = _solve(spA, spB, cs.first, you, withAnchor: false).term;
+      if (t == 'خواهر' || t == 'برادر') {
+        final bothMale = a.gender == 'Male' && b.gender == 'Male';
+        final bothFemale = a.gender == 'Female' && b.gender == 'Female';
+        if (bothMale || bothFemale) {
+          final term = bothMale ? 'باجناق' : 'جاری';
+          final link = bothMale ? 'خواهرند' : 'برادرند';
+          final line = '${_name(a)} و ${_name(b)} با هم $term‌اند؛ '
+              'همسرانشان $link.';
+          return Kinship(term, line, [line]);
+        }
+      }
+    }
+  }
+
   return Kinship(
     'خویشاوند از راه ازدواج',
     'نیای مشترک ثبت‌شده‌ای بین $you و ${_name(b)} نیست؛ نسبت احتمالاً از راه ازدواج است.',

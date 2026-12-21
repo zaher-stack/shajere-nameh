@@ -217,6 +217,61 @@ void main() {
     });
   });
 
+  group('زوج‌های خونی + نام همسر (بندهای۵ و۶)', () {
+    Future<void> seedCouple() => data.replacePersons(<String, Person>{
+          'G': _p('G', name: 'جد'),
+          'A': _p('A', fatherId: 'G', name: 'عموی من'),
+          'B': _p('B', fatherId: 'G', name: 'عمه‌ی من'),
+          'X': _p('X', fatherId: 'A', name: 'پسرعموی بزرگ', partnerId: 'Y'),
+          'Y': _p('Y', fatherId: 'B', gender: 'Female',
+              name: 'دخترعموی بزرگ', partnerId: 'X'),
+          'C': _p('C', fatherId: 'X', motherId: 'Y', name: 'کودک'),
+          'Z': _p('Z', name: 'بیگانه'),
+        });
+
+    test('bloodKinshipTerm نسبت خونی خالص زوج را می‌دهد', () async {
+      await seedCouple();
+      final tXY = bloodKinshipTerm(data.byId('X')!, data.byId('Y')!);
+      final tYX = bloodKinshipTerm(data.byId('Y')!, data.byId('X')!);
+      expect(tXY, isNotNull);
+      expect(tXY, contains('دخترعمو'));
+      expect(tYX, contains('پسرعمو'));
+      // دو نفر نامرتبط: بدون نسبت خونی
+      expect(bloodKinshipTerm(data.byId('X')!, data.byId('Z')!), isNull);
+    });
+
+    test('متن خانوادگی: نام همسر پررنگ + جملهٔ نسبت زوج و جملهٔ فرزند',
+        () async {
+      await seedCouple();
+      final proseX = buildFamilyProse(data.byId('X')!, myId: 'X');
+      expect(proseX, contains('همسرش دخترعموی بزرگ است.'));
+      expect(proseX, contains('علاوه بر زن و شوهری'));
+      expect(proseX, contains('پسرعمو و دخترعموی یکدیگر نیز هستند'));
+
+      final proseC = buildFamilyProse(data.byId('C')!, myId: 'C');
+      expect(proseC, contains('پدر و مادر شما علاوه بر زن و شوهری، '));
+      expect(proseC, contains('پسرعمو و دخترعموی یکدیگر نیز هستند'));
+
+      // نام‌ها در بخش‌های پررنگ قرار می‌گیرند
+      final spans = buildFamilyProseSpans(data.byId('C')!, myId: 'C');
+      final boldNames =
+          spans.where((s) => s.style?.fontWeight == FontWeight.w700);
+      expect(boldNames.any((s) => (s.text ?? '').contains('پسرعموی بزرگ')),
+          isTrue);
+    });
+
+    test('bloodDescCount تعداد نوه‌های خونی جدّ را می‌دهد', () async {
+      await data.replacePersons(<String, Person>{
+        'G': _p('G', name: 'جد'),
+        'A': _p('A', fatherId: 'G', name: 'فرزند۱'),
+        'B': _p('B', fatherId: 'G', name: 'فرزند۲'),
+        'C': _p('C', fatherId: 'A', name: 'نوه۱'),
+        'D': _p('D', fatherId: 'B', name: 'نوه۲'),
+      });
+      expect(data.bloodDescCount, data.persons.length);
+    });
+  });
+
   group('RelationPathsCard', () {
     Widget pumpCard(String a, String b) => MaterialApp(
           home: Scaffold(

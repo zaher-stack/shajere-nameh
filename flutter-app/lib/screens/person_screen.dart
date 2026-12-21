@@ -444,7 +444,12 @@ class _LineageRow extends StatelessWidget {
 /// متن کامل شرح خانواده بهصورت نوشتاری — برای خودتان و دیگران (در سطح
 /// دسترسی کامل) با جزئیات: فرزند و نوهٔ چه کسی، نسل مادری، و نام خواهران
 /// و برادران. برای تست‌ها عمومی است.
-String buildFamilyProse(Person p, {String? myId, bool isAdmin = false}) {
+/// یک قطعه از متن خانوادگی؛ bold=true یعنی این بخش نامِ یک فرد است
+/// و باید در نمایش، کمی پررنگ‌تر و برجسته‌تر نشان داده شود.
+typedef ProsePart = ({String text, bool bold});
+
+List<ProsePart> buildFamilyProseParts(Person p,
+    {String? myId, bool isAdmin = false}) {
   String nameOf(Person x) => displayNameFor(x,
       myId: myId, isAdmin: isAdmin, comparison: true);
   Person? byId(String id) => id.isEmpty ? null : AppData.instance.byId(id);
@@ -457,8 +462,20 @@ String buildFamilyProse(Person p, {String? myId, bool isAdmin = false}) {
   }
 
   final data = AppData.instance;
+  final out = <ProsePart>[];
+  void add(String text, {bool bold = false}) =>
+      out.add((text: text, bold: bold));
+  void joinClauses(List<List<ProsePart>> clauses) {
+    for (var i = 0; i < clauses.length; i++) {
+      if (i > 0) add(' و ');
+      for (final seg in clauses[i]) add(seg.text, bold: seg.bold);
+    }
+  }
+
+  List<ProsePart> clause(String prefix, String name, [String suffix = '']) =>
+      [(text: prefix, bold: false), (text: name, bold: true), (text: suffix, bold: false)];
+
   final isMe = p.id == myId;
-  final subject = isMe ? 'شما ${nameOf(p)}' : nameOf(p);
   final endVerb = isMe ? 'هستید' : 'است';
 
   final father = byId(p.fatherId);
@@ -467,24 +484,74 @@ String buildFamilyProse(Person p, {String? myId, bool isAdmin = false}) {
   final mgf = mother == null ? null : byId(mother.fatherId);
   final mgm = mother == null ? null : byId(mother.motherId);
 
-  final first = <String>[];
-  if (father != null) first.add('فرزند ${nameOf(father)}');
-  if (pgf != null) first.add('نوه ${nameOf(pgf)}${aside(pgf)}');
-  if (mother != null) first.add('فرزند ${nameOf(mother)}');
-  if (first.isEmpty && mgf == null && mgm == null) return '';
+  final first = <List<ProsePart>>[];
+  if (father != null) first.add(clause('فرزند ', nameOf(father)));
+  if (pgf != null) {
+    first.add(clause('نوه ', nameOf(pgf), aside(pgf)));
+  }
+  if (mother != null) first.add(clause('فرزند ', nameOf(mother)));
+  if (first.isEmpty && mgf == null && mgm == null) return const [];
 
-  final buf = StringBuffer();
-  if (first.isNotEmpty) {
-    buf.write('$subject ${first.join(' و ')} $endVerb.');
+  if (isMe) {
+    add('شما ');
+    add(nameOf(p), bold: true);
   } else {
-    buf.write('$subject $endVerb.');
+    add(nameOf(p), bold: true);
   }
 
-  final mat = <String>[];
-  if (mgf != null) mat.add('نوه ${nameOf(mgf)}${aside(mgf)}');
-  if (mgm != null) mat.add('نوه ${nameOf(mgm)}${aside(mgm)}');
+  if (first.isNotEmpty) {
+    add(' ');
+    joinClauses(first);
+    add(' $endVerb.');
+  } else {
+    add(' $endVerb.');
+  }
+
+  final mat = <List<ProsePart>>[];
+  if (mgf != null) mat.add(clause('نوه ', nameOf(mgf), aside(mgf)));
+  if (mgm != null) mat.add(clause('نوه ', nameOf(mgm), aside(mgm)));
   if (mat.isNotEmpty) {
-    buf.write(' و از طرف مادری ${mat.join(' و ')} $endVerb.');
+    add(' و از طرف مادری ');
+    joinClauses(mat);
+    add(' $endVerb.');
+  }
+
+  // نام همسر هر فرد متأهل + نسبت خونی احتمالیِ زوج (پسرعمو/دخترعمو ...)
+  final partner = byId(p.partnerId);
+  final spouseName = partner != null
+      ? nameOf(partner)
+      : (p.partnerName.isNotEmpty ? p.partnerName : null);
+  if (spouseName != null) {
+    add(isMe ? ' همسر شما ' : ' همسرش ');
+    add(spouseName, bold: true);
+    add(' است.');
+    if (partner != null) {
+      final tA = bloodKinshipTerm(partner, p);
+      final tB = bloodKinshipTerm(p, partner);
+      if (tA != null && tB != null) {
+        add(' ');
+        if (isMe) {
+          add('شما و ');
+        } else {
+          add(nameOf(p), bold: true);
+          add(' و ');
+        }
+        add(spouseName, bold: true);
+        add(' علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.');
+      }
+    }
+  }
+
+  // نسبت خونیِ پدر و مادرِ همین فرد (روی پروفایل فرزندان گفته می‌شود)
+  if (father != null && mother != null &&
+      (father.partnerId == mother.id || mother.partnerId == father.id)) {
+    final tA = bloodKinshipTerm(mother, father);
+    final tB = bloodKinshipTerm(father, mother);
+    if (tA != null && tB != null) {
+      add(' ');
+      add(isMe ? 'پدر و مادر شما' : 'پدر و مادرش');
+      add(' علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.');
+    }
   }
 
   final sibs =
@@ -492,20 +559,56 @@ String buildFamilyProse(Person p, {String? myId, bool isAdmin = false}) {
   final bros = sibs.where((s) => s.gender != 'Female').map(nameOf).toList();
   final sis = sibs.where((s) => s.gender == 'Female').map(nameOf).toList();
   if (bros.isNotEmpty || sis.isNotEmpty) {
-    final parts = <String>[];
+    final parts = <List<ProsePart>>[];
     if (bros.isNotEmpty) {
-      parts.add('${bros.length} برادر به نام‌های ${bros.join('، ')}');
+      final segs = <ProsePart>[
+        (text: '${bros.length} برادر به نام‌های ', bold: false),
+      ];
+      for (var i = 0; i < bros.length; i++) {
+        if (i > 0) segs.add((text: '، ', bold: false));
+        segs.add((text: bros[i], bold: true));
+      }
+      parts.add(segs);
     }
     if (sis.isNotEmpty) {
-      parts.add('${sis.length} خواهر به نام‌های ${sis.join('، ')}');
+      final segs = <ProsePart>[
+        (text: '${sis.length} خواهر به نام‌های ', bold: false),
+      ];
+      for (var i = 0; i < sis.length; i++) {
+        if (i > 0) segs.add((text: '، ', bold: false));
+        segs.add((text: sis[i], bold: true));
+      }
+      parts.add(segs);
     }
-    final have = isMe
-        ? 'شما ${parts.join(' و ')} دارید'
-        : '${parts.join(' و ')} دارد';
-    buf.write(' $have.');
+    add(' ');
+    if (isMe) {
+      add('شما ');
+      joinClauses(parts);
+      add(' دارید.');
+    } else {
+      joinClauses(parts);
+      add(' دارد.');
+    }
   }
-  return buf.toString().trim();
+  return out;
 }
+
+/// همان متن خانوادگی به‌صورت رشته (برای تست‌ها و جاهای ساده)
+String buildFamilyProse(Person p, {String? myId, bool isAdmin = false}) =>
+    buildFamilyProseParts(p, myId: myId, isAdmin: isAdmin)
+        .map((e) => e.text)
+        .join();
+
+/// همان متن، اما نام‌ها پررنگ برای نمایش در کارت متن توضیحات
+List<TextSpan> buildFamilyProseSpans(Person p,
+        {String? myId, bool isAdmin = false}) =>
+    buildFamilyProseParts(p, myId: myId, isAdmin: isAdmin)
+        .map((e) => TextSpan(
+            text: e.text,
+            style: e.bold
+                ? const TextStyle(fontWeight: FontWeight.w700)
+                : null))
+        .toList();
 
 /// شرح کامل خانواده بهصورت نوشتاری (با رعایت سطح دسترسی)
 /// + کشوهای عموها / عمه‌ها / دایی‌ها / خاله‌ها با فرزندان هرکدام
@@ -661,9 +764,9 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
   Widget build(BuildContext context) {
     final data = AppData.instance;
     final p = widget.p;
-    final prose =
-        buildFamilyProse(p, myId: Session.myId, isAdmin: Session.isAdmin);
-    if (prose.isEmpty) return const SizedBox.shrink();
+    final proseSpans =
+        buildFamilyProseSpans(p, myId: Session.myId, isAdmin: Session.isAdmin);
+    if (proseSpans.isEmpty) return const SizedBox.shrink();
 
     final father = _byId(p.fatherId);
     final mother = _byId(p.motherId);
@@ -699,7 +802,12 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
               ],
             ),
             const SizedBox(height: 8),
-            Text(prose, style: const TextStyle(fontSize: 12.5, height: 2.1)),
+            Text.rich(
+              TextSpan(
+                style: const TextStyle(fontSize: 12.5, height: 2.1),
+                children: proseSpans,
+              ),
+            ),
             const SizedBox(height: 10),
             _drawer(
               key: 'uncles',

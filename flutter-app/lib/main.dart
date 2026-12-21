@@ -671,10 +671,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 18),
-              Row(
+              Wrap(
+                spacing: 0,
+                runSpacing: 8,
                 children: [
                   _statChip('${data.persons.length}', 'نفر'),
                   _statChip('${data.clans.length}', 'شاخه'),
+                  _statChip('${data.bloodDescCount}', 'نوهٔ میرمحمدخان'),
                   if (me?.rootDistance != null)
                     _statChip('${me!.rootDistance}', 'نسل تا میرمحمدخان'),
                 ],

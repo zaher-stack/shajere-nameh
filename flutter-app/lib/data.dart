@@ -220,6 +220,10 @@ class AppData {
   /// امتیازدهی شوند (سرچ در کسری از ثانیه).
   final Map<String, Set<String>> _post = {};
   bool loaded = false;
+
+  /// تعداد نوه‌های خونی میرمحمدخان (کسانی که فاصلهٔ نسلی‌شان از جدّ
+  /// بنیان‌گذار مشخص است)؛ برای چیپ «نوهٔ میرمحمدخان» در صفحهٔ اصلی.
+  int bloodDescCount = 0;
   int feVersion = 0;
 
   String? _passphrase;
@@ -353,6 +357,7 @@ class AppData {
     // انتشار اتمی: از این لحظه به بعد همهچیز سازگار است.
     persons = newPersons;
     children = newChildren;
+    bloodDescCount = rd.length;
     _applyIndexFromBundle(idxBundle);
     _computeSubClan();
     if (version != null) feVersion = version;
@@ -443,6 +448,7 @@ class AppData {
       for (final p in ps.values) {
         p.rootDistance = rd[p.id];
       }
+      bloodDescCount = rd.length;
       _applyIndex(
         (idxBundle['idx'] as Map).cast<String, _SearchEntry>(),
         (idxBundle['post'] as Map).cast<String, Set<String>>(),
@@ -471,6 +477,7 @@ class AppData {
     for (final p in persons.values) {
       p.rootDistance = dist[p.id];
     }
+    bloodDescCount = dist.length;
   }
 
   /// نسخهٔ خالص فاصلهٔ نسل تا ریشه — قابل اجرا در isolate
