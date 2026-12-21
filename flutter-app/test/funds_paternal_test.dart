@@ -30,6 +30,7 @@ Person _person(String id,
       address: '',
       profession: '',
       rootDistance: rd,
+      importRd: rd,
     );
 
 void main() {

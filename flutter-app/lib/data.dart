@@ -33,6 +33,10 @@ class Person {
   final String birthYear, birthPlace, bio, mobile, address, profession;
   int? subClanId, rootDistance;
 
+  /// فاصلهٔ ثبت‌شده در ورود داده (rd) — تأییدیهٔ زنجیرهٔ پدری در لحظهٔ
+  /// ورود. با بازمحاسبهٔ نسل پاک نمی‌شود و مبنای موتور تک‌تک است.
+  int? importRd;
+
   Person({
     required this.id,
     required this.name,
@@ -54,6 +58,7 @@ class Person {
     required this.profession,
     this.subClanId,
     this.rootDistance,
+    this.importRd,
   });
 
   factory Person.fromJson(Map<String, dynamic> j) {
@@ -78,6 +83,7 @@ class Person {
       profession: j['prof'] as String,
       subClanId: (j['sc'] as num?)?.toInt(),
       rootDistance: (j['rd'] as num?)?.toInt(),
+      importRd: (j['ird'] as num?)?.toInt() ?? (j['rd'] as num?)?.toInt(),
     );
   }
 
@@ -104,6 +110,7 @@ class Person {
         'prof': profession,
         'sc': subClanId,
         'rd': rootDistance,
+        'ird': importRd,
       };
 }
 
@@ -363,6 +370,15 @@ class AppData {
         newChildren.putIfAbsent(per.motherId, () => []).add(per.id);
       }
     }
+    // تأییدیهٔ ورود دادهٔ قبلی برای افراد موجود حفظ شود (همگام‌سازی
+    // Family Echo افراد را نوسازی می‌کند ولی تأییدیهٔ زنجیرهٔ پدری نباید
+    // گم شود — شمارش «نوه‌های میرمحمدخان» به آن وابسته است).
+    for (final p in newPersons.values) {
+      if (p.importRd == null) {
+        final old = persons[p.id];
+        if (old != null) p.importRd = old.importRd;
+      }
+    }
     // انتشار اتمی: از این لحظه به بعد همهچیز سازگار است.
     persons = newPersons;
     children = newChildren;
@@ -516,8 +532,9 @@ class AppData {
       if (reached) {
         live++;
         depths[hops] = (depths[hops] ?? 0) + 1;
-      } else if (p.rootDistance != null) {
+      } else if (p.importRd != null) {
         // در ورود داده زنجیرهٔ پدری‌اش به میر محمد خان تأیید شده بود
+        // (importRd با بازمحاسبهٔ نسل پاک نمی‌شود)
         verifiedOnly++;
       } else if (p.gender == 'Male') {
         deadMale++;
