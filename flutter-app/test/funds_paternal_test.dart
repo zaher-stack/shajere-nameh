@@ -245,7 +245,8 @@ void main() {
 
     test('نشان قرمز «پرداخت‌نشده» با پرداخت ماه جاری برداشته می‌شود', () {
       FundRegistry.payments = [];
-      final f = monthly(alwaysOpen: true);
+      // صندوقِ بازِ عادی (نه همیشگی) → نشان قرمز دارد تا پرداخت شود
+      final f = monthly();
       FundRegistry.funds = [f];
       // فعال، واجد شرایط، پرداخت نشده → نشان قرمز
       expect(FundRegistry.dueFor(f, 'u1'), isTrue);
@@ -267,6 +268,16 @@ void main() {
       expect(FundRegistry.dueFor(f, 'u1'), isFalse);
       expect(FundRegistry.hasDueFor('u1'), isFalse);
       FundRegistry.payments = [];
+      FundRegistry.funds = [];
+    });
+
+    test('صندوق همیشگی (خیرات/سرفطره/زکات) هرگز نشان قرمز ندارد', () {
+      FundRegistry.payments = [];
+      final f = monthly(alwaysOpen: true);
+      FundRegistry.funds = [f];
+      // قاعدهٔ کاربر: صندوق‌های همیشگی نوتیف/نقطهٔ قرمز نمی‌گیرند
+      expect(FundRegistry.dueFor(f, 'u1'), isFalse);
+      expect(FundRegistry.hasDueFor('u1'), isFalse);
       FundRegistry.funds = [];
     });
 
