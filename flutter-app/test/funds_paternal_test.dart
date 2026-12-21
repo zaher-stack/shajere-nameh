@@ -9,6 +9,7 @@ Person _person(String id,
         {String fatherId = '',
         String motherId = '',
         String gender = 'Male',
+        String birthYear = '',
         int? rd}) =>
     Person(
       id: id,
@@ -23,7 +24,7 @@ Person _person(String id,
       motherId: motherId,
       partnerId: '',
       partnerName: '',
-      birthYear: '',
+      birthYear: birthYear,
       birthPlace: '',
       bio: '',
       mobile: '',
@@ -75,6 +76,24 @@ void main() {
     });
   });
 
+  group('ترتیب فرزندان از بزرگ به کوچک', () {
+    test('فرزندان بر اساس سال تولد مرتب می‌شوند؛ بی‌تاریخ آخر', () {
+      final src = <String, Person>{
+        'S': _person('S'),
+        'old': _person('old', fatherId: 'S', birthYear: '1350'), // ≈۱۹۷۱
+        'mid': _person('mid', fatherId: 'S', birthYear: '1960'), // میلادی
+        'new': _person('new', fatherId: 'S', birthYear: '1370'),
+        'none': _person('none', fatherId: 'S', birthYear: ''),
+      };
+      final map = <String, List<String>>{
+        'S': ['new', 'none', 'old', 'mid']
+      };
+      AppData.sortChildrenByBirth(map, src);
+      // 1960 میلادی (قدیمی‌تر) → 1350 شمسی (≈1971) → 1370 (≈1991) → بی‌تاریخ
+      expect(map['S'], ['mid', 'old', 'new', 'none']);
+    });
+  });
+
   group('قواعد صندوق‌ها', () {
     FundDef monthly({bool alwaysOpen = false, bool mandatory = false}) =>
         FundDef(
@@ -110,6 +129,31 @@ void main() {
       expect(FundRegistry.overdueCount(occ, 'u1'), 0);
       expect(FundRegistry.obligatedPeriods(occ, 'u1'),
           ['2026-02']); // تعهد یک‌بارمصرف
+    });
+
+    test('نشان قرمز «پرداخت‌نشده» با پرداخت ماه جاری برداشته می‌شود', () {
+      FundRegistry.payments = [];
+      final f = monthly(alwaysOpen: true);
+      // فعال، واجد شرایط، پرداخت نشده → نشان قرمز
+      expect(FundRegistry.dueFor(f, 'u1'), isTrue);
+      expect(FundRegistry.hasDueFor('u1'), isTrue);
+      // پرداخت ماه جاری ثبت شد → نشان برداشته می‌شود
+      final cur = FundRegistry.periodOf(DateTime.now());
+      FundRegistry.payments = [
+        PaymentRecord(
+            id: 'p1',
+            reqId: '',
+            fundId: 'f1',
+            payerId: 'u1',
+            amount: 1000,
+            refId: 'r1',
+            ts: 1,
+            status: 'ok',
+            period: cur)
+      ];
+      expect(FundRegistry.dueFor(f, 'u1'), isFalse);
+      expect(FundRegistry.hasDueFor('u1'), isFalse);
+      FundRegistry.payments = [];
     });
 
     test('اضطراریِ اختیاری تعهدی ندارد و برای غیرعضو هم خالی است', () {

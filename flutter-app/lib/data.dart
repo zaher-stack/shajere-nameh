@@ -298,6 +298,7 @@ class AppData {
         children.putIfAbsent(per.motherId, () => []).add(per.id);
       }
     }
+    sortChildrenByBirth(children, persons);
     clans = parsed.clansJson
         .map((c) => SubClan.fromJson(c as Map<String, dynamic>))
         .toList();
@@ -324,6 +325,36 @@ class AppData {
   }
 
   Person? byId(String id) => persons[id];
+
+  /// مبنای ترتیب «از بزرگ به کوچک»: سال تولد (میلادی/شمسی هر دو —
+  /// سال‌های زیر ۱۶۰۰ شمسی فرض می‌شوند)، بدون تاریخ → آخر فهرست.
+  static int birthYearOrder(Person p) {
+    final v = int.tryParse(p.birthYear.trim()) ?? 0;
+    if (v <= 0) return 99999;
+    return v > 1600 ? v : v + 621;
+  }
+
+  /// ترتیب فرزندان هر پدر/مادر: از بزرگ به کوچک بر اساس سال تولد
+  /// (ترتیب ورود به‌عنوان پابند در سال‌های برابر حفظ می‌شود).
+  static void sortChildrenByBirth(
+      Map<String, List<String>> map, Map<String, Person> src) {
+    for (final list in map.values) {
+      if (list.length < 2) continue;
+      final orig = <String, int>{for (var i = 0; i < list.length; i++) list[i]: i};
+      list.sort((a, b) {
+        final ea = birthYearOrder(src[a] ?? _unknownPerson);
+        final eb = birthYearOrder(src[b] ?? _unknownPerson);
+        if (ea != eb) return ea.compareTo(eb);
+        return (orig[a] ?? 0).compareTo(orig[b] ?? 0);
+      });
+    }
+  }
+
+  static final Person _unknownPerson = Person(
+      id: '', name: '', given: '', surnameNow: '', surnameAtBirth: '',
+      nickname: '', gender: '', deceased: false, fatherId: '', motherId: '',
+      partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '',
+      mobile: '', address: '', profession: '');
 
   Future<bool> swapData(Uint8List encBlob) async {
     final pass = _passphrase;
@@ -370,6 +401,7 @@ class AppData {
         newChildren.putIfAbsent(per.motherId, () => []).add(per.id);
       }
     }
+    sortChildrenByBirth(newChildren, newPersons);
     // تأییدیهٔ ورود دادهٔ قبلی برای افراد موجود حفظ شود (همگام‌سازی
     // Family Echo افراد را نوسازی می‌کند ولی تأییدیهٔ زنجیرهٔ پدری نباید
     // گم شود — شمارش «نوه‌های میرمحمدخان» به آن وابسته است).

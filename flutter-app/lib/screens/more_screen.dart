@@ -19,6 +19,7 @@ import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart';
 import '../session.dart';
+import '../funds.dart';
 import '../changelog.dart';
 import '../tree_chart_screen.dart';
 import '../tree_store.dart';
@@ -103,7 +104,8 @@ class MoreScreen extends StatelessWidget {
             Icons.payments_rounded,
             'صندوق‌های مالی',
             const Color(0xFF2A9D8F),
-            () => openView(context, const FundsScreen())),
+            () => openView(context, const FundsScreen()),
+            badge: FundRegistry.hasDueFor(Session.myId)),
         _item(
             context,
             Icons.card_giftcard_rounded,
@@ -203,7 +205,8 @@ class MoreScreen extends StatelessWidget {
   }
 
   Widget _item(BuildContext context, IconData icon, String title, Color color,
-      VoidCallback onTap) {
+      VoidCallback onTap,
+      {bool badge = false}) {
     return Card(
       child: ListTile(
         leading: Container(
@@ -214,9 +217,25 @@ class MoreScreen extends StatelessWidget {
           ),
           child: Icon(icon, color: color, size: 22),
         ),
-        title: Text(title,
-            style:
-                const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 13.5)),
+            ),
+            if (badge) ...[
+              const SizedBox(width: 7),
+              Container(
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(
+                    color: Color(0xFFE53935), shape: BoxShape.circle),
+              ),
+            ],
+          ],
+        ),
         trailing:
             const Icon(Icons.chevron_left_rounded, color: Brand.textMuted),
         onTap: onTap,

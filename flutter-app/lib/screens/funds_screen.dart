@@ -59,7 +59,21 @@ class _FundsScreenState extends State<FundsScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('💰 صندوق‌های مالی'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('💰 صندوق‌های مالی'),
+            if (FundRegistry.hasDueFor(me)) ...[
+              const SizedBox(width: 7),
+              Container(
+                width: 10,
+                height: 10,
+                decoration: const BoxDecoration(
+                    color: Color(0xFFE53935), shape: BoxShape.circle),
+              ),
+            ],
+          ],
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
@@ -110,6 +124,15 @@ class _FundsScreenState extends State<FundsScreen> {
           children: [
             Row(
               children: [
+                if (FundRegistry.dueFor(f, Session.myId)) ...[
+                  Container(
+                    width: 9,
+                    height: 9,
+                    margin: const EdgeInsets.only(left: 6),
+                    decoration: const BoxDecoration(
+                        color: Color(0xFFE53935), shape: BoxShape.circle),
+                  ),
+                ],
                 Expanded(
                   child: Text(f.title,
                       style: const TextStyle(
@@ -122,11 +145,13 @@ class _FundsScreenState extends State<FundsScreen> {
                       color: const Color(0xFFEAF4F2),
                       borderRadius: BorderRadius.circular(10)),
                   child: Text(
-                      f.kind == 'monthly'
-                          ? 'ماهیانه'
-                          : f.kind == 'occasion'
-                              ? 'مناسبتی'
-                              : 'سفارشی',
+                      f.alwaysOpen
+                          ? 'همیشه باز'
+                          : f.kind == 'monthly'
+                              ? 'ماهیانه'
+                              : f.kind == 'occasion'
+                                  ? 'مناسبتی'
+                                  : 'سفارشی',
                       style: const TextStyle(fontSize: 9.5)),
                 ),
                 if (FundRegistry.isManager(f, Session.myId,
@@ -153,10 +178,19 @@ class _FundsScreenState extends State<FundsScreen> {
             if (f.minAmount > 0 || f.maxAmount > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                    'مبلغ: ${f.minAmount > 0 ? 'از ${f.minAmount}' : ''} ${f.maxAmount > 0 ? 'تا ${f.maxAmount}' : ''} تومان',
-                    style:
-                        const TextStyle(fontSize: 10, color: Brand.textMuted)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        'مبلغ: ${f.minAmount > 0 ? 'از ${_faNum(f.minAmount)}' : ''} ${f.maxAmount > 0 ? 'تا ${_faNum(f.maxAmount)}' : ''} تومان',
+                        style: const TextStyle(
+                            fontSize: 10, color: Brand.textMuted)),
+                    if (f.amount > 0)
+                      Text(_faWords(f.amount),
+                          style: const TextStyle(
+                              fontSize: 9.5, color: Brand.textMuted)),
+                  ],
+                ),
               ),
             if (FundRegistry.isManager(f, Session.myId,
                 isAdmin: Session.isAdmin)) ...[
@@ -250,7 +284,10 @@ class _FundsScreenState extends State<FundsScreen> {
                               style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.bold)),
-                          Text('${r.amount} تومان',
+                          Text(
+                              r.amount > 0
+                                  ? '${_faNum(r.amount)} تومان — ${_faWords(r.amount)}'
+                                  : 'مبلغ دلخواه',
                               style: const TextStyle(
                                   fontSize: 11, color: Brand.teal)),
                         ],
@@ -290,9 +327,9 @@ class _FundsScreenState extends State<FundsScreen> {
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
                 hintText: minA > 0 && maxA > 0
-                    ? 'بین $minA و $maxA'
+                    ? 'بین ${_faNum(minA)} و ${_faNum(maxA)}'
                     : minA > 0
-                        ? 'حداقل $minA'
+                        ? 'حداقل ${_faNum(minA)}'
                         : 'مبلغ دلخواه'),
           ),
           actions: [
@@ -350,7 +387,7 @@ class _FundsScreenState extends State<FundsScreen> {
         builder: (ctx) => AlertDialog(
           title: const Text('درگاه پرداخت آزمایشی'),
           content: Text(
-              'مبلغ: $amount تومان\n\nدر نسخه‌ی نهایی، درگاه واقعی (${Gateway.label}) باز می‌شود.'),
+              'مبلغ: ${_faNum(amount)} تومان\n${_faWords(amount)}\n\nدر نسخه‌ی نهایی، درگاه واقعی (${Gateway.label}) باز می‌شود.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -562,9 +599,9 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
               hintText: f.minAmount > 0 && f.maxAmount > 0
-                  ? 'بین ${f.minAmount} و ${f.maxAmount}'
+                  ? 'بین ${_faNum(f.minAmount)} و ${_faNum(f.maxAmount)}'
                   : f.minAmount > 0
-                      ? 'حداقل ${f.minAmount}'
+                      ? 'حداقل ${_faNum(f.minAmount)}'
                       : 'مبلغ دلخواه'),
         ),
         actions: [
@@ -694,9 +731,9 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
                 hintText: minA > 0 && maxA > 0
-                    ? 'بین $minA و $maxA'
+                    ? 'بین ${_faNum(minA)} و ${_faNum(maxA)}'
                     : minA > 0
-                        ? 'حداقل $minA'
+                        ? 'حداقل ${_faNum(minA)}'
                         : 'مبلغ دلخواه'),
           ),
           actions: [
@@ -769,10 +806,18 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.all(14),
-              child: Text(
-                  'پرداخت ${period.isEmpty ? 'دلخواه' : FundRegistry.faPeriodLabel(period)} — ${_faNum(amount)} تومان',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 14)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                      'پرداخت ${period.isEmpty ? 'دلخواه' : FundRegistry.faPeriodLabel(period)} — ${_faNum(amount)} تومان',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 14)),
+                  Text(_faWords(amount),
+                      style: const TextStyle(
+                          fontSize: 11, color: Brand.textMuted)),
+                ],
+              ),
             ),
             ...methods,
             const SizedBox(height: 10),
@@ -782,17 +827,49 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     );
   }
 
-  static String _faNum(int n) => '$n'
-      .replaceAll('0', '۰')
-      .replaceAll('1', '۱')
-      .replaceAll('2', '۲')
-      .replaceAll('3', '۳')
-      .replaceAll('4', '۴')
-      .replaceAll('5', '۵')
-      .replaceAll('6', '۶')
-      .replaceAll('7', '۷')
-      .replaceAll('8', '۸')
-      .replaceAll('9', '۹');
+  /// عدد فارسی با جداکنندهٔ هزارگان: ۲,۰۰۰,۰۰۰
+  static String _faNum(int n) {
+    final s = '$n';
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+      b.write(_faDigit(s.codeUnitAt(i)));
+    }
+    return b.toString();
+  }
+
+  static String _faDigit(int c) =>
+      String.fromCharCode(0x06F0 + (c - 0x30));
+
+  /// مبلغ به حروف: «دو میلیون تومان» (تا میلیارد)
+  static String _faWords(int n) {
+    if (n <= 0) return 'صفر تومان';
+    const ones = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
+    const tens = ['', 'ده', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
+    const hunds = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
+    String three(int x) {
+      final h = x ~/ 100, t = (x % 100) ~/ 10, o = x % 10;
+      final parts = <String>[
+        if (h > 0) hunds[h],
+        if (t > 0 && o == 0) tens[t],
+        if (t > 0 && o > 0) '${tens[t]} و ${ones[o]}',
+        if (t == 0 && o > 0) ones[o],
+      ];
+      return parts.join(' و ');
+    }
+
+    var rest = n;
+    final chunks = <String>[];
+    const units = [(1000000000, 'میلیارد'), (1000000, 'میلیون'), (1000, 'هزار')];
+    for (final (div, name) in units) {
+      if (rest >= div) {
+        chunks.add('${three(rest ~/ div)} $name');
+        rest %= div;
+      }
+    }
+    if (rest > 0) chunks.add(three(rest));
+    return '${chunks.join(' و ')} تومان';
+  }
 
   Future<void> _gatewayPay(String period, int amount) async {
     final orderId = newId('ord');
@@ -808,7 +885,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('درگاه پرداخت آزمایشی'),
-          content: Text('مبلغ: $amount تومان\n\nدر نسخهٔ نهایی، درگاه واقعی (${Gateway.label}) باز می‌شود.'),
+          content: Text(
+              'مبلغ: ${_faNum(amount)} تومان\n${_faWords(amount)}\n\nدر نسخهٔ نهایی، درگاه واقعی (${Gateway.label}) باز می‌شود.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -868,6 +946,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('مبلغ: ${_faNum(amount)} تومان'),
+            Text(_faWords(amount),
+                style: const TextStyle(fontSize: 12, color: Brand.textMuted)),
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(10),

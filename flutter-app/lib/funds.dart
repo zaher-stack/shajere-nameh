@@ -421,6 +421,18 @@ class FundRegistry {
           p.payerId == payerId &&
           p.status == 'ok');
 
+  /// نشان قرمز «پرداخت نشده»: فعال، واجد شرایط، و پرداختِ ماه جاری ثبت
+  /// نشده است (درخواستِ در انتظار تأیید کارت‌به‌کارت هم پرداخت محسوب می‌شود).
+  static bool dueFor(FundDef f, String pid) {
+    if (f.status != 'active' || !isEligible(f, pid)) return false;
+    final cur = periodOf(DateTime.now());
+    if (isPaid(f.id, cur, pid)) return false;
+    if (pendingFor(f.id, cur, pid) != null) return false;
+    return true;
+  }
+
+  static bool hasDueFor(String pid) => funds.any((f) => dueFor(f, pid));
+
   static PaymentRecord? pendingFor(
       String fundId, String period, String payerId) {
     final list = payments
@@ -480,7 +492,9 @@ class FundRegistry {
         id: id,
         title: title,
         desc: desc,
-        kind: 'monthly',
+        // صندوق‌های همیشه‌بازِ پیش‌فرض، «ماهیانه» نیستند؛ ماهیانه فقط
+        // نوعِ صندوقِ قسطیِ شورایی است (پس‌انداز/سرمایه‌گذاری و...).
+        kind: 'custom',
         alwaysOpen: true,
         gatewayOn: true,
         cardOn: true,

@@ -779,12 +779,12 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
 
   Widget _personWithKids(Person rel, String sonWord, String daughterWord) {
     final data = AppData.instance;
+    // ترتیب فرزندان: از بزرگ به کوچک (همان ترتیب data.children)
     final kids = data
         .childrenIds(rel.id)
         .map(_byId)
         .whereType<Person>()
-        .toList()
-      ..sort((x, y) => x.displayName.compareTo(y.displayName));
+        .toList();
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Column(
@@ -854,14 +854,19 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
 
     final father = _byId(p.fatherId);
     final mother = _byId(p.motherId);
+    int byBirth(Person x, Person y) {
+      final c = AppData.birthYearOrder(x).compareTo(AppData.birthYearOrder(y));
+      return c != 0 ? c : x.displayName.compareTo(y.displayName);
+    }
+
     final fatherSibs = father == null
         ? <Person>[]
         : data.siblingsIds(father.id).map(_byId).whereType<Person>().toList()
-          ..sort((x, y) => x.displayName.compareTo(y.displayName));
+          ..sort(byBirth);
     final motherSibs = mother == null
         ? <Person>[]
         : data.siblingsIds(mother.id).map(_byId).whereType<Person>().toList()
-          ..sort((x, y) => x.displayName.compareTo(y.displayName));
+          ..sort(byBirth);
 
     final uncles = fatherSibs.where((s) => s.gender != 'Female').toList();
     final auntsPat = fatherSibs.where((s) => s.gender == 'Female').toList();

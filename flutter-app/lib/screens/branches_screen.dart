@@ -84,7 +84,8 @@ class BranchesScreen extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.all(12),
             child: Text(
-              'طایفه‌ی میر محمد خان — ۱۲ شاخه‌ی فرزندان سلیمان بگ کنده سوره و زیرشاخه‌ها',
+              'طایفه‌ی میر محمد خان — شاخه‌های فرزندان سلیمان بگ کنده سوره '
+              '(از بزرگ به کوچک) و زیرشاخه‌ها',
               style: TextStyle(color: Colors.grey),
             ),
           ),
