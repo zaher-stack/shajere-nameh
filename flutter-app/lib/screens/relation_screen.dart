@@ -146,6 +146,7 @@ class _RelationScreenState extends State<RelationScreen> {
   List<Person> sugA = [];
   List<Person> sugB = [];
   String result = '';
+  String extra = '';
 
   @override
   void initState() {

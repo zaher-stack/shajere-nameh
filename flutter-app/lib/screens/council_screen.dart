@@ -1,4 +1,8 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../channels.dart';
 import '../data.dart';
@@ -386,8 +390,9 @@ class _FundsScreenState extends State<_FundsScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.channel;
-    final funds =
-        FundRegistry.funds.where((f) => f.channelIds.contains(c.id)).toList();
+    final funds = FundRegistry.funds
+        .where((f) => f.channelIds.contains(c.id) || f.alwaysOpen)
+        .toList();
     return Scaffold(
       backgroundColor: const Color(0xFFF4F1EC),
       appBar: AppBar(
@@ -457,6 +462,27 @@ class _FundsScreenState extends State<_FundsScreen> {
                     }),
                   ],
                 ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    _miniA(Icons.people_rounded, 'اعضا و معوقات', () async {
+                      await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => _FundMembersScreen(fund: f)));
+                      if (mounted) setState(() {});
+                    }),
+                    const SizedBox(width: 6),
+                    _miniA(Icons.grid_on_rounded, 'گزارش ماهانه', () {
+                      openView(context, _FundReportScreen(fund: f));
+                    }),
+                    const SizedBox(width: 6),
+                    _miniA(Icons.settings_rounded, 'ویرایش شرایط', () {
+                      openView(context,
+                          _FundEditScreen(channel: widget.channel, existing: f));
+                    }),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 for (final r in FundRegistry.reqsFor(f).take(3))
                   ListTile(
@@ -517,7 +543,28 @@ class _FundEditScreenState extends State<_FundEditScreen> {
   final minCtrl = TextEditingController();
   final maxCtrl = TextEditingController();
   final linkCtrl = TextEditingController();
+  final cardCtrl = TextEditingController();
   int deadlineDays = 30;
+
+  /// ماه‌های پیشنهادی برای تیک شورا: ۶ ماه گذشته تا ۳ ماه آینده
+  List<String> get _monthOptions {
+    final n = DateTime.now();
+    final out = <String>[];
+    for (var i = -6; i <= 3; i++) {
+      var yy = n.year;
+      var mm = n.month + i;
+      while (mm > 12) {
+        mm -= 12;
+        yy++;
+      }
+      while (mm < 1) {
+        mm += 12;
+        yy--;
+      }
+      out.add('$yy-${'$mm'.padLeft(2, '0')}');
+    }
+    return out;
+  }
 
   @override
   void initState() {
@@ -534,6 +581,8 @@ class _FundEditScreenState extends State<_FundEditScreen> {
     minCtrl.text = fund.minAmount == 0 ? '' : '${fund.minAmount}';
     maxCtrl.text = fund.maxAmount == 0 ? '' : '${fund.maxAmount}';
     linkCtrl.text = fund.gatewayLink;
+    cardCtrl.text = fund.cardNumber;
+    deadlineDays = fund.payWindowDays > 0 ? fund.payWindowDays : 30;
   }
 
   @override
@@ -544,6 +593,7 @@ class _FundEditScreenState extends State<_FundEditScreen> {
     minCtrl.dispose();
     maxCtrl.dispose();
     linkCtrl.dispose();
+    cardCtrl.dispose();
     super.dispose();
   }
 
@@ -626,17 +676,124 @@ class _FundEditScreenState extends State<_FundEditScreen> {
           const SizedBox(height: 10),
           Row(
             children: [
-              const Text('مهلت:', style: TextStyle(fontSize: 12)),
+              const Text('مهلت پرداخت هر قسط:',
+                  style: TextStyle(fontSize: 12)),
               const SizedBox(width: 10),
               DropdownButton<int>(
-                value: deadlineDays,
+                value: const [3, 5, 7, 10, 15, 30, 90].contains(deadlineDays)
+                    ? deadlineDays
+                    : 10,
                 items: const [
+                  DropdownMenuItem(value: 3, child: Text('۳ روز')),
+                  DropdownMenuItem(value: 5, child: Text('۵ روز')),
                   DropdownMenuItem(value: 7, child: Text('۷ روز')),
+                  DropdownMenuItem(value: 10, child: Text('۱۰ روز')),
+                  DropdownMenuItem(value: 15, child: Text('۱۵ روز')),
                   DropdownMenuItem(value: 30, child: Text('۳۰ روز')),
                   DropdownMenuItem(value: 90, child: Text('۹۰ روز')),
                 ],
-                onChanged: (v) => setState(() => deadlineDays = v ?? 30),
+                onChanged: (v) => setState(() => deadlineDays = v ?? 10),
               ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Text('روز شروع دورهٔ ماه:',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 10),
+              DropdownButton<int>(
+                value: fund.monthStartDay.clamp(1, 28),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('۱')),
+                  DropdownMenuItem(value: 5, child: Text('۵')),
+                  DropdownMenuItem(value: 10, child: Text('۱۰')),
+                  DropdownMenuItem(value: 15, child: Text('۱۵')),
+                  DropdownMenuItem(value: 20, child: Text('۲۰')),
+                  DropdownMenuItem(value: 25, child: Text('۲۵')),
+                ],
+                onChanged: (v) => setState(() => fund.monthStartDay = v ?? 1),
+              ),
+            ],
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: fund.gatewayOn,
+            title: const Text('پرداخت اینترنتی (درگاه) فعال',
+                style: TextStyle(fontSize: 12)),
+            onChanged: (v) => setState(() => fund.gatewayOn = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: fund.cardOn,
+            title: const Text('پرداخت کارت به کارت فعال',
+                style: TextStyle(fontSize: 12)),
+            onChanged: (v) => setState(() => fund.cardOn = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: fund.allowLate,
+            title: const Text('پرداخت خارج از مهلت مجاز باشد (اجازهٔ شورا)',
+                style: TextStyle(fontSize: 12)),
+            onChanged: (v) => setState(() => fund.allowLate = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: fund.alwaysOpen,
+            title: const Text('همیشه باز (مثل خیرات، سرفطره، زکات)',
+                style: TextStyle(fontSize: 12)),
+            onChanged: (v) => setState(() => fund.alwaysOpen = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: fund.urgent,
+            title: const Text('فوری (اضطراری/تعذیه) — اعلان آنی برای همه',
+                style: TextStyle(fontSize: 12)),
+            onChanged: (v) => setState(() => fund.urgent = v),
+          ),
+          Row(
+            children: [
+              const Text('حذف خودکار بعد از:',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 10),
+              DropdownButton<int>(
+                value: const [0, 1, 2, 3, 6].contains(fund.missLimit)
+                    ? fund.missLimit
+                    : 0,
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('بدون حذف')),
+                  DropdownMenuItem(value: 1, child: Text('۱ قسط')),
+                  DropdownMenuItem(value: 2, child: Text('۲ قسط')),
+                  DropdownMenuItem(value: 3, child: Text('۳ قسط')),
+                  DropdownMenuItem(value: 6, child: Text('۶ قسط')),
+                ],
+                onChanged: (v) => setState(() => fund.missLimit = v ?? 0),
+              ),
+              const Text('عقب‌افتاده', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text('ماه‌های فعال (خالی = هر ماه):',
+              style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final p in _monthOptions)
+                FilterChip(
+                  label: Text(FundRegistry.faPeriodLabel(p),
+                      style: const TextStyle(fontSize: 11)),
+                  selected: fund.activeMonths.contains(p),
+                  onSelected: (sel) => setState(() {
+                    if (sel) {
+                      fund.activeMonths.add(p);
+                    } else {
+                      fund.activeMonths.remove(p);
+                    }
+                    fund.activeMonths.sort();
+                  }),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -644,6 +801,11 @@ class _FundEditScreenState extends State<_FundEditScreen> {
               controller: linkCtrl,
               decoration: const InputDecoration(
                   labelText: 'لینک درگاه پرداخت اختصاصی (اختیاری)')),
+          const SizedBox(height: 10),
+          TextField(
+              controller: cardCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'شماره کارت به کارت شورا')),
           const SizedBox(height: 14),
           SwitchListTile(
             value: fund.allMembers,
@@ -676,6 +838,8 @@ class _FundEditScreenState extends State<_FundEditScreen> {
               fund.minAmount = int.tryParse(minCtrl.text.trim()) ?? 0;
               fund.maxAmount = int.tryParse(maxCtrl.text.trim()) ?? 0;
               fund.gatewayLink = linkCtrl.text.trim();
+              fund.cardNumber = cardCtrl.text.trim();
+              fund.payWindowDays = deadlineDays;
               fund.deadlineTs = DateTime.now()
                   .add(Duration(days: deadlineDays))
                   .millisecondsSinceEpoch;
@@ -1065,6 +1229,510 @@ class _ElectionEditScreenState extends State<_ElectionEditScreen> {
               if (ok) backView(context);
             },
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// اعضا و معوقات صندوق: هر عضو با تعداد قسط عقب‌افتاده، جزئیات با
+/// تأیید پرداخت‌های کارتی، افزودن عضو با سه روش (از گذشته / از این به بعد /
+/// تیک دستی ماه‌ها) و حذف عضو بدون حذف تاریخچهٔ پرداخت‌ها.
+class _FundMembersScreen extends StatefulWidget {
+  final FundDef fund;
+  const _FundMembersScreen({required this.fund});
+
+  @override
+  State<_FundMembersScreen> createState() => _FundMembersScreenState();
+}
+
+class _FundMembersScreenState extends State<_FundMembersScreen> {
+  FundDef get f => widget.fund;
+
+  String _nameOf(String id) =>
+      AppData.instance.byId(id)?.displayName ?? id;
+
+  Future<void> _save() async {
+    await FundRegistry.saveFund(f);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _addMember() async {
+    final id = await showPersonPicker(context, title: 'افزودن عضو');
+    if (id == null || !mounted) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('تعهد پرداخت از چه زمانی؟'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'all'),
+            child: const Text('از گذشته — همهٔ ماه‌های فعال'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'now'),
+            child: const Text('از این به بعد — ماه‌های گذشته حساب نمی‌شود'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'manual'),
+            child: const Text('دستی — خودم ماه‌ها را تیک می‌زنم'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (!f.memberIds.contains(id)) f.memberIds.add(id);
+    if (choice == 'all') {
+      f.memberFrom[id] = '';
+    } else if (choice == 'now') {
+      f.memberFrom[id] = FundRegistry.periodOf(DateTime.now());
+    } else {
+      final ticks = <String>[];
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) {
+          final sel = <String>{};
+          return AlertDialog(
+            title: const Text('ماه‌هایی که قسط دارد'),
+            content: SizedBox(
+              width: 320,
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final p in FundRegistry.activePeriods(f).reversed)
+                    StatefulBuilder(
+                      builder: (c2, setS2) => CheckboxListTile(
+                        dense: true,
+                        title: Text(FundRegistry.faPeriodLabel(p),
+                            style: const TextStyle(fontSize: 13)),
+                        value: sel.contains(p),
+                        onChanged: (v) => setS2(
+                            () => v == true ? sel.add(p) : sel.remove(p)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('انصراف')),
+              ElevatedButton(
+                  onPressed: () {
+                    ticks.addAll(sel);
+                    Navigator.pop(ctx, true);
+                  },
+                  child: const Text('تأیید')),
+            ],
+          );
+        },
+      );
+      if (ok != true) return;
+      f.memberFrom[id] = 'manual:${ticks.join(',')}';
+    }
+    await _save();
+  }
+
+  Future<void> _removeMember(String id) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف عضو؟'),
+        content: const Text(
+            'عضو از لیست فعال خارج می‌شود، اما تاریخچهٔ پرداخت‌های او باقی می‌ماند.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('انصراف')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    f.memberIds.remove(id);
+    await _save();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tracked = f.memberIds;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: Text('اعضا و معوقات — ${f.title}'),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _addMember,
+        icon: const Icon(Icons.person_add_rounded),
+        label: const Text('افزودن عضو'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          if (f.allMembers && tracked.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                  'همهٔ اعضای کانال واجد شرایط‌اند. برای گزارش قسطی، اعضا را اضافه کنید.',
+                  style: TextStyle(fontSize: 12, height: 1.8)),
+            ),
+          for (final id in tracked) _memberTile(id),
+          const SizedBox(height: 60),
+        ],
+      ),
+    );
+  }
+
+  Widget _memberTile(String id) {
+    final overdue = FundRegistry.overdueCount(f, id);
+    final pend = FundRegistry.obligatedPeriods(f, id)
+        .where((p) => FundRegistry.pendingFor(f.id, p, id) != null)
+        .length;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: const Color(0xFFEAF4F2),
+          child: Text(_nameOf(id).characters.first,
+              style: const TextStyle(color: Brand.teal, fontSize: 13)),
+        ),
+        title: Text(_nameOf(id),
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
+        subtitle: Text(
+          [
+            if (overdue > 0) '$overdue قسط عقب افتاده',
+            if (pend > 0) '$pend پرداخت در انتظار تأیید',
+            if (overdue == 0 && pend == 0) 'وضعیت مرتب',
+          ].join(' · '),
+          style: TextStyle(
+              fontSize: 11,
+              color: overdue > 0 ? const Color(0xFFC0392B) : Brand.textMuted),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (overdue > 0 || pend > 0)
+              const Icon(Icons.chevron_left_rounded, color: Brand.textMuted),
+            IconButton(
+              icon: const Icon(Icons.delete_outline_rounded, size: 19),
+              tooltip: 'حذف عضو (تاریخچه می‌ماند)',
+              onPressed: () => _removeMember(id),
+            ),
+          ],
+        ),
+        onTap: () async {
+          await Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => _MemberDrillScreen(fund: f, memberId: id)));
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+  }
+}
+
+/// جزئیات قسط‌های یک عضو + تأیید پرداخت‌های کارتی
+class _MemberDrillScreen extends StatefulWidget {
+  final FundDef fund;
+  final String memberId;
+  const _MemberDrillScreen({required this.fund, required this.memberId});
+
+  @override
+  State<_MemberDrillScreen> createState() => _MemberDrillScreenState();
+}
+
+class _MemberDrillScreenState extends State<_MemberDrillScreen> {
+  FundDef get f => widget.fund;
+  String get p => widget.memberId;
+
+  String _nameOf(String id) =>
+      AppData.instance.byId(id)?.displayName ?? id;
+
+  @override
+  Widget build(BuildContext context) {
+    final periods = FundRegistry.obligatedPeriods(f, p).reversed.toList();
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: Text('اقساط ${_nameOf(p)}'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          for (final period in periods) _row(period),
+          const SizedBox(height: 30),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(String period) {
+    final paid = FundRegistry.isPaid(f.id, period, p);
+    final pend = FundRegistry.pendingFor(f.id, period, p);
+    final overdue = !paid &&
+        pend == null &&
+        DateTime.now().isAfter(FundRegistry.payDeadline(f, period));
+    return Card(
+      margin: const EdgeInsets.only(bottom: 6),
+      child: ListTile(
+        dense: true,
+        leading: Icon(
+          paid
+              ? Icons.check_circle_rounded
+              : pend != null
+                  ? Icons.hourglass_top_rounded
+                  : overdue
+                      ? Icons.error_outline_rounded
+                      : Icons.radio_button_unchecked_rounded,
+          size: 18,
+          color: paid
+              ? Brand.teal
+              : pend != null
+                  ? const Color(0xFFE67E22)
+                  : overdue
+                      ? const Color(0xFFC0392B)
+                      : Brand.textMuted,
+        ),
+        title: Text(FundRegistry.faPeriodLabel(period),
+            style: const TextStyle(fontSize: 13)),
+        subtitle: Text(
+          paid
+              ? 'پرداخت شده'
+              : pend != null
+                  ? 'گزارش کارت‌به‌کارت — ${pend.amount} تومان'
+                  : overdue
+                      ? 'عقب افتاده'
+                      : 'پرداخت‌نشده',
+          style: const TextStyle(fontSize: 11),
+        ),
+        trailing: pend != null
+            ? ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Brand.teal, padding:
+                        const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6)),
+                onPressed: () async {
+                  await FundRegistry.confirmPending(pend.id);
+                  if (mounted) setState(() {});
+                },
+                child: const Text('تأیید', style: TextStyle(fontSize: 11)),
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+/// گزارش ماهانه: جدول اعضا × وضعیت قسط، خروجی تصویری (PNG) و CSV
+class _FundReportScreen extends StatefulWidget {
+  final FundDef fund;
+  const _FundReportScreen({required this.fund});
+
+  @override
+  State<_FundReportScreen> createState() => _FundReportScreenState();
+}
+
+class _FundReportScreenState extends State<_FundReportScreen> {
+  final GlobalKey _tblKey = GlobalKey();
+  late String period;
+  FundDef get f => widget.fund;
+
+  @override
+  void initState() {
+    super.initState();
+    final ps = FundRegistry.activePeriods(f);
+    period = ps.isNotEmpty ? ps.first : FundRegistry.periodOf(DateTime.now());
+  }
+
+  String _nameOf(String id) =>
+      AppData.instance.byId(id)?.displayName ?? id;
+
+  String _statusOf(String id) {
+    if (FundRegistry.isPaid(f.id, period, id)) return 'paid';
+    if (FundRegistry.pendingFor(f.id, period, id) != null) return 'pending';
+    if (FundRegistry.obligatedPeriods(f, id).contains(period)) return 'unpaid';
+    return 'none';
+  }
+
+  Future<void> _sharePng() async {
+    await WidgetsBinding.instance.endOfFrame;
+    final object = _tblKey.currentContext?.findRenderObject();
+    if (object is! RenderRepaintBoundary || object.size.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('جدول برای خروجی آماده نیست')));
+      return;
+    }
+    final image = await object.toImage(pixelRatio: 1.6);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (bytes == null) return;
+    final dir = await getTemporaryDirectory();
+    final file = File(
+        '${dir.path}/report-${f.id}-$period.png');
+    await file.writeAsBytes(bytes.buffer.asUint8List());
+    await Share.shareXFiles([XFile(file.path)],
+        text: 'گزارش ${f.title} — ${FundRegistry.faPeriodLabel(period)}');
+  }
+
+  void _shareCsv() {
+    final buf = StringBuffer('نام,ماه,وضعیت\n');
+    for (final id in f.memberIds) {
+      final st = switch (_statusOf(id)) {
+        'paid' => 'پرداخت شده',
+        'pending' => 'در انتظار تأیید',
+        'unpaid' => 'پرداخت نشده',
+        _ => 'نامتعهد',
+      };
+      buf.writeln('${_nameOf(id)},${FundRegistry.faPeriodLabel(period)},$st');
+    }
+    Share.share(buf.toString());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final periods = FundRegistry.activePeriods(f);
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: Text('گزارش ماهانه — ${f.title}'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          if (periods.isNotEmpty)
+            DropdownButton<String>(
+              value: periods.contains(period) ? period : periods.first,
+              isExpanded: true,
+              items: [
+                for (final p in periods)
+                  DropdownMenuItem(
+                      value: p,
+                      child: Text(FundRegistry.faPeriodLabel(p))),
+              ],
+              onChanged: (v) => setState(() => period = v ?? period),
+            ),
+          const SizedBox(height: 10),
+          if (f.memberIds.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                  'هنوز عضوی برای گزارش تیک نخورده است؛ از «اعضا و معوقات» اضافه کنید.',
+                  style: TextStyle(fontSize: 12, height: 1.8)),
+            ),
+          if (f.memberIds.isNotEmpty)
+            RepaintBoundary(
+              key: _tblKey,
+              child: Container(
+                color: Colors.white,
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('گزارش ${f.title}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15)),
+                    Text(FundRegistry.faPeriodLabel(period),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: 12, color: Brand.textMuted)),
+                    const SizedBox(height: 10),
+                    const Row(
+                      children: [
+                        Expanded(
+                            flex: 3,
+                            child: Text('نام عضو',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12))),
+                        Expanded(
+                            child: Text('وضعیت',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12))),
+                      ],
+                    ),
+                    const Divider(),
+                    for (final id in f.memberIds)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            Expanded(
+                                flex: 3,
+                                child: Text(_nameOf(id),
+                                    style: const TextStyle(fontSize: 12.5))),
+                            Expanded(
+                              child: Text(
+                                switch (_statusOf(id)) {
+                                  'paid' => 'پرداخت ✓',
+                                  'pending' => 'در انتظار',
+                                  'unpaid' => 'پرداخت نشده',
+                                  _ => '—',
+                                },
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: switch (_statusOf(id)) {
+                                      'paid' => Brand.teal,
+                                      'pending' => const Color(0xFFE67E22),
+                                      'unpaid' => const Color(0xFFC0392B),
+                                      _ => Brand.textMuted,
+                                    }),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Brand.navy,
+                      padding: const EdgeInsets.symmetric(vertical: 11)),
+                  icon: const Icon(Icons.image_rounded, size: 17),
+                  label: const Text('ارسال تصویر گزارش',
+                      style: TextStyle(fontSize: 12)),
+                  onPressed: _sharePng,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Brand.teal,
+                      padding: const EdgeInsets.symmetric(vertical: 11)),
+                  icon: const Icon(Icons.table_chart_rounded, size: 17),
+                  label: const Text('خروجی CSV', style: TextStyle(fontSize: 12)),
+                  onPressed: _shareCsv,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 30),
         ],
       ),
     );

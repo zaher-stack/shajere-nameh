@@ -827,16 +827,23 @@ class AppData {
         }
       }
 
-      void addTokens(List<List<String>> tokenLists) {
-        for (final tokens in tokenLists) {
-          for (final t in tokens) {
-            addChars(t);
+      // هر دستهٔ نرمال‌شده: [دسته‌ها][توکن‌ها] یا [توکن‌ها] — همه را می‌خوانیم
+      void addFieldGroups(List<List<List<String>>> fieldGroups) {
+        for (final groups in fieldGroups) {
+          for (final tokens in groups) {
+            for (final t in tokens) {
+              addChars(t);
+            }
           }
         }
       }
 
-      addTokens(e.normalizedFieldTokens.values.toList());
-      addTokens([e.normalizedRelatedNameTokens]);
+      addFieldGroups(e.normalizedFieldTokens.values.toList());
+      for (final tokens in e.normalizedRelatedNameTokens) {
+        for (final t in tokens) {
+          addChars(t);
+        }
+      }
       addChars(visibleBoilerplate);
     });
     return {'idx': idx, 'post': post};
