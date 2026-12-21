@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'privacy.dart';
 import 'theme.dart';
 import 'view_scope.dart';
 import 'session.dart';
