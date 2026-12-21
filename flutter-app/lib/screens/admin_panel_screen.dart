@@ -1683,45 +1683,30 @@ class _SettingsTabState extends State<_SettingsTab> {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        // — ورودی پیشرفتهٔ امنیت — کارت جمع‌وجور (گرادیان بلند و خالی حذف شد)
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE8E2D8)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.security_rounded, color: Color(0xFF1D3557), size: 26),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Text('امنیت و حریم خصوصی',
-                        style: TextStyle(
-                            color: Brand.navy,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14)),
-                    Text(
-                        'محدودیت دیدن اطلاعات خانم‌ها، شماره تلفن، دستگاه‌ها و رمز پنل',
-                        style: TextStyle(color: Brand.textMuted, fontSize: 10.5)),
-                  ],
-                ),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: Brand.navy,
-                    foregroundColor: Colors.white),
-                onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const SecuritySettingsScreen())),
-                child: const Text('ورود', style: TextStyle(fontSize: 12)),
-              ),
-            ],
+        // — ورودی پیشرفتهٔ امنیت — با الگوی ListTile (همان الگوی کارت‌های سالم)
+        Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: const Icon(Icons.security_rounded,
+                color: Color(0xFF1D3557), size: 26),
+            title: const Text('امنیت و حریم خصوصی',
+                style: TextStyle(
+                    color: Brand.navy,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14)),
+            subtitle: const Text(
+                'محدودیت دیدن اطلاعات خانم‌ها، شماره تلفن، دستگاه‌ها و رمز پنل',
+                style: TextStyle(color: Brand.textMuted, fontSize: 10.5)),
+            trailing: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Brand.navy,
+                  foregroundColor: Colors.white),
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const SecuritySettingsScreen())),
+              child: const Text('ورود', style: TextStyle(fontSize: 12)),
+            ),
           ),
         ),
         const SizedBox(height: 12),
