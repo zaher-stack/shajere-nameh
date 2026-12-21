@@ -673,20 +673,32 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 18),
-              // هر۴ چیپ همیشه در یک سطح (یک ردیف) — FittedBox در صورت
-              // تنگی صفحه همه را با هم کوچک می‌کند تا خط دوم ساخته نشود.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _statChip('${data.persons.length}', 'نفر'),
-                    _statChip('${data.clans.length}', 'شاخه'),
-                    _statChip('${data.paternalCount}', 'نوهٔ میرمحمدخان'),
-                    if (me?.rootDistance != null)
-                      _statChip('${me!.rootDistance}', 'نسل تا میرمحمدخان'),
+              // ۴ چیپ در یک ردیف، هم‌عرض و فیت از گوشه تا گوشهٔ کارت —
+              // برچسب‌ها توضیحی‌اند: «کل شجره‌نامه»، «شاخه‌های خاندان» و…
+              Row(
+                children: [
+                  Expanded(
+                    child: _statChip('${data.persons.length} نفر',
+                        'کل شجره‌نامه'),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child:
+                        _statChip('${data.clans.length} شاخه', 'شاخه‌های خاندان'),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: _statChip('${data.paternalCount} نفر',
+                        'نوهٔ میرمحمدخان'),
+                  ),
+                  if (me?.rootDistance != null) ...[
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: _statChip('${me!.rootDistance} نسل',
+                          'تا میرمحمدخان'),
+                    ),
                   ],
-                ),
+                ],
               ),
             ],
           ),
@@ -1013,21 +1025,28 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _statChip(String v, String label) {
     return Container(
-      margin: const EdgeInsetsDirectional.only(end: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.16),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(13),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(v,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
-                  fontSize: 14)),
+                  fontSize: 15)),
+          const SizedBox(height: 1),
           Text(label,
-              style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 10)),
         ],
       ),
     );

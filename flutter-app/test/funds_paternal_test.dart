@@ -153,6 +153,23 @@ void main() {
       expect(FundRegistry.isManager(f, 'm1'), isFalse); // حذف = سلب امکانات
     });
 
+    test('برچسب دورهٔ شمسی درست است نه ۱۸۰۴ (باگ تقویم)', () {
+      // فرمول دستی قدیمی برای ۲۰۲۶ سال ۱۸۰۴ و ماه نامعتبر می‌داد
+      expect(FundRegistry.faPeriodLabel('2026-12'), 'آذر ۱۴۰۵');
+      expect(FundRegistry.faPeriodLabel('2026-01'), 'دی ۱۴۰۴');
+      expect(FundRegistry.faPeriodLabel('2026-03'), 'اسفند ۱۴۰۴');
+      expect(FundRegistry.faPeriodLabel('2026-04'), 'فروردین ۱۴۰۵');
+      expect(FundRegistry.faPeriodLabel('2026-12').contains('۱۸۰۴'), isFalse);
+    });
+
+    test('تاریخ شمسی نمایشی و CSV با موتور تولد یکی است', () {
+      // ۱ فروردین ۱۴۰۵ = ۲۱ مارس ۲۰۲۶
+      final nowruz = DateTime(2026, 3, 21);
+      expect(FundRegistry.faJalaliDate(nowruz), '۱۴۰۵/۱/۱');
+      expect(FundRegistry.faJalaliDM(nowruz), '۱/۱');
+      expect(FundRegistry.jalaliDate(nowruz), '1405/01/01');
+    });
+
     test('فیلدهای جدید در ذخیره و بازخوانی JSON می‌مانند', () {
       final f = FundDef(
           id: 'f6',

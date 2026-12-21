@@ -110,7 +110,7 @@ jobs:
           // ساخته‌شده در CI از GitHub Secrets — در گیت ذخیره نمی‌شود.
           const String kAppSecret = '${K_APP_SECRET}';
           const String kDefaultAdminPass = '${ADMIN_DEFAULT_PASS}';
-          const Set<String> kAdminPersonIds = {'I9I3B', 'WAHSQ'};
+          const Set<String> kAdminPersonIds = {'I9I3B'};
           const String kNtfyTopic = '${NTFY_TOPIC}';
           EOF
           echo "app_secret.dart generated from secrets"

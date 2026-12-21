@@ -1,4 +1,5 @@
 import 'chat.dart';
+import 'jalali.dart';
 import 'reminders.dart';
 import 'session.dart';
 
@@ -294,28 +295,30 @@ class FundRegistry {
       .replaceAll('8', '۸')
       .replaceAll('9', '۹');
 
-  /// تبدیل تاریخ میلادی به شمسی (برای برچسب ماه‌ها)
+  /// تبدیل تاریخ میلادی به شمسی — با همان موتور تقویم شمسیِ تاریخ تولد
+  /// (jalali.dart). نسخهٔ قبلی فرمول دستی داشت و برای تاریخ‌های امروز
+  /// سال ۱۸۰۴ و ماه نامعتبر برمی‌گرداند (باگ گزارش‌شده).
   static List<int> _toJalali(DateTime g) {
-    final gy = g.year;
-    final gm = g.month;
-    final gd = g.day;
-    const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    final gy2 = gm > 2 ? gy + 1 : gy;
-    var days = 355666 +
-        (365 * gy) +
-        ((gy2 + 3) ~/ 4) -
-        ((gy2 + 99) ~/ 100) +
-        ((gy2 + 399) ~/ 400) +
-        gd +
-        gdm[gm - 1];
-    var jy = -1595 + (33 * (days ~/ 10631));
-    days = days % 10631;
-    if (days > 385) {
-      jy += (days - 386) ~/ 30615;
-      days = (days - 386) % 30615;
-    }
-    final jm = 1 + (days ~/ 31);
-    return [jy, jm];
+    final j = Jalali.fromGregorian(g.year, g.month, g.day);
+    return [j.jy, j.jm];
+  }
+
+  /// تاریخ شمسی خوانا برای نمایش در برنامه — مثال: «۱۴۰۵/۹/۳۰»
+  static String faJalaliDate(DateTime g) {
+    final j = Jalali.fromGregorian(g.year, g.month, g.day);
+    return _faDigits('${j.jy}/${j.jm}/${j.jd}');
+  }
+
+  /// ماه/روز شمسی — مثال: «۳۰/۹»
+  static String faJalaliDM(DateTime g) {
+    final j = Jalali.fromGregorian(g.year, g.month, g.day);
+    return _faDigits('${j.jm}/${j.jd}');
+  }
+
+  /// تاریخ شمسی با ارقام لاتین (برای خروجی CSV / اکسل)
+  static String jalaliDate(DateTime g) {
+    final j = Jalali.fromGregorian(g.year, g.month, g.day);
+    return '${j.jy}/${j.jm.toString().padLeft(2, '0')}/${j.jd.toString().padLeft(2, '0')}';
   }
 
   /// برچسب خوانا برای کلید دوره: «آذر ۱۴۰۵»
@@ -517,7 +520,7 @@ class FundRegistry {
           await Reminders.at(
               id: 8000 + (f.id.hashCode & 0x3fff) + p.hashCode % 1000,
               title: 'یادآوری قسط: ${f.title}',
-              body: '${faPeriodLabel(p)} — تا ${dl.day}/${dl.month} فرصت دارید',
+              body: '${faPeriodLabel(p)} — تا ${faJalaliDM(dl)} فرصت دارید',
               when: DateTime(dl.year, dl.month, dl.day, 9));
         }
       }
@@ -678,8 +681,7 @@ class FundRegistry {
     final buf = StringBuffer('نام,شناسه فرد,مبلغ,کد پیگیری,تاریخ,وضعیت\n');
     for (final p in paysFor(fundId)) {
       final dt = DateTime.fromMillisecondsSinceEpoch(p.ts);
-      final d =
-          '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')}';
+      final d = jalaliDate(dt);
       buf.writeln(
           'عضو ${p.payerId},${p.payerId},${p.amount},${p.refId},$d,${p.status == 'ok' ? 'موفق' : 'ناموفق'}');
     }

@@ -1122,7 +1122,7 @@ class _PaymentsScreen extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.bold)),
               subtitle: Text(
-                  '${p.amount} تومان · کد ${p.refId}\n${dt.year}/${dt.month}/${dt.day}',
+                  '${p.amount} تومان · کد ${p.refId}\n${FundRegistry.faJalaliDate(dt)}',
                   style: const TextStyle(fontSize: 10)),
             ),
           );
