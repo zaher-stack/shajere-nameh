@@ -1,7 +1,7 @@
 name: bagzadeh_baneh
 description: شجره‌نامه بگ‌زاده‌های بانه — برنامه آفلاین خانواده
 publish_to: 'none'
-version: 1.16.24+92
+version: 1.16.25+93
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
