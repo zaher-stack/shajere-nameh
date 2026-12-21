@@ -128,7 +128,8 @@ void main() {
         _person('4', surnameNow: '', surnameAtBirth: ''),
       ]);
       expect(t['تیمار'], 2);
-      expect(t['کهن'], 2);
+      // نفر ۱ شهرت امروزش «تیمار» است؛ «کهن» فقط برای نفر ۳ شمرده می‌شود
+      expect(t['کهن'], 1);
       expect(t.containsKey(''), isFalse);
     });
   });
