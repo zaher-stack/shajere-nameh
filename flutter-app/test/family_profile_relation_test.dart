@@ -234,8 +234,8 @@ void main() {
       final tXY = bloodKinshipTerm(data.byId('X')!, data.byId('Y')!);
       final tYX = bloodKinshipTerm(data.byId('Y')!, data.byId('X')!);
       expect(tXY, isNotNull);
-      expect(tXY, contains('دخترعمو'));
-      expect(tYX, contains('پسرعمو'));
+      expect(tXY, contains('دختر عمو'));
+      expect(tYX, contains('پسر عمو'));
       // دو نفر نامرتبط: بدون نسبت خونی
       expect(bloodKinshipTerm(data.byId('X')!, data.byId('Z')!), isNull);
     });
@@ -243,14 +243,14 @@ void main() {
     test('متن خانوادگی: نام همسر پررنگ + جملهٔ نسبت زوج و جملهٔ فرزند',
         () async {
       await seedCouple();
-      final proseX = buildFamilyProse(data.byId('X')!, myId: 'X');
+      final proseX = buildFamilyProse(data.byId('X')!, myId: 'Z');
       expect(proseX, contains('همسرش دخترعموی بزرگ است.'));
       expect(proseX, contains('علاوه بر زن و شوهری'));
-      expect(proseX, contains('پسرعمو و دخترعموی یکدیگر نیز هستند'));
+      expect(proseX, contains('پسر عمو و دختر عموِ یکدیگر نیز هستند'));
 
       final proseC = buildFamilyProse(data.byId('C')!, myId: 'C');
       expect(proseC, contains('پدر و مادر شما علاوه بر زن و شوهری، '));
-      expect(proseC, contains('پسرعمو و دخترعموی یکدیگر نیز هستند'));
+      expect(proseC, contains('پسر عمو و دختر عموِ یکدیگر نیز هستند'));
 
       // نام‌ها در بخش‌های پررنگ قرار می‌گیرند
       final spans = buildFamilyProseSpans(data.byId('C')!, myId: 'C');
@@ -262,9 +262,9 @@ void main() {
 
     test('bloodDescCount تعداد نوه‌های خونی جدّ را می‌دهد', () async {
       await data.replacePersons(<String, Person>{
-        'G': _p('G', name: 'جد'),
-        'A': _p('A', fatherId: 'G', name: 'فرزند۱'),
-        'B': _p('B', fatherId: 'G', name: 'فرزند۲'),
+        'START': _p('START', name: 'جد'),
+        'A': _p('A', fatherId: 'START', name: 'فرزند۱'),
+        'B': _p('B', fatherId: 'START', name: 'فرزند۲'),
         'C': _p('C', fatherId: 'A', name: 'نوه۱'),
         'D': _p('D', fatherId: 'B', name: 'نوه۲'),
       });
