@@ -61,8 +61,18 @@ for r in conn.execute("SELECT * FROM persons"):
         "rd": r["root_distance"],
     })
 
+# طبق درخواست کارفرما: «وسو بگ» (بی‌فرزند) و «دارینه» (روستا/زیرشاخهٔ
+# نسل آغال بگ) شاخه محسوب نمی‌شوند و نباید در آمار یا صفحهٔ شاخه‌ها بیایند.
+# حذف از همین‌جا انجام می‌شود تا با هر بازتولید داده پایدار بماند.
+NON_BRANCH_NAMES = {"وسو بگ کانی سیف", "دارینه"}
+_removed = {r["id"]: r["parent_id"] for r in conn.execute(
+    "SELECT id, parent_id FROM sub_clans WHERE name IN ('وسو بگ کانی سیف','دارینه')"
+)}
+
 clans = []
 for r in conn.execute("SELECT * FROM sub_clans ORDER BY parent_id, id"):
+    if r["name"] in NON_BRANCH_NAMES:
+        continue
     clans.append({
         "id": r["id"],
         "name": r["name"],
@@ -71,6 +81,12 @@ for r in conn.execute("SELECT * FROM sub_clans ORDER BY parent_id, id"):
         "desc": r["description"] or "",
         "council": r["council_user_id"],
     })
+# اعضای شاخه‌های حذف‌شده به پدرِ آن شاخه منتقل می‌شوند تا شمارش‌ها
+# زیر شاخهٔ زندهٔ بالادستی حساب شود.
+for p in persons:
+    if p["sc"] in _removed:
+        p["sc"] = _removed[p["sc"]]
+print("clans (branches):", len(clans), [c["name"] for c in clans])
 
 events = []
 for r in conn.execute("SELECT * FROM events ORDER BY id"):
