@@ -494,17 +494,18 @@ void _showVillageSheet(
       style: const TextStyle(fontSize: 12, height: 1.8),
     ),
   ];
-  if (ancestor != null) ...[
-    const SizedBox(height: 10),
-    ElevatedButton.icon(
+  if (ancestor != null) {
+    children.add(const SizedBox(height: 10));
+    children.add(ElevatedButton.icon(
       icon: const Icon(Icons.person_rounded, size: 17),
-      label: Text('مشاهدهٔ پروفایل ${displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)}'),
+      label: Text(
+          'مشاهدهٔ پروفایل ${displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)}'),
       onPressed: () {
         Navigator.pop(context);
-        openView(context, PersonScreen(personId: ancestor!.id));
+        openView(context, PersonScreen(personId: ancestor.id));
       },
-    ),
-  ];
+    ));
+  }
 
   _showSheet(
     context,
