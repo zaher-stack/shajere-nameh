@@ -10,6 +10,7 @@ import '../privacy.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../view_scope.dart';
+import 'fund_manage_screen.dart';
 
 class FundsScreen extends StatefulWidget {
   const FundsScreen({super.key});
@@ -41,11 +42,15 @@ class _FundsScreenState extends State<FundsScreen> {
         .toSet();
     final funds = FundRegistry.funds
         .where((f) =>
-            f.status == 'active' &&
+            // مدیر صندوق همیشه صندوق‌های خودش را می‌بیند (حتی غیرفعال)
+            (f.status == 'active' ||
+                FundRegistry.isManager(f, me,
+                    isAdmin: Session.isAdmin)) &&
             (f.alwaysOpen ||
                 f.channelIds.any(myChannels.contains) ||
                 f.memberIds.contains(me) ||
-                Session.isAdmin))
+                Session.isAdmin ||
+                FundRegistry.isManager(f, me, isAdmin: Session.isAdmin)))
         .toList();
     return Scaffold(
       backgroundColor: const Color(0xFFF4F1EC),
@@ -124,6 +129,20 @@ class _FundsScreenState extends State<FundsScreen> {
                               : 'سفارشی',
                       style: const TextStyle(fontSize: 9.5)),
                 ),
+                if (FundRegistry.isManager(f, Session.myId,
+                    isAdmin: Session.isAdmin)) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFFFE9D6),
+                        borderRadius: BorderRadius.circular(10)),
+                    child: const Text('مدیر صندوق',
+                        style: TextStyle(
+                            fontSize: 9.5, color: Color(0xFFB45309))),
+                  ),
+                ],
               ],
             ),
             if (f.desc.isNotEmpty) ...[
@@ -139,12 +158,38 @@ class _FundsScreenState extends State<FundsScreen> {
                     style:
                         const TextStyle(fontSize: 10, color: Brand.textMuted)),
               ),
+            if (FundRegistry.isManager(f, Session.myId,
+                isAdmin: Session.isAdmin)) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Brand.navy,
+                      padding: const EdgeInsets.symmetric(vertical: 9)),
+                  icon: const Icon(Icons.settings_rounded, size: 15),
+                  label: const Text('مدیریت صندوق',
+                      style: TextStyle(fontSize: 12)),
+                  onPressed: () async {
+                    await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                FundManageScreen(fundId: f.id)));
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             if (!eligible)
               const Text('شما واجد شرایط پرداخت در این صندوق نیستید.',
                   style: TextStyle(fontSize: 10.5, color: Brand.textMuted)),
             if (eligible &&
-                (f.kind == 'monthly' || f.alwaysOpen)) ...[
+                (f.kind == 'monthly' ||
+                    f.alwaysOpen ||
+                    FundRegistry.obligatedPeriods(f, Session.myId)
+                        .isNotEmpty)) ...[
               Builder(builder: (ctx) {
                 final overdue = FundRegistry.overdueCount(f, Session.myId);
                 return Row(
@@ -432,17 +477,116 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
             if (!eligible)
               const Text('شما واجد شرایط پرداخت در این صندوق نیستید.',
                   style: TextStyle(color: Brand.textMuted)),
-            if (periods.isEmpty)
+            if (f.alwaysOpen) _freePayCard(eligible),
+            if (!f.alwaysOpen && periods.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(20),
                 child: Text('هنوز ماه فعالی ثبت نشده است.',
                     style: TextStyle(color: Brand.textMuted)),
               ),
-            for (final p in periods) _monthTile(p, eligible, obligated),
+            if (!f.alwaysOpen)
+              for (final p in periods) _monthTile(p, eligible, obligated),
           ],
         ),
       ),
     );
+  }
+
+  /// صندوق اختیاری: بدون قسط و مهلت — پرداخت دلخواه در هر زمان
+  Widget _freePayCard(bool eligible) {
+    final mine = FundRegistry.payments
+        .where((p) =>
+            p.fundId == f.id &&
+            p.payerId == Session.myId &&
+            p.status == 'ok')
+        .toList()
+      ..sort((a, b) => b.ts.compareTo(a.ts));
+    final last = mine.isEmpty ? null : mine.first;
+    final total =
+        mine.fold<int>(0, (s, p) => s + p.amount);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('پرداخت دلخواه',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+            const SizedBox(height: 4),
+            const Text(
+              'صندوق اختیاری است: بدون قسط، بدون مهلت و بدون سقف — هر وقت '
+              'خواستید هر مبلغی را بپردازید.',
+              style: TextStyle(fontSize: 11, height: 1.7),
+            ),
+            if (last != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'آخرین پرداخت شما: ${_faNum(last.amount)} تومان'
+                '${mine.length > 1 ? ' · ${mine.length} پرداخت مجموع ${_faNum(total)} تومان' : ''}',
+                style: const TextStyle(fontSize: 10.5, color: Brand.teal),
+              ),
+            ],
+            const SizedBox(height: 10),
+            if (!eligible)
+              const Text('شما واجد شرایط پرداخت نیستید.',
+                  style: TextStyle(fontSize: 11, color: Brand.textMuted))
+            else
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Brand.coral,
+                      padding: const EdgeInsets.symmetric(vertical: 10)),
+                  icon: const Icon(Icons.favorite_rounded, size: 16),
+                  label: const Text('پرداخت دلخواه',
+                      style: TextStyle(fontSize: 12)),
+                  onPressed: _payFree,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _payFree() async {
+    final ctrl = TextEditingController(
+        text: f.amount > 0 ? '${f.amount}' : (f.minAmount > 0 ? '${f.minAmount}' : ''));
+    final entered = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('مبلغ پرداخت (تومان)'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+              hintText: f.minAmount > 0 && f.maxAmount > 0
+                  ? 'بین ${f.minAmount} و ${f.maxAmount}'
+                  : f.minAmount > 0
+                      ? 'حداقل ${f.minAmount}'
+                      : 'مبلغ دلخواه'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('انصراف')),
+          ElevatedButton(
+              onPressed: () =>
+                  Navigator.pop(ctx, int.tryParse(ctrl.text.trim()) ?? 0),
+              child: const Text('تأیید')),
+        ],
+      ),
+    );
+    if (entered == null || entered <= 0) return;
+    if ((f.minAmount > 0 && entered < f.minAmount) ||
+        (f.maxAmount > 0 && entered > f.maxAmount)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('مبلغ خارج از بازهٔ مجاز است')));
+      return;
+    }
+    if (!mounted) return;
+    await _showMethodSheet('', entered);
   }
 
   Widget _monthTile(
@@ -625,7 +769,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.all(14),
-              child: Text('پرداخت ${FundRegistry.faPeriodLabel(period)} — ${_faNum(amount)} تومان',
+              child: Text(
+                  'پرداخت ${period.isEmpty ? 'دلخواه' : FundRegistry.faPeriodLabel(period)} — ${_faNum(amount)} تومان',
                   style: const TextStyle(
                       fontWeight: FontWeight.bold, fontSize: 14)),
             ),
@@ -651,7 +796,9 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
 
   Future<void> _gatewayPay(String period, int amount) async {
     final orderId = newId('ord');
-    final desc = '${f.title} — ${FundRegistry.faPeriodLabel(period)}';
+    final desc = period.isEmpty
+        ? f.title
+        : '${f.title} — ${FundRegistry.faPeriodLabel(period)}';
     Map<String, String>? res;
     if (f.gatewayLink.isNotEmpty) {
       res = await Gateway.requestViaLink(

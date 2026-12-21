@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
+import '../contacts.dart';
 import '../data.dart';
 import '../engine.dart';
 import '../invite_sheet.dart';
@@ -140,39 +141,7 @@ class PersonScreen extends StatelessWidget {
                     style: const TextStyle(height: 1.8, fontSize: 12.5)),
               ),
             ),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.contact_phone_rounded,
-                          size: 18, color: Brand.coral),
-                      SizedBox(width: 8),
-                      Text('اطلاعات تماس',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  if (p.mobile.isNotEmpty)
-                    _infoRow(Icons.phone_rounded, p.mobile),
-                  if (p.address.isNotEmpty)
-                    _infoRow(Icons.location_on_rounded, p.address),
-                  if (p.mobile.isEmpty && p.address.isEmpty)
-                    const Text('ثبت نشده',
-                        style: TextStyle(color: Brand.textMuted)),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'این اطلاعات برای مدیر برنامه و بستگان درجه ۱ تا ۴ قابل مشاهده است؛ '
-                    'برای دیگران محرمانه می‌ماند.',
-                    style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          _ContactCard(p: p),
           _FamilyProseCard(p: p),
           if (p.id != Session.myId) _RelationCard(target: p),
           if (line != null && line.length > 1)
@@ -306,15 +275,130 @@ class PersonScreen extends StatelessWidget {
     );
   }
 
-  Widget _infoRow(IconData icon, String text) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: Brand.textMuted),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text)),
+}
+
+/// کارت اطلاعات تماس: نمایش شماره/آدرس (با اعمال ثبت‌های خودِ کاربر)
+/// و ویرایشِ فقط برای خودِ صاحب پروفایل.
+class _ContactCard extends StatefulWidget {
+  final Person p;
+  const _ContactCard({required this.p});
+
+  @override
+  State<_ContactCard> createState() => _ContactCardState();
+}
+
+class _ContactCardState extends State<_ContactCard> {
+  bool _saving = false;
+
+  Future<void> _editMyContact() async {
+    final p = widget.p;
+    final mobCtrl =
+        TextEditingController(text: ContactBook.mobOf(p.id, p.mobile));
+    final addrCtrl =
+        TextEditingController(text: ContactBook.addrOf(p.id, p.address));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ویرایش اطلاعات تماس من'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: mobCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'شماره تلفن',
+                hintText: '09xxxxxxxxx',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: addrCtrl,
+              decoration: const InputDecoration(labelText: 'آدرس'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ذخیره'),
+          ),
         ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    final saved = await ContactBook.save(
+      p.id,
+      mobile: mobCtrl.text.trim(),
+      address: addrCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(saved
+          ? 'ثبت شد — شماره‌تان روی پروفایل شما دیده می‌شود'
+          : 'ذخیره نشد؛ اینترنت را چک کنید و دوباره تلاش کنید'),
+    ));
+  }
+
+  Widget _row(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: Brand.textMuted),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text)),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    final mob = ContactBook.mobOf(p.id, p.mobile);
+    final addr = ContactBook.addrOf(p.id, p.address);
+    final isSelf = p.id == Session.myId;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.contact_phone_rounded,
+                    size: 18, color: Brand.coral),
+                const SizedBox(width: 8),
+                const Text('اطلاعات تماس',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const Spacer(),
+                if (isSelf)
+                  TextButton(
+                    onPressed: _saving ? null : _editMyContact,
+                    child: Text(_saving ? 'در حال ذخیره…' : 'ویرایش',
+                        style: const TextStyle(fontSize: 12)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (mob.isNotEmpty) _row(Icons.phone_rounded, mob),
+            if (addr.isNotEmpty) _row(Icons.location_on_rounded, addr),
+            if (mob.isEmpty && addr.isEmpty)
+              const Text('ثبت نشده',
+                  style: TextStyle(color: Brand.textMuted)),
+            const SizedBox(height: 8),
+            const Text(
+              'این اطلاعات برای مدیر برنامه و بستگان درجه ۱ تا ۴ قابل مشاهده است؛ '
+              'برای دیگران محرمانه می‌ماند.',
+              style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
+            ),
+          ],
+        ),
       ),
     );
   }

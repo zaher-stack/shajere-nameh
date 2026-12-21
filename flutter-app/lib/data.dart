@@ -224,6 +224,15 @@ class AppData {
   /// تعداد نوه‌های خونی میرمحمدخان (کسانی که فاصلهٔ نسلی‌شان از جدّ
   /// بنیان‌گذار مشخص است)؛ برای چیپ «نوهٔ میرمحمدخان» در صفحهٔ اصلی.
   int bloodDescCount = 0;
+
+  /// موتور تک‌تک «نوه‌های میرمحمدخان» (۱۱۶.۲۳): جمع زنجیرهٔ پدری زنده
+  /// به‌علاوهٔ کسانی که در ورود داده با زنجیرهٔ پدری تأیید شده‌اند (rd
+  /// ذخیره‌شده) ولی لینک بالادستی‌شان بعداً ویرایش شده — عدد دقیق و مستند.
+  int paternalCount = 0;
+
+  /// آمار موتور تک‌تک برای گزارش: کل، زنده، تأییدشده، لینک‌های مرده
+  Map<String, dynamic> paternalStats = const {};
+
   int feVersion = 0;
 
   String? _passphrase;
@@ -360,6 +369,7 @@ class AppData {
     bloodDescCount = rd.length;
     _applyIndexFromBundle(idxBundle);
     _computeSubClan();
+    _computePaternal();
     if (version != null) feVersion = version;
     loaded = true;
     final pass = passphrase ?? _passphrase;
@@ -449,6 +459,7 @@ class AppData {
         p.rootDistance = rd[p.id];
       }
       bloodDescCount = rd.length;
+      _computePaternal();
       _applyIndex(
         (idxBundle['idx'] as Map).cast<String, _SearchEntry>(),
         (idxBundle['post'] as Map).cast<String, Set<String>>(),
@@ -478,6 +489,59 @@ class AppData {
       p.rootDistance = dist[p.id];
     }
     bloodDescCount = dist.length;
+    _computePaternal();
+  }
+
+  /// موتور تک‌تک: هر نفر یکی‌یکی از پدر بالا می‌رود تا به میر محمد خان برسد.
+  /// فقط سمت پدری — از مادر هرگز حساب نمی‌شود (چرخه و لینک خراب مهار می‌شود).
+  static Map<String, dynamic> paternalAuditPure(Map<String, Person> persons) {
+    int live = 0, verifiedOnly = 0, deadMale = 0, deadFemale = 0, deadOther = 0;
+    final depths = <int, int>{};
+    for (final p in persons.values) {
+      var cur = p.id;
+      var hops = 0;
+      final seen = <String>{};
+      var reached = false;
+      while (hops < 64) {
+        if (cur == 'START') {
+          reached = true;
+          break;
+        }
+        if (!seen.add(cur)) break; // لینک چرخه‌ای
+        final f = cur == p.id ? p.fatherId : (persons[cur]?.fatherId ?? '');
+        if (f.isEmpty) break;
+        cur = f;
+        hops++;
+      }
+      if (reached) {
+        live++;
+        depths[hops] = (depths[hops] ?? 0) + 1;
+      } else if (p.rootDistance != null) {
+        // در ورود داده زنجیرهٔ پدری‌اش به میر محمد خان تأیید شده بود
+        verifiedOnly++;
+      } else if (p.gender == 'Male') {
+        deadMale++;
+      } else if (p.gender == 'Female') {
+        deadFemale++;
+      } else {
+        deadOther++;
+      }
+    }
+    return {
+      'count': live + verifiedOnly,
+      'live': live,
+      'verified': verifiedOnly,
+      'deadMale': deadMale,
+      'deadFemale': deadFemale,
+      'deadOther': deadOther,
+      'depths': depths,
+    };
+  }
+
+  void _computePaternal() {
+    final r = paternalAuditPure(persons);
+    paternalCount = (r['count'] as num).toInt();
+    paternalStats = r;
   }
 
   /// نسخهٔ خالص فاصلهٔ نسل تا ریشه — قابل اجرا در isolate

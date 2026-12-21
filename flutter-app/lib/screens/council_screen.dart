@@ -413,7 +413,7 @@ class _FundsScreenState extends State<_FundsScreen> {
             icon: const Icon(Icons.add_card_rounded),
             label: const Text('صندوق مالی جدید'),
             onPressed: () async {
-              openView(context, _FundEditScreen(channel: c));
+              openView(context, FundEditScreen(channel: c));
               setState(() {});
             },
           ),
@@ -470,20 +470,55 @@ class _FundsScreenState extends State<_FundsScreen> {
                       await Navigator.push(
                           context,
                           MaterialPageRoute(
-                              builder: (_) => _FundMembersScreen(fund: f)));
+                              builder: (_) => FundMembersScreen(fund: f)));
                       if (mounted) setState(() {});
                     }),
                     const SizedBox(width: 6),
                     _miniA(Icons.grid_on_rounded, 'گزارش ماهانه', () {
-                      openView(context, _FundReportScreen(fund: f));
+                      openView(context, FundReportScreen(fund: f));
                     }),
                     const SizedBox(width: 6),
                     _miniA(Icons.settings_rounded, 'ویرایش شرایط', () {
                       openView(context,
-                          _FundEditScreen(channel: widget.channel, existing: f));
+                          FundEditScreen(channel: widget.channel, existing: f));
                     }),
                   ],
                 ),
+                if (!f.alwaysOpen && f.status == 'active') ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      _miniA(Icons.notification_important_rounded,
+                          'تلنگر به بدهکاران', () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('تلنگر پرداخت'),
+                            content: Text(
+                                'به همهٔ اعضای بدهکار «${f.title}» اعلان ارسال شود؟'),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('انصراف')),
+                              ElevatedButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('ارسال تلنگر')),
+                            ],
+                          ),
+                        );
+                        if (ok == true) {
+                          final sent = await FundRegistry.nudge(f);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                content: Text(sent
+                                    ? 'تلنگر ارسال شد — برای بدهکاران اعلان می‌رود'
+                                    : 'ارسال تلنگر نشد')));
+                          }
+                        }
+                      }),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 for (final r in FundRegistry.reqsFor(f).take(3))
                   ListTile(
@@ -527,16 +562,16 @@ class _FundsScreenState extends State<_FundsScreen> {
   }
 }
 
-class _FundEditScreen extends StatefulWidget {
-  final ChannelDef channel;
+class FundEditScreen extends StatefulWidget {
+  final ChannelDef? channel; // خالی = ویرایش مستقل برای مدیر صندوق
   final FundDef? existing;
-  const _FundEditScreen({required this.channel, this.existing});
+  const FundEditScreen({this.channel, this.existing});
 
   @override
-  State<_FundEditScreen> createState() => _FundEditScreenState();
+  State<FundEditScreen> createState() => FundEditScreenState();
 }
 
-class _FundEditScreenState extends State<_FundEditScreen> {
+class FundEditScreenState extends State<FundEditScreen> {
   late FundDef fund;
   final titleCtrl = TextEditingController();
   final descCtrl = TextEditingController();
@@ -574,7 +609,8 @@ class _FundEditScreenState extends State<_FundEditScreen> {
         FundDef(
             id: newId('fd'),
             title: '',
-            channelIds: [widget.channel.id],
+            channelIds:
+                widget.channel == null ? <String>[] : [widget.channel!.id],
             managerId: Session.myId);
     titleCtrl.text = fund.title;
     descCtrl.text = fund.desc;
@@ -616,6 +652,11 @@ class _FundEditScreenState extends State<_FundEditScreen> {
     );
   }
 
+  String _nameOf(String id) {
+    final p = AppData.instance.byId(id);
+    return p == null ? id : p.name;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -630,6 +671,18 @@ class _FundEditScreenState extends State<_FundEditScreen> {
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: fund.status != 'closed',
+            title: const Text('صندوق فعال است (در لیست اعضا دیده شود)',
+                style: TextStyle(fontSize: 12)),
+            subtitle: fund.status == 'closed'
+                ? const Text('غیرفعال — فقط مدیران می‌بینند',
+                    style: TextStyle(fontSize: 10))
+                : null,
+            onChanged: (v) =>
+                setState(() => fund.status = v ? 'active' : 'closed'),
+          ),
           TextField(
               controller: titleCtrl,
               decoration: const InputDecoration(labelText: 'عنوان صندوق')),
@@ -741,10 +794,19 @@ class _FundEditScreenState extends State<_FundEditScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.alwaysOpen,
-            title: const Text('همیشه باز (مثل خیرات، سرفطره، زکات)',
+            title: const Text('صندوق اختیاری (همیشه‌باز — بدون قسط و مهلت)',
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.alwaysOpen = v),
           ),
+          if (fund.kind == 'occasion')
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: fund.mandatory,
+              title: const Text(
+                  'پرداخت اجباری (تعهد اعضا) — خاموش = اختیاریِ یک‌بارمصرف',
+                  style: TextStyle(fontSize: 12)),
+              onChanged: (v) => setState(() => fund.mandatory = v),
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.urgent,
@@ -825,6 +887,80 @@ class _FundEditScreenState extends State<_FundEditScreen> {
                 if (id != null) setState(() => fund.memberIds.add(id));
               },
             ),
+          const SizedBox(height: 12),
+          const Text(
+              'مدیران صندوق — امکانات کنترل این صندوق در پنل آن‌ها فعال می‌شود:',
+              style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 6),
+          if (fund.managerId.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('• ${_nameOf(fund.managerId)} (سازنده)',
+                  style: const TextStyle(fontSize: 11.5)),
+            ),
+          for (final mid in fund.managerIds)
+            Row(
+              children: [
+                Expanded(
+                    child: Text('• ${_nameOf(mid)}',
+                        style: const TextStyle(fontSize: 11.5))),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                  onPressed: () =>
+                      setState(() => fund.managerIds.remove(mid)),
+                ),
+              ],
+            ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.person_add_alt_rounded, size: 18),
+            label:
+                const Text('افزودن مدیر صندوق', style: TextStyle(fontSize: 12)),
+            onPressed: () async {
+              final id =
+                  await showPersonPicker(context, title: 'افزودن مدیر صندوق');
+              if (id != null && !fund.managerIds.contains(id)) {
+                setState(() => fund.managerIds.add(id));
+              }
+            },
+          ),
+          if (fund.status == 'active' && !fund.alwaysOpen) ...[
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFB45309),
+                  padding: const EdgeInsets.symmetric(vertical: 11)),
+              icon: const Icon(Icons.notification_important_rounded, size: 16),
+              label:
+                  const Text('تلنگر به بدهکاران', style: TextStyle(fontSize: 12)),
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('تلنگر پرداخت'),
+                    content: Text(
+                        'به همهٔ اعضای بدهکار «${fund.title}» اعلان ارسال شود؟'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('انصراف')),
+                      ElevatedButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('ارسال تلنگر')),
+                    ],
+                  ),
+                );
+                if (ok == true) {
+                  final sent = await FundRegistry.nudge(fund);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(sent
+                          ? 'تلنگر ارسال شد — برای بدهکاران اعلان می‌رود'
+                          : 'ارسال تلنگر نشد')));
+                }
+              },
+            ),
+          ],
           const SizedBox(height: 16),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
@@ -844,8 +980,9 @@ class _FundEditScreenState extends State<_FundEditScreen> {
               fund.deadlineTs = DateTime.now()
                   .add(Duration(days: deadlineDays))
                   .millisecondsSinceEpoch;
-              if (!fund.channelIds.contains(widget.channel.id)) {
-                fund.channelIds.add(widget.channel.id);
+              final ch = widget.channel;
+              if (ch != null && !fund.channelIds.contains(ch.id)) {
+                fund.channelIds.add(ch.id);
               }
               final ok = await FundRegistry.saveFund(fund);
               if (!mounted) return;
@@ -1239,15 +1376,15 @@ class _ElectionEditScreenState extends State<_ElectionEditScreen> {
 /// اعضا و معوقات صندوق: هر عضو با تعداد قسط عقب‌افتاده، جزئیات با
 /// تأیید پرداخت‌های کارتی، افزودن عضو با سه روش (از گذشته / از این به بعد /
 /// تیک دستی ماه‌ها) و حذف عضو بدون حذف تاریخچهٔ پرداخت‌ها.
-class _FundMembersScreen extends StatefulWidget {
+class FundMembersScreen extends StatefulWidget {
   final FundDef fund;
-  const _FundMembersScreen({required this.fund});
+  const FundMembersScreen({required this.fund});
 
   @override
-  State<_FundMembersScreen> createState() => _FundMembersScreenState();
+  State<FundMembersScreen> createState() => FundMembersScreenState();
 }
 
-class _FundMembersScreenState extends State<_FundMembersScreen> {
+class FundMembersScreenState extends State<FundMembersScreen> {
   FundDef get f => widget.fund;
 
   String _nameOf(String id) =>
@@ -1536,15 +1673,15 @@ class _MemberDrillScreenState extends State<_MemberDrillScreen> {
 }
 
 /// گزارش ماهانه: جدول اعضا × وضعیت قسط، خروجی تصویری (PNG) و CSV
-class _FundReportScreen extends StatefulWidget {
+class FundReportScreen extends StatefulWidget {
   final FundDef fund;
-  const _FundReportScreen({required this.fund});
+  const FundReportScreen({required this.fund});
 
   @override
-  State<_FundReportScreen> createState() => _FundReportScreenState();
+  State<FundReportScreen> createState() => FundReportScreenState();
 }
 
-class _FundReportScreenState extends State<_FundReportScreen> {
+class FundReportScreenState extends State<FundReportScreen> {
   final GlobalKey _tblKey = GlobalKey();
   late String period;
   FundDef get f => widget.fund;

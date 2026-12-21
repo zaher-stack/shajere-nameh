@@ -10,6 +10,7 @@ import 'reminders.dart';
 import 'notif.dart';
 import 'sessions.dart';
 import 'channels.dart';
+import 'contacts.dart';
 import 'funds.dart';
 import 'payment_gateway.dart';
 import 'voting.dart';
@@ -197,6 +198,7 @@ class _SplashGateState extends State<SplashGate> {
       try {
         await ChannelRegistry.load();
         await FundRegistry.load();
+        await ContactBook.load();
         await Gateway.load();
         await VotingRegistry.load();
         await VotingRegistry.autoCloseDue();
@@ -671,16 +673,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 18),
-              Wrap(
-                spacing: 0,
-                runSpacing: 8,
-                children: [
-                  _statChip('${data.persons.length}', 'نفر'),
-                  _statChip('${data.clans.length}', 'شاخه'),
-                  _statChip('${data.bloodDescCount}', 'نوهٔ میرمحمدخان'),
-                  if (me?.rootDistance != null)
-                    _statChip('${me!.rootDistance}', 'نسل تا میرمحمدخان'),
-                ],
+              // هر۴ چیپ همیشه در یک سطح (یک ردیف) — FittedBox در صورت
+              // تنگی صفحه همه را با هم کوچک می‌کند تا خط دوم ساخته نشود.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _statChip('${data.persons.length}', 'نفر'),
+                    _statChip('${data.clans.length}', 'شاخه'),
+                    _statChip('${data.paternalCount}', 'نوهٔ میرمحمدخان'),
+                    if (me?.rootDistance != null)
+                      _statChip('${me!.rootDistance}', 'نسل تا میرمحمدخان'),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1007,11 +1013,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _statChip(String v, String label) {
     return Container(
-      margin: const EdgeInsetsDirectional.only(end: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      margin: const EdgeInsetsDirectional.only(end: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.16),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         children: [
@@ -1019,9 +1025,9 @@ class _HomeScreenState extends State<HomeScreen> {
               style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
-                  fontSize: 16)),
+                  fontSize: 14)),
           Text(label,
-              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
         ],
       ),
     );

@@ -1,5 +1,6 @@
 import 'chat.dart';
 import 'reminders.dart';
+import 'session.dart';
 
 class FundDef {
   String id;
@@ -27,8 +28,10 @@ class FundDef {
   int payWindowDays; // مهلت پرداخت هر قسط (روز از شروع دوره)
   bool allowLate; // پرداخت خارج از مهلت فقط وقتی شورا اجازه داده
   int missLimit; // حذف خودکار پس از N قسط عقب‌افتاده (۰ = بدون حذف)
-  bool alwaysOpen; // صندوق همیشه‌باز (خیرات، سرفطره، زکات)
+  bool alwaysOpen; // صندوق همیشه‌باز/اختیاری (خیرات، سرفطره، زکات)
   bool urgent; // فوری (اضطراری/تعذیه) — اعلان آنی برای همه
+  bool mandatory; // اضطراری: اجباری (true) یا اختیاری (false) — تصمیم شورا
+  List<String> managerIds; // مدیران صندوق که شورا اضافه کرده
   List<String> activeMonths; // ماه‌های فعال به کلید YYYY-MM؛ خالی = هر ماه
   Map<String, String> memberFrom; // شروع تعهد هر عضو: '' همه | YYYY-MM | manual:a,b
 
@@ -58,12 +61,15 @@ class FundDef {
     this.missLimit = 0,
     this.alwaysOpen = false,
     this.urgent = false,
+    this.mandatory = false,
     List<String>? activeMonths,
     Map<String, String>? memberFrom,
+    List<String>? managerIds,
   })  : channelIds = channelIds ?? [],
         memberIds = memberIds ?? [],
         activeMonths = activeMonths ?? [],
-        memberFrom = memberFrom ?? {};
+        memberFrom = memberFrom ?? {},
+        managerIds = managerIds ?? [];
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -91,8 +97,10 @@ class FundDef {
         'miss': missLimit,
         'ao': alwaysOpen,
         'urg': urgent,
+        'mand': mandatory,
         'am': activeMonths,
         'mfrom': memberFrom,
+        'mgrs': managerIds,
       };
 
   static FundDef fromJson(Map<String, dynamic> j) => FundDef(
@@ -123,11 +131,14 @@ class FundDef {
         missLimit: ((j['miss'] ?? 0) as num).toInt(),
         alwaysOpen: j['ao'] == true,
         urgent: j['urg'] == true,
+        mandatory: j['mand'] == true,
         activeMonths:
             List<String>.from((j['am'] as List?)?.map((e) => '$e') ?? []),
         memberFrom: j['mfrom'] is Map
             ? (j['mfrom'] as Map).map((k, v) => MapEntry('$k', '$v'))
             : <String, String>{},
+        managerIds:
+            List<String>.from((j['mgrs'] as List?)?.map((e) => '$e') ?? []),
       );
 }
 
@@ -236,6 +247,7 @@ class FundRegistry {
   static List<FundDef> funds = [];
   static List<PaymentReq> reqs = [];
   static List<PaymentRecord> payments = [];
+  static List<Map<String, dynamic>> nudges = [];
 
   static Future<void> load() async {
     await seedDefaults();
@@ -250,6 +262,7 @@ class FundRegistry {
         .where((m) => '${m['ty'] ?? ''}' == 'req')
         .map(PaymentReq.fromJson)
         .toList();
+    nudges = f.where((m) => '${m['ty'] ?? ''}' == 'nudge').toList();
     final p = await ChatService.syncLatest('payments', 'payments_cache', 'id');
     payments = p
         .where((m) => '${m['ty'] ?? ''}' == 'pay')
@@ -257,6 +270,7 @@ class FundRegistry {
         .toList();
     await _notifyNew();
     await _notifyUrgent();
+    await _notifyNudge();
     await _remindUnpaid();
     await autoRemoveMissed();
   }
@@ -366,6 +380,23 @@ class FundRegistry {
   /// '' = همهٔ ماه‌های فعال (انتخاب صریح «از گذشته»)؛
   /// YYYY-MM = از آن ماه به بعد؛ manual:a,b = فقط ماه‌های تیک‌خورده
   static List<String> obligatedPeriods(FundDef f, String payerId) {
+    // صندوق اختیاری (همیشه‌باز): نه قسط دارد نه تعهد — هر وقت بخواهد
+    // می‌پردازد و هیچ‌وقت «عقب افتاده» نمی‌شود.
+    if (f.alwaysOpen) return <String>[];
+    // مناسبتی (اضطراری): فقط حالت اجباری تعهد دارد و آن هم فقط همان
+    // یک دورهٔ خودش (یک‌بارمصرف؛ بعد از بستن صندوق تمام می‌شود).
+    if (f.kind == 'occasion') {
+      if (!f.mandatory) return <String>[]; // اختیاری: بدون تعهد
+      final isMember = f.allMembers || f.memberIds.contains(payerId);
+      if (!isMember) return <String>[];
+      if (f.deadlineTs > 0) {
+        return [
+          periodOf(DateTime.fromMillisecondsSinceEpoch(f.deadlineTs))
+        ];
+      }
+      final act = activePeriods(f);
+      return act.isEmpty ? <String>[] : [act.last];
+    }
     final act = activePeriods(f).reversed.toList(); // صعودی
     final from = f.memberFrom[payerId];
     if (from != null && from.startsWith('manual:')) {
@@ -401,6 +432,7 @@ class FundRegistry {
 
   /// آیا این قسط الان قابل پرداخت است؟
   static bool canPay(FundDef f, String period, {DateTime? now}) {
+    if (f.alwaysOpen) return true; // اختیاری: بدون محدودیت زمانی
     final n = now ?? DateTime.now();
     if (n.isBefore(periodStart(f, period))) return false;
     if (n.isBefore(payDeadline(f, period))) return true;
@@ -414,8 +446,10 @@ class FundRegistry {
         !n.isAfter(payDeadline(f, period));
   }
 
-  /// تعداد قسط‌های عقب‌افتادهٔ یک عضو
+  /// تعداد قسط‌های عقب‌افتادهٔ یک عضو — فقط برای صندوق‌های ماهیانهٔ
+  /// اجباری؛ صندوق‌های اختیاری و مناسبتی/سفارشی هرگز عقب‌افتاده نمی‌شوند.
   static int overdueCount(FundDef f, String payerId, {DateTime? now}) {
+    if (f.kind != 'monthly' || f.alwaysOpen) return 0;
     final n = now ?? DateTime.now();
     var c = 0;
     for (final p in obligatedPeriods(f, payerId)) {
@@ -493,6 +527,7 @@ class FundRegistry {
   /// قواعد صندوق: حذف خودکار عضوی که N قسط عقب انداخته (تاریخچه می‌ماند)
   static Future<void> autoRemoveMissed() async {
     for (final f in funds) {
+      if (f.alwaysOpen) continue; // اختیاری: نه تعهدی دارد نه حذفی
       if (f.missLimit <= 0 || f.memberIds.isEmpty) continue;
       final n = DateTime.now();
       final toRemove = <String>[];
@@ -504,6 +539,58 @@ class FundRegistry {
       try {
         await saveFund(f);
       } catch (_) {}
+    }
+  }
+
+  /// آیا این کاربر مدیر این صندوق است؟ (شورا/مدیر سیستم یا مدیر منصوب)
+  static bool isManager(FundDef f, String uid, {bool isAdmin = false}) {
+    if (uid.isEmpty) return false;
+    if (isAdmin || f.managerId == uid) return true;
+    return f.managerIds.contains(uid);
+  }
+
+  /// تلنگر شورا: به همهٔ اعضایی که پرداخت نکرده‌اند یادآوری می‌رود
+  /// (اعلان روی دستگاه‌ها هنگام همگام‌سازی بعدی برنامه).
+  static Future<bool> nudge(FundDef f) async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    return ChatService.post('funds', {
+      'ty': 'nudge',
+      'id': 'nudge-${f.id}-$ts',
+      'fund': f.id,
+      't': ts,
+    });
+  }
+
+  static final Set<String> _seenNudgeIds = {};
+
+  static Future<void> _notifyNudge() async {
+    final me = Session.myId;
+    if (me.isEmpty) return;
+    // آخرین تلنگر هر صندوق
+    final latest = <String, Map<String, dynamic>>{};
+    for (final n in nudges) {
+      final fid = '${n['fund'] ?? ''}';
+      if (fid.isEmpty) continue;
+      final prev = latest[fid];
+      if (prev == null ||
+          ((n['t'] ?? 0) as num).toInt() > ((prev['t'] ?? 0) as num).toInt()) {
+        latest[fid] = n;
+      }
+    }
+    for (final entry in latest.entries) {
+      final id = '${entry.value['id'] ?? ''}';
+      if (!_seenNudgeIds.add(id)) continue; // هر تلنگر یک بار
+      final f = funds.where((x) => x.id == entry.key).isEmpty
+          ? null
+          : funds.firstWhere((x) => x.id == entry.key);
+      if (f == null || f.status != 'active' || f.alwaysOpen) continue;
+      if (!(f.allMembers || f.memberIds.contains(me))) continue;
+      if (unpaidPeriods(f, me).isEmpty) continue; // فقط بدهکاران
+      await Reminders.notifyNow(
+        id: 9100 + (id.hashCode & 0x6ff),
+        title: 'تلنگر پرداخت: ${f.title}',
+        body: 'پرداخت شما هنوز ثبت نشده است — لطفاً تسویه کنید.',
+      );
     }
   }
 
