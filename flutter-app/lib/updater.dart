@@ -197,6 +197,17 @@ class Updater {
   }
 
   static Future<void> _checkAllImpl({bool forceFeSync = false}) async {
+    try {
+      await _checkAllBody(forceFeSync: forceFeSync);
+    } catch (_) {
+      // هر خطای غیرمنتظره‌ای (مثلاً فرمت عجیب یک آینه) نباید بررسی را
+      // برای همیشه روی «در حال بررسی…» بگذارد.
+      phase.value = '';
+      checkState.value = 'error';
+    }
+  }
+
+  static Future<void> _checkAllBody({bool forceFeSync = false}) async {
     await loadAppVersion();
     await detectInstaller();
     checkState.value = 'checking';
@@ -210,7 +221,7 @@ class Updater {
 
     final prefs = await SharedPreferences.getInstance();
 
-    final serverUrl = (meta['serverUrl'] ?? '') as String;
+    final serverUrl = '${meta['serverUrl'] ?? ''}';
     if (serverUrl.isNotEmpty) {
       await prefs.setString('server_url', serverUrl);
     }
@@ -243,10 +254,14 @@ class Updater {
       _autoRunning = false;
     }
 
-    final remoteVersion = (meta['dataVersion'] as num).toInt();
+    // برخی آینه‌ها dataVersion را رشته می‌فرستند؛ cast مستقیم باعث می‌شد
+    // کل بررسی با Exception تمام شود و «در حال بررسی…» برای همیشه بماند.
+    final rvRaw = meta['dataVersion'];
+    final remoteVersion =
+        rvRaw is num ? rvRaw.toInt() : int.tryParse('$rvRaw') ?? 0;
     final localVersion = prefs.getInt('data_version') ?? 0;
     if (remoteVersion > localVersion) {
-      final dataUrl = (meta['dataUrl'] ?? '') as String;
+      final dataUrl = '${meta['dataUrl'] ?? ''}';
       if (dataUrl.isNotEmpty) {
         phase.value = 'در حال دریافت شجرهٔ سایت…';
         final ok = await _downloadData(dataUrl, prefs);
@@ -264,7 +279,7 @@ class Updater {
     }
     phase.value = '';
 
-    final feB64 = (meta['familyecho'] ?? '') as String;
+    final feB64 = '${meta['familyecho'] ?? ''}';
     if (feB64.isNotEmpty) {
       final cfg = await FamilyEchoConfig.fromEncrypted(feB64, kAppSecret);
       if (cfg != null) {
@@ -471,7 +486,11 @@ class Updater {
     if (chain == null) return null;
     return chain.fold<int>(
       0,
-      (total, patch) => total + (patch['size'] as num).toInt(),
+      (total, patch) =>
+          total +
+          (patch['size'] is num
+              ? (patch['size'] as num).toInt()
+              : int.tryParse('${patch['size']}') ?? 0),
     );
   }
 
@@ -726,7 +745,9 @@ class Updater {
         }
 
         final patchUrl = patch['url']?.toString() ?? '';
-        final expectedSize = (patch['size'] as num).toInt();
+        final expectedSize = patch['size'] is num
+            ? (patch['size'] as num).toInt()
+            : int.tryParse('${patch['size']}') ?? 0;
         final expectedPatchSha =
             (patch['sha256'] ?? patch['patchSha256'] ?? '').toString();
         updateStatus.value =
