@@ -405,10 +405,12 @@ void main() {
     );
 
     // حالت پیش‌فرض «فقط خانم‌ها»: مردِ دور آزاد است و جستجوی جزئیاتش مجاز
+    // (دسترسی‌ها هنگام ساخت PersonSearchPrivacy محاسبه می‌شوند)
     s.apply({'mode': 'women', 'degree': 4, 'clo': true, 'cd': 4, 't': 1});
-    expect(privacy.canSearchDetails(far), isTrue,
+    final womenPrivacy = PersonSearchPrivacy(myId: 'root');
+    expect(womenPrivacy.canSearchDetails(far), isTrue,
         reason: 'in women-only mode men are not degree-limited');
-    expect(privacy.canSearchDetails(close), isTrue);
+    expect(womenPrivacy.canSearchDetails(close), isTrue);
     s.apply(saved);
   });
 
