@@ -302,6 +302,11 @@ class Updater {
       String dataUrl, SharedPreferences prefs) async {
     final urls = [
       dataUrl,
+      // آینهٔ اثبات‌شده: raw.githubusercontent روی گوشی در دسترس است
+      // (همان مسیری که اطلاعات نسخه را می‌آورد)؛ jsdelivr و statically
+      // روی برخی شبکه‌ها بسته‌اند و بدون این گزینه دانلود شجره همیشه
+      // شکست می‌خورد و آمار روی دادهٔ قدیمی می‌ماند.
+      'https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/data.enc',
       'https://cdn.jsdelivr.net/gh/zaher-stack/bagzadeh-apk@master/data/data.enc',
       'https://cdn.statically.io/gh/zaher-stack/bagzadeh-apk/master/data/data.enc',
     ];

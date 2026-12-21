@@ -326,6 +326,12 @@ jobs:
               }
 
           notes = Path('../release-notes.md').read_text(encoding='utf-8').strip()
+          # dataVersion must stay a JSON number — older app versions crash
+          # on `(meta['dataVersion'] as num)` when it is a quoted string.
+          try:
+              meta['dataVersion'] = int(str(meta.get('dataVersion', '0')))
+          except (TypeError, ValueError):
+              pass
           meta['apkVersion'] = new_ver
           meta['apkSha256'] = new_sha
           meta['apkSizeBytes'] = int(apk_size)
