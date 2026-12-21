@@ -134,6 +134,7 @@ void main() {
     test('نشان قرمز «پرداخت‌نشده» با پرداخت ماه جاری برداشته می‌شود', () {
       FundRegistry.payments = [];
       final f = monthly(alwaysOpen: true);
+      FundRegistry.funds = [f];
       // فعال، واجد شرایط، پرداخت نشده → نشان قرمز
       expect(FundRegistry.dueFor(f, 'u1'), isTrue);
       expect(FundRegistry.hasDueFor('u1'), isTrue);
@@ -154,6 +155,7 @@ void main() {
       expect(FundRegistry.dueFor(f, 'u1'), isFalse);
       expect(FundRegistry.hasDueFor('u1'), isFalse);
       FundRegistry.payments = [];
+      FundRegistry.funds = [];
     });
 
     test('اضطراریِ اختیاری تعهدی ندارد و برای غیرعضو هم خالی است', () {
