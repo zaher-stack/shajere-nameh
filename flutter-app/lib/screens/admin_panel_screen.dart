@@ -1700,7 +1700,10 @@ class _SettingsTabState extends State<_SettingsTab> {
             trailing: ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: Brand.navy,
-                  foregroundColor: Colors.white),
+                  foregroundColor: Colors.white,
+                  // اندازهٔ مستقل: minimumSize تم (Size.fromHeight) در slot
+                  // افقی trailing کل عرض را می‌گرفت و متن‌ها را صفر-عرض می‌کرد
+                  minimumSize: const Size(84, 44)),
               onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(
