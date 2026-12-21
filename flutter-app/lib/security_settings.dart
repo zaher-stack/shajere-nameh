@@ -86,8 +86,8 @@ class SecuritySettings {
   }
 
   static String get statusText {
-    if (t == 0) return 'هنوز منتشر نشده است';
-    final d = DateTime.fromMillisecondsSinceEpoch(t);
+    if (I.t == 0) return 'هنوز منتشر نشده است';
+    final d = DateTime.fromMillisecondsSinceEpoch(I.t);
     String two(int n) => n < 10 ? '0$n' : '$n';
     return 'آخرین انتشار: ${two(d.hour)}:${two(d.minute)} — '
         '${d.year}/${two(d.month)}/${two(d.day)}';
