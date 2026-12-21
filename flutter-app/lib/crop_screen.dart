@@ -52,7 +52,7 @@ class _CropScreenState extends State<CropScreen> {
     }
     try {
       // ماتریس: مختصات فرزند → مختصات viewport؛ معکوس، ناحیهٔ دید را می‌دهد
-      final inv = _ctrl.value.inverted;
+      final inv = _ctrl.value.clone()..invert();
       final r = MatrixUtils.transformRect(inv, Rect.fromLTWH(0, 0, vp, vp));
       // نقشهٔ FittedBox (BoxFit.cover، وسط‌چین) داخل جعبهٔ vp×vp
       final k = math.max(vp / src.width, vp / src.height);
@@ -127,8 +127,6 @@ class _CropScreenState extends State<CropScreen> {
                             constrained: true,
                             minScale: 1,
                             maxScale: 5,
-                            boundaryBehavior:
-                                BoundaryBehavior.clamp,
                             child: SizedBox(
                               width: _vp,
                               height: _vp,

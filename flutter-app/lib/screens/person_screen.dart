@@ -26,11 +26,12 @@ Future<void> _openProfilePhoto(BuildContext context, Person p) async {
     path = await ProfilePhotos.pathFor(p.id);
   }
   if (path == null || path.isEmpty || !context.mounted) return;
+  final photoPath = path; // نوع قطعی String برای استفاده داخل closure
   Navigator.push(
       context,
       MaterialPageRoute(
           builder: (_) =>
-              PhotoViewerScreen(path: path, title: p.displayName)));
+              PhotoViewerScreen(path: photoPath, title: p.displayName)));
 }
 
 class PersonScreen extends StatelessWidget {
