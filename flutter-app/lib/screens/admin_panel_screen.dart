@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import '../channels.dart';
+import '../chat_transport.dart';
 import '../funds.dart';
 import '../payment_gateway.dart';
 import 'channel_admin_screen.dart';
+import 'channel_sheet.dart';
+import 'telegram_chat_widgets.dart';
 import '../view_scope.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
@@ -577,10 +580,22 @@ class _ChannelsTab extends StatefulWidget {
 }
 
 class _ChannelsTabState extends State<_ChannelsTab> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _filter = 'all'; // all | channel | group | open | private | deleted
+
   @override
   void initState() {
     super.initState();
+    ChatBackendConfig.load().then((_) {
+      if (mounted) setState(() {});
+    });
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -589,34 +604,196 @@ class _ChannelsTabState extends State<_ChannelsTab> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _serverSettingsDialog() async {
+    final wsCtrl = TextEditingController(text: ChatBackendConfig.wsUrl ?? '');
+    final apiCtrl = TextEditingController(text: ChatBackendConfig.apiUrl ?? '');
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تنظیمات سرور چت لحظه‌ای (WebSocket)'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (<۵۰ms) کار می‌کنند. اگر خالی باشد، سیستم روی حالت سازگار (ntfy.sh) باقی می‌ماند.',
+                style: TextStyle(fontSize: 12, color: Brand.textMuted, height: 1.6),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: wsCtrl,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(
+                  labelText: 'WebSocket URL',
+                  hintText: 'wss://chat.payeshschool.ir/ws',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: apiCtrl,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(
+                  labelText: 'REST API URL (اختیاری)',
+                  hintText: 'https://chat.payeshschool.ir',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2AABEE)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ذخیره و اتصال'),
+          ),
+        ],
+      ),
+    );
+    if (save != true) return;
+    await ChatBackendConfig.setEndpoints(ws: wsCtrl.text, api: apiCtrl.text);
+    await WsChatTransport.instance.reconnectNow();
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ChatBackendConfig.hasRealtimeServer
+                ? 'آدرس سرور ذخیره شد؛ در حال اتصال به WebSocket…'
+                : 'سرور لحظه‌ای غیرفعال شد؛ روی fallback (ntfy.sh) قرار گرفت.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: Brand.navy,
-                    padding: const EdgeInsets.symmetric(vertical: 11)),
-                icon: const Icon(Icons.add_circle_rounded),
-                label: const Text('ایجاد کانال جدید'),
-                onPressed: () async {
-                  await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const ChannelAdminScreen()));
-                  _refresh();
-                },
+    const tgBlue = Color(0xFF2AABEE);
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final filtered = ChannelRegistry.channels.where((c) {
+      if (_filter == 'deleted') return c.deleted;
+      if (c.deleted) return false;
+      if (_filter == 'channel' && c.kind != 'channel') return false;
+      if (_filter == 'group' && c.kind != 'group') return false;
+      if (_filter == 'open' && c.mode != 'open') return false;
+      if (_filter == 'private' && c.mode != 'private') return false;
+      if (q.isNotEmpty && !c.name.toLowerCase().contains(q)) return false;
+      return true;
+    }).toList();
+
+    final liveCount = ChannelRegistry.channels.where((c) => !c.deleted).length;
+    final chanCount = ChannelRegistry.channels.where((c) => !c.deleted && c.kind == 'channel').length;
+    final grpCount = ChannelRegistry.channels.where((c) => !c.deleted && c.kind == 'group').length;
+
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          // کارت آمار خلاصه سبک تلگرام
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF2AABEE), Color(0xFF0088CC)],
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
               ),
+              borderRadius: BorderRadius.circular(18),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.account_balance_wallet_rounded),
-                label: const Text('صندوق‌های مالی'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'مدیریت کانال‌ها و گروه‌ها',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        ChatBackendConfig.hasRealtimeServer
+                            ? '⚡ WebSocket'
+                            : 'ntfy.sh (Fallback)',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _miniStat(toFaDigits(liveCount), 'کل فعال'),
+                    _miniStat(toFaDigits(chanCount), 'کانال'),
+                    _miniStat(toFaDigits(grpCount), 'گروه'),
+                    _miniStat(toFaDigits(FundRegistry.funds.length), 'صندوق'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // اکشن‌های سریع
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: tgBlue,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  icon: const Icon(Icons.add_circle_rounded, size: 19),
+                  label: const Text('کانال / گروه جدید', style: TextStyle(fontSize: 12.5)),
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const ChannelAdminScreen()),
+                    );
+                    _refresh();
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                icon: const Icon(Icons.cloud_sync_rounded, size: 18),
+                label: const Text('سرور چت', style: TextStyle(fontSize: 12)),
+                onPressed: _serverSettingsDialog,
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: 'صندوق‌های مالی',
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.account_balance_wallet_rounded, color: Brand.teal),
                 onPressed: () => showDialog<void>(
                   context: context,
                   builder: (ctx) => AlertDialog(
@@ -629,87 +806,184 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                           for (final f in FundRegistry.funds)
                             ListTile(
                               dense: true,
-                              leading: const Icon(Icons.savings_rounded,
-                                  size: 18, color: Brand.teal),
-                              title: Text(f.title,
-                                  style: const TextStyle(fontSize: 12)),
+                              leading: const Icon(Icons.savings_rounded, size: 18, color: Brand.teal),
+                              title: Text(f.title, style: const TextStyle(fontSize: 12)),
                               subtitle: Text(
-                                  '${f.status == 'active' ? 'فعال' : 'بسته'} · ${FundRegistry.paysFor(f.id).length} پرداخت',
-                                  style: const TextStyle(fontSize: 10)),
+                                '${f.status == 'active' ? 'فعال' : 'بسته'} · ${FundRegistry.paysFor(f.id).length} پرداخت',
+                                style: const TextStyle(fontSize: 10),
+                              ),
                             ),
                           if (FundRegistry.funds.isEmpty)
-                            const Text('هنوز صندوقی نیست.',
-                                style: TextStyle(fontSize: 11)),
+                            const Text('هنوز صندوقی نیست.', style: TextStyle(fontSize: 11)),
                         ],
                       ),
                     ),
                     actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('بستن')),
+                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
                     ],
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        for (final c in ChannelRegistry.channels)
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              dense: true,
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    color: Brand.teal.withOpacity(0.13),
-                    borderRadius: BorderRadius.circular(10)),
-                child:
-                    const Icon(Icons.campaign_rounded, color: Brand.teal, size: 18),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // جستجو و فیلتر سبک پوشه‌های تلگرام
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'جستجو در نام کانال‌ها و گروه‌ها…',
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(99),
+                borderSide: BorderSide.none,
               ),
-              title: Text(c.name,
-                  style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.bold)),
-              subtitle: Text(
-                  '${ChannelRegistry.memberIds(c).length} عضو · ${c.mode == 'open' ? 'باز' : 'خصوصی'} · شورا: ${c.councilId.isEmpty ? '—' : (AppData.instance.byId(c.councilId)?.displayName ?? c.councilId)}',
-                  style: const TextStyle(fontSize: 10)),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.edit_rounded, size: 17),
-                    onPressed: () async {
-                      await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) =>
-                                  ChannelAdminScreen(existing: c)));
-                      _refresh();
-                    },
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.delete_outline_rounded,
-                        size: 18, color: Brand.coral),
-                    onPressed: () async {
-                      c.name = '${c.name} (بایگانی)';
-                      c.mode = 'private';
-                      c.anchorId = '';
-                      c.included.clear();
-                      c.joined.clear();
-                      await ChannelRegistry.save(c);
-                      _refresh();
-                    },
-                  ),
-                ],
-              ),
+              filled: true,
+              fillColor: Colors.white,
             ),
           ),
-      ],
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final f in const [
+                  ['all', 'همه'],
+                  ['channel', 'کانال‌ها'],
+                  ['group', 'گروه‌ها'],
+                  ['open', 'باز'],
+                  ['private', 'خصوصی'],
+                  ['deleted', 'بایگانی'],
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: ChoiceChip(
+                      label: Text(f[1], style: const TextStyle(fontSize: 11)),
+                      selected: _filter == f[0],
+                      selectedColor: tgBlue.withValues(alpha: 0.18),
+                      onSelected: (_) => setState(() => _filter = f[0]),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          if (filtered.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(28),
+              child: Text(
+                'موردی با این فیلتر پیدا نشد.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Brand.textMuted),
+              ),
+            ),
+
+          for (final c in filtered)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE6E8EC)),
+              ),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                leading: TelegramAvatar(
+                  seed: c.id,
+                  label: c.name,
+                  size: 46,
+                  icon: c.kind == 'channel'
+                      ? Icons.campaign_rounded
+                      : Icons.groups_rounded,
+                ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        c.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: (c.kind == 'channel' ? tgBlue : const Color(0xFF4FAE4E))
+                            .withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        c.kind == 'channel' ? 'کانال' : 'گروه',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                          color: c.kind == 'channel' ? tgBlue : const Color(0xFF4FAE4E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${toFaDigits(ChannelRegistry.memberIds(c).length)} عضو · ${c.mode == 'open' ? 'باز' : 'خصوصی'} · شورا: ${c.councilId.isEmpty ? '—' : (AppData.instance.byId(c.councilId)?.displayName ?? c.councilId)}',
+                    style: const TextStyle(fontSize: 11, color: Brand.textMuted),
+                  ),
+                ),
+                onTap: () => ChannelSettingsSheet.open(context, c).then((_) => _refresh()),
+                trailing: PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert_rounded, size: 20),
+                  onSelected: (v) async {
+                    if (v == 'vote') {
+                      await ChannelSettingsSheet.open(context, c, initialTab: 1);
+                      _refresh();
+                    } else if (v == 'edit') {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => ChannelAdminScreen(existing: c)),
+                      );
+                      _refresh();
+                    } else if (v == 'info') {
+                      await ChannelSettingsSheet.open(context, c);
+                      _refresh();
+                    } else if (v == 'del') {
+                      await ChannelRegistry.remove(c);
+                      _refresh();
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'info', child: Text('اعضا و افزودن دسته‌ای')),
+                    PopupMenuItem(value: 'vote', child: Text('رأی‌گیری شورا')),
+                    PopupMenuItem(value: 'edit', child: Text('ویرایش کامل و شاخه‌ها')),
+                    PopupMenuItem(
+                      value: 'del',
+                      child: Text('حذف کانال/گروه', style: TextStyle(color: Brand.coral)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
+
+  Widget _miniStat(String v, String l) => Column(
+        children: [
+          Text(v,
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17)),
+          Text(l,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85), fontSize: 10.5)),
+        ],
+      );
 }
 
 class _GroupsTab extends StatelessWidget {
@@ -718,42 +992,79 @@ class _GroupsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
+    const tgBlue = Color(0xFF2AABEE);
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        const Text('شاخه‌ها و گروه‌ها',
+        const Text('شاخه‌ها و گروه‌های طایفه',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-        const SizedBox(height: 6),
-        const Text('شورای هر گروه را تعیین کنید؛ اعضا زیرمجموعه‌ی آن قرار می‌گیرند.',
-            style: TextStyle(fontSize: 11, color: Brand.textMuted)),
+        const SizedBox(height: 4),
+        const Text(
+          'شورای هر شاخه را تعیین کنید یا با یک لمس گروه/کانال تلگرامی آن شاخه را با تمام زیرمجموعه‌هایش بسازید.',
+          style: TextStyle(fontSize: 11.5, color: Brand.textMuted, height: 1.5),
+        ),
         const SizedBox(height: 10),
         for (final sc in data.clans)
-          Card(
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE6E8EC)),
+            ),
             child: ExpansionTile(
-              leading: const Icon(Icons.groups_rounded, color: Brand.teal),
+              shape: const Border(),
+              leading: TelegramAvatar(
+                seed: 'clan_${sc.id}',
+                label: sc.name,
+                size: 42,
+                icon: Icons.groups_rounded,
+              ),
               title: Text(sc.name,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
               subtitle: Text(
-                  '${data.memberCount(sc.id)} نفر${sc.anchor.isNotEmpty && data.byId(sc.anchor) != null ? ' · جدّ: ${data.byId(sc.anchor)!.displayName}' : ''}',
-                  style: const TextStyle(fontSize: 11)),
+                '${toFaDigits(data.memberCount(sc.id))} نفر${sc.anchor.isNotEmpty && data.byId(sc.anchor) != null ? ' · جدّ: ${data.byId(sc.anchor)!.displayName}' : ''}',
+                style: const TextStyle(fontSize: 11, color: Brand.textMuted),
+              ),
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(sc.desc.isEmpty ? '—' : sc.desc,
-                          style: const TextStyle(
-                              fontSize: 11, color: Brand.textMuted)),
-                      const SizedBox(height: 8),
+                      if (sc.desc.isNotEmpty) ...[
+                        Text(sc.desc,
+                            style: const TextStyle(fontSize: 11.5, color: Brand.textMuted)),
+                        const SizedBox(height: 10),
+                      ],
                       Row(
                         children: [
                           Expanded(
                             child: OutlinedButton.icon(
-                              icon: const Icon(Icons.how_to_reg_rounded),
-                              label: const Text('تعیین شورا'),
+                              icon: const Icon(Icons.how_to_reg_rounded, size: 17),
+                              label: const Text('تعیین شورا', style: TextStyle(fontSize: 11.5)),
                               onPressed: () => _councilDialog(context, sc),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: tgBlue,
+                                minimumSize: const Size(0, 40),
+                              ),
+                              icon: const Icon(Icons.group_add_rounded, size: 17),
+                              label: const Text('ساخت گروه شاخه', style: TextStyle(fontSize: 11.5)),
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ChannelAdminScreen(
+                                    initialAnchorId: sc.anchor,
+                                    initialName: 'گروه ${sc.name}',
+                                    initialKind: 'group',
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ],

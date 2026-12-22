@@ -1,0 +1,5 @@
+# دامنهٔ اختصاصی سرور چت را جایگزین کنید (SSL خودکار توسط Caddy)
+chat.example.ir {
+    encode gzip zstd
+    reverse_proxy chat:8080
+}

@@ -1,31 +1,31 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:record/record.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../channels.dart';
 import '../chat.dart';
+import '../chat_transport.dart';
+import '../data.dart';
 import '../funds.dart';
-import '../voting.dart';
-import '../privacy.dart';
-import '../profile_photos.dart';
 import '../notif.dart';
 import '../person_pick.dart';
-import 'package:file_picker/file_picker.dart';
+import '../privacy.dart';
+import '../profile_photos.dart';
+import '../reminders.dart';
+import '../session.dart';
+import '../view_scope.dart';
+import '../voting.dart';
 import 'channel_admin_screen.dart';
 import 'channel_sheet.dart';
-import '../view_scope.dart';
-import 'person_screen.dart';
-import '../reminders.dart';
 import 'funds_screen.dart';
-import '../data.dart';
-import '../session.dart';
-import '../theme.dart';
+import 'person_screen.dart';
+import 'telegram_chat_widgets.dart';
 
+/// صفحه‌ی گفتگوی بازطراحی‌شده دقیقاً با گرافیک و امکانات تلگرام
+/// با حفظ کامل تمامی قوانین قبلی کانال‌ها، گروه‌ها، شوراها، رأی‌گیری و صندوق‌ها.
 class ChatScreen extends StatefulWidget {
   final String? dmPerson;
   const ChatScreen({super.key, this.dmPerson});
@@ -34,139 +34,563 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
+class _ChatEntry {
+  final String id;
+  final String title;
+  final String folder; // 'dm' | 'group' | 'channel' | 'saved'
+  final String? dmPeerId;
+  final ChannelDef? def;
+  final bool joinable;
+  final int unread;
+  final bool pinned;
+  final bool muted;
+  final String preview;
+  final int lastTs;
+  final String draft;
+  final bool online;
+
+  const _ChatEntry({
+    required this.id,
+    required this.title,
+    required this.folder,
+    this.dmPeerId,
+    this.def,
+    this.joinable = false,
+    this.unread = 0,
+    this.pinned = false,
+    this.muted = false,
+    this.preview = '',
+    this.lastTs = 0,
+    this.draft = '',
+    this.online = false,
+  });
+}
+
 class _ChatScreenState extends State<ChatScreen> {
-  int channel = 0;
   final input = TextEditingController();
+  final listSearchCtrl = TextEditingController();
+  final inChatSearchCtrl = TextEditingController();
   final scroll = ScrollController();
-  List<Map<String, dynamic>> items = [];
+  final recorder = AudioRecorder();
+
+  Timer? _pollTimer;
+  Timer? _recTimer;
+  Timer? _typingThrottle;
+  Timer? _typingExpireTimer;
+  StreamSubscription<RealtimeEvent>? _wsSub;
+
+  String? activeChatId;
+  String? dmWith;
+  String activeFolder = 'all'; // all | dm | group | channel
+  bool showInChatSearch = false;
+  bool showScrollBottom = false;
   bool sending = false;
   bool recording = false;
+  bool _recBusy = false;
+  int _recSec = 0;
+
   String? editingId;
-  String? dmWith;
-  List<String> myDms = [];
-  final recorder = AudioRecorder();
-  Timer? timer;
+  Map<String, dynamic>? replyTarget;
+  String? pinnedMsgId;
+  String? highlightedMsgId;
+  String? typingLabel;
 
-  List<Map<String, String>> chans = [];
+  bool selectMode = false;
+  final Set<String> selectedIds = {};
 
-  final Map<String, List<Map<String, dynamic>>> _dmMsgs = {};
-
-  Future<void> _loadChannels() async {
-    await ChannelRegistry.ensureFresh();
-    myDms = await DmStore.list();
-    for (final pid in myDms) {
-      final key = 'chat_${dmChannelId(Session.myId, pid)}';
-      try {
-        _dmMsgs[key] = await ChatService.loadLocal(key);
-      } catch (_) {}
-    }
-    final list = <Map<String, String>>[
-      {'id': 'public', 'name': 'عمومی طایفه'},
-    ];
-    if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin)) {
-      list.add({'id': ChannelRegistry.councilChannelId, 'name': 'شوراها'});
-    }
-    for (final c in ChannelRegistry.visibleFor(
-        Session.myId, Session.isAdmin)) {
-      if (c.id == ChannelRegistry.councilChannelId) continue;
-      list.add({'id': c.id, 'name': c.name});
-    }
-    list.add({'id': '__dm__', 'name': 'چت شخصی'});
-    if (channel >= list.length) channel = 0;
-    chans = list;
-  }
-
-  bool get _dmTab =>
-      chans.isNotEmpty && chans[channel]['id'] == '__dm__';
-
-  String get _chanId => dmWith != null
-      ? dmChannelId(Session.myId, dmWith!)
-      : (chans.isEmpty ? 'public' : chans[channel]['id'] ?? 'public');
-
-  String get _chanKey =>
-      _chanId == 'local' ? 'local_notes' : 'chat_${_chanId}';
+  List<_ChatEntry> entries = [];
+  List<Map<String, dynamic>> rawItems = []; // تمام پیام‌ها و رویدادها
+  List<Map<String, dynamic>> items = []; // پیام‌های فیلترشده برای نمایش
+  Map<String, Map<String, Set<String>>> reactionsMap = {}; // msgKey -> emoji -> users
+  Map<String, Map<String, String>> pollVotesMap = {}; // pollKey -> user -> optId
+  int _otherSeen = 0;
+  int _otherActive = 0;
+  Set<String> _pinnedChats = {'public'};
 
   @override
   void initState() {
     super.initState();
-    dmWith = widget.dmPerson;
-    _loadChannels().then((_) => _load());
-    timer = Timer.periodic(const Duration(seconds: 8), (_) => _load(silent: true));
+    ChatThemeStore.load();
+    ChatThemeStore.darkMode.addListener(_rebuild);
+    ChatThemeStore.accent.addListener(_rebuild);
+    scroll.addListener(_onScroll);
+    input.addListener(_onInputChanged);
+
+    if (widget.dmPerson != null && widget.dmPerson!.isNotEmpty) {
+      dmWith = widget.dmPerson;
+      activeChatId = dmChannelId(Session.myId, dmWith!);
+    }
+
+    _initRealtime();
+    _loadEntries().then((_) {
+      if (activeChatId != null) {
+        _loadConversation(activeChatId!);
+      } else if (MediaQuery.of(context).size.width >= 840 && entries.isNotEmpty) {
+        _openEntry(entries.first);
+      }
+    });
+    _pollTimer = Timer.periodic(const Duration(seconds: 7), (_) {
+      _loadEntries(silent: true);
+      if (activeChatId != null && !WsChatTransport.instance.isConnected) {
+        _loadConversation(activeChatId!, silent: true);
+      }
+    });
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  void _onScroll() {
+    if (!scroll.hasClients) return;
+    final far = scroll.offset > 180;
+    if (far != showScrollBottom && mounted) {
+      setState(() => showScrollBottom = far);
+    }
+  }
+
+  void _onInputChanged() {
+    if (mounted) setState(() {});
+    final cid = activeChatId;
+    if (cid == null || cid == 'local') return;
+    if (input.text.isNotEmpty &&
+        (_typingThrottle == null || !_typingThrottle!.isActive)) {
+      _typingThrottle = Timer(const Duration(seconds: 3), () {});
+      final name = AppData.instance.byId(Session.myId)?.displayName ?? 'عضو';
+      WsChatTransport.instance.sendTyping(cid, name, recording: recording);
+    }
+  }
+
+  Future<void> _initRealtime() async {
+    await WsChatTransport.instance.ensureConnected(Session.myId);
+    _wsSub = WsChatTransport.instance.events.listen((ev) async {
+      if (!mounted) return;
+      if (ev.type == 'typing' && ev.channel == activeChatId) {
+        if ('${ev.data['uid'] ?? ''}' == Session.myId) return;
+        final name = '${ev.data['name'] ?? 'کاربر'}';
+        final rec = ev.data['rec'] == true;
+        setState(() {
+          typingLabel = rec ? '$name در حال ضبط صدا…' : '$name در حال نوشتن…';
+        });
+        _typingExpireTimer?.cancel();
+        _typingExpireTimer = Timer(const Duration(seconds: 5), () {
+          if (mounted) setState(() => typingLabel = null);
+        });
+        return;
+      }
+      if (ev.type == 'read' && ev.channel == activeChatId) {
+        if ('${ev.data['uid'] ?? ''}' != Session.myId && ev.ts > _otherSeen) {
+          setState(() => _otherSeen = ev.ts);
+        }
+        return;
+      }
+      if (ev.type == 'message') {
+        final key = ev.channel == 'local' ? 'local_notes' : 'chat_${ev.channel}';
+        final merged = await ChatService.mergeAndSaveLocal(key, 'k', [ev.data]);
+        if (ev.channel == activeChatId) {
+          _applyRawItems(merged);
+        }
+        _loadEntries(silent: true);
+      }
+    });
   }
 
   @override
   void dispose() {
-    timer?.cancel();
+    _pollTimer?.cancel();
+    _recTimer?.cancel();
+    _typingThrottle?.cancel();
+    _typingExpireTimer?.cancel();
+    _wsSub?.cancel();
+    ChatThemeStore.darkMode.removeListener(_rebuild);
+    ChatThemeStore.accent.removeListener(_rebuild);
     input.dispose();
+    listSearchCtrl.dispose();
+    inChatSearchCtrl.dispose();
     scroll.dispose();
     recorder.dispose();
     super.dispose();
   }
 
-  Future<void> _sendImage({bool camera = false}) async {
-    if (camera) {
-      final picked = await ImagePicker()
-          .pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 72);
-      if (picked != null) await _sendMedia(File(picked.path), 'img');
-      return;
-    }
-    final src = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_rounded),
-              title: const Text('انتخاب از گالری'),
-              onTap: () => Navigator.pop(ctx, 'gallery'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_rounded),
-              title: const Text('گرفتن عکس با دوربین'),
-              onTap: () => Navigator.pop(ctx, 'camera'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (src == null) return;
-    final picked = await ImagePicker().pickImage(
-        source: src == 'camera' ? ImageSource.camera : ImageSource.gallery,
-        maxWidth: 1280,
-        imageQuality: 72);
-    if (picked == null) return;
-    await _sendMedia(File(picked.path), 'img');
+  String _personName(String pid) {
+    final p = AppData.instance.byId(pid);
+    if (p == null) return pid;
+    return displayNameFor(p, myId: Session.myId, isAdmin: Session.isAdmin);
   }
 
-  bool _recBusy = false;
+  String _previewOf(Map<String, dynamic>? m) {
+    if (m == null) return '';
+    if ('${m['dl'] ?? 0}' == '1') return 'پیام حذف شد';
+    if ('${m['img'] ?? ''}'.isNotEmpty) return '🖼 تصویر';
+    if ('${m['aud'] ?? ''}'.isNotEmpty) return '🎙 پیام صوتی';
+    if ('${m['fil'] ?? ''}'.isNotEmpty) return '📎 ${m['filn'] ?? 'فایل'}';
+    if (m['poll'] is Map) return '📊 ${(m['poll'] as Map)['q'] ?? 'نظرسنجی'}';
+    final x = '${m['x'] ?? m['body'] ?? ''}'.replaceAll('**', '').replaceAll('||', '');
+    return x.isEmpty ? 'پیام جدید' : x;
+  }
 
-  Future<void> _toggleRecord() async {
-    if (_recBusy || sending) return;
-    _recBusy = true;
-    try {
-      await _toggleRecordInner();
-    } finally {
-      _recBusy = false;
+  Future<void> _loadEntries({bool silent = false}) async {
+    await ChannelRegistry.ensureFresh();
+    _pinnedChats = await ChatPinStore.pinnedChats();
+    final dms = await DmStore.list();
+    final list = <_ChatEntry>[];
+
+    Future<_ChatEntry> buildEntry({
+      required String id,
+      required String title,
+      required String folder,
+      String? peer,
+      ChannelDef? def,
+      bool joinable = false,
+    }) async {
+      final key = id == 'local' ? 'local_notes' : 'chat_$id';
+      final msgs = await ChatService.loadLocal(key);
+      Map<String, dynamic>? last;
+      for (final m in msgs) {
+        final ty = '${m['ty'] ?? ''}';
+        if (ty.isNotEmpty && ty != 'msg') continue;
+        final to = '${m['to'] ?? ''}';
+        if (to.isNotEmpty && to != Session.myId) continue;
+        last = m;
+        break;
+      }
+      final unread = id == 'local' || id == activeChatId ? 0 : await Unread.forChannel(id);
+      final draft = await DraftStore.getDraft(id);
+      return _ChatEntry(
+        id: id,
+        title: title,
+        folder: folder,
+        dmPeerId: peer,
+        def: def,
+        joinable: joinable,
+        unread: unread,
+        pinned: _pinnedChats.contains(id),
+        muted: MuteStore.isMuted(id),
+        preview: last == null ? '' : _previewOf(last),
+        lastTs: last == null ? 0 : ((last['t'] ?? 0) as num).toInt(),
+        draft: draft,
+      );
+    }
+
+    // ۱) عمومی طایفه
+    list.add(await buildEntry(
+      id: 'public',
+      title: 'عمومی طایفه',
+      folder: 'group',
+    ));
+
+    // ۲) کانال شوراها (قانون قبلی حفظ شده)
+    if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin)) {
+      list.add(await buildEntry(
+        id: ChannelRegistry.councilChannelId,
+        title: 'شوراها',
+        folder: 'channel',
+        def: ChannelRegistry.councilChannel(),
+      ));
+    }
+
+    // ۳) کانال‌ها و گروه‌های قابل مشاهده
+    final addedIds = <String>{'public', ChannelRegistry.councilChannelId};
+    for (final c in ChannelRegistry.visibleFor(Session.myId, Session.isAdmin)) {
+      if (!addedIds.add(c.id)) continue;
+      list.add(await buildEntry(
+        id: c.id,
+        title: c.name,
+        folder: c.kind == 'channel' ? 'channel' : 'group',
+        def: c,
+      ));
+    }
+
+    // ۴) کانال‌های بازِ قابل عضویت (قانون قبلی حفظ شده)
+    for (final c in ChannelRegistry.joinableFor(Session.myId)) {
+      if (!addedIds.add(c.id)) continue;
+      list.add(await buildEntry(
+        id: c.id,
+        title: c.name,
+        folder: c.kind == 'channel' ? 'channel' : 'group',
+        def: c,
+        joinable: true,
+      ));
+    }
+
+    // ۵) چت‌های شخصی
+    for (final pid in dms) {
+      final cid = dmChannelId(Session.myId, pid);
+      if (!addedIds.add(cid)) continue;
+      list.add(await buildEntry(
+        id: cid,
+        title: _personName(pid),
+        folder: 'dm',
+        peer: pid,
+      ));
+    }
+
+    // ۶) پیام‌های ذخیره‌شده (یادداشت‌های شخصی محلی)
+    list.add(await buildEntry(
+      id: 'local',
+      title: 'پیام‌های ذخیره‌شده',
+      folder: 'saved',
+    ));
+
+    list.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.lastTs.compareTo(a.lastTs);
+    });
+
+    if (mounted) {
+      setState(() => entries = list);
     }
   }
 
-  Future<void> _toggleRecordInner() async {
-    if (recording) {
-      final path = await recorder.stop();
-      setState(() => recording = false);
-      if (path != null) await _sendMedia(File(path), 'aud');
-      return;
+  _ChatEntry? get _activeEntry {
+    if (activeChatId == null) return null;
+    for (final e in entries) {
+      if (e.id == activeChatId) return e;
     }
-    if (!await recorder.hasPermission()) return;
+    return null;
+  }
+
+  ChannelDef? get _currentDef {
+    final id = activeChatId;
+    if (id == null || id == 'local' || id == 'public') return null;
+    return ChannelRegistry.byId(id);
+  }
+
+  bool get _canPost {
+    if (dmWith != null || activeChatId == 'local' || activeChatId == 'public') {
+      return true;
+    }
+    final c = _currentDef;
+    if (c == null) return true;
+    return ChannelRegistry.isPoster(c, Session.myId, Session.isAdmin);
+  }
+
+  Future<void> _openEntry(_ChatEntry e) async {
+    if (activeChatId != null && activeChatId != e.id) {
+      await DraftStore.setDraft(activeChatId!, input.text);
+      WsChatTransport.instance.unsubscribe(activeChatId!);
+    }
+    setState(() {
+      activeChatId = e.id;
+      dmWith = e.dmPeerId;
+      replyTarget = null;
+      editingId = null;
+      typingLabel = null;
+      showInChatSearch = false;
+      inChatSearchCtrl.clear();
+      selectMode = false;
+      selectedIds.clear();
+    });
+    final draft = await DraftStore.getDraft(e.id);
+    input.text = draft;
+    pinnedMsgId = await ChatPinStore.pinnedMessageId(e.id);
+    WsChatTransport.instance.subscribe(e.id);
+    await _loadConversation(e.id);
+    _loadEntries(silent: true);
+  }
+
+  Future<void> _loadConversation(String cid, {bool silent = false}) async {
+    final key = cid == 'local' ? 'local_notes' : 'chat_$cid';
+    Unread.markRead(cid);
+    SeenReceipts.post(cid);
+    if (WsChatTransport.instance.isConnected) {
+      WsChatTransport.instance.sendRead(cid, DateTime.now().millisecondsSinceEpoch);
+    }
+
+    if (!silent && cid != 'local') {
+      final cached = await ChatService.loadLocal(key);
+      if (mounted && cached.isNotEmpty && activeChatId == cid) {
+        _applyRawItems(cached);
+      }
+    }
+
+    final list = cid == 'local'
+        ? await ChatService.loadLocal('local_notes')
+        : await ChatService.syncLatest(cid, key, 'k');
+
+    if (!mounted || activeChatId != cid) return;
+
+    // اعلان پس‌زمینه برای پیام جدید
+    final bg = WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused;
+    if (bg && silent && !MuteStore.isMuted(cid)) {
+      for (final m in list.take(2)) {
+        if ('${m['i']}' == Session.myId) continue;
+        final ty = '${m['ty'] ?? ''}';
+        if (ty.isNotEmpty && ty != 'msg') continue;
+        final to = '${m['to'] ?? ''}';
+        if (to.isNotEmpty && to != Session.myId) continue;
+        await Reminders.notifyNow(
+          id: 6000 + (DateTime.now().millisecondsSinceEpoch & 0x7fff),
+          title: _activeEntry?.title ?? 'گفتگو',
+          body: _previewOf(m),
+        );
+        break;
+      }
+    }
+
+    _applyRawItems(list);
+  }
+
+  void _applyRawItems(List<Map<String, dynamic>> list) {
+    rawItems = list;
+    var oSeen = 0, oAct = 0;
+    final rx = <String, Map<String, Set<String>>>{};
+    final rxLastState = <String, Map<String, dynamic>>{}; // key -> {on, em, target, i, t}
+    final pv = <String, Map<String, String>>{}; // pollKey -> user -> opt
+    String? latestPin;
+    var latestPinTs = 0;
+
+    for (final m in list) {
+      final ty = '${m['ty'] ?? ''}';
+      final who = '${m['i'] ?? m['pid'] ?? ''}';
+      final t = ((m['t'] ?? 0) as num).toInt();
+
+      if (ty == 'seen') {
+        if (who != Session.myId && t > oSeen) oSeen = t;
+        continue;
+      }
+      if (ty == 'react') {
+        final target = '${m['target'] ?? ''}';
+        final em = '${m['em'] ?? ''}';
+        final stateKey = '$target|$em|$who';
+        final prev = rxLastState[stateKey];
+        if (prev == null || t >= ((prev['t'] ?? 0) as num).toInt()) {
+          rxLastState[stateKey] = m;
+        }
+        continue;
+      }
+      if (ty == 'pvote') {
+        final target = '${m['target'] ?? ''}';
+        final opt = '${m['opt'] ?? ''}';
+        if (target.isNotEmpty && who.isNotEmpty) {
+          pv.putIfAbsent(target, () => {})[who] = opt;
+        }
+        continue;
+      }
+      if (ty == 'pin') {
+        if (t >= latestPinTs) {
+          latestPinTs = t;
+          latestPin = '${m['target'] ?? ''}'.isEmpty ? null : '${m['target']}';
+        }
+        continue;
+      }
+      if (who != Session.myId && t > oAct) oAct = t;
+    }
+
+    for (final m in rxLastState.values) {
+      if ('${m['on'] ?? 0}' == '1') {
+        final target = '${m['target'] ?? ''}';
+        final em = '${m['em'] ?? ''}';
+        final who = '${m['i'] ?? ''}';
+        rx.putIfAbsent(target, () => {}).putIfAbsent(em, () => {}).add(who);
+      }
+    }
+
+    final visible = list.where((m) {
+      final ty = '${m['ty'] ?? ''}';
+      if (ty.isNotEmpty && ty != 'msg') return false;
+      final to = '${m['to'] ?? ''}';
+      return to.isEmpty || to == Session.myId;
+    }).toList();
+
+    setState(() {
+      items = visible;
+      reactionsMap = rx;
+      pollVotesMap = pv;
+      _otherSeen = oSeen;
+      _otherActive = oAct;
+      if (latestPinTs > 0) pinnedMsgId = latestPin;
+    });
+  }
+
+  // ===== ارسال پیام، فایل، عکس، صوت و نظرسنجی =====
+  Future<void> _sendText() async {
+    final cid = activeChatId;
+    final text = input.text.trim();
+    if (cid == null || text.isEmpty || sending) return;
+
+    final meName = AppData.instance.byId(Session.myId)?.displayName ?? 'عضو';
     final ts = DateTime.now().millisecondsSinceEpoch;
-    final path = await ChatService.mediaPath('aud_${ts}_${Session.myId}.m4a');
-    await recorder.start(const RecordConfig(), path: path);
-    setState(() => recording = true);
+
+    // ویرایش پیام قبلی
+    if (editingId != null) {
+      final id = editingId!;
+      setState(() {
+        editingId = null;
+        sending = true;
+      });
+      final updated = <String, dynamic>{
+        'k': id,
+        'i': Session.myId,
+        'n': meName,
+        't': ts,
+        'x': text,
+        'ed': 1,
+      };
+      input.clear();
+      await DraftStore.setDraft(cid, '');
+      if (cid == 'local') {
+        items = items.map((e) => '${e['k']}' == id ? updated : e).toList();
+        await ChatService.saveLocal('local_notes', items);
+      } else {
+        await ChatService.postOrQueue(cid, updated);
+        if (dmWith != null) await DmStore.add(dmWith!);
+      }
+      if (mounted) {
+        setState(() => sending = false);
+        _loadConversation(cid, silent: true);
+      }
+      return;
+    }
+
+    final payload = <String, dynamic>{
+      'k': '${Session.myId}-$ts',
+      'i': Session.myId,
+      'n': meName,
+      't': ts,
+      'x': text,
+      '_pending': cid != 'local',
+      if (replyTarget != null) ...{
+        'rp': '${replyTarget!['k'] ?? ''}',
+        'rpn': '${replyTarget!['n'] ?? ''}',
+        'rpx': _previewOf(replyTarget),
+      },
+    };
+
+    input.clear();
+    await DraftStore.setDraft(cid, '');
+    setState(() {
+      replyTarget = null;
+      items = [payload, ...items];
+    });
+
+    if (cid == 'local') {
+      payload.remove('_pending');
+      await ChatService.saveLocal('local_notes', items);
+      _loadEntries(silent: true);
+      return;
+    }
+
+    final ok = await ChatService.postOrQueue(cid, Map<String, dynamic>.from(payload)..remove('_pending'));
+    if (dmWith != null) await DmStore.add(dmWith!);
+    if (!mounted) return;
+    setState(() {
+      payload.remove('_pending');
+      if (!ok) payload['_queued'] = true;
+    });
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('آفلاین: پیام در صف ذخیره شد و با اتصال اینترنت ارسال می‌شود'),
+        ),
+      );
+    }
+    _loadEntries(silent: true);
   }
 
-  Future<void> _sendMedia(File file, String kind, {String? fileName}) async {
-    if (sending) return;
+  Future<void> _sendMedia(File file, String kind, {String? fileName, int durationSec = 0}) async {
+    final cid = activeChatId;
+    if (cid == null || sending) return;
     setState(() => sending = true);
     final me = AppData.instance.byId(Session.myId);
     final ts = DateTime.now().millisecondsSinceEpoch;
@@ -187,1076 +611,1415 @@ class _ChatScreenState extends State<ChatScreen> {
       'i': Session.myId,
       'n': me?.displayName ?? 'عضو',
       't': ts,
-      'x': input.text.trim().isEmpty
-          ? (kind == 'img'
-              ? '[تصویر]'
-              : kind == 'aud'
-                  ? '[پیام صوتی]'
-                  : '[فایل]')
-          : input.text.trim(),
+      'x': input.text.trim(),
       if (kind == 'img') 'img': name,
       if (kind == 'aud') 'aud': name,
+      if (kind == 'aud' && durationSec > 0) 'dur': durationSec,
       if (kind == 'fil') 'fil': name,
       if (kind == 'fil' && fileName != null) 'filn': fileName,
+      if (replyTarget != null) ...{
+        'rp': '${replyTarget!['k'] ?? ''}',
+        'rpn': '${replyTarget!['n'] ?? ''}',
+        'rpx': _previewOf(replyTarget),
+      },
     };
     input.clear();
-    if (_chanId == 'local') {
+    replyTarget = null;
+    if (cid == 'local') {
       items = [payload, ...items];
       await ChatService.saveLocal('local_notes', items);
     } else {
       final bytes = await file.readAsBytes();
-      final ok =
-          await ChatService.postWithFile(_chanId, payload, bytes, name);
+      final ok = await ChatService.postWithFile(cid, payload, bytes, name);
+      if (dmWith != null) await DmStore.add(dmWith!);
       if (!ok && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')),
+        );
       }
     }
     if (!mounted) return;
     setState(() => sending = false);
-    await _load();
+    await _loadConversation(cid, silent: true);
+    _loadEntries(silent: true);
   }
 
-  int _otherSeen = 0;
-  int _otherActive = 0;
+  Future<void> _sendPollDialog() async {
+    final cid = activeChatId;
+    if (cid == null) return;
+    final qCtrl = TextEditingController();
+    final optCtrls = [TextEditingController(), TextEditingController(), TextEditingController()];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ایجاد نظرسنجی در گفتگو'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: qCtrl, decoration: const InputDecoration(labelText: 'سؤال نظرسنجی')),
+              const SizedBox(height: 8),
+              for (var i = 0; i < optCtrls.length; i++) ...[
+                TextField(
+                  controller: optCtrls[i],
+                  decoration: InputDecoration(labelText: 'گزینه ${toFaDigits(i + 1)}${i >= 2 ? ' (اختیاری)' : ''}'),
+                ),
+                const SizedBox(height: 6),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2AABEE)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ارسال نظرسنجی'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final opts = <Map<String, String>>[];
+    for (var i = 0; i < optCtrls.length; i++) {
+      final t = optCtrls[i].text.trim();
+      if (t.isNotEmpty) opts.add({'id': 'o$i', 't': t});
+    }
+    if (qCtrl.text.trim().isEmpty || opts.length < 2) return;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final payload = <String, dynamic>{
+      'k': '${Session.myId}-$ts',
+      'i': Session.myId,
+      'n': AppData.instance.byId(Session.myId)?.displayName ?? 'عضو',
+      't': ts,
+      'x': '',
+      'poll': {'q': qCtrl.text.trim(), 'opts': opts},
+    };
+    setState(() => items = [payload, ...items]);
+    if (cid == 'local') {
+      await ChatService.saveLocal('local_notes', items);
+    } else {
+      await ChatService.postOrQueue(cid, payload);
+    }
+  }
 
-  Future<void> _load({bool silent = false}) async {
-    Unread.markRead(_chanId);
-    SeenReceipts.post(_chanId);
-    // کش محلی، کانال‌ها و همگام‌سازی شبکه هم‌زمان — پیام‌ها خیلی سریع باز شوند
-    final localF = (!silent && _chanId != 'local')
-        ? ChatService.loadLocal(_chanKey)
-        : Future<List<Map<String, dynamic>>>.value(const []);
-    final chansF = _loadChannels();
-    final Future<List<Map<String, dynamic>>> syncF = _chanId == 'local'
-        ? ChatService.loadLocal('local_notes')
-        : ChatService.syncLatest(_chanId, _chanKey, 'k');
-    final cached = await localF;
-    if (mounted && cached.isNotEmpty) {
-      setState(() => items = cached);
-    }
-    await chansF;
-    final list = await syncF;
-    if (!mounted) return;
-    final bg = WidgetsBinding.instance.lifecycleState ==
-        AppLifecycleState.paused;
-    if (bg && silent) {
-      for (final m in list.take(3)) {
-        if ('${m['i']}' == Session.myId) continue;
-        final toA = '${m['to'] ?? ''}';
-        if (toA.isNotEmpty && toA != Session.myId) continue;
-        final txt = '${m['x'] ?? ''}';
-        await Reminders.notifyNow(
-            id: 6000 + (DateTime.now().millisecondsSinceEpoch & 0x7fff),
-            title: '${chans.isNotEmpty ? (chans[channel]['name'] ?? 'گفتگو') : 'گفتگو'}',
-            body: txt.isEmpty ? 'پیام جدید' : txt);
-        break;
+  Future<void> _toggleRecord() async {
+    if (_recBusy || sending) return;
+    _recBusy = true;
+    try {
+      if (recording) {
+        final dur = _recSec;
+        _recTimer?.cancel();
+        final path = await recorder.stop();
+        setState(() {
+          recording = false;
+          _recSec = 0;
+        });
+        if (path != null) {
+          await _sendMedia(File(path), 'aud', durationSec: dur);
+        }
+        return;
       }
+      if (!await recorder.hasPermission()) return;
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final path = await ChatService.mediaPath('aud_${ts}_${Session.myId}.m4a');
+      await recorder.start(const RecordConfig(), path: path);
+      setState(() {
+        recording = true;
+        _recSec = 0;
+      });
+      _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => _recSec++);
+      });
+    } finally {
+      _recBusy = false;
     }
-    var oSeen = 0, oAct = 0;
-    for (final m in list) {
-      final who = '${m['i'] ?? m['pid'] ?? ''}';
-      if (who == Session.myId) continue;
-      final toB = '${m['to'] ?? ''}';
-      if (toB.isNotEmpty && toB != Session.myId) continue;
-      final t = ((m['t'] ?? 0) as num).toInt();
-      if ('${m['ty'] ?? ''}' == 'seen') {
-        if (t > oSeen) oSeen = t;
-      } else if (t > oAct) {
-        oAct = t;
+  }
+
+  Future<void> _cancelRecord() async {
+    _recTimer?.cancel();
+    await recorder.stop();
+    if (mounted) {
+      setState(() {
+        recording = false;
+        _recSec = 0;
+      });
+    }
+  }
+
+  Future<void> _toggleReaction(String msgKey, String emoji) async {
+    final cid = activeChatId;
+    if (cid == null || msgKey.isEmpty) return;
+    final current = reactionsMap[msgKey]?[emoji]?.contains(Session.myId) ?? false;
+    final next = !current;
+    setState(() {
+      final bucket = reactionsMap.putIfAbsent(msgKey, () => {}).putIfAbsent(emoji, () => {});
+      if (next) {
+        bucket.add(Session.myId);
+      } else {
+        bucket.remove(Session.myId);
+      }
+    });
+    if (cid != 'local') {
+      await ChatService.postReaction(
+        channel: cid,
+        msgKey: msgKey,
+        emoji: emoji,
+        userId: Session.myId,
+        active: next,
+      );
+    }
+  }
+
+  Future<void> _forwardMessages(List<Map<String, dynamic>> msgs, TelegramPalette p) async {
+    final dest = await showModalBottomSheet<_ChatEntry>(
+      context: context,
+      backgroundColor: p.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: 360,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text('فوروارد به…',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: p.textStrong)),
+              ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    for (final e in entries.where((x) => !x.joinable))
+                      ListTile(
+                        leading: TelegramAvatar(seed: e.id, label: e.title, size: 38),
+                        title: Text(e.title, style: TextStyle(color: p.text, fontSize: 13.5)),
+                        onTap: () => Navigator.pop(ctx, e),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (dest == null) return;
+    for (final orig in msgs) {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final fwd = <String, dynamic>{
+        ...orig,
+        'k': '${Session.myId}-$ts',
+        'i': Session.myId,
+        'n': AppData.instance.byId(Session.myId)?.displayName ?? 'عضو',
+        't': ts,
+        'fw': '${orig['n'] ?? 'عضو'}',
+      };
+      if (dest.id == 'local') {
+        final loc = await ChatService.loadLocal('local_notes');
+        await ChatService.saveLocal('local_notes', [fwd, ...loc]);
+      } else {
+        await ChatService.postOrQueue(dest.id, fwd);
       }
     }
     setState(() {
-      items = list.where((m) {
-        if ('${m['ty'] ?? ''}' == 'seen') return false;
-        final to = '${m['to'] ?? ''}';
-        // پیام‌های هدف‌دار (مثل پاسخ/تأیید مدیر) فقط برای گیرنده نمایش داده شوند
-        return to.isEmpty || to == Session.myId;
-      }).toList();
-      _otherSeen = oSeen;
-      _otherActive = oAct;
+      selectMode = false;
+      selectedIds.clear();
     });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('به «${dest.title}» فوروارد شد ↗')),
+      );
+    }
   }
 
   Future<void> _deleteMsg(Map<String, dynamic> m) async {
+    final cid = activeChatId;
     final id = '${m['k'] ?? ''}';
-    if (id.isEmpty) return;
-    final tomb = Map<String, dynamic>.from(m);
-    tomb['dl'] = 1;
-    tomb['x'] = '';
-    tomb['img'] = '';
-    tomb['aud'] = '';
-    tomb['fil'] = '';
-    tomb['t'] = DateTime.now().millisecondsSinceEpoch;
-    if (_chanId == 'local') {
+    if (cid == null || id.isEmpty) return;
+    final tomb = Map<String, dynamic>.from(m)
+      ..['dl'] = 1
+      ..['x'] = ''
+      ..['img'] = ''
+      ..['aud'] = ''
+      ..['fil'] = ''
+      ..['t'] = DateTime.now().millisecondsSinceEpoch;
+    if (cid == 'local') {
       items = items.map((e) => '${e['k']}' == id ? tomb : e).toList();
       await ChatService.saveLocal('local_notes', items);
     } else {
-      await ChatService.post(_chanId, tomb);
+      await ChatService.postOrQueue(cid, tomb);
     }
-    _load();
+    if (mounted) setState(() => items = items.map((e) => '${e['k']}' == id ? tomb : e).toList());
   }
 
-  Future<void> _editMsg(Map<String, dynamic> m) async {
-    setState(() {
-      editingId = '${m['k']}';
-      input.text = '${m['x'] ?? ''}';
-    });
-  }
-
-  void _msgActions(Map<String, dynamic> m) {
+  void _showMsgMenu(Map<String, dynamic> m, TelegramPalette p) {
+    final mid = '${m['k'] ?? ''}';
     final mine = m['i'] == Session.myId;
     final canDel = mine || Session.isAdmin;
+    final isDel = '${m['dl'] ?? 0}' == '1';
+    final isPin = pinnedMsgId == mid;
+
     showModalBottomSheet<void>(
       context: context,
+      backgroundColor: p.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (mine && '${m['dl'] ?? 0}' != '1')
+            if (!isDel)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final em in ['❤️', '👍', '🔥', '😂', '👏', '😮'])
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _toggleReaction(mid, em);
+                        },
+                        child: Text(em, style: const TextStyle(fontSize: 26)),
+                      ),
+                  ],
+                ),
+              ),
+            const Divider(),
+            if (!isDel)
               ListTile(
-                leading: const Icon(Icons.edit_rounded),
-                title: const Text('ویرایش پیام'),
+                dense: true,
+                leading: Icon(Icons.reply_rounded, color: p.muted),
+                title: Text('پاسخ (Reply)', style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _editMsg(m);
+                  setState(() => replyTarget = m);
                 },
               ),
-            if (canDel && '${m['dl'] ?? 0}' != '1')
+            if (!isDel)
               ListTile(
-                leading:
-                    const Icon(Icons.delete_rounded, color: Brand.coral),
-                title: const Text('حذف پیام (برای همه)'),
+                dense: true,
+                leading: Icon(Icons.copy_rounded, color: p.muted),
+                title: Text('کپی متن', style: TextStyle(color: p.text)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Clipboard.setData(ClipboardData(text: '${m['x'] ?? _previewOf(m)}'));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('متن کپی شد')),
+                  );
+                },
+              ),
+            if (mine && !isDel && '${m['x'] ?? ''}'.isNotEmpty)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.edit_rounded, color: p.muted),
+                title: Text('ویرایش پیام', style: TextStyle(color: p.text)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    editingId = mid;
+                    input.text = '${m['x'] ?? ''}';
+                  });
+                },
+              ),
+            if (!isDel)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.push_pin_rounded, color: p.muted),
+                title: Text(isPin ? 'برداشتن سنجاق' : 'سنجاق کردن پیام',
+                    style: TextStyle(color: p.text)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final cid = activeChatId!;
+                  final nextPin = isPin ? null : mid;
+                  setState(() => pinnedMsgId = nextPin);
+                  await ChatPinStore.setPinnedMessageId(cid, nextPin);
+                  if (cid != 'local') {
+                    await ChatService.postPin(
+                      channel: cid,
+                      msgKey: nextPin,
+                      userId: Session.myId,
+                      preview: _previewOf(m),
+                    );
+                  }
+                },
+              ),
+            if (!isDel)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.forward_rounded, color: p.muted),
+                title: Text('فوروارد پیام', style: TextStyle(color: p.text)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _forwardMessages([m], p);
+                },
+              ),
+            if (!isDel)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.check_circle_outline_rounded, color: p.muted),
+                title: Text('انتخاب چندتایی', style: TextStyle(color: p.text)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    selectMode = true;
+                    selectedIds.add(mid);
+                  });
+                },
+              ),
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.person_rounded, color: p.muted),
+              title: Text('مشاهدهٔ پروفایل و نسبت', style: TextStyle(color: p.text)),
+              onTap: () {
+                Navigator.pop(ctx);
+                final pid = '${m['i'] ?? ''}';
+                if (pid.isNotEmpty) openView(context, PersonScreen(personId: pid));
+              },
+            ),
+            if (canDel && !isDel)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.delete_rounded, color: p.danger),
+                title: Text('حذف پیام (برای همه)', style: TextStyle(color: p.danger)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _deleteMsg(m);
                 },
               ),
-            ListTile(
-              leading: const Icon(Icons.person_rounded),
-              title: const Text('مشاهده‌ی پروفایل و نسبت'),
-              onTap: () {
-                Navigator.pop(ctx);
-                final pid = '${m['i'] ?? ''}';
-                if (pid.isNotEmpty) {
-                  openView(context, PersonScreen(personId: pid));
-                }
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy_rounded),
-              title: const Text('کپی متن'),
-              onTap: () {
-                Navigator.pop(ctx);
-                input.text = '${m['x'] ?? ''}';
-              },
-            ),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _sendFile() async {
-    final res = await FilePicker.platform.pickFiles();
-    if (res == null || res.files.isEmpty) return;
-    final f = res.files.first;
-    final path = f.path;
-    if (path == null) return;
-    await _sendMedia(File(path), 'fil', fileName: f.name);
-  }
-
-  Future<void> _send() async {
-    final text = input.text.trim();
-    if (text.isEmpty || sending) return;
-    if (editingId != null) {
-      final id = editingId!;
-      editingId = null;
-      setState(() => sending = true);
-      final updated = <String, dynamic>{
-        'k': id,
-        'i': Session.myId,
-        'n': AppData.instance.byId(Session.myId)?.displayName ?? 'عضو',
-        't': DateTime.now().millisecondsSinceEpoch,
-        'x': text,
-        'ed': 1,
-      };
-      input.clear();
-      if (_chanId == 'local') {
-        items = items.map((e) => '${e['k']}' == id ? updated : e).toList();
-        await ChatService.saveLocal('local_notes', items);
-      } else {
-        await ChatService.post(_chanId, updated);
-      await _afterSend();
+  void _jumpToMessage(String targetKey) {
+    final idx = items.indexWhere((m) => '${m['k']}' == targetKey);
+    if (idx < 0 || !scroll.hasClients) return;
+    setState(() => highlightedMsgId = targetKey);
+    scroll.animateTo(
+      (idx * 82.0).clamp(0.0, scroll.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOut,
+    );
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted && highlightedMsgId == targetKey) {
+        setState(() => highlightedMsgId = null);
       }
-      if (!mounted) return;
-      setState(() => sending = false);
-      _load();
-      return;
-    }
-    setState(() => sending = true);
-    final me = AppData.instance.byId(Session.myId);
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    if (_chanId == 'local') {
-      items = [
-        {'k': '$ts', 'x': text, 't': ts, 'n': me?.displayName ?? 'من'},
-        ...items,
-      ];
-      await ChatService.saveLocal('local_notes', items);
-      input.clear();
-      if (mounted) setState(() => sending = false);
-      return;
-    }
-    final payload = {
-      'k': '${Session.myId}-$ts',
-      'i': Session.myId,
-      'n': me?.displayName ?? 'عضو',
-      't': ts,
-      'x': text,
-    };
-    final ok = await ChatService.post(_chanId, payload);
-    await _afterSend();
-    input.clear();
-    if (!mounted) return;
-    if (ok) {
-      // نمایش فوری پیام خودِ کاربر — بدون معطلی بارگذاری کامل
-      setState(() {
-        sending = false;
-        items = [payload, ...items];
-      });
-      _load(silent: true);
-      return;
-    }
-    setState(() => sending = false);
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')));
-    await _load();
-  }
-
-  ChannelDef? get _currentChannelDef {
-    final id = _chanId;
-    if (id == 'local' || id == 'public' || id.startsWith('b')) return null;
-    return ChannelRegistry.channels
-        .where((c) => c.id == id)
-        .toList()
-        .firstOrNull;
-  }
-
-  String get _currentKind {
-    for (final c in ChannelRegistry.channels) {
-      if (c.id == _chanId) return c.kind;
-    }
-    return 'group';
-  }
-
-  void _openDm(String pid) {
-    setState(() {
-      dmWith = pid;
     });
-    _load();
   }
 
-  Future<void> _afterSend() async {
-    if (dmWith != null) {
-      await DmStore.add(dmWith!);
-    }
-  }
-
-  bool get _canPost {
-    if (dmWith != null) return true;
-    final c = _currentChannelDef;
-    if (c == null) return true;
-    return ChannelRegistry.isPoster(c, Session.myId, Session.isAdmin);
-  }
-
-  bool get _unusedPost {
-    if (_chanId == 'local' || _chanId == 'public' || _chanId.startsWith('b')) {
-      return true;
-    }
-    final c = ChannelRegistry.channels
-        .where((x) => x.id == _chanId)
-        .toList();
-    if (c.isEmpty) return true;
-    final ch = c.first;
-    if (ch.kind != 'channel') return true;
-    return Session.isAdmin ||
-        ch.managerId == Session.myId ||
-        ch.councilId == Session.myId;
-  }
-
-  Widget _dmChipAdd() {
-    return GestureDetector(
-      onTap: () async {
-        final id = await showPersonPicker(context, title: 'چت شخصی با چه کسی؟');
-        if (id != null) _openDm(id);
-      },
-      child: Container(
-        width: 54,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE0DAD2))),
-        child: const Icon(Icons.add_comment_rounded,
-            size: 20, color: Brand.navy),
-      ),
-    );
-  }
-
-  Widget _dmChip(String pid) {
-    final p = AppData.instance.byId(pid);
-    final name = displayNameFor(
-        p ??
-            Person(
-                id: pid,
-                name: pid,
-                given: '',
-                surnameNow: '',
-                surnameAtBirth: '',
-                nickname: '',
-                gender: '',
-                deceased: false,
-                fatherId: '',
-                motherId: '',
-                partnerId: '',
-                partnerName: '',
-                birthYear: '',
-                birthPlace: '',
-                bio: '',
-                mobile: '',
-                address: '',
-                profession: ''),
-        myId: Session.myId,
-        isAdmin: Session.isAdmin);
-    return GestureDetector(
-      onTap: () => _openDm(pid),
-      child: Container(
-        width: 118,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-            color: dmWith == pid ? const Color(0xFFEAF4F2) : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE0DAD2))),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            UserAvatar(pid: pid, name: name, radius: 13),
-            const SizedBox(height: 3),
-            Text(name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(fontSize: 10, color: Brand.navy)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _dmName(String pid) {
-    final p = AppData.instance.byId(pid);
-    return displayNameFor(
-        p ??
-            Person(
-                id: pid,
-                name: pid,
-                given: '',
-                surnameNow: '',
-                surnameAtBirth: '',
-                nickname: '',
-                gender: '',
-                deceased: false,
-                fatherId: '',
-                motherId: '',
-                partnerId: '',
-                partnerName: '',
-                birthYear: '',
-                birthPlace: '',
-                bio: '',
-                mobile: '',
-                address: '',
-                profession: ''),
-        myId: Session.myId,
-        isAdmin: Session.isAdmin);
-  }
-
-  Widget _dmListView() {
-    final partners = <String>[];
-    for (final pid in myDms) {
-      // فقط گفتگوهایی که حداقل یک پیام دارند نمایش داده می‌شوند
-      final key = 'chat_${dmChannelId(Session.myId, pid)}';
-      final items = _dmMsgs[key] ?? const <Map<String, dynamic>>[];
-      if (items.isNotEmpty) partners.add(pid);
-    }
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        Row(
-          children: [
-            const Expanded(
-                child: Text('چت‌های شخصی',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: Brand.navy))),
-            TextButton.icon(
-              icon: const Icon(Icons.add_comment_rounded, size: 18),
-              label: const Text('چت جدید', style: TextStyle(fontSize: 11)),
-              onPressed: () async {
-                final id =
-                    await showPersonPicker(context, title: 'چت شخصی با چه کسی؟');
-                if (id != null) _openDm(id);
-              },
-            ),
-          ],
-        ),
-        if (partners.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-                'هنوز چت شخصی‌ای ندارید. از پروفایل هر شخص «پیام» را بزنید یا «چت جدید» را انتخاب کنید.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Brand.textMuted, height: 1.8)),
-          ),
-        for (final pid in partners)
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              leading:
-                  UserAvatar(pid: pid, name: _dmName(pid), radius: 18),
-              title: Text(_dmName(pid),
-                  style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.bold)),
-              subtitle: Text(_dmPreview(pid),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 10.5)),
-              trailing: MuteStore.isMuted(dmChannelId(Session.myId, pid))
-                  ? const Icon(Icons.notifications_off_rounded,
-                      size: 16, color: Brand.textMuted)
-                  : null,
-              onTap: () => _openDm(pid),
-            ),
-          ),
-      ],
-    );
-  }
-
-  String _dmPreview(String pid) {
-    final key = 'chat_${dmChannelId(Session.myId, pid)}';
-    final items = _dmMsgs[key] ?? const <Map<String, dynamic>>[];
-    if (items.isEmpty) return '';
-    final m = items.first;
-    final x = '${m['x'] ?? ''}';
-    return x.isEmpty
-        ? ('${m['img'] ?? ''}'.isNotEmpty ? '[تصویر]' : 'پیام جدید')
-        : x;
-  }
-
-  Widget _channelExtras() {
-    if (_chanId == 'local' || _chanId == 'public' || _chanId.startsWith('b')) {
-      return const SizedBox.shrink();
-    }
-    final data = AppData.instance;
-    final ch = ChannelRegistry.channels
-        .where((c) => c.id == _chanId)
-        .toList();
-    final openCh = ChannelRegistry.joinableFor(Session.myId)
-        .where((c) => c.id == _chanId)
-        .toList();
-    if (ch.isEmpty && openCh.isEmpty) return const SizedBox.shrink();
-    final c = ch.isNotEmpty ? ch.first : openCh.first;
-    final elections =
-        VotingRegistry.forChannel(c.id).where((e) => e.status == 'open').toList();
-    final reqs = FundRegistry.reqs
-        .where((r) =>
-            FundRegistry.funds.any((f) =>
-                f.id == r.fundId && f.channelIds.contains(c.id)) &&
-            FundRegistry.payments.where((p) =>
-                p.reqId == r.id && p.payerId == Session.myId).isEmpty)
-        .toList();
-    final isMember = ChannelRegistry.isMember(c, Session.myId);
-    return Container(
-      color: const Color(0xFFF4F1EC),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Column(
-        children: [
-          if (!isMember && c.mode == 'open')
-            Card(
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.group_add_rounded,
-                    color: Brand.teal),
-                title: Text('به «${c.name}» بپیوندید',
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.bold)),
-                trailing: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: Brand.teal,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6)),
-                  onPressed: () async {
-                    await ChannelRegistry.join(c, Session.myId);
-                    _load();
-                  },
-                  child: const Text('عضویت', style: TextStyle(fontSize: 11)),
-                ),
-              ),
-            ),
-          for (final e in elections)
-            Card(
-              color: const Color(0xFFFFF6EC),
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('🗳 ${e.title}',
-                        style: const TextStyle(
-                            fontSize: 11.5, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final cand in e.candidateIds)
-                          ActionChip(
-                            label: Text(
-                                '${displayNameFor(data.byId(cand) ?? Person(id: cand, name: cand, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''), myId: Session.myId, isAdmin: Session.isAdmin)} (${e.tally()[cand] ?? 0})',
-                                style: const TextStyle(fontSize: 10)),
-                            onPressed: isMember
-                                ? () async {
-                                    await VotingRegistry.vote(
-                                        e, Session.myId, cand);
-                                    _load();
-                                  }
-                                : null,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          for (final r in reqs)
-            Card(
-              color: const Color(0xFFEAF4F2),
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.payments_rounded,
-                    color: Brand.teal),
-                title: Text('💰 ${r.title}',
-                    style: const TextStyle(
-                        fontSize: 11.5, fontWeight: FontWeight.bold)),
-                subtitle: Text('${r.amount} تومان',
-                    style: const TextStyle(fontSize: 10)),
-                trailing: const Icon(Icons.chevron_left_rounded, size: 16),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const FundsScreen())),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
+  // ===== ساخت رابط کاربری =====
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF4F1EC),
-      body: Column(
-        children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: Brand.gradient,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
-            ),
-            padding: EdgeInsets.fromLTRB(
-                12, MediaQuery.of(context).padding.top + 8, 12, 12),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.forum_rounded, color: Colors.white, size: 20),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text('گفتگوی خانواده',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold)),
-                    ),
-                    if (_currentChannelDef != null)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.settings_rounded,
-                            color: Colors.white, size: 20),
-                        onPressed: () async {
-                          await ChannelSettingsSheet.open(
-                              context, _currentChannelDef!);
-                          _load();
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 30,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      for (var i = 0; i < chans.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: () {
-                            setState(() => channel = i);
-                            _load();
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: channel == i
-                                  ? Colors.white
-                                  : Colors.white.withOpacity(0.18),
-                              borderRadius: BorderRadius.circular(18),
-                            ),
+    final p = TelegramPalette(
+      dark: ChatThemeStore.darkMode.value,
+      purple: ChatThemeStore.accent.value == 'purple',
+    );
+    final wide = MediaQuery.of(context).size.width >= 840;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: p.surfaceSoft,
+        body: wide
+            ? Row(
+                children: [
+                  SizedBox(width: 340, child: _buildChatList(p)),
+                  Container(width: 1, color: p.border),
+                  Expanded(
+                    child: activeChatId == null
+                        ? Center(
                             child: Text(
-                              chans[i]['name'] ?? '',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: channel == i
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                                color:
-                                    channel == i ? Brand.navy : Colors.white,
-                              ),
+                              'یک گفتگو را از فهرست انتخاب کنید',
+                              style: TextStyle(color: p.muted, fontSize: 14),
+                            ),
+                          )
+                        : _buildConversation(p, showBack: false),
+                  ),
+                ],
+              )
+            : (activeChatId == null
+                ? _buildChatList(p)
+                : _buildConversation(p, showBack: true)),
+      ),
+    );
+  }
+
+  // ---------- لیست چت‌ها (سبک تلگرام) ----------
+  Widget _buildChatList(TelegramPalette p) {
+    final q = listSearchCtrl.text.trim().toLowerCase();
+    final filtered = entries.where((e) {
+      if (q.isNotEmpty) {
+        return e.title.toLowerCase().contains(q) ||
+            e.preview.toLowerCase().contains(q);
+      }
+      if (activeFolder == 'all') return true;
+      if (activeFolder == 'dm') return e.folder == 'dm' || e.folder == 'saved';
+      return e.folder == activeFolder;
+    }).toList();
+
+    final folders = const [
+      ['all', 'همه'],
+      ['dm', 'شخصی'],
+      ['group', 'گروه‌ها'],
+      ['channel', 'کانال‌ها'],
+    ];
+
+    return Container(
+      color: p.surface,
+      child: Column(
+        children: [
+          // هدر و جستجو
+          Container(
+            padding: EdgeInsets.fromLTRB(10, MediaQuery.of(context).padding.top + 8, 10, 6),
+            child: Row(
+              children: [
+                ValueListenableBuilder<RealtimeState>(
+                  valueListenable: WsChatTransport.instance.state,
+                  builder: (_, st, __) {
+                    final dotColor = st == RealtimeState.connected
+                        ? p.online
+                        : (st == RealtimeState.connecting ? p.warning : p.soft);
+                    return Tooltip(
+                      message: st == RealtimeState.connected
+                          ? 'متصل لحظه‌ای (WebSocket)'
+                          : 'حالت سازگار (ntfy.sh)',
+                      child: Container(
+                        width: 9,
+                        height: 9,
+                        margin: const EdgeInsets.only(left: 6, right: 2),
+                        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                      ),
+                    );
+                  },
+                ),
+                Expanded(
+                  child: Container(
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: p.surfaceSoft,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Icon(Icons.search_rounded, size: 19, color: p.muted),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: listSearchCtrl,
+                            onChanged: (_) => setState(() {}),
+                            style: TextStyle(fontSize: 13.5, color: p.text),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: EdgeInsets.zero,
+                              hintText: 'جستجو در گفتگوها…',
+                              hintStyle: TextStyle(color: p.muted, fontSize: 13),
                             ),
                           ),
                         ),
                       ],
-                    ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'تغییر رنگ آبی/بنفش',
+                  icon: Icon(Icons.palette_rounded, color: p.brand, size: 21),
+                  onPressed: ChatThemeStore.toggleAccent,
+                ),
+                IconButton(
+                  tooltip: 'تم روشن/تاریک',
+                  icon: Icon(
+                    p.dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                    color: p.muted,
+                    size: 21,
+                  ),
+                  onPressed: ChatThemeStore.toggleDark,
+                ),
+              ],
+            ),
+          ),
+
+          // تب پوشه‌ها (همه / شخصی / گروه‌ها / کانال‌ها)
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              children: [
+                for (final f in folders)
+                  Builder(builder: (_) {
+                    final sel = activeFolder == f[0];
+                    final count = entries
+                        .where((e) => f[0] == 'all' || e.folder == f[0])
+                        .fold<int>(0, (s, e) => s + e.unread);
+                    return GestureDetector(
+                      onTap: () => setState(() => activeFolder = f[0]),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: sel ? p.brand : Colors.transparent,
+                              width: 2.8,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Text(
+                              f[1],
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: sel ? FontWeight.bold : FontWeight.w500,
+                                color: sel ? p.brand : p.muted,
+                              ),
+                            ),
+                            if (count > 0) ...[
+                              const SizedBox(width: 5),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: sel ? p.unread : p.unreadMuted,
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: Text(
+                                  toFaDigits(count),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: p.borderSubtle),
+
+          // فهرست ردیف‌ها
+          Expanded(
+            child: Stack(
+              children: [
+                RefreshIndicator(
+                  onRefresh: _loadEntries,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 80),
+                    itemCount: filtered.length,
+                    itemBuilder: (_, idx) {
+                      final e = filtered[idx];
+                      final isActive = e.id == activeChatId &&
+                          MediaQuery.of(context).size.width >= 840;
+                      final dt = e.lastTs > 0
+                          ? DateTime.fromMillisecondsSinceEpoch(e.lastTs)
+                          : null;
+                      final timeStr = dt == null
+                          ? ''
+                          : toFaDigits(
+                              '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}');
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _openEntry(e),
+                        onLongPress: () => _chatRowMenu(e, p),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                          margin: const EdgeInsets.only(bottom: 2),
+                          decoration: BoxDecoration(
+                            color: isActive ? p.activeTile : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              TelegramAvatar(
+                                seed: e.id,
+                                label: e.title,
+                                size: 48,
+                                online: e.online,
+                                borderColor: isActive ? p.activeTile : p.surface,
+                                icon: e.folder == 'saved'
+                                    ? Icons.bookmark_rounded
+                                    : (e.folder == 'channel'
+                                        ? Icons.campaign_rounded
+                                        : (e.folder == 'group'
+                                            ? Icons.groups_rounded
+                                            : null)),
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  e.title,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 14.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isActive ? Colors.white : p.textStrong,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (e.muted)
+                                                Padding(
+                                                  padding: const EdgeInsets.only(right: 4),
+                                                  child: Icon(Icons.volume_off_rounded,
+                                                      size: 14,
+                                                      color: isActive
+                                                          ? Colors.white70
+                                                          : p.soft),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        Text(
+                                          timeStr,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: isActive ? Colors.white70 : p.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: e.draft.isNotEmpty
+                                              ? Text.rich(
+                                                  TextSpan(children: [
+                                                    TextSpan(
+                                                      text: 'پیش‌نویس: ',
+                                                      style: TextStyle(
+                                                        color: isActive
+                                                            ? const Color(0xFFFFD6D6)
+                                                            : p.danger,
+                                                        fontWeight: FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    TextSpan(text: e.draft),
+                                                  ]),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: isActive ? Colors.white70 : p.muted,
+                                                  ),
+                                                )
+                                              : Text(
+                                                  e.joinable
+                                                      ? '🌐 کانال/گروه باز — برای عضویت لمس کنید'
+                                                      : (e.preview.isEmpty ? 'بدون پیام' : e.preview),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: isActive
+                                                        ? Colors.white70
+                                                        : (e.joinable ? p.brand : p.muted),
+                                                  ),
+                                                ),
+                                        ),
+                                        if (e.unread > 0)
+                                          Container(
+                                            margin: const EdgeInsets.only(right: 6),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 7, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: isActive
+                                                  ? Colors.white
+                                                  : (e.muted ? p.unreadMuted : p.unread),
+                                              borderRadius: BorderRadius.circular(99),
+                                            ),
+                                            child: Text(
+                                              toFaDigits(e.unread),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: isActive ? p.activeTile : Colors.white,
+                                              ),
+                                            ),
+                                          )
+                                        else if (e.pinned)
+                                          Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Icon(Icons.push_pin_rounded,
+                                                size: 15,
+                                                color: isActive ? Colors.white70 : p.soft),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                // دکمه شناور پیام/کانال جدید
+                Positioned(
+                  bottom: 14,
+                  left: 14,
+                  child: FloatingActionButton(
+                    backgroundColor: p.brand,
+                    foregroundColor: Colors.white,
+                    onPressed: () => _openComposeSheet(p),
+                    child: const Icon(Icons.edit_rounded),
                   ),
                 ),
               ],
             ),
           ),
-          if (_dmTab && dmWith != null)
-            Container(
-              color: const Color(0xFFEAF4F2),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                    onPressed: () => setState(() => dmWith = null),
+        ],
+      ),
+    );
+  }
+
+  void _chatRowMenu(_ChatEntry e, TelegramPalette p) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.push_pin_rounded, color: p.muted),
+              title: Text(e.pinned ? 'برداشتن سنجاق چت' : 'سنجاق چت به بالا',
+                  style: TextStyle(color: p.text)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await ChatPinStore.toggleChatPin(e.id);
+                _loadEntries(silent: true);
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                  e.muted ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
+                  color: p.muted),
+              title: Text(e.muted ? 'فعال‌سازی اعلان' : 'بی‌صدا کردن گفتگو',
+                  style: TextStyle(color: p.text)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await MuteStore.toggle(e.id);
+                _loadEntries(silent: true);
+              },
+            ),
+            if (e.def != null && e.id != ChannelRegistry.councilChannelId)
+              ListTile(
+                leading: Icon(Icons.info_outline_rounded, color: p.muted),
+                title: Text('اطلاعات، اعضا و رأی‌گیری', style: TextStyle(color: p.text)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  ChannelSettingsSheet.open(context, e.def!);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openComposeSheet(TelegramPalette p) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.person_add_rounded, color: p.brand),
+              title: Text('شروع گفتگوی شخصی جدید', style: TextStyle(color: p.text)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                final pid = await showPersonPicker(context, title: 'چت شخصی با چه کسی؟');
+                if (pid == null) return;
+                final cid = dmChannelId(Session.myId, pid);
+                await _openEntry(_ChatEntry(
+                  id: cid,
+                  title: _personName(pid),
+                  folder: 'dm',
+                  dmPeerId: pid,
+                ));
+              },
+            ),
+            if (Session.isAdmin || ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin))
+              ListTile(
+                leading: Icon(Icons.group_add_rounded, color: p.brand),
+                title: Text('ایجاد کانال یا گروه جدید (با افزودن دسته‌ای شاخه)',
+                    style: TextStyle(color: p.text)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ChannelAdminScreen()),
+                  );
+                  _loadEntries();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- صفحهٔ گفتگوی فعال (سبک تلگرام) ----------
+  Widget _buildConversation(TelegramPalette p, {required bool showBack}) {
+    final entry = _activeEntry;
+    final def = _currentDef;
+    final title = entry?.title ?? (dmWith != null ? _personName(dmWith!) : 'گفتگو');
+    final searchQ = inChatSearchCtrl.text.trim();
+    final pinnedMsg = pinnedMsgId != null
+        ? items.where((m) => '${m['k']}' == pinnedMsgId).firstOrNull
+        : null;
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [p.chatGradTop, p.chatGradBottom],
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+        ),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: TelegramDoodlePainter(color: p.doodleColor),
+              ),
+            ),
+          ),
+          Column(
+            children: [
+              // هدر گفتگو
+              Container(
+                color: p.surface,
+                padding: EdgeInsets.fromLTRB(
+                    6, MediaQuery.of(context).padding.top + 4, 6, 4),
+                child: Row(
+                  children: [
+                    if (showBack)
+                      IconButton(
+                        icon: Icon(Icons.arrow_forward_rounded, color: p.muted),
+                        onPressed: () async {
+                          if (activeChatId != null) {
+                            await DraftStore.setDraft(activeChatId!, input.text);
+                          }
+                          setState(() => activeChatId = null);
+                          _loadEntries(silent: true);
+                        },
+                      ),
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          if (def != null) {
+                            ChannelSettingsSheet.open(context, def).then((_) {
+                              _loadEntries(silent: true);
+                              if (activeChatId != null) {
+                                _loadConversation(activeChatId!, silent: true);
+                              }
+                            });
+                          } else if (dmWith != null) {
+                            openView(context, PersonScreen(personId: dmWith!));
+                          }
+                        },
+                        child: Row(
+                          children: [
+                            TelegramAvatar(
+                              seed: activeChatId ?? 'x',
+                              label: title,
+                              size: 38,
+                              icon: entry?.folder == 'saved'
+                                  ? Icons.bookmark_rounded
+                                  : (entry?.folder == 'channel'
+                                      ? Icons.campaign_rounded
+                                      : (entry?.folder == 'group'
+                                          ? Icons.groups_rounded
+                                          : null)),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                      color: p.textStrong,
+                                    ),
+                                  ),
+                                  if (typingLabel != null)
+                                    Text(
+                                      typingLabel!,
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: p.brand,
+                                          fontWeight: FontWeight.w600),
+                                    )
+                                  else if (dmWith != null)
+                                    FutureBuilder<int>(
+                                      future: Presence.lastSeenOf(dmWith!),
+                                      builder: (_, s) => Text(
+                                        'آخرین بازدید: ${Presence.fmt(s.data ?? 0)}',
+                                        style: TextStyle(
+                                            fontSize: 11, color: p.muted),
+                                      ),
+                                    )
+                                  else if (def != null)
+                                    Text(
+                                      '${toFaDigits(ChannelRegistry.memberIds(def).length)} عضو · ${def.kind == 'channel' ? 'کانال' : 'گروه'}',
+                                      style: TextStyle(
+                                          fontSize: 11, color: p.muted),
+                                    )
+                                  else
+                                    Text(
+                                      activeChatId == 'local'
+                                          ? 'فضای شخصی محلی'
+                                          : 'گفتگوی همگانی طایفه',
+                                      style: TextStyle(
+                                          fontSize: 11, color: p.muted),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
+                      onPressed: () => setState(() {
+                        showInChatSearch = !showInChatSearch;
+                        if (!showInChatSearch) inChatSearchCtrl.clear();
+                      }),
+                    ),
+                    if (def != null)
+                      IconButton(
+                        tooltip: 'رأی‌گیری شورا',
+                        icon: Icon(Icons.how_to_vote_rounded, color: p.muted, size: 21),
+                        onPressed: () => ChannelSettingsSheet.open(context, def, initialTab: 1),
+                      ),
+                    if (def != null)
+                      IconButton(
+                        tooltip: 'اطلاعات و اعضا',
+                        icon: Icon(Icons.more_vert_rounded, color: p.muted, size: 22),
+                        onPressed: () => ChannelSettingsSheet.open(context, def),
+                      ),
+                  ],
+                ),
+              ),
+
+              // نوار انتخاب چندتایی
+              if (selectMode)
+                Container(
+                  color: p.surface,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: p.muted),
+                        onPressed: () => setState(() {
+                          selectMode = false;
+                          selectedIds.clear();
+                        }),
+                      ),
+                      Text(
+                        '${toFaDigits(selectedIds.length)} انتخاب شده',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: p.textStrong),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        icon: Icon(Icons.forward_rounded, size: 18, color: p.brand),
+                        label: Text('فوروارد', style: TextStyle(color: p.brand)),
+                        onPressed: () {
+                          final sel = items.where((m) => selectedIds.contains('${m['k']}')).toList();
+                          _forwardMessages(sel, p);
+                        },
+                      ),
+                      TextButton.icon(
+                        icon: Icon(Icons.delete_rounded, size: 18, color: p.danger),
+                        label: Text('حذف', style: TextStyle(color: p.danger)),
+                        onPressed: () async {
+                          final sel = items.where((m) => selectedIds.contains('${m['k']}')).toList();
+                          for (final m in sel) {
+                            await _deleteMsg(m);
+                          }
+                          setState(() {
+                            selectMode = false;
+                            selectedIds.clear();
+                          });
+                        },
+                      ),
+                    ],
                   ),
-                  UserAvatar(
-                      pid: dmWith!,
-                      name: _dmName(dmWith!),
-                      radius: 14),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+
+              // نوار جستجو داخل گفتگو
+              if (showInChatSearch)
+                Container(
+                  color: p.surface,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: inChatSearchCtrl,
+                          autofocus: true,
+                          onChanged: (_) => setState(() {}),
+                          style: TextStyle(color: p.text, fontSize: 13.5),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: true,
+                            fillColor: p.surfaceSoft,
+                            hintText: 'جستجو در پیام‌های این گفتگو…',
+                            hintStyle: TextStyle(color: p.muted),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(99),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: p.muted),
+                        onPressed: () => setState(() {
+                          showInChatSearch = false;
+                          inChatSearchCtrl.clear();
+                        }),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // نوار پیام سنجاق‌شده
+              if (pinnedMsg != null)
+                InkWell(
+                  onTap: () => _jumpToMessage('${pinnedMsg['k']}'),
+                  child: Container(
+                    color: p.surface,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: Row(
                       children: [
-                        Text(_dmName(dmWith!),
-                            style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Brand.navy)),
-                        FutureBuilder<int>(
-                          future: Presence.lastSeenOf(dmWith!),
-                          builder: (ctx, s) => Text(
-                              'آخرین بازدید: ${Presence.fmt(s.data ?? 0)}',
-                              style: const TextStyle(
-                                  fontSize: 9.5, color: Brand.textMuted)),
+                        Container(
+                          width: 3,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: p.brand,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('پیام سنجاق‌شده',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: p.brand)),
+                              Text(
+                                _previewOf(pinnedMsg),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: p.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.close_rounded, size: 17, color: p.muted),
+                          onPressed: () async {
+                            final cid = activeChatId!;
+                            setState(() => pinnedMsgId = null);
+                            await ChatPinStore.setPinnedMessageId(cid, null);
+                          },
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                        MuteStore.isMuted(_chanId)
-                            ? Icons.notifications_off_rounded
-                            : Icons.notifications_active_rounded,
-                        size: 17,
-                        color: MuteStore.isMuted(_chanId)
-                            ? Brand.textMuted
-                            : Brand.teal),
+                ),
+
+              // کارت‌های اختصاصی کانال: عضویت در کانال باز، رأی‌گیری شورا، صندوق مالی
+              _buildChannelExtras(p),
+
+              // فهرست پیام‌ها
+              Expanded(
+                child: items.isEmpty
+                    ? Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: p.sysPill,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            activeChatId == 'local'
+                                ? 'یادداشت‌ها و پیام‌های ذخیره‌شدهٔ شخصی شما'
+                                : 'هنوز پیامی ثبت نشده — اولین پیام را بنویسید!',
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                          ),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: () => _loadConversation(activeChatId!),
+                        child: ListView.builder(
+                          controller: scroll,
+                          reverse: true,
+                          padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+                          itemCount: items.length,
+                          itemBuilder: (_, idx) {
+                            final m = items[idx];
+                            final mid = '${m['k'] ?? ''}';
+                            final mine = m['i'] == Session.myId;
+                            final ts = ((m['t'] ?? 0) as num).toInt();
+                            final dt = ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : null;
+                            final prevOlder = idx + 1 < items.length ? items[idx + 1] : null;
+                            final nextNewer = idx - 1 >= 0 ? items[idx - 1] : null;
+
+                            final samePrev = prevOlder != null &&
+                                prevOlder['i'] == m['i'];
+                            final sameNext = nextNewer != null &&
+                                nextNewer['i'] == m['i'];
+                            final hasTail = !sameNext;
+
+                            final showDay = prevOlder == null ||
+                                dt == null ||
+                                (() {
+                                  final dt2 = DateTime.fromMillisecondsSinceEpoch(
+                                      ((prevOlder['t'] ?? 0) as num).toInt());
+                                  return dt.year != dt2.year ||
+                                      dt.month != dt2.month ||
+                                      dt.day != dt2.day;
+                                })();
+
+                            final isGroup = def?.kind != 'channel' && dmWith == null && activeChatId != 'local';
+                            final timeText = dt == null
+                                ? ''
+                                : toFaDigits(
+                                    '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}');
+
+                            return Column(
+                              children: [
+                                if (showDay && dt != null)
+                                  Container(
+                                    margin: const EdgeInsets.symmetric(vertical: 10),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: p.sysPill,
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      _dayLabel(dt),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                Dismissible(
+                                  key: ValueKey('sw_$mid'),
+                                  direction: DismissDirection.startToEnd,
+                                  confirmDismiss: (_) async {
+                                    setState(() => replyTarget = m);
+                                    return false;
+                                  },
+                                  background: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 16),
+                                      child: Icon(Icons.reply_rounded, color: p.brand),
+                                    ),
+                                  ),
+                                  child: _buildBubbleRow(
+                                    p: p,
+                                    m: m,
+                                    mine: mine,
+                                    showSender: isGroup && !mine && !samePrev,
+                                    showAvatar: isGroup && !mine && hasTail,
+                                    hasTail: hasTail,
+                                    samePrev: samePrev,
+                                    timeText: timeText,
+                                    ts: ts,
+                                    query: searchQ,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+              ),
+
+              // نوار پایین (فقط خواندنی برای کانال یا Composer Pill تلگرام)
+              if (!_canPost)
+                Container(
+                  width: double.infinity,
+                  color: p.surface,
+                  padding: EdgeInsets.fromLTRB(
+                      12, 12, 12, MediaQuery.of(context).padding.bottom + 12),
+                  child: Text(
+                    'فقط مدیر، شورا و ادمین‌های این کانال می‌توانند پیام ارسال کنند',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: p.muted),
+                  ),
+                )
+              else
+                _buildComposer(p),
+            ],
+          ),
+
+          // دکمه شناور پرش به آخرین پیام
+          if (showScrollBottom)
+            Positioned(
+              left: 16,
+              bottom: 84,
+              child: FloatingActionButton.small(
+                backgroundColor: p.surface,
+                foregroundColor: p.muted,
+                elevation: 4,
+                onPressed: () {
+                  scroll.animateTo(
+                    0,
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOut,
+                  );
+                },
+                child: const Icon(Icons.keyboard_arrow_down_rounded),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChannelExtras(TelegramPalette p) {
+    final def = _currentDef;
+    if (def == null) return const SizedBox.shrink();
+    final isMember = ChannelRegistry.isMember(def, Session.myId) || Session.isAdmin;
+    final elections = VotingRegistry.forChannel(def.id)
+        .where((e) => e.status == 'open')
+        .toList();
+    final reqs = FundRegistry.reqs
+        .where((r) =>
+            FundRegistry.funds.any((f) => f.id == r.fundId && f.channelIds.contains(def.id)) &&
+            FundRegistry.payments.where((pay) => pay.reqId == r.id && pay.payerId == Session.myId).isEmpty)
+        .toList();
+
+    if (isMember && elections.isEmpty && reqs.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+      child: Column(
+        children: [
+          if (!isMember && def.mode == 'open')
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 6)],
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.group_add_rounded, color: p.brand),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('به «${def.name}» بپیوندید',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: p.textStrong)),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: p.brand,
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                     onPressed: () async {
-                      await MuteStore.toggle(_chanId);
-                      setState(() {});
+                      await ChannelRegistry.join(def, Session.myId);
+                      _loadEntries();
+                      _loadConversation(def.id);
                     },
+                    child: const Text('عضویت', style: TextStyle(fontSize: 12)),
                   ),
                 ],
               ),
             ),
-          _channelExtras(),
-          if (_dmTab && dmWith == null)
-            Expanded(child: _dmListView())
-          else
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        _chanId == 'local'
-                            ? 'یادداشت‌های خانوادگی شما این‌جا نمایش داده می‌شود.\nخاطرات، نکات شجره و مطالب کوتاه را بنویسید.'
-                            : 'هنوز پیامی در این گفتگو نیست.\nاولین پیام خانواده را شما بنویسید!',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            color: Brand.textMuted, height: 1.9, fontSize: 12.5),
-                      ),
-                    ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView.builder(
-                      controller: scroll,
-                      reverse: true,
-                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-                      itemCount: items.length,
-                      itemBuilder: (ctx, i) {
-                        final m = items[i];
-                        final mine = m['i'] == Session.myId;
-                        final ts = ((m['t'] ?? 0) as num).toInt();
-                        final dt = ts > 0
-                            ? DateTime.fromMillisecondsSinceEpoch(ts)
-                            : null;
-                        final time = dt != null
-                            ? '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
-                            : '';
-                        final text = '${m['x'] ?? m['body'] ?? ''}';
-                        final sender = '${m['n'] ?? ''}';
-                        final isChannelPost = _currentKind == 'channel';
-                        final data = AppData.instance;
-                        final senderP = data.byId('${m['i'] ?? ''}');
-                        bool newDay = true;
-                        if (i + 1 < items.length) {
-                          final ts2 = ((items[i + 1]['t'] ?? 0) as num).toInt();
-                          final dt2 = ts2 > 0
-                              ? DateTime.fromMillisecondsSinceEpoch(ts2)
-                              : null;
-                          newDay = dt == null ||
-                              dt2 == null ||
-                              dt.year != dt2.year ||
-                              dt.month != dt2.month ||
-                              dt.day != dt2.day;
-                        }
-                        return Column(
-                          children: [
-                            if (newDay)
-                              Container(
-                                margin:
-                                    const EdgeInsets.symmetric(vertical: 8),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 4),
-                                decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: Text(
-                                  dt == null
-                                      ? ''
-                                      : FundRegistry.faJalaliDate(dt),
-                                  style: const TextStyle(
-                                      fontSize: 10.5, color: Colors.white),
-                                ),
-                              ),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 2),
-                              child: GestureDetector(
-                                onLongPress: () => _msgActions(m),
-                                child: Row(
-                                mainAxisAlignment: mine
-                                    ? MainAxisAlignment.start
-                                    : MainAxisAlignment.end,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  if (!mine) ...[
-                                    UserAvatar(
-                                      pid: '${m['i'] ?? ''}',
-                                      name: (senderP?.displayName ?? sender),
-                                      radius: 14,
-                                      onTap: () {
-                                        final pid = '${m['i'] ?? ''}';
-                                        if (pid.isNotEmpty) {
-                                          openView(context,
-                                              PersonScreen(personId: pid));
-                                        }
-                                      },
-                                    ),
-                                    const SizedBox(width: 5),
-                                  ],
-                                  Flexible(
-                                    child: Container(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          11, 7, 11, 5),
-                                      constraints: BoxConstraints(
-                                          maxWidth: MediaQuery.of(context)
-                                                  .size
-                                                  .width *
-                                              0.74),
-                                      decoration: BoxDecoration(
-                                        color: mine
-                                            ? const Color(0xFFEFFDDE)
-                                            : Colors.white,
-                                        borderRadius: BorderRadius.only(
-                                          topLeft: const Radius.circular(14),
-                                          topRight: const Radius.circular(14),
-                                          bottomLeft: Radius.circular(
-                                              mine ? 14 : 4),
-                                          bottomRight: Radius.circular(
-                                              mine ? 4 : 14),
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                              color:
-                                                  Colors.black.withOpacity(0.05),
-                                              blurRadius: 3,
-                                              offset: const Offset(0, 1)),
-                                        ],
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          if ('${m['dl'] ?? 0}' == '1')
-                                            Text('این پیام حذف شد',
-                                                style: TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontStyle:
-                                                        FontStyle.italic,
-                                                    color: Colors.grey
-                                                        .shade500))
-                                          else ...[
-                                          if (!mine && sender.isNotEmpty)
-                                            GestureDetector(
-                                              onTap: () {
-                                                final pid = '${m['i'] ?? ''}';
-                                                if (pid.isNotEmpty) {
-                                                  openView(context,
-                                                      PersonScreen(
-                                                          personId: pid));
-                                                }
-                                              },
-                                              child: Padding(
-                                                padding:
-                                                    const EdgeInsets.only(bottom: 3),
-                                                child: Text(sender,
-                                                    style: TextStyle(
-                                                        fontSize: 11.5,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        color: Brand.teal
-                                                            .withBlue(160))),
-                                              ),
-                                            ),
-                                          if ('${m['img'] ?? ''}'.isNotEmpty) ...[
-                                            _MediaImage(
-                                                name: '${m['img']}',
-                                                url: '${m['aurl'] ?? ''}'),
-                                            const SizedBox(height: 4),
-                                          ],
-                                          if ('${m['aud'] ?? ''}'.isNotEmpty) ...[
-                                            _AudioBubble(
-                                                name: '${m['aud']}',
-                                                url: '${m['aurl'] ?? ''}',
-                                                mine: mine),
-                                            const SizedBox(height: 4),
-                                          ],
-                                          if ('${m['fil'] ?? ''}'.isNotEmpty) ...[
-                                            _FileChip(
-                                                name: '${m['fil']}',
-                                                url: '${m['aurl'] ?? ''}',
-                                                label:
-                                                    '${m['filn'] ?? 'فایل'}',
-                                                mine: mine),
-                                            const SizedBox(height: 4),
-                                          ],
-                                          if (text.isNotEmpty)
-                                            Text(text,
-                                                style: const TextStyle(
-                                                    fontSize: 14.5,
-                                                    height: 1.55,
-                                                    color: Color(0xFF1F2226))),
-                                          ],
-                                          const SizedBox(height: 2),
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (mine) ...[
-                                                Icon(
-                                                    (_otherSeen > 0 &&
-                                                            _otherSeen >= ts)
-                                                        ? Icons.done_all_rounded
-                                                        : (_otherActive >= ts &&
-                                                                _otherActive > 0
-                                                            ? Icons
-                                                                .done_all_rounded
-                                                            : Icons.done_rounded),
-                                                    size: 13,
-                                                    color: (_otherSeen > 0 &&
-                                                            _otherSeen >= ts)
-                                                        ? const Color(0xFF2E86FF)
-                                                        : const Color(0xFF4FAE5A)),
-                                                const SizedBox(width: 3),
-                                              ],
-                                              if ('${m['ed'] ?? 0}' == '1')
-                                                const Text('ویرایش‌شده ',
-                                                    style: TextStyle(
-                                                        fontSize: 9,
-                                                        fontStyle:
-                                                            FontStyle.italic,
-                                                        color: Color(0xFF8A9096))),
-                                              Text(time,
-                                                  style: const TextStyle(
-                                                      fontSize: 9.5,
-                                                      color: Color(0xFF8A9096))),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (mine) const SizedBox(width: 22),
-                                ],
-                              ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-          ),
-          if (!_canPost)
+          for (final e in elections)
+            TelegramElectionCard(
+              election: e,
+              canVote: isMember,
+              canClose: ChannelRegistry.canManage(def, Session.myId, Session.isAdmin),
+              p: p,
+              onVote: (cand) async {
+                await VotingRegistry.vote(e, Session.myId, cand);
+                if (mounted) setState(() {});
+              },
+              onClose: () async {
+                await VotingRegistry.close(e);
+                if (mounted) setState(() {});
+              },
+            ),
+          for (final r in reqs)
             Container(
-              width: double.infinity,
-              color: const Color(0xFFF0EDE7),
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: const Text(
-                'فقط مدیران کانال می‌توانند پیام بفرستند',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: Brand.textMuted),
+              margin: const EdgeInsets.only(bottom: 6),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.unread.withValues(alpha: 0.4)),
               ),
-            )
-          else
-            SafeArea(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(26),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.black.withOpacity(0.06),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2)),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: input,
-                        minLines: 1,
-                        maxLines: 5,
-                        textInputAction: TextInputAction.newline,
-                        decoration: InputDecoration(
-                          hintText: _chanId == 'local'
-                              ? 'یادداشت…'
-                              : 'پیام…',
-                          hintStyle: const TextStyle(
-                              fontSize: 14, color: Color(0xFF9AA0A6)),
-                          filled: true,
-                          fillColor: Colors.white,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 9),
-                          border: InputBorder.none,
-                        ),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () async {
-                        final pick = await showModalBottomSheet<String>(
-                          context: context,
-                          builder: (ctx) => SafeArea(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ListTile(
-                                  leading: const Icon(Icons.photo_rounded),
-                                  title: const Text('گالری'),
-                                  onTap: () => Navigator.pop(ctx, 'img'),
-                                ),
-                                ListTile(
-                                  leading:
-                                      const Icon(Icons.photo_camera_rounded),
-                                  title: const Text('دوربین'),
-                                  onTap: () => Navigator.pop(ctx, 'cam'),
-                                ),
-                                ListTile(
-                                  leading: const Icon(
-                                      Icons.insert_drive_file_rounded),
-                                  title: const Text('فایل (PDF، سند و…)'),
-                                  onTap: () => Navigator.pop(ctx, 'fil'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                        if (pick == 'img' || pick == 'cam') {
-                          await _sendImage(camera: pick == 'cam');
-                        } else if (pick == 'fil') {
-                          await _sendFile();
-                        }
-                      },
-                      child: const Padding(
-                        padding: EdgeInsets.all(6),
-                        child: Icon(Icons.attach_file_rounded,
-                            size: 21, color: Color(0xFF8A9096)),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: _toggleRecord,
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(
-                            recording
-                                ? Icons.stop_circle_rounded
-                                : Icons.mic_none_rounded,
-                            size: 22,
-                            color:
-                                recording ? Brand.coral : const Color(0xFF8A9096)),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    GestureDetector(
-                      onTap: _send,
-                      child: Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: const BoxDecoration(
-                            color: Brand.navy, shape: BoxShape.circle),
-                        child: sending
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.send_rounded,
-                                color: Colors.white, size: 18),
-                      ),
-                    ),
-                  ],
+              child: ListTile(
+                dense: true,
+                leading: Icon(Icons.payments_rounded, color: p.unread),
+                title: Text('💰 ${r.title}',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: p.textStrong)),
+                subtitle: Text('${toFaDigits(r.amount)} تومان',
+                    style: TextStyle(fontSize: 11, color: p.muted)),
+                trailing: Icon(Icons.chevron_left_rounded, color: p.muted),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const FundsScreen()),
                 ),
               ),
             ),
@@ -1264,175 +2027,549 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
   }
-}
 
+  Widget _buildBubbleRow({
+    required TelegramPalette p,
+    required Map<String, dynamic> m,
+    required bool mine,
+    required bool showSender,
+    required bool showAvatar,
+    required bool hasTail,
+    required bool samePrev,
+    required String timeText,
+    required int ts,
+    required String query,
+  }) {
+    final mid = '${m['k'] ?? ''}';
+    final isDel = '${m['dl'] ?? 0}' == '1';
+    final text = '${m['x'] ?? m['body'] ?? ''}';
+    final sender = '${m['n'] ?? ''}';
+    final selected = selectedIds.contains(mid);
+    final highlighted = highlightedMsgId == mid;
+    final rx = reactionsMap[mid];
+    final emojiOnly = !isDel &&
+        '${m['img'] ?? ''}'.isEmpty &&
+        '${m['aud'] ?? ''}'.isEmpty &&
+        '${m['fil'] ?? ''}'.isEmpty &&
+        m['poll'] == null &&
+        '${m['rp'] ?? ''}'.isEmpty &&
+        text.trim().isNotEmpty &&
+        text.trim().characters.length <= 2 &&
+        RegExp(r'[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]', unicode: true).hasMatch(text.trim());
 
-class _MediaImage extends StatelessWidget {
-  final String name;
-  final String url;
-  const _MediaImage({required this.name, required this.url});
+    final metaColor = mine ? p.outMeta : p.inMeta;
+    final isRead = _otherSeen > 0 && _otherSeen >= ts;
+    final isDelivered = _otherActive > 0 && _otherActive >= ts;
+    final statusIcon = m['_pending'] == true || m['_queued'] == true
+        ? Icons.access_time_rounded
+        : (isRead || isDelivered ? Icons.done_all_rounded : Icons.done_rounded);
 
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<String?>(
-      future: ChatService.ensureMedia(name, url),
-      builder: (ctx, snap) {
-        final path = snap.data;
-        if (path == null) {
-          return Container(
-            height: 90,
-            width: 180,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.black12,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: snap.connectionState == ConnectionState.waiting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('تصویر در دسترس نیست',
-                    style: TextStyle(fontSize: 10.5)),
-          );
-        }
-        return GestureDetector(
-          onTap: () => showDialog<void>(
-            context: context,
-            builder: (ctx) => Dialog(
-              backgroundColor: Colors.black,
-              insetPadding: const EdgeInsets.all(8),
-              child: GestureDetector(
-                onTap: () => Navigator.pop(ctx),
-                child: InteractiveViewer(
-                  child: Image.file(File(path), fit: BoxFit.contain),
-                ),
-              ),
-            ),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Image.file(File(path),
-                height: 160, width: 200, fit: BoxFit.cover),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _AudioBubble extends StatefulWidget {
-  final String name;
-  final String url;
-  final bool mine;
-  const _AudioBubble(
-      {required this.name, required this.url, required this.mine});
-
-  @override
-  State<_AudioBubble> createState() => _AudioBubbleState();
-}
-
-class _AudioBubbleState extends State<_AudioBubble> {
-  final player = AudioPlayer();
-  bool playing = false;
-
-  @override
-  void dispose() {
-    player.dispose();
-    super.dispose();
-  }
-
-  Future<void> _toggle() async {
-    if (playing) {
-      await player.stop();
-      setState(() => playing = false);
-      return;
-    }
-    final path = await ChatService.ensureMedia(widget.name, widget.url);
-    if (path == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('فایل صوتی در دسترس نیست')));
-      }
-      return;
-    }
-    await player.play(DeviceFileSource(path));
-    setState(() => playing = true);
-    player.onPlayerComplete.listen((_) {
-      if (mounted) setState(() => playing = false);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _toggle,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(playing ? Icons.pause_circle_rounded : Icons.play_circle_rounded,
-              size: 30,
-              color: widget.mine ? Colors.white : Brand.teal),
-          const SizedBox(width: 6),
-          Text(
-            playing ? 'در حال پخش…' : 'پیام صوتی',
-            style: TextStyle(
-                fontSize: 11.5,
-                color: widget.mine ? Colors.white : Brand.navy),
+    final metaRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if ('${m['ed'] ?? 0}' == '1')
+          Text('ویرایش‌شده ',
+              style: TextStyle(fontSize: 9.5, fontStyle: FontStyle.italic, color: metaColor)),
+        Text(timeText, style: TextStyle(fontSize: 10.5, color: metaColor)),
+        if (mine) ...[
+          const SizedBox(width: 3),
+          Icon(
+            statusIcon,
+            size: 14,
+            color: isRead ? p.brand : metaColor,
           ),
         ],
-      ),
+      ],
     );
-  }
-}
 
-
-class _FileChip extends StatelessWidget {
-  final String name;
-  final String url;
-  final String label;
-  final bool mine;
-  const _FileChip(
-      {required this.name,
-      required this.url,
-      required this.label,
-      required this.mine});
-
-  @override
-  Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () async {
-        final path = await ChatService.ensureMedia(name, url);
-        if (path == null) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('فایل در دسترس نیست (از بین رفته است)')));
-          return;
+      onLongPress: () => _showMsgMenu(m, p),
+      onTap: () {
+        if (selectMode) {
+          setState(() {
+            selected ? selectedIds.remove(mid) : selectedIds.add(mid);
+            if (selectedIds.isEmpty) selectMode = false;
+          });
+        } else {
+          _showMsgMenu(m, p);
         }
-        await Share.shareXFiles([XFile(path)], text: label);
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        margin: EdgeInsets.only(top: samePrev ? 2 : 7),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
-          color: mine ? Colors.white.withOpacity(0.25) : const Color(0xFFF2F5F8),
+          color: selected || highlighted
+              ? p.brand.withValues(alpha: highlighted ? 0.25 : 0.14)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: mine ? MainAxisAlignment.start : MainAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Icon(Icons.insert_drive_file_rounded,
-                size: 20, color: mine ? Colors.white : Brand.navy),
-            const SizedBox(width: 8),
+            if (selectMode)
+              Padding(
+                padding: const EdgeInsets.only(left: 6, bottom: 6),
+                child: Icon(
+                  selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                  color: p.brand,
+                  size: 20,
+                ),
+              ),
             Flexible(
-              child: Text(label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      color: mine ? Colors.white : Brand.navy)),
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: min(MediaQuery.of(context).size.width * 0.78, 460),
+                ),
+                padding: emojiOnly
+                    ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
+                    : const EdgeInsets.fromLTRB(11, 7, 11, 5),
+                decoration: emojiOnly
+                    ? null
+                    : BoxDecoration(
+                        color: mine ? p.outBubble : p.inBubble,
+                        borderRadius: BorderRadius.only(
+                          topLeft: const Radius.circular(16),
+                          topRight: const Radius.circular(16),
+                          bottomRight: Radius.circular(mine && hasTail ? 2 : 16),
+                          bottomLeft: Radius.circular(!mine && hasTail ? 2 : 16),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: p.dark ? 0.24 : 0.06),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isDel)
+                      Text(
+                        'این پیام حذف شد',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontStyle: FontStyle.italic,
+                          color: metaColor,
+                        ),
+                      )
+                    else ...[
+                      if ('${m['fw'] ?? ''}'.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '↗ فوروارد شده از ${m['fw']}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: p.brand,
+                            ),
+                          ),
+                        ),
+                      if (showSender && sender.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(
+                            sender,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: TelegramPalette.senderColor('${m['i'] ?? sender}'),
+                            ),
+                          ),
+                        ),
+                      if ('${m['rp'] ?? ''}'.isNotEmpty)
+                        GestureDetector(
+                          onTap: () => _jumpToMessage('${m['rp']}'),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 5),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: p.brand.withValues(alpha: mine && p.dark ? 0.16 : 0.09),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border(
+                                right: BorderSide(color: mine && !p.dark ? p.outMeta : p.brand, width: 3),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${m['rpn'] ?? ''}',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: mine && !p.dark ? p.outMeta : p.brand)),
+                                Text('${m['rpx'] ?? ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11.5, color: metaColor)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if ('${m['img'] ?? ''}'.isNotEmpty) ...[
+                        TelegramMediaImage(name: '${m['img']}', url: '${m['aurl'] ?? ''}'),
+                        const SizedBox(height: 4),
+                      ],
+                      if ('${m['aud'] ?? ''}'.isNotEmpty) ...[
+                        TelegramVoiceBubble(
+                          name: '${m['aud']}',
+                          url: '${m['aurl'] ?? ''}',
+                          mine: mine,
+                          p: p,
+                          durationSec: ((m['dur'] ?? 0) as num).toInt(),
+                        ),
+                        const SizedBox(height: 2),
+                      ],
+                      if ('${m['fil'] ?? ''}'.isNotEmpty) ...[
+                        TelegramFileTile(
+                          name: '${m['fil']}',
+                          url: '${m['aurl'] ?? ''}',
+                          label: '${m['filn'] ?? 'فایل'}',
+                          mine: mine,
+                          p: p,
+                        ),
+                        const SizedBox(height: 2),
+                      ],
+                      if (m['poll'] is Map)
+                        TelegramPollCard(
+                          poll: Map<String, dynamic>.from(m['poll'] as Map),
+                          votes: pollVotesMap[mid] ?? const {},
+                          myId: Session.myId,
+                          p: p,
+                          mine: mine,
+                          onVote: (optId) async {
+                            setState(() {
+                              pollVotesMap.putIfAbsent(mid, () => {})[Session.myId] = optId;
+                            });
+                            if (activeChatId != 'local') {
+                              await ChatService.postPollVote(
+                                channel: activeChatId!,
+                                pollKey: mid,
+                                optionId: optId,
+                                userId: Session.myId,
+                              );
+                            }
+                          },
+                        )
+                      else if (emojiOnly)
+                        Text(text.trim(), style: const TextStyle(fontSize: 44))
+                      else if (text.isNotEmpty)
+                        TelegramRichText(text: text, p: p, mine: mine, query: query),
+                      if (rx != null && rx.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        TelegramReactionChips(
+                          reactions: rx,
+                          myId: Session.myId,
+                          mine: mine,
+                          p: p,
+                          onToggle: (em) => _toggleReaction(mid, em),
+                        ),
+                      ],
+                    ],
+                    const SizedBox(height: 2),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: emojiOnly
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: p.sysPill,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: metaRow,
+                            )
+                          : metaRow,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (!mine) ...[
+              const SizedBox(width: 5),
+              SizedBox(
+                width: 30,
+                child: showAvatar
+                    ? UserAvatar(
+                        pid: '${m['i'] ?? ''}',
+                        name: sender,
+                        radius: 14,
+                        onTap: () {
+                          final pid = '${m['i'] ?? ''}';
+                          if (pid.isNotEmpty) openView(context, PersonScreen(personId: pid));
+                        },
+                      )
+                    : null,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildComposer(TelegramPalette p) {
+    final hasText = input.text.trim().isNotEmpty || editingId != null;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: p.dark ? 0.3 : 0.08),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (replyTarget != null || editingId != null)
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(8, 8, 12, 4),
+                        decoration: BoxDecoration(
+                          border: Border(bottom: BorderSide(color: p.borderSubtle)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 3,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: p.brand,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    editingId != null
+                                        ? 'ویرایش پیام'
+                                        : 'پاسخ به ${replyTarget!['n'] ?? ''}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: p.brand,
+                                    ),
+                                  ),
+                                  Text(
+                                    editingId != null
+                                        ? input.text
+                                        : _previewOf(replyTarget),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 12, color: p.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+                              onPressed: () => setState(() {
+                                replyTarget = null;
+                                if (editingId != null) input.clear();
+                                editingId = null;
+                              }),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (recording)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        child: Row(
+                          children: [
+                            GestureDetector(
+                              onTap: _cancelRecord,
+                              child: Text('لغو ضبط',
+                                  style: TextStyle(
+                                      color: p.danger, fontWeight: FontWeight.bold)),
+                            ),
+                            const Spacer(),
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(color: p.danger, shape: BoxShape.circle),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              toFaDigits('${_recSec ~/ 60}:${(_recSec % 60).toString().padLeft(2, '0')}'),
+                              style: TextStyle(fontWeight: FontWeight.bold, color: p.textStrong),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          IconButton(
+                            icon: Icon(Icons.sentiment_satisfied_alt_rounded,
+                                color: p.muted, size: 23),
+                            onPressed: () async {
+                              final em = await showTelegramEmojiPicker(context, p);
+                              if (em != null) input.text = '${input.text}$em';
+                            },
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: input,
+                              minLines: 1,
+                              maxLines: 5,
+                              style: TextStyle(fontSize: 14.5, color: p.text),
+                              textInputAction: TextInputAction.newline,
+                              decoration: InputDecoration(
+                                hintText: activeChatId == 'local' ? 'یادداشت…' : 'پیام',
+                                hintStyle: TextStyle(color: p.muted, fontSize: 14.5),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(Icons.attach_file_rounded, color: p.muted, size: 22),
+                            onPressed: () => _openAttachSheet(p),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: () {
+                if (recording) {
+                  _toggleRecord();
+                } else if (hasText) {
+                  _sendText();
+                } else {
+                  _toggleRecord();
+                }
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: recording ? p.danger : p.brand,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: (recording ? p.danger : p.brand).withValues(alpha: 0.35),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: sending
+                    ? const Padding(
+                        padding: EdgeInsets.all(13),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Icon(
+                        hasText || recording ? Icons.send_rounded : Icons.mic_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  Future<void> _openAttachSheet(TelegramPalette p) async {
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: p.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.photo_library_rounded, color: p.brand),
+              title: Text('انتخاب عکس از گالری', style: TextStyle(color: p.text)),
+              onTap: () => Navigator.pop(ctx, 'img'),
+            ),
+            ListTile(
+              leading: Icon(Icons.photo_camera_rounded, color: p.brand),
+              title: Text('گرفتن عکس با دوربین', style: TextStyle(color: p.text)),
+              onTap: () => Navigator.pop(ctx, 'cam'),
+            ),
+            ListTile(
+              leading: Icon(Icons.insert_drive_file_rounded, color: p.brand),
+              title: Text('ارسال فایل / سند', style: TextStyle(color: p.text)),
+              onTap: () => Navigator.pop(ctx, 'fil'),
+            ),
+            ListTile(
+              leading: Icon(Icons.bar_chart_rounded, color: p.brand),
+              title: Text('ایجاد نظرسنجی در گفتگو', style: TextStyle(color: p.text)),
+              onTap: () => Navigator.pop(ctx, 'poll'),
+            ),
+            ListTile(
+              leading: Icon(Icons.visibility_off_rounded, color: p.brand),
+              title: Text('درج متن مخفی (Spoiler)', style: TextStyle(color: p.text)),
+              onTap: () => Navigator.pop(ctx, 'spoiler'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (pick == null) return;
+    if (pick == 'img' || pick == 'cam') {
+      final f = await ImagePicker().pickImage(
+        source: pick == 'cam' ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 1280,
+        imageQuality: 74,
+      );
+      if (f != null) await _sendMedia(File(f.path), 'img');
+    } else if (pick == 'fil') {
+      final res = await FilePicker.platform.pickFiles();
+      if (res != null && res.files.isNotEmpty && res.files.first.path != null) {
+        await _sendMedia(File(res.files.first.path!), 'fil', fileName: res.files.first.name);
+      }
+    } else if (pick == 'poll') {
+      await _sendPollDialog();
+    } else if (pick == 'spoiler') {
+      input.text = '${input.text}||متن مخفی||';
+    }
+  }
+
+  String _dayLabel(DateTime dt) {
+    final now = DateTime.now();
+    if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
+      return 'امروز';
+    }
+    final yest = now.subtract(const Duration(days: 1));
+    if (dt.year == yest.year && dt.month == yest.month && dt.day == yest.day) {
+      return 'دیروز';
+    }
+    return FundRegistry.faJalaliDate(dt);
+  }
 }
+
+double min(double a, double b) => a < b ? a : b;

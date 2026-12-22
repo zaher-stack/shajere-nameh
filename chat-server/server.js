@@ -1,0 +1,369 @@
+'use strict';
+
+/**
+ * سرور چت لحظه‌ای (WebSocket + REST) برای شجره‌نامه (shajere-nameh)
+ * -------------------------------------------------------------------
+ * - انتقال پیام‌های رمزنگاری‌شدهٔ سرتاسری (BGB1:...) — سرور هرگز متن خام را نمی‌بیند!
+ * - تأخیر ارسال زیر ۵۰ میلی‌ثانیه روی WebSocket (معادل تجربهٔ تلگرام)
+ * - دو حالت ذخیره‌سازی:
+ *     1) PostgreSQL (در صورت تنظیم DATABASE_URL — مخصوص تولید)
+ *     2) حافظه + فایل JSONL محلی (بدون نیاز به هیچ دیتابیسی — برای تست فوری)
+ * - قابلیت‌ها: پیام لحظه‌ای، تایپ زنده، رسید خوانده‌شدن، حضور، آپلود/دانلود رسانه،
+ *              همگام‌سازی delta با `since` و `since_seq`، محدودیت نرخ ساده (Rate Limit)
+ */
+
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const crypto = require('crypto');
+const { URL } = require('url');
+const { WebSocketServer, WebSocket } = require('ws');
+
+const PORT = Number(process.env.PORT || 8080);
+const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+const MEDIA_DIR = process.env.MEDIA_DIR || path.join(__dirname, 'data', 'media');
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'messages.jsonl');
+const MAX_MEDIA_BYTES = Number(process.env.MAX_MEDIA_MB || 25) * 1024 * 1024;
+const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
+const API_KEY = (process.env.CHAT_API_KEY || '').trim(); // اختیاری
+
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
+fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+
+// ===== لایهٔ ذخیره‌سازی (PostgreSQL یا JSONL محلی) =====
+let pool = null;
+let localSeq = 0;
+const localMessages = new Map(); // channel -> array of rows
+
+async function initStore() {
+  if (DATABASE_URL) {
+    const { Pool } = require('pg');
+    pool = new Pool({ connectionString: DATABASE_URL, max: 20 });
+    const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+    await pool.query(schema);
+    console.log('[store] PostgreSQL connected & schema verified.');
+    return;
+  }
+  if (fs.existsSync(DATA_FILE)) {
+    const lines = fs.readFileSync(DATA_FILE, 'utf8').split('\n');
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        const row = JSON.parse(line);
+        if (row.seq > localSeq) localSeq = row.seq;
+        const arr = localMessages.get(row.channel_id) || [];
+        arr.push(row);
+        localMessages.set(row.channel_id, arr);
+      } catch (_) {}
+    }
+  }
+  console.log(`[store] Local JSONL mode active (${localSeq} messages loaded).`);
+}
+
+async function saveMessage({ channel_id, msg_id, body_enc, media_url = null, created_ms }) {
+  if (pool) {
+    const res = await pool.query(
+      `INSERT INTO messages (msg_id, channel_id, body_enc, media_url, created_ms)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (channel_id, msg_id) DO UPDATE
+         SET body_enc = EXCLUDED.body_enc,
+             media_url = COALESCE(EXCLUDED.media_url, messages.media_url),
+             created_ms = GREATEST(messages.created_ms, EXCLUDED.created_ms)
+       RETURNING seq, msg_id, channel_id, body_enc, media_url, created_ms`,
+      [msg_id, channel_id, body_enc, media_url, created_ms]
+    );
+    return res.rows[0];
+  }
+  const row = { seq: ++localSeq, msg_id, channel_id, body_enc, media_url, created_ms };
+  const arr = localMessages.get(channel_id) || [];
+  const idx = arr.findIndex((x) => x.msg_id === msg_id);
+  if (idx >= 0) arr[idx] = { ...arr[idx], ...row };
+  else arr.push(row);
+  localMessages.set(channel_id, arr.slice(-2000));
+  fs.appendFile(DATA_FILE, JSON.stringify(row) + '\n', () => {});
+  return row;
+}
+
+async function getMessages(channel_id, { sinceMs = 0, sinceSeq = 0, limit = 200 }) {
+  const cap = Math.min(500, Math.max(1, Number(limit) || 200));
+  if (pool) {
+    const res = await pool.query(
+      `SELECT seq, msg_id, channel_id, body_enc AS body, media_url AS aurl, created_ms AS t
+       FROM messages
+       WHERE channel_id = $1 AND created_ms >= $2 AND seq > $3
+       ORDER BY seq DESC
+       LIMIT $4`,
+      [channel_id, Number(sinceMs) || 0, Number(sinceSeq) || 0, cap]
+    );
+    return res.rows;
+  }
+  const arr = localMessages.get(channel_id) || [];
+  return arr
+    .filter((r) => r.created_ms >= (Number(sinceMs) || 0) && r.seq > (Number(sinceSeq) || 0))
+    .sort((a, b) => b.seq - a.seq)
+    .slice(0, cap)
+    .map((r) => ({ seq: r.seq, msg_id: r.msg_id, body: r.body_enc, aurl: r.media_url, t: r.created_ms }));
+}
+
+async function saveReadCursor(channel_id, user_id, last_ms) {
+  if (!pool) return;
+  await pool.query(
+    `INSERT INTO read_cursors (channel_id, user_id, last_ms)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (channel_id, user_id) DO UPDATE
+       SET last_ms = GREATEST(read_cursors.last_ms, EXCLUDED.last_ms)`,
+    [channel_id, user_id, last_ms]
+  ).catch(() => {});
+}
+
+// ===== مدیریت اتاق‌ها و اتصالات WebSocket =====
+const rooms = new Map(); // channelId -> Set<ws>
+const clients = new Set(); // Set<ws>
+const onlineUsers = new Map(); // userId -> count of sockets
+
+function subscribe(ws, channelId) {
+  if (!channelId || typeof channelId !== 'string') return;
+  let set = rooms.get(channelId);
+  if (!set) {
+    set = new Set();
+    rooms.set(channelId, set);
+  }
+  set.add(ws);
+  ws._rooms.add(channelId);
+}
+
+function unsubscribe(ws, channelId) {
+  const set = rooms.get(channelId);
+  if (set) {
+    set.delete(ws);
+    if (set.size === 0) rooms.delete(channelId);
+  }
+  ws._rooms.delete(channelId);
+}
+
+function broadcast(channelId, payload, exceptWs = null) {
+  const set = rooms.get(channelId);
+  if (!set || set.size === 0) return;
+  const raw = JSON.stringify(payload);
+  for (const peer of set) {
+    if (peer !== exceptWs && peer.readyState === WebSocket.OPEN) {
+      peer.send(raw);
+    }
+  }
+}
+
+function checkRate(ws) {
+  const now = Date.now();
+  if (now - ws._rlWin > 5000) {
+    ws._rlWin = now;
+    ws._rlCount = 0;
+  }
+  ws._rlCount++;
+  return ws._rlCount <= 40; // حداکثر ۴۰ فریم در ۵ ثانیه
+}
+
+// ===== سرور HTTP (REST + رسانه + سلامت) =====
+function sendJson(res, status, obj) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  });
+  res.end(JSON.stringify(obj));
+}
+
+function authorized(req) {
+  if (!API_KEY) return true;
+  const auth = req.headers['authorization'] || '';
+  return auth === `Bearer ${API_KEY}`;
+}
+
+function safeFileName(name) {
+  const base = path.basename(String(name || 'file.bin')).replace(/[^A-Za-z0-9._\-]/g, '_');
+  return `${Date.now()}_${crypto.randomBytes(4).toString('hex')}_${base}`;
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') return sendJson(res, 204, {});
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+
+  if (url.pathname === '/health') {
+    return sendJson(res, 200, {
+      ok: true,
+      mode: pool ? 'postgres' : 'local-jsonl',
+      clients: clients.size,
+      rooms: rooms.size,
+      online_users: onlineUsers.size,
+      uptime_s: Math.round(process.uptime()),
+    });
+  }
+
+  // دریافت تاریخچه و همگام‌سازی delta
+  const mHist = url.pathname.match(/^\/api\/channels\/([^/]+)\/messages$/);
+  if (mHist && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const ch = decodeURIComponent(mHist[1]);
+    const rows = await getMessages(ch, {
+      sinceMs: url.searchParams.get('since') || 0,
+      sinceSeq: url.searchParams.get('since_seq') || 0,
+      limit: url.searchParams.get('limit') || 200,
+    });
+    return sendJson(res, 200, { channel: ch, messages: rows });
+  }
+
+  // آپلود فایل/تصویر/صوت
+  if (url.pathname === '/api/media' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const fname = safeFileName(url.searchParams.get('name'));
+    const dest = path.join(MEDIA_DIR, fname);
+    let size = 0;
+    const stream = fs.createWriteStream(dest);
+    let aborted = false;
+
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_MEDIA_BYTES) {
+        aborted = true;
+        stream.destroy();
+        fs.unlink(dest, () => {});
+        sendJson(res, 413, { error: 'file_too_large' });
+        req.destroy();
+      } else {
+        stream.write(chunk);
+      }
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      stream.end(() => {
+        sendJson(res, 201, {
+          ok: true,
+          name: fname,
+          size,
+          url: `${PUBLIC_BASE_URL}/api/media/${encodeURIComponent(fname)}`,
+        });
+      });
+    });
+    req.on('error', () => {
+      aborted = true;
+      stream.destroy();
+      fs.unlink(dest, () => {});
+    });
+    return;
+  }
+
+  // دانلود فایل/تصویر/صوت
+  const mFile = url.pathname.match(/^\/api\/media\/([^/]+)$/);
+  if (mFile && req.method === 'GET') {
+    const safe = path.basename(decodeURIComponent(mFile[1]));
+    const full = path.join(MEDIA_DIR, safe);
+    if (!fs.existsSync(full)) return sendJson(res, 404, { error: 'not_found' });
+    res.writeHead(200, { 'Cache-Control': 'public, max-age=604800' });
+    fs.createReadStream(full).pipe(res);
+    return;
+  }
+
+  sendJson(res, 404, { error: 'not_found' });
+});
+
+// ===== WebSocket Gateway =====
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 });
+
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  ws._uid = String(url.searchParams.get('uid') || '').slice(0, 64);
+  ws._rooms = new Set();
+  ws._alive = true;
+  ws._rlWin = Date.now();
+  ws._rlCount = 0;
+
+  clients.add(ws);
+  if (ws._uid) {
+    onlineUsers.set(ws._uid, (onlineUsers.get(ws._uid) || 0) + 1);
+  }
+
+  ws.on('pong', () => { ws._alive = true; });
+
+  ws.on('message', async (buf) => {
+    if (!checkRate(ws)) return;
+    let j;
+    try {
+      j = JSON.parse(buf.toString('utf8'));
+    } catch (_) {
+      return;
+    }
+    const op = String(j.op || '');
+
+    if (op === 'ping') {
+      return ws.send(JSON.stringify({ op: 'pong', t: Date.now() }));
+    }
+    if (op === 'sub' && Array.isArray(j.channels)) {
+      for (const ch of j.channels.slice(0, 100)) subscribe(ws, String(ch));
+      return;
+    }
+    if (op === 'unsub' && Array.isArray(j.channels)) {
+      for (const ch of j.channels) unsubscribe(ws, String(ch));
+      return;
+    }
+    if (op === 'typing') {
+      const ch = String(j.ch || '');
+      if (!ch) return;
+      broadcast(ch, { op: 'typing', ch, uid: ws._uid, name: String(j.name || ''), rec: !!j.rec, t: Date.now() }, ws);
+      return;
+    }
+    if (op === 'read') {
+      const ch = String(j.ch || '');
+      const t = Number(j.t || Date.now());
+      if (!ch) return;
+      broadcast(ch, { op: 'read', ch, uid: ws._uid, t }, ws);
+      if (ws._uid) saveReadCursor(ch, ws._uid, t);
+      return;
+    }
+    if (op === 'msg') {
+      const ch = String(j.ch || '');
+      const msg_id = String(j.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
+      const body_enc = String(j.body || '');
+      const created_ms = Number(j.t || Date.now());
+      if (!ch || !body_enc.startsWith('BGB1:')) return;
+      const saved = await saveMessage({ channel_id: ch, msg_id, body_enc, created_ms });
+      broadcast(ch, {
+        op: 'msg',
+        ch,
+        seq: saved.seq,
+        id: saved.msg_id,
+        body: saved.body_enc,
+        aurl: saved.media_url,
+        t: Number(saved.created_ms),
+      }, null); // ارسال به همه اعضای اتاق از جمله فرستنده برای تایید seq
+    }
+  });
+
+  ws.on('close', () => {
+    for (const ch of ws._rooms) unsubscribe(ws, ch);
+    clients.delete(ws);
+    if (ws._uid) {
+      const c = (onlineUsers.get(ws._uid) || 1) - 1;
+      if (c <= 0) onlineUsers.delete(ws._uid);
+      else onlineUsers.set(ws._uid, c);
+    }
+  });
+});
+
+// پینگ دوره‌ای برای پاکسازی اتصالات مرده
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws._alive) {
+      ws.terminate();
+      continue;
+    }
+    ws._alive = false;
+    ws.ping();
+  }
+}, 30000);
+
+initStore().then(() => {
+  server.listen(PORT, HOST, () => {
+    console.log(`[chat-server] Listening on http://${HOST}:${PORT} (WS: /ws)`);
+  });
+});

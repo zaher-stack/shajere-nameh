@@ -1,26 +1,37 @@
 import 'package:flutter/material.dart';
 import '../channels.dart';
-import '../notif.dart';
+import '../chat_transport.dart';
 import '../data.dart';
+import '../notif.dart';
 import '../person_pick.dart';
 import '../privacy.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../view_scope.dart';
+import '../voting.dart';
 import 'channel_admin_screen.dart';
+import 'telegram_chat_widgets.dart';
 
-/// تنظیمات و مدیریت کانال از داخل گفتگو (سبک تلگرام)
+/// صفحهٔ اطلاعات، اعضا، رأی‌گیری شورا و تنظیمات کانال/گروه (سبک تلگرام)
 class ChannelSettingsSheet extends StatefulWidget {
   final ChannelDef channel;
-  const ChannelSettingsSheet({super.key, required this.channel});
+  final int initialTab;
+  const ChannelSettingsSheet({
+    super.key,
+    required this.channel,
+    this.initialTab = 0,
+  });
 
-  static Future<void> open(BuildContext context, ChannelDef c) async {
+  static Future<void> open(
+    BuildContext context,
+    ChannelDef c, {
+    int initialTab = 0,
+  }) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => ChannelSettingsSheet(channel: c),
+      backgroundColor: Colors.transparent,
+      builder: (_) => ChannelSettingsSheet(channel: c, initialTab: initialTab),
     );
   }
 
@@ -28,18 +39,31 @@ class ChannelSettingsSheet extends StatefulWidget {
   State<ChannelSettingsSheet> createState() => _ChannelSettingsSheetState();
 }
 
-class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
+class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
+    with SingleTickerProviderStateMixin {
   late ChannelDef c;
+  late final TabController _tabs;
   bool saving = false;
+  final TextEditingController _memberSearch = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     c = widget.channel;
+    _tabs = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
+    VotingRegistry.load().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
-  bool get _canManage =>
-      Session.isAdmin || c.managerId == Session.myId || c.councilId == Session.myId;
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _memberSearch.dispose();
+    super.dispose();
+  }
+
+  bool get _canManage => ChannelRegistry.canManage(c, Session.myId, Session.isAdmin);
 
   Future<void> _save() async {
     setState(() => saving = true);
@@ -47,7 +71,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
     if (mounted) setState(() => saving = false);
     if (ok && mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('ذخیره شد ✓')));
+          .showSnackBar(const SnackBar(content: Text('تغییرات ذخیره شد ✓')));
     }
   }
 
@@ -61,9 +85,37 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
     await _save();
   }
 
+  Future<void> _bulkAddBranch() async {
+    final anchor = await showPersonPicker(
+      context,
+      title: 'انتخاب سرشاخه برای افزودن دسته‌ای',
+    );
+    if (anchor == null) return;
+    final sub = <String>{anchor};
+    final q = <String>[anchor];
+    while (q.isNotEmpty) {
+      final cur = q.removeAt(0);
+      for (final ch in AppData.instance.childrenIds(cur)) {
+        if (sub.add(ch)) q.add(ch);
+      }
+    }
+    setState(() {
+      final inc = c.included.toSet()..addAll(sub);
+      c.included = inc.toList();
+      c.excluded.removeWhere(sub.contains);
+      c.excludedSubtrees.removeWhere(sub.contains);
+    });
+    await _save();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${toFaDigits(sub.length)} عضو به صورت دسته‌ای اضافه شدند ✓')),
+      );
+    }
+  }
+
   Future<void> _removeMember(String id) async {
     setState(() {
-      c.excluded.add(id);
+      if (!c.excluded.contains(id)) c.excluded.add(id);
       c.included.remove(id);
       c.joined.remove(id);
       if (c.managerId == id) c.managerId = '';
@@ -72,14 +124,122 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
     await _save();
   }
 
+  Future<void> _createElection() async {
+    final titleCtrl = TextEditingController(text: 'انتخاب شورای ${c.name}');
+    final cands = <String>[];
+    var hours = 48;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('شروع رأی‌گیری شورا'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(labelText: 'عنوان رأی‌گیری'),
+                ),
+                const SizedBox(height: 12),
+                const Text('نامزدها:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final cid in cands)
+                      Chip(
+                        label: Text(
+                          AppData.instance.byId(cid)?.displayName ?? cid,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        onDeleted: () => setS(() => cands.remove(cid)),
+                      ),
+                    ActionChip(
+                      avatar: const Icon(Icons.person_add_rounded, size: 15),
+                      label: const Text('افزودن نامزد', style: TextStyle(fontSize: 11)),
+                      onPressed: () async {
+                        final id = await showPersonPicker(ctx, title: 'انتخاب نامزد شورا');
+                        if (id != null && !cands.contains(id)) {
+                          setS(() => cands.add(id));
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  initialValue: hours,
+                  decoration: const InputDecoration(labelText: 'مهلت رأی‌گیری'),
+                  items: const [
+                    DropdownMenuItem(value: 24, child: Text('۲۴ ساعت')),
+                    DropdownMenuItem(value: 48, child: Text('۴۸ ساعت')),
+                    DropdownMenuItem(value: 72, child: Text('۷۲ ساعت')),
+                    DropdownMenuItem(value: 168, child: Text('یک هفته')),
+                  ],
+                  onChanged: (v) => setS(() => hours = v ?? 48),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2AABEE)),
+              onPressed: cands.length >= 2 && titleCtrl.text.trim().isNotEmpty
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: const Text('شروع رأی‌گیری'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final e = Election(
+      id: newId('el'),
+      channelId: c.id,
+      title: titleCtrl.text.trim(),
+      candidateIds: cands,
+      deadline: DateTime.now().add(Duration(hours: hours)).millisecondsSinceEpoch,
+      createdBy: Session.myId,
+    );
+    final saved = await VotingRegistry.save(e);
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(saved ? 'رأی‌گیری شورا آغاز شد ✓' : 'ثبت نشد؛ اتصال را بررسی کنید')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final p = TelegramPalette(
+      dark: ChatThemeStore.darkMode.value,
+      purple: ChatThemeStore.accent.value == 'purple',
+    );
     final data = AppData.instance;
-    final members = ChannelRegistry.memberIds(c).toList()
+    final allMembers = ChannelRegistry.memberIds(c).toList()
       ..sort((a, b) => (data.byId(a)?.displayName ?? a)
           .compareTo(data.byId(b)?.displayName ?? b));
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.86,
+    final q = _memberSearch.text.trim().toLowerCase();
+    final members = q.isEmpty
+        ? allMembers
+        : allMembers.where((id) {
+            final name = data.byId(id)?.displayName ?? id;
+            return name.toLowerCase().contains(q);
+          }).toList();
+    final elections = VotingRegistry.forChannel(c.id);
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.88,
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       child: Column(
         children: [
           const SizedBox(height: 10),
@@ -87,218 +247,279 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(4)),
+              color: p.muted.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(4),
+            ),
           ),
-          const SizedBox(height: 12),
-          Text(c.name,
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          Text('${members.length} عضو · ${c.mode == 'open' ? 'گروه باز' : 'خصوصی'}',
-              style: const TextStyle(fontSize: 11, color: Brand.textMuted)),
-          const SizedBox(height: 8),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 20),
+          // Hero header سبک تلگرام
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Column(
               children: [
-                _box([
-                  _title('اعلان‌ها'),
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    value: !MuteStore.isMuted(c.id),
-                    title: Text(
-                        MuteStore.isMuted(c.id)
-                            ? 'سکوت (اعلان دریافت نکن)'
-                            : 'با صدا و اعلان',
-                        style: const TextStyle(fontSize: 12)),
-                    onChanged: (v) async {
-                      await MuteStore.toggle(c.id);
-                      setState(() {});
-                    },
+                TelegramAvatar(
+                  seed: c.id,
+                  label: c.name,
+                  size: 68,
+                  icon: c.kind == 'channel'
+                      ? Icons.campaign_rounded
+                      : Icons.groups_rounded,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  c.name,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                    color: p.textStrong,
                   ),
-                ]),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${toFaDigits(allMembers.length)} عضو · ${c.kind == 'channel' ? 'کانال' : 'گروه'} ${c.mode == 'open' ? 'باز' : 'خصوصی'}',
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+                if (c.desc.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    c.desc,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11.5, color: p.muted),
+                  ),
+                ],
                 const SizedBox(height: 10),
-                if (_canManage) ...[
-                  _box([
-                    _title('نوع کانال'),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        _chip('📣 کانال (فقط مدیران پست)',
-                            c.kind == 'channel', () {
-                          setState(() => c.kind = 'channel');
-                          _save();
-                        }),
-                        const SizedBox(width: 8),
-                        _chip('💬 گروه (همه پست)', c.kind != 'channel', () {
-                          setState(() => c.kind = 'group');
-                          _save();
-                        }),
-                      ],
+                // ردیف اکشن‌های سریع سبک تلگرام
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _quickAction(
+                      p,
+                      MuteStore.isMuted(c.id)
+                          ? Icons.notifications_off_rounded
+                          : Icons.notifications_active_rounded,
+                      MuteStore.isMuted(c.id) ? 'بی‌صدا' : 'اعلان',
+                      () async {
+                        await MuteStore.toggle(c.id);
+                        setState(() {});
+                      },
                     ),
-                  ]),
-                  const SizedBox(height: 10),
-                  _box([
-                    _title('مدیریت اعضا'),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.person_add_rounded,
-                                size: 18),
-                            label: const Text('افزودن عضو',
-                                style: TextStyle(fontSize: 11.5)),
-                            onPressed: _addMember,
-                          ),
+                    if (_canManage) ...[
+                      const SizedBox(width: 14),
+                      _quickAction(
+                        p,
+                        Icons.person_add_rounded,
+                        'افزودن',
+                        _addMember,
+                      ),
+                      const SizedBox(width: 14),
+                      _quickAction(
+                        p,
+                        Icons.account_tree_rounded,
+                        'شاخه‌ای',
+                        _bulkAddBranch,
+                      ),
+                      const SizedBox(width: 14),
+                      _quickAction(
+                        p,
+                        Icons.edit_rounded,
+                        'ویرایش',
+                        () {
+                          Navigator.pop(context);
+                          openView(context, ChannelAdminScreen(existing: c));
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          TabBar(
+            controller: _tabs,
+            labelColor: p.brand,
+            unselectedLabelColor: p.muted,
+            indicatorColor: p.brand,
+            tabs: [
+              Tab(text: 'اعضا (${toFaDigits(allMembers.length)})'),
+              Tab(text: 'رأی‌گیری شورا (${toFaDigits(elections.length)})'),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              children: [
+                // تب ۱: اعضا و تنظیمات
+                ListView(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                  children: [
+                    if (_canManage) ...[
+                      _box(p, [
+                        Text('نوع گفتگو (قانون ارسال)',
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: p.textStrong)),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            _chip(p, '📣 کانال (فقط مدیران)', c.kind == 'channel', () {
+                              setState(() => c.kind = 'channel');
+                              _save();
+                            }),
+                            const SizedBox(width: 8),
+                            _chip(p, '💬 گروه (همه)', c.kind != 'channel', () {
+                              setState(() => c.kind = 'group');
+                              _save();
+                            }),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.edit_rounded, size: 18),
-                            label: const Text('ویرایش کامل',
-                                style: TextStyle(fontSize: 11.5)),
-                            onPressed: () {
-                              openView(
-                                  context, ChannelAdminScreen(existing: c));
-                              Navigator.pop(context);
-                            },
-                          ),
+                      ]),
+                      const SizedBox(height: 10),
+                      _box(p, [
+                        Text('ادمین‌های تعیین‌شده توسط شورا/مدیر',
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: p.textStrong)),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final id in c.admins)
+                              Chip(
+                                label: Text(
+                                  data.byId(id)?.displayName ?? id,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                onDeleted: () async {
+                                  setState(() => c.admins.remove(id));
+                                  await _save();
+                                },
+                              ),
+                            ActionChip(
+                              avatar: const Icon(Icons.person_add_rounded, size: 15),
+                              label: const Text('افزودن ادمین',
+                                  style: TextStyle(fontSize: 11)),
+                              onPressed: () async {
+                                final id = await showPersonPicker(context,
+                                    title: 'تعیین ادمین');
+                                if (id != null && !c.admins.contains(id)) {
+                                  setState(() => c.admins.add(id));
+                                  await _save();
+                                }
+                              },
+                            ),
+                          ],
                         ),
-                      ],
+                      ]),
+                      const SizedBox(height: 10),
+                    ],
+                    TextField(
+                      controller: _memberSearch,
+                      onChanged: (_) => setState(() {}),
+                      style: TextStyle(color: p.text),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: true,
+                        fillColor: p.surfaceSoft,
+                        hintText: 'جستجو در اعضا…',
+                        hintStyle: TextStyle(color: p.muted, fontSize: 13),
+                        prefixIcon: Icon(Icons.search_rounded, color: p.muted),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(99),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    const Divider(),
+                    const SizedBox(height: 8),
                     for (final id in members.take(200))
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                          radius: 15,
-                          backgroundColor: Brand.teal.withOpacity(0.13),
-                          child: Text(
-                              data.byId(id)?.displayName.characters.first ?? '؟',
-                              style: const TextStyle(
-                                  fontSize: 11, color: Brand.navy)),
+                        leading: TelegramAvatar(
+                          seed: id,
+                          label: data.byId(id)?.displayName ?? id,
+                          size: 36,
                         ),
                         title: Text(
-                            displayNameFor(data.byId(id) ?? Person(
-                                id: id, name: id, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
-                                myId: Session.myId,
-                                isAdmin: Session.isAdmin),
-                            style: const TextStyle(fontSize: 12)),
+                          data.byId(id) == null
+                              ? id
+                              : displayNameFor(data.byId(id)!,
+                                  myId: Session.myId, isAdmin: Session.isAdmin),
+                          style: TextStyle(fontSize: 13, color: p.text),
+                        ),
                         subtitle: Text(
-                            id == c.councilId
-                                ? 'شورا'
-                                : id == c.managerId
-                                    ? 'مدیر کانال'
-                                    : 'عضو',
-                            style: const TextStyle(fontSize: 9.5)),
-                        trailing: PopupMenuButton<String>(
-                          icon: const Icon(Icons.more_vert_rounded, size: 17),
-                          onSelected: (v) async {
-                            if (v == 'del') await _removeMember(id);
-                            if (v == 'mgr') {
-                              setState(() => c.managerId = id);
-                              await _save();
-                            }
-                            if (v == 'cnc') {
-                              setState(() => c.councilId = id);
-                              await _save();
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            if (Session.isAdmin) ...[
-                              const PopupMenuItem(
-                                  value: 'mgr', child: Text('تعیین به‌عنوان مدیر')),
-                              const PopupMenuItem(
-                                  value: 'cnc', child: Text('تعیین به‌عنوان شورا')),
-                            ],
-                            const PopupMenuItem(
-                                value: 'del', child: Text('حذف از کانال')),
-                          ],
-                        ),
-                      ),
-                    if (members.length > 200)
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Text('و ${members.length - 200} نفر دیگر…',
-                            style: const TextStyle(
-                                fontSize: 10, color: Brand.textMuted)),
-                      ),
-                  ]),
-                  const SizedBox(height: 10),
-                  _box([
-                    _title('ادمین‌های کانال (تعیین‌شده توسط شورا/مدیر)'),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final id in c.admins)
-                          Chip(
-                            label: Text(
-                                displayNameFor(data.byId(id) ?? Person(
-                                    id: id, name: id, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
-                                    myId: Session.myId,
-                                    isAdmin: Session.isAdmin),
-                                style: const TextStyle(fontSize: 10.5)),
-                            onDeleted: () async {
-                              setState(() => c.admins.remove(id));
-                              await _save();
-                            },
+                          id == c.councilId
+                              ? 'شورای منتخب'
+                              : id == c.managerId
+                                  ? 'مدیر'
+                                  : c.admins.contains(id)
+                                      ? 'ادمین'
+                                      : 'عضو',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: (id == c.councilId || id == c.managerId)
+                                ? p.brand
+                                : p.muted,
                           ),
-                        ActionChip(
-                          avatar: const Icon(Icons.person_add_rounded,
-                              size: 15),
-                          label: const Text('افزودن ادمین',
-                              style: TextStyle(fontSize: 10.5)),
-                          onPressed: () async {
-                            final id = await showPersonPicker(context,
-                                title: 'تعیین ادمین کانال');
-                            if (id != null && !c.admins.contains(id)) {
-                              setState(() => c.admins.add(id));
-                              await _save();
-                            }
-                          },
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                        'در کانال فقط شورا، ادمین‌ها و مدیر می‌توانند پیام بفرستند؛ در گروه همه می‌توانند.',
-                        style: TextStyle(fontSize: 10, color: Brand.textMuted)),
-                  ]),
-                  const SizedBox(height: 10),
-                  _box([
-                    _title('حذف کانال'),
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.delete_forever_rounded,
-                            size: 18, color: Brand.coral),
-                        label: const Text('حذف کامل کانال/گروه',
-                            style:
-                                TextStyle(fontSize: 11.5, color: Brand.coral)),
+                        trailing: _canManage
+                            ? PopupMenuButton<String>(
+                                icon: Icon(Icons.more_vert_rounded,
+                                    size: 18, color: p.muted),
+                                onSelected: (v) async {
+                                  if (v == 'del') await _removeMember(id);
+                                  if (v == 'mgr') {
+                                    setState(() => c.managerId = id);
+                                    await _save();
+                                  }
+                                  if (v == 'cnc') {
+                                    setState(() => c.councilId = id);
+                                    await _save();
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  if (Session.isAdmin) ...[
+                                    const PopupMenuItem(
+                                        value: 'mgr',
+                                        child: Text('تعیین به‌عنوان مدیر')),
+                                    const PopupMenuItem(
+                                        value: 'cnc',
+                                        child: Text('تعیین به‌عنوان شورا')),
+                                  ],
+                                  const PopupMenuItem(
+                                      value: 'del',
+                                      child: Text('حذف از کانال/گروه')),
+                                ],
+                              )
+                            : null,
+                      ),
+                    if (_canManage) ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Brand.coral,
+                          side: const BorderSide(color: Brand.coral),
+                        ),
+                        icon: const Icon(Icons.delete_forever_rounded, size: 18),
+                        label: const Text('حذف کامل کانال/گروه'),
                         onPressed: () async {
                           final ok = await showDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
                               title: const Text('حذف کامل کانال؟'),
                               content: const Text(
-                                  'کانال برای همه‌ی اعضا حذف می‌شود و قابل بازگشت نیست.'),
+                                  'برای همه‌ی اعضا حذف می‌شود و قابل بازگشت نیست.'),
                               actions: [
                                 TextButton(
                                     onPressed: () => Navigator.pop(ctx, false),
                                     child: const Text('انصراف')),
                                 ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                        backgroundColor: Brand.coral),
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: const Text('حذف')),
+                                  style: ElevatedButton.styleFrom(
+                                      backgroundColor: Brand.coral),
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('حذف'),
+                                ),
                               ],
                             ),
                           );
@@ -308,32 +529,60 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
                           }
                         },
                       ),
-                    ),
-                  ]),
-                ] else
-                  _box([
-                    _title('اعضای کانال'),
-                    const SizedBox(height: 6),
-                    for (final id in members.take(50))
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                          radius: 15,
-                          backgroundColor: Brand.teal.withOpacity(0.13),
-                          child: Text(
-                              data.byId(id)?.displayName.characters.first ?? '؟',
-                              style: const TextStyle(
-                                  fontSize: 11, color: Brand.navy)),
+                    ],
+                  ],
+                ),
+
+                // تب ۲: رأی‌گیری‌های شورا (ارتقایافته با گرافیک تلگرام)
+                ListView(
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    if (_canManage)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: p.brand,
+                            minimumSize: const Size.fromHeight(44),
+                          ),
+                          icon: const Icon(Icons.how_to_vote_rounded),
+                          label: const Text('ایجاد رأی‌گیری جدید شورا'),
+                          onPressed: _createElection,
                         ),
-                        title: Text(
-                            displayNameFor(data.byId(id) ?? Person(
-                                id: id, name: id, given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''),
-                                myId: Session.myId,
-                                isAdmin: Session.isAdmin),
-                            style: const TextStyle(fontSize: 12)),
                       ),
-                  ]),
+                    if (elections.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'هنوز رأی‌گیری شورایی در این ${c.kind == 'channel' ? 'کانال' : 'گروه'} ثبت نشده است.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: p.muted, fontSize: 13),
+                        ),
+                      ),
+                    for (final e in elections)
+                      TelegramElectionCard(
+                        election: e,
+                        canVote: ChannelRegistry.isMember(c, Session.myId) ||
+                            Session.isAdmin,
+                        canClose: _canManage,
+                        p: p,
+                        onVote: (cand) async {
+                          await VotingRegistry.vote(e, Session.myId, cand);
+                          if (mounted) setState(() {});
+                        },
+                        onClose: () async {
+                          await VotingRegistry.close(e);
+                          if (mounted) {
+                            setState(() {});
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('رأی‌گیری بسته و شورا تعیین شد ✓')),
+                            );
+                          }
+                        },
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -342,37 +591,58 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet> {
     );
   }
 
-  Widget _box(List<Widget> children) => Container(
+  Widget _quickAction(
+      TelegramPalette p, IconData icon, String label, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: p.brandSoft,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: p.brand, size: 21),
+          ),
+          const SizedBox(height: 4),
+          Text(label, style: TextStyle(fontSize: 11, color: p.muted)),
+        ],
+      ),
+    );
+  }
+
+  Widget _box(TelegramPalette p, List<Widget> children) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE8E2D8))),
-        child:
-            Material(
-          color: Colors.transparent,
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, children: children),
+          color: p.surfaceSoft,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
         ),
       );
 
-  Widget _title(String t) => Text(t,
-      style: const TextStyle(
-          fontSize: 11.5, fontWeight: FontWeight.bold, color: Brand.navy));
-
-  Widget _chip(String t, bool sel, VoidCallback onTap) {
+  Widget _chip(
+      TelegramPalette p, String t, bool sel, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-            color: sel ? Brand.teal : const Color(0xFFF0EDE7),
-            borderRadius: BorderRadius.circular(18)),
-        child: Text(t,
-            style: TextStyle(
-                fontSize: 10.5,
-                color: sel ? Colors.white : Colors.black87,
-                fontWeight: sel ? FontWeight.bold : FontWeight.normal)),
+          color: sel ? p.brand : p.surface,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Text(
+          t,
+          style: TextStyle(
+            fontSize: 11,
+            color: sel ? Colors.white : p.text,
+            fontWeight: sel ? FontWeight.bold : FontWeight.normal,
+          ),
+        ),
       ),
     );
   }

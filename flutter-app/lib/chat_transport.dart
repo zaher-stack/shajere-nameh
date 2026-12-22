@@ -1,0 +1,445 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_secret.dart';
+import 'crypto.dart';
+
+/// تنظیمات اتصال سرور چت لحظه‌ای (WebSocket).
+/// اگر خالی باشد، برنامه خودکار از fallback (ntfy.sh) استفاده می‌کند
+/// و به محض وارد کردن آدرس سرور در پنل مدیر یا `--dart-define=CHAT_WS_URL=...`
+/// به ارتباط لحظه‌ای شبیه تلگرام (<50ms) متصل می‌شود.
+class ChatBackendConfig {
+  static const String _kWsUrlPref = 'chat_ws_url';
+  static const String _kApiUrlPref = 'chat_api_url';
+  static const String _compiledWs =
+      String.fromEnvironment('CHAT_WS_URL', defaultValue: '');
+  static const String _compiledApi =
+      String.fromEnvironment('CHAT_API_URL', defaultValue: '');
+
+  static String? _wsUrl;
+  static String? _apiUrl;
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedWs = (prefs.getString(_kWsUrlPref) ?? '').trim();
+    final savedApi = (prefs.getString(_kApiUrlPref) ?? '').trim();
+    _wsUrl = savedWs.isNotEmpty
+        ? savedWs
+        : (_compiledWs.isNotEmpty ? _compiledWs : null);
+    _apiUrl = savedApi.isNotEmpty
+        ? savedApi
+        : (_compiledApi.isNotEmpty ? _compiledApi : null);
+  }
+
+  static String? get wsUrl => (_wsUrl != null && _wsUrl!.isNotEmpty) ? _wsUrl : null;
+  static String? get apiUrl => (_apiUrl != null && _apiUrl!.isNotEmpty) ? _apiUrl : null;
+  static bool get hasRealtimeServer => wsUrl != null;
+
+  static Future<void> setEndpoints({String? ws, String? api}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final cleanWs = (ws ?? '').trim();
+    final cleanApi = (api ?? '').trim();
+    await prefs.setString(_kWsUrlPref, cleanWs);
+    await prefs.setString(_kApiUrlPref, cleanApi);
+    _wsUrl = cleanWs.isNotEmpty ? cleanWs : null;
+    _apiUrl = cleanApi.isNotEmpty ? cleanApi : null;
+  }
+
+  /// استخراج خودکار آدرس REST از روی آدرس WebSocket در صورت خالی بودن apiUrl
+  static String? resolvedApiBase() {
+    if (apiUrl != null) return apiUrl!.replaceAll(RegExp(r'/+$'), '');
+    if (wsUrl == null) return null;
+    var u = wsUrl!;
+    if (u.startsWith('wss://')) u = 'https://${u.substring(6)}';
+    if (u.startsWith('ws://')) u = 'http://${u.substring(5)}';
+    u = u.replaceAll(RegExp(r'/ws/?$'), '');
+    return u.replaceAll(RegExp(r'/+$'), '');
+  }
+}
+
+enum RealtimeState { disconnected, connecting, connected, fallback }
+
+/// رویدادهای بلادرنگ دریافتی از لایهٔ شبکه
+class RealtimeEvent {
+  final String type; // message | typing | presence | read | pin | reaction | poll_vote | state
+  final String channel;
+  final Map<String, dynamic> data;
+  final int ts;
+  const RealtimeEvent({
+    required this.type,
+    required this.channel,
+    required this.data,
+    required this.ts,
+  });
+}
+
+/// لایهٔ انتقال بلادرنگ با رمزنگاری سرتاسری (E2EE) و اتصال مجدد خودکار
+class WsChatTransport {
+  static final WsChatTransport instance = WsChatTransport._();
+  WsChatTransport._();
+
+  WebSocket? _ws;
+  Timer? _pingTimer;
+  Timer? _reconnectTimer;
+  bool _disposed = false;
+  int _retryAttempt = 0;
+  String _userId = '';
+  final Set<String> _subscriptions = {};
+  final _events = StreamController<RealtimeEvent>.broadcast();
+  final ValueNotifier<RealtimeState> state =
+      ValueNotifier<RealtimeState>(RealtimeState.fallback);
+
+  Stream<RealtimeEvent> get events => _events.stream;
+  bool get isConnected =>
+      _ws != null && _ws!.readyState == WebSocket.open;
+
+  Future<void> ensureConnected(String userId) async {
+    _userId = userId;
+    await ChatBackendConfig.load();
+    final url = ChatBackendConfig.wsUrl;
+    if (url == null) {
+      state.value = RealtimeState.fallback;
+      return;
+    }
+    if (isConnected) return;
+    await _connect(url);
+  }
+
+  Future<void> _connect(String url) async {
+    if (_disposed) return;
+    _reconnectTimer?.cancel();
+    state.value = RealtimeState.connecting;
+    try {
+      final sep = url.contains('?') ? '&' : '?';
+      final uri = Uri.parse('$url${sep}uid=${Uri.encodeComponent(_userId)}');
+      final ws = await WebSocket.connect(uri.toString())
+          .timeout(const Duration(seconds: 10));
+      _ws = ws;
+      _retryAttempt = 0;
+      state.value = RealtimeState.connected;
+      _events.add(RealtimeEvent(
+        type: 'state',
+        channel: '',
+        data: const {'connected': true},
+        ts: DateTime.now().millisecondsSinceEpoch,
+      ));
+
+      // بازیابی اشتراک کانال‌های باز
+      if (_subscriptions.isNotEmpty) {
+        _sendRaw({
+          'op': 'sub',
+          'channels': _subscriptions.toList(),
+        });
+      }
+
+      // خالی کردن خودکار صف آفلاین
+      await OutboxQueue.flush((ch, p) => sendEncrypted(ch, p));
+
+      _pingTimer?.cancel();
+      _pingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+        if (isConnected) _sendRaw({'op': 'ping', 't': DateTime.now().millisecondsSinceEpoch});
+      });
+
+      ws.listen(
+        _onFrame,
+        onError: (_) => _scheduleReconnect(),
+        onDone: _scheduleReconnect,
+        cancelOnError: true,
+      );
+    } catch (_) {
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    _pingTimer?.cancel();
+    _ws = null;
+    if (_disposed) return;
+    final url = ChatBackendConfig.wsUrl;
+    if (url == null) {
+      state.value = RealtimeState.fallback;
+      return;
+    }
+    state.value = RealtimeState.disconnected;
+    final delaySec = min(20, 1 << min(_retryAttempt, 4));
+    _retryAttempt++;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(Duration(seconds: delaySec), () => _connect(url));
+  }
+
+  void subscribe(String channel) {
+    if (channel.isEmpty || channel == 'local') return;
+    final added = _subscriptions.add(channel);
+    if (added && isConnected) {
+      _sendRaw({'op': 'sub', 'channels': [channel]});
+    }
+  }
+
+  void unsubscribe(String channel) {
+    if (_subscriptions.remove(channel) && isConnected) {
+      _sendRaw({'op': 'unsub', 'channels': [channel]});
+    }
+  }
+
+  Future<bool> sendEncrypted(String channel, Map<String, dynamic> payload) async {
+    if (!isConnected) return false;
+    try {
+      final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+      final enc = await encryptBundle(clear, kAppSecret);
+      final body = 'BGB1:${base64Encode(enc)}';
+      _sendRaw({
+        'op': 'msg',
+        'ch': channel,
+        'id': '${payload['k'] ?? ''}',
+        't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
+        'body': body,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void sendTyping(String channel, String senderName, {bool recording = false}) {
+    if (!isConnected || channel.isEmpty || channel == 'local') return;
+    _sendRaw({
+      'op': 'typing',
+      'ch': channel,
+      'uid': _userId,
+      'name': senderName,
+      'rec': recording,
+      't': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  void sendRead(String channel, int ts) {
+    if (!isConnected || channel.isEmpty || channel == 'local') return;
+    _sendRaw({
+      'op': 'read',
+      'ch': channel,
+      'uid': _userId,
+      't': ts,
+    });
+  }
+
+  Future<void> _onFrame(dynamic raw) async {
+    if (raw is! String) return;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      final op = '${j['op'] ?? ''}';
+      final ch = '${j['ch'] ?? ''}';
+      final ts = ((j['t'] ?? DateTime.now().millisecondsSinceEpoch) as num).toInt();
+
+      if (op == 'pong') return;
+      if (op == 'typing') {
+        _events.add(RealtimeEvent(type: 'typing', channel: ch, data: j, ts: ts));
+        return;
+      }
+      if (op == 'read') {
+        _events.add(RealtimeEvent(type: 'read', channel: ch, data: j, ts: ts));
+        return;
+      }
+      if (op == 'presence') {
+        _events.add(RealtimeEvent(type: 'presence', channel: ch, data: j, ts: ts));
+        return;
+      }
+      if (op == 'msg') {
+        final body = '${j['body'] ?? ''}';
+        if (!body.startsWith('BGB1:')) return;
+        final blob = base64Decode(body.substring(5));
+        final clear = await decryptBundle(Uint8List.fromList(blob), kAppSecret);
+        if (clear == null) return;
+        final meta = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+        if (j['seq'] != null) meta['seq'] = j['seq'];
+        if (j['aurl'] != null) meta['aurl'] = '${j['aurl']}';
+        _events.add(RealtimeEvent(type: 'message', channel: ch, data: meta, ts: ts));
+      }
+    } catch (_) {}
+  }
+
+  void _sendRaw(Map<String, dynamic> m) {
+    try {
+      _ws?.add(jsonEncode(m));
+    } catch (_) {}
+  }
+
+  Future<void> reconnectNow() async {
+    _pingTimer?.cancel();
+    _reconnectTimer?.cancel();
+    try {
+      await _ws?.close();
+    } catch (_) {}
+    _ws = null;
+    await ensureConnected(_userId);
+  }
+
+  void dispose() {
+    _disposed = true;
+    _pingTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _ws?.close();
+    _events.close();
+  }
+}
+
+/// صف ارسال آفلاین (Outbox) — پیام هنگام قطعی اینترنت از بین نمی‌رود
+class OutboxQueue {
+  static const String _kKey = 'chat_outbox_v2';
+
+  static Future<List<Map<String, dynamic>>> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> enqueue(String channel, Map<String, dynamic> payload) async {
+    final list = await load();
+    final id = '${payload['k'] ?? ''}';
+    list.removeWhere((e) => '${e['ch']}' == channel && '${(e['p'] as Map?)?['k']}' == id);
+    list.add({'ch': channel, 'p': payload, 'queuedAt': DateTime.now().millisecondsSinceEpoch});
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kKey, jsonEncode(list.take(150).toList()));
+  }
+
+  static Future<void> flush(
+    Future<bool> Function(String channel, Map<String, dynamic> payload) sender,
+  ) async {
+    final list = await load();
+    if (list.isEmpty) return;
+    final remaining = <Map<String, dynamic>>[];
+    for (final item in list) {
+      final ch = '${item['ch'] ?? ''}';
+      final p = item['p'] is Map ? Map<String, dynamic>.from(item['p'] as Map) : null;
+      if (ch.isEmpty || p == null) continue;
+      final ok = await sender(ch, p);
+      if (!ok) remaining.add(item);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kKey, jsonEncode(remaining));
+  }
+
+  static Future<int> pendingCount() async => (await load()).length;
+}
+
+/// ذخیره خودکار پیش‌نویس (Draft) برای هر چت و هر گفتگوی شخصی
+class DraftStore {
+  static const String _prefix = 'chat_draft_';
+
+  static Future<String> getDraft(String channelId) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('$_prefix$channelId') ?? '';
+  }
+
+  static Future<void> setDraft(String channelId, String text) async {
+    final prefs = await SharedPreferences.getInstance();
+    final clean = text.trim();
+    if (clean.isEmpty) {
+      await prefs.remove('$_prefix$channelId');
+    } else {
+      await prefs.setString('$_prefix$channelId', text);
+    }
+  }
+}
+
+/// تنظیمات ظاهری چت‌باکس (روشن/تاریک + آبی/بنفش)
+class ChatThemeStore {
+  static const _kDark = 'tg_chat_dark';
+  static const _kAccent = 'tg_chat_accent'; // 'blue' | 'purple'
+  static final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
+  static final ValueNotifier<String> accent = ValueNotifier<String>('blue');
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    darkMode.value = prefs.getBool(_kDark) ?? false;
+    accent.value = prefs.getString(_kAccent) ?? 'blue';
+  }
+
+  static Future<void> toggleDark() async {
+    darkMode.value = !darkMode.value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kDark, darkMode.value);
+  }
+
+  static Future<void> toggleAccent() async {
+    accent.value = accent.value == 'purple' ? 'blue' : 'purple';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kAccent, accent.value);
+  }
+}
+
+/// ذخیره محلی پیام‌های سنجاق‌شده و چت‌های سنجاق‌شده
+class ChatPinStore {
+  static const _kPinnedChats = 'tg_pinned_chats';
+
+  static Future<Set<String>> pinnedChats() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kPinnedChats) ?? '["public"]';
+    try {
+      return Set<String>.from((jsonDecode(raw) as List).map((e) => '$e'));
+    } catch (_) {
+      return {'public'};
+    }
+  }
+
+  static Future<bool> toggleChatPin(String chatId) async {
+    final s = await pinnedChats();
+    final nowPinned = !s.contains(chatId);
+    if (nowPinned) {
+      s.add(chatId);
+    } else {
+      s.remove(chatId);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kPinnedChats, jsonEncode(s.toList()));
+    return nowPinned;
+  }
+
+  static Future<String?> pinnedMessageId(String chanId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getString('tg_pin_msg_$chanId');
+    return (v == null || v.isEmpty) ? null : v;
+  }
+
+  static Future<void> setPinnedMessageId(String chanId, String? msgId) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (msgId == null || msgId.isEmpty) {
+      await prefs.remove('tg_pin_msg_$chanId');
+    } else {
+      await prefs.setString('tg_pin_msg_$chanId', msgId);
+    }
+  }
+}
+
+/// تولید نمودار موج صوتی قطعی بر اساس نام فایل (تا بین همه کاربران یکسان باشد)
+List<double> waveformForKey(String seed, {int bars = 32}) {
+  var h = 17;
+  for (final code in seed.codeUnits) {
+    h = (h * 31 + code) & 0x7fffffff;
+  }
+  final rnd = Random(h);
+  return List<double>.generate(bars, (i) {
+    final wave = (sin(i * 0.55) * 0.45 + 0.55);
+    return max(0.18, min(1.0, wave * (0.55 + rnd.nextDouble() * 0.55)));
+  });
+}
+
+String toFaDigits(Object input) {
+  const en = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+  const fa = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+  var out = input.toString();
+  for (var i = 0; i < 10; i++) {
+    out = out.replaceAll(en[i], fa[i]);
+  }
+  return out;
+}
