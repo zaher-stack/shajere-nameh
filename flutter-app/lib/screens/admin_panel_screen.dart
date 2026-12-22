@@ -611,13 +611,14 @@ class _ChannelsTabState extends State<_ChannelsTab> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('تنظیمات سرور چت لحظه‌ای (WebSocket)'),
+        actionsAlignment: MainAxisAlignment.start,
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (<۵۰ms) کار می‌کنند. اگر خالی باشد، سیستم روی حالت سازگار (ntfy.sh) باقی می‌ماند.',
+                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (⁦<۵۰ms⁩) کار می‌کنند. اگر خالی باشد، سیستم روی حالت سازگار (ntfy.sh) باقی می‌ماند.',
                 style: TextStyle(fontSize: 12, color: Brand.textMuted, height: 1.6),
               ),
               const SizedBox(height: 12),

@@ -11,6 +11,7 @@ import 'reminders.dart';
 import 'notif.dart';
 import 'sessions.dart';
 import 'channels.dart';
+import 'chat_transport.dart';
 import 'contacts.dart';
 import 'funds.dart';
 import 'payment_gateway.dart';
@@ -442,9 +443,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ? null
               : ValueListenableBuilder<bool>(
                   valueListenable: TreeStore.complete,
-                  builder: (c, done, _) => BottomNavigationBar(
+                  builder: (c, done, _) =>
+                      ValueListenableBuilder<bool>(
+                    valueListenable: ChatThemeStore.darkMode,
+                    builder: (c, chatDarkRaw, _) {
+                      // نوار ناوبری فقط وقتی تب «گفتگو» و حالت تاریک چت فعال است تاریک می‌شود
+                      final chatDark = chatDarkRaw && index == 1;
+                      return BottomNavigationBar(
                     currentIndex: index,
                     onTap: _selectTab,
+                    backgroundColor:
+                        chatDark ? const Color(0xFF17212B) : null,
+                    selectedItemColor:
+                        chatDark ? Colors.white : null,
+                    unselectedItemColor:
+                        chatDark ? const Color(0xFF7F91A4) : null,
                     items: [
                       BottomNavigationBarItem(
                           icon: Icon(Icons.home_rounded), label: 'خانه'),
@@ -471,6 +484,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       BottomNavigationBarItem(
                           icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
                     ],
+                  );
+                    },
                   ),
                 ),
         ),

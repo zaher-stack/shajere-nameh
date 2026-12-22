@@ -44,12 +44,12 @@ class _ChatEntry {
   final int unread;
   final bool pinned;
   final bool muted;
-  final String preview;
-  final int lastTs;
+  String preview; // در پر شدن پیش‌نمایش به‌روز می‌شود
+  int lastTs;
   final String draft;
   final bool online;
 
-  const _ChatEntry({
+  _ChatEntry({
     required this.id,
     required this.title,
     required this.folder,
@@ -99,6 +99,8 @@ class _ChatScreenState extends State<ChatScreen> {
   final Set<String> selectedIds = {};
 
   List<_ChatEntry> entries = [];
+  bool _fillingPreviews = false;
+  final Set<String> _previewFilled = {};
   List<Map<String, dynamic>> rawItems = []; // تمام پیام‌ها و رویدادها
   List<Map<String, dynamic>> items = []; // پیام‌های فیلترشده برای نمایش
   Map<String, Map<String, Set<String>>> reactionsMap = {}; // msgKey -> emoji -> users
@@ -230,6 +232,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _loadEntries({bool silent = false}) async {
+    _previewFilled.clear();
     await ChannelRegistry.ensureFresh();
     _pinnedChats = await ChatPinStore.pinnedChats();
     final dms = await DmStore.list();
@@ -339,6 +342,64 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (mounted) {
       setState(() => entries = list);
+      _fillEmptyPreviews();
+    }
+  }
+
+  /// جدیدترین پیامِ متعلق به خودم (برای پیش‌نمایش لیست گفتگو)
+  Map<String, dynamic>? _newestForMe(List<Map<String, dynamic>> msgs) {
+    Map<String, dynamic>? best;
+    var bestT = -1;
+    for (final m in msgs) {
+      final ty = '${m['ty'] ?? ''}';
+      if (ty.isNotEmpty && ty != 'msg') continue;
+      final to = '${m['to'] ?? ''}';
+      if (to.isNotEmpty && to != Session.myId) continue;
+      final t = ((m['t'] ?? 0) as num).toInt();
+      if (t > bestT) {
+        bestT = t;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  /// همگام‌سازی سبک پیش‌نمایش: گفتگوهایی که هنوز باز نشده‌اند و متن «بدون پیام»
+  /// نشان می‌دهند، یک‌بار آخرین پیام را از سرور/ntfy می‌گیرند و فقط همان را ذخیره می‌کنند.
+  Future<void> _fillEmptyPreviews() async {
+    if (_fillingPreviews || !mounted) return;
+    _fillingPreviews = true;
+    try {
+      final targets = entries
+          .where((e) =>
+              e.preview.isEmpty &&
+              !e.joinable &&
+              e.id != 'local' &&
+              !_previewFilled.contains(e.id))
+          .toList();
+      for (final e in targets) {
+        if (!mounted) return;
+        _previewFilled.add(e.id);
+        var last = _newestForMe(await ChatService.poll(e.id, sinceHours: 24));
+        if (last == null) {
+          last = _newestForMe(await ChatService.poll(e.id, sinceHours: 24 * 30));
+        }
+        if (last != null && mounted) {
+          await ChatService.mergeAndSaveLocal('chat_${e.id}', 'k', [last]);
+          if (!mounted) return;
+          setState(() {
+            e.preview = _previewOf(last!);
+            e.lastTs = ((last['t'] ?? 0) as num).toInt();
+            entries.sort((a, b) {
+              if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+              return b.lastTs.compareTo(a.lastTs);
+            });
+          });
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+    } finally {
+      _fillingPreviews = false;
     }
   }
 
@@ -893,7 +954,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.reply_rounded, color: p.muted),
-                title: Text('پاسخ (Reply)', style: TextStyle(color: p.text)),
+                title: Text('پاسخ', style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() => replyTarget = m);
