@@ -501,7 +501,10 @@ void _showVillageSheet(
       label: Text(
           'مشاهدهٔ پروفایل ${displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)}'),
       onPressed: () {
-        Navigator.pop(context);
+        // بستن هر دو لایهٔ شیت (روستا + آمار) تا پروفایل نیا
+        // زیر شیت آمار گم نشود (openView روی پشتهٔ ViewScope می‌نشیند)
+        Navigator.pop(context); // شیت روستا
+        Navigator.pop(context); // شیت آمار
         openView(context, PersonScreen(personId: ancestor.id));
       },
     ));
