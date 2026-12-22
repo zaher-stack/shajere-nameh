@@ -348,6 +348,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _stack.isNotEmpty || _tabHistory.length > 1 || index != 0;
 
   void _goBack() {
+    // یک گام به عقب: اگر چتِ قابل‌مشاهده داخل مکالمه/انتخاب/جستجوست، اول همان را ببند
+    final visible = _stack.isEmpty ? _tabScreen(index) : _stack.last;
+    if (visible is ChatScreen && ChatScreen.consumeBack()) return;
     if (_stack.isNotEmpty) {
       _popView();
       return;

@@ -30,6 +30,14 @@ class ChatScreen extends StatefulWidget {
   final String? dmPerson;
   const ChatScreen({super.key, this.dmPerson});
 
+  /// نمونه‌های زندهٔ چت (تب + صفحات push‌شده) — آخرینی که ساخته شده دیده‌شدنی است
+  static final List<_ChatScreenState> _instances = [];
+
+  /// برگشت سیستمی: اول وضعیت‌های داخلی چت (انتخاب/جستجوی درون‌چت/مکالمه)
+  /// را یکی‌یکی می‌بندد؛ true یعنی مصرف شد و نباید به خانه رفت.
+  static bool consumeBack() =>
+      _instances.isEmpty ? false : _instances.last._consumeBack();
+
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -112,6 +120,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    ChatScreen._instances.add(this);
     ChatThemeStore.load();
     ChatThemeStore.darkMode.addListener(_rebuild);
     ChatThemeStore.accent.addListener(_rebuild);
@@ -199,6 +208,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    ChatScreen._instances.remove(this);
     _pollTimer?.cancel();
     _recTimer?.cancel();
     _typingThrottle?.cancel();
@@ -424,6 +434,31 @@ class _ChatScreenState extends State<ChatScreen> {
     final c = _currentDef;
     if (c == null) return true;
     return ChannelRegistry.isPoster(c, Session.myId, Session.isAdmin);
+  }
+
+  /// مصرف برگشت سیستمی توسط ریشهٔ برنامه (main.dart) — یک گام به عقب
+  bool _consumeBack() {
+    if (selectMode) {
+      setState(() {
+        selectMode = false;
+        selectedIds.clear();
+      });
+      return true;
+    }
+    if (showInChatSearch) {
+      setState(() => showInChatSearch = false);
+      return true;
+    }
+    if (activeChatId != null) {
+      final cid = activeChatId!;
+      final txt = input.text;
+      // همان منطق دکمهٔ فلش هدر مکالمه: ذخیرهٔ پیش‌نویس، بستن مکالمه، رفرش فهرست
+      setState(() => activeChatId = null);
+      DraftStore.setDraft(cid, txt);
+      _loadEntries(silent: true);
+      return true;
+    }
+    return false;
   }
 
   Future<void> _openEntry(_ChatEntry e) async {
