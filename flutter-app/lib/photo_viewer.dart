@@ -1,11 +1,11 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 /// نمایش تمام‌صفحهٔ عکس پروفایل با بزرگ‌نمایی انگشتی
 ///
-/// نکته: روی این نسخه از فلاتر `Image.file` در این صفحه رندر نمی‌شد
-/// (صفحه سیاه می‌ماند)؛ بنابراین از مکانیزم `DecorationImage` استفاده
-/// می‌شود — همان روشی که آواتار صفحهٔ خانه با آن عکس را نشان می‌دهد.
+/// resolve تصویر با listener زنده نگه داشته می‌شود تا هم خطا دیده شود
+/// و هم image بعد از اولین فریم dispose نشود (ریشهٔ صفحهٔ سیاه).
 class PhotoViewerScreen extends StatefulWidget {
   final String path;
   final String title;
@@ -19,10 +19,61 @@ class PhotoViewerScreen extends StatefulWidget {
 class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   double _scale = 1.0;
   double _baseScale = 1.0;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  ui.Image? _image;
   bool _failed = false;
 
   @override
+  void initState() {
+    super.initState();
+    try {
+      _stream = FileImage(File(widget.path))
+          .resolve(const ImageConfiguration());
+      _listener = ImageStreamListener(
+        (info, _) {
+          if (mounted) setState(() => _image = info.image);
+        },
+        onError: (_, __) {
+          if (mounted) setState(() => _failed = true);
+        },
+      );
+      _stream!.addListener(_listener!);
+    } catch (_) {
+      _failed = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_stream != null && _listener != null) {
+      _stream!.removeListener(_listener!);
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    Widget content;
+    if (_failed || (_image == null && _stream == null)) {
+      content = const Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('عکس در دسترس نیست',
+            style: TextStyle(color: Colors.white70)),
+      );
+    } else if (_image == null) {
+      content = const CircularProgressIndicator(color: Colors.white54);
+    } else {
+      content = LayoutBuilder(
+        builder: (ctx, c) => RawImage(
+          image: _image,
+          fit: BoxFit.contain,
+          width: c.maxWidth,
+          height: c.maxHeight,
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -30,40 +81,15 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
         foregroundColor: Colors.white,
         title: Text(widget.title, style: const TextStyle(fontSize: 15)),
       ),
-      body: LayoutBuilder(
-        builder: (ctx, c) => Center(
-          child: GestureDetector(
-            onScaleStart: (_) => _baseScale = _scale,
-            onScaleUpdate: (d) {
-              setState(() {
-                _scale = (_baseScale * d.scale).clamp(1.0, 6.0);
-              });
-            },
-            child: Transform.scale(
-              scale: _scale,
-              child: _failed
-                  ? const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text('عکس در دسترس نیست',
-                          style: TextStyle(color: Colors.white70)),
-                    )
-                  : Container(
-                      width: c.maxWidth,
-                      height: c.maxHeight,
-                      decoration: BoxDecoration(
-                        image: DecorationImage(
-                          image: FileImage(File(widget.path)),
-                          fit: BoxFit.contain,
-                          onError: (_, __) {
-                            if (mounted && !_failed) {
-                              setState(() => _failed = true);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-            ),
-          ),
+      body: Center(
+        child: GestureDetector(
+          onScaleStart: (_) => _baseScale = _scale,
+          onScaleUpdate: (d) {
+            setState(() {
+              _scale = (_baseScale * d.scale).clamp(1.0, 6.0);
+            });
+          },
+          child: Transform.scale(scale: _scale, child: content),
         ),
       ),
       bottomNavigationBar: const SafeArea(
