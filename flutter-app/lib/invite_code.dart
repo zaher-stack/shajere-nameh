@@ -6,7 +6,21 @@ import 'data.dart';
 const _b32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /// مدت اعتبار کد دعوت (روز)
-const int inviteValidDays = 7;
+const int inviteValidDays = 1;
+
+/// عدد فارسی برای نمایش متن‌های اعتبار کد
+String faDigits(int n) => n
+    .toString()
+    .replaceAll('0', '۰')
+    .replaceAll('1', '۱')
+    .replaceAll('2', '۲')
+    .replaceAll('3', '۳')
+    .replaceAll('4', '۴')
+    .replaceAll('5', '۵')
+    .replaceAll('6', '۶')
+    .replaceAll('7', '۷')
+    .replaceAll('8', '۸')
+    .replaceAll('9', '۹');
 
 /// رشتهٔ عددی به الفبای بی‌سی‌۳۲ (بدون حروف مبهم)
 String _b32Int(int n) {
@@ -83,6 +97,10 @@ Future<ParsedCode?> parseInviteCode(String code) async {
     if (_todayDays() > days) {
       return ParsedCode(pid, creator, expired: true);
     }
+    // کدهای قدیمی با اعتبار بیشتر از حد مجاز ( inviteValidDays ) پذیرفته نمی‌شوند
+    if (days > _todayDays() + inviteValidDays) {
+      return ParsedCode(pid, creator, expired: true);
+    }
     return ParsedCode(pid, creator);
   }
   // قالب‌های قدیمی (بدون انقضا) دیگر پذیرفته نمی‌شوند
@@ -94,5 +112,5 @@ String inviteMessage(String name, String code, String creatorName) {
       'کد دعوت شما: $code\n\n'
       'در برنامه، این کد را وارد کنید تا مستقیم وارد شوید.\n'
       '(دعوت‌نامه‌ی $name${creatorName.isNotEmpty ? ' — از طرف $creatorName' : ''})\n'
-      'این کد تا $inviteValidDays روز معتبر است.';
+      'این کد فقط تا ${faDigits(inviteValidDays)} روز (تا انتهای فردا) معتبر است.';
 }

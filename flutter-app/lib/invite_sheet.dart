@@ -68,7 +68,7 @@ class InviteSheet extends StatelessWidget {
               if (snap.hasData) ...[
                 const SizedBox(height: 10),
                 Text(
-                  '⏳ این کد تا $inviteValidDays روز معتبر است.',
+                  '⏳ این کد فقط تا ${faDigits(inviteValidDays)} روز (تا انتهای فردا) معتبر است.',
                   style: const TextStyle(fontSize: 11, color: Brand.textMuted),
                 ),
               ],
