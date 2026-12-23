@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'bspatch_stub.dart'
     if (dart.library.io) 'bspatch_io.dart';
 import 'package:path_provider/path_provider.dart';
@@ -147,23 +148,15 @@ class Updater {
           // بدون این سقف، گیرکردن DNS یا پاسخِ معلقِ یک آینه (VPN/شبکه)
           // بررسی را برای همیشه روی «در حال بررسی…» نگه می‌داشت.
           final dynamic j = await Future<dynamic>(() async {
-            HttpClient? client;
             try {
-              client = HttpClient()
-                ..connectionTimeout = const Duration(seconds: 12);
               final uri =
                   Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
-              final req = await client.getUrl(uri);
               final resp =
-                  await req.close().timeout(const Duration(seconds: 15));
+                  await http.get(uri).timeout(const Duration(seconds: 15));
               if (resp.statusCode != 200) return null;
-              final body = await resp
-                  .transform(utf8.decoder)
-                  .join()
-                  .timeout(const Duration(seconds: 15));
-              return jsonDecode(body);
-            } finally {
-              client?.close();
+              return jsonDecode(resp.body);
+            } catch (_) {
+              return null;
             }
           }).timeout(const Duration(seconds: 20));
           if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
@@ -179,8 +172,6 @@ class Updater {
   static Future<void>? _checkRunning;
 
   static Future<void> checkAll({bool forceFeSync = false}) async {
-    // در وب (PWA) به‌روزرسانی APK معنا ندارد و ابزارهای بومی در دسترس نیستند.
-    if (kIsWeb) return;
     // همیشه فقط یک بررسی همزمان: فراخوانی موازی (شروع برنامه + ضربه روی
     // قرص) قبلاً دو بررسی هم‌زمان می‌ساخت و وضعیت را گیج و کند می‌کرد.
     while (true) {
@@ -249,7 +240,9 @@ class Updater {
       // نسخهٔ بازار: به‌روزرسانی فقط از طریق خود بازار انجام می‌شود
       updateDownloadUrl.value = null;
       _autoRunning = false;
-    } else if (apkUrl.isNotEmpty && isApkUpdateAvailable(apkVersion)) {
+    } else if (!kIsWeb &&
+        apkUrl.isNotEmpty &&
+        isApkUpdateAvailable(apkVersion)) {
       updateDownloadUrl.value = apkUrl;
       _autoUpdate();
     } else if (apkVersion.isNotEmpty) {
@@ -318,21 +311,14 @@ class Updater {
         // هر مسیر حداکثر ۹۰ ثانیه فرصت دارد؛ جریانِ قطع‌شده (VPN/شبکه)
         // دیگر برای همیشه «در حال بررسی…» نمی‌ماند.
         final ok = await Future(() async {
-          final c2 = HttpClient()
-            ..connectionTimeout = const Duration(seconds: 25);
           try {
-            final req2 = await c2.getUrl(Uri.parse(u));
-            final resp2 = await req2.close().timeout(const Duration(seconds: 25));
-            if (resp2.statusCode != 200) return false;
-            final bytes = <int>[];
-            await for (final chunk
-                in resp2.timeout(const Duration(seconds: 30))) {
-              bytes.addAll(chunk);
-            }
-            return await AppData.instance
-                .swapData(Uint8List.fromList(bytes));
-          } finally {
-            c2.close();
+            final resp = await http
+                .get(Uri.parse(u))
+                .timeout(const Duration(seconds: 60));
+            if (resp.statusCode != 200) return false;
+            return await AppData.instance.swapData(resp.bodyBytes);
+          } catch (_) {
+            return false;
           }
         }).timeout(const Duration(seconds: 90));
         if (ok) return true;

@@ -479,14 +479,6 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
       if (mounted) setState(() => _playing = false);
       return;
     }
-    if (kIsWeb) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('پخش فایل صوتی در نسخه وب پشتیبانی نمی‌شود')),
-        );
-      }
-      return;
-    }
     final path = await ChatService.ensureMedia(widget.name, widget.url);
     if (path == null) {
       if (mounted) {
@@ -497,7 +489,7 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
       return;
     }
     await _player.setPlaybackRate(_speed);
-    await _player.play(DeviceFileSource(path));
+    await _player.play(kIsWeb ? UrlSource(path) : DeviceFileSource(path));
     if (mounted) setState(() => _playing = true);
   }
 

@@ -707,7 +707,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _loadEntries(silent: true);
   }
 
-  Future<void> _sendMedia(File file, String kind, {String? fileName, int durationSec = 0}) async {
+  Future<void> _sendMedia(List<int> bytes, String kind,
+      {String? fileName, int durationSec = 0}) async {
     final cid = activeChatId;
     if (cid == null || sending) return;
     setState(() => sending = true);
@@ -723,8 +724,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final name = fileName == null
         ? '${kind}_${ts}_${Session.myId}.$ext'
         : '${kind}_${ts}_${Session.myId}_$fileName';
-    final dest = await ChatService.mediaPath(name);
-    await file.copy(dest);
+    if (!kIsWeb) {
+      final dest = await ChatService.mediaPath(name);
+      await File(dest).writeAsBytes(bytes);
+    }
     final payload = <String, dynamic>{
       'k': '${Session.myId}-$ts',
       'i': Session.myId,
@@ -748,7 +751,6 @@ class _ChatScreenState extends State<ChatScreen> {
       items = [payload, ...items];
       await ChatService.saveLocal('local_notes', items);
     } else {
-      final bytes = await file.readAsBytes();
       final ok = await ChatService.postWithFile(cid, payload, bytes, name);
       if (dmWith != null) await DmStore.add(dmWith!);
       if (!ok && mounted) {
@@ -824,6 +826,15 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _toggleRecord() async {
     if (_recBusy || sending) return;
+    if (kIsWeb) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('ضبط صوتی در نسخه وب در دسترس نیست')),
+        );
+      }
+      return;
+    }
     _recBusy = true;
     try {
       if (recording) {
@@ -835,7 +846,8 @@ class _ChatScreenState extends State<ChatScreen> {
           _recSec = 0;
         });
         if (path != null) {
-          await _sendMedia(File(path), 'aud', durationSec: dur);
+          final bytes = await File(path).readAsBytes();
+          await _sendMedia(bytes, 'aud', durationSec: dur);
         }
         return;
       }
@@ -2668,11 +2680,16 @@ class _ChatScreenState extends State<ChatScreen> {
         maxWidth: 1280,
         imageQuality: 74,
       );
-      if (f != null) await _sendMedia(File(f.path), 'img');
+      if (f != null) await _sendMedia(await f.readAsBytes(), 'img');
     } else if (pick == 'fil') {
-      final res = await FilePicker.platform.pickFiles();
-      if (res != null && res.files.isNotEmpty && res.files.first.path != null) {
-        await _sendMedia(File(res.files.first.path!), 'fil', fileName: res.files.first.name);
+      final res = await FilePicker.platform.pickFiles(withData: true);
+      if (res != null && res.files.isNotEmpty) {
+        final pf = res.files.first;
+        final bytes = pf.bytes ??
+            (pf.path != null ? await File(pf.path!).readAsBytes() : null);
+        if (bytes != null) {
+          await _sendMedia(bytes, 'fil', fileName: pf.name);
+        }
       }
     } else if (pick == 'poll') {
       await _sendPollDialog();

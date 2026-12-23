@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -9,6 +10,7 @@ class Reminders {
   static bool _inited = false;
 
   static Future<void> init() async {
+    if (kIsWeb) return;
     if (_inited) return;
     _inited = true;
     tzdata.initializeTimeZones();
@@ -51,7 +53,8 @@ class Reminders {
   }
 
   static Future<void> notifyNow(
-      {required int id, required String title, required String body}) async {
+      {
+    if (kIsWeb) return;required int id, required String title, required String body}) async {
     await init();
     await _plugin.show(
       id,
@@ -65,7 +68,8 @@ class Reminders {
   }
 
   static Future<void> at(
-      {required int id,
+      {
+    if (kIsWeb) return;required int id,
       required String title,
       required String body,
       required DateTime when}) async {
@@ -75,6 +79,7 @@ class Reminders {
   }
 
   static Future<void> scheduleList(List<Map<String, dynamic>> events) async {
+    if (kIsWeb) return;
     await init();
     await _plugin.cancelAll();
     final now = DateTime.now();

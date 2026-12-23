@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'crypto.dart';
 import 'search/search_options.dart';
@@ -251,10 +253,18 @@ class AppData {
     _passphrase = passphrase;
     Uint8List? gz;
     try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = File('${dir.path}/data.enc');
-      if (await f.exists()) {
-        gz = await decryptBundle(await f.readAsBytes(), passphrase);
+      if (kIsWeb) {
+        final prefs = await SharedPreferences.getInstance();
+        final b64 = prefs.getString('data_enc_b64') ?? '';
+        if (b64.isNotEmpty) {
+          gz = await decryptBundle(base64Decode(b64), passphrase);
+        }
+      } else {
+        final dir = await getApplicationDocumentsDirectory();
+        final f = File('${dir.path}/data.enc');
+        if (await f.exists()) {
+          gz = await decryptBundle(await f.readAsBytes(), passphrase);
+        }
       }
     } catch (_) {}
     try {
@@ -287,7 +297,8 @@ class AppData {
 
   Future<void> _populate(Uint8List gz) async {
     lastGz = gz;
-    final parsed = await Isolate.run(() => _parseBundle(gz));
+    final parsed =
+        kIsWeb ? _parseBundle(gz) : await Isolate.run(() => _parseBundle(gz));
     persons = parsed.persons;
     children = {};
     for (final per in persons.values) {
@@ -362,8 +373,17 @@ class AppData {
     final gz = await decryptBundle(encBlob, pass);
     if (gz == null) return false;
     try {
-      final dir = await getApplicationDocumentsDirectory();
-      await File('${dir.path}/data.enc').writeAsBytes(encBlob);
+      if (kIsWeb) {
+        // وب: فایل سیستمی نداریم؛ بستهٔ رمزنگاری‌شده در حافظهٔ مرورگر
+        // نگه داشته می‌شود تا بار بعد بدون دانلود مجدد باز شود.
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('data_enc_b64', base64Encode(encBlob));
+        } catch (_) {}
+      } else {
+        final dir = await getApplicationDocumentsDirectory();
+        await File('${dir.path}/data.enc').writeAsBytes(encBlob);
+      }
       await _populate(gz);
       return true;
     } catch (_) {
@@ -440,13 +460,21 @@ class AppData {
         // jsonEncode + gzip — سنگین‌ترین بخش ذخیره‌سازی؛ در isolate جدا
         // سقف زمانی تا گیرکردن isolate همگام‌سازی را معطل نکند
         // (در صورت timeout ذخیرهٔ محلی رد می‌شود ولی داده در حافظه سالم است).
-        final gzBytes = await Isolate.run(() {
+        Future<Uint8List> pack() async {
           final raw = utf8.encode(jsonEncode(map));
           return Uint8List.fromList(gzip.encode(raw));
-        }).timeout(const Duration(seconds: 120));
+        }
+        final gzBytes = kIsWeb
+            ? await pack()
+            : await Isolate.run(pack).timeout(const Duration(seconds: 120));
         final enc = await encryptBundle(gzBytes, pass);
-        final dir = await getApplicationDocumentsDirectory();
-        await File('${dir.path}/data.enc').writeAsBytes(enc);
+        if (kIsWeb) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('data_enc_b64', base64Encode(enc));
+        } else {
+          final dir = await getApplicationDocumentsDirectory();
+          await File('${dir.path}/data.enc').writeAsBytes(enc);
+        }
       } catch (_) {}
     }
     return true;

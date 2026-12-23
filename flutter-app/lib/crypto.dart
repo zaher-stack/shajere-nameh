@@ -77,14 +77,16 @@ Future<Uint8List?> decryptBundle(Uint8List blob, String passphrase) async {
     final keyBytes = await key.extractBytes();
     // AES-GCM روی کل فایل داده سنگین است؛ در isolate جدا انجام می‌شود
     // تا نخ اصلی (UI) قفل نشود و برنامه در کسری از ثانیه بالا بیاید.
-    return await Isolate.run(() async {
+    Future<Uint8List> runDecrypt() async {
       final algo = AesGcm.with256bits();
       final clear = await algo.decrypt(
         SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
         secretKey: SecretKey(keyBytes),
       );
       return Uint8List.fromList(clear);
-    });
+    }
+    // در وب isolate در دسترس نیست؛ همان محاسبه روی همان نخ انجام می‌شود.
+    return kIsWeb ? await runDecrypt() : await Isolate.run(runDecrypt);
   } catch (_) {
     return null;
   }

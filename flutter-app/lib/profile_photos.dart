@@ -182,15 +182,20 @@ class ProfilePhotos {
     final x = await ImagePicker().pickImage(
         source: ImageSource.gallery, maxWidth: 512, imageQuality: 80);
     if (x == null) return;
-    final bytes = await File(x.path).readAsBytes();
+    final bytes = await x.readAsBytes();
     final pid = Session.myId;
     if (pid.isEmpty) return;
     final name = 'photo_$pid.jpg';
-    final dest = await ChatService.mediaPath(name);
-    await File(dest).writeAsBytes(bytes);
-    await _tagOwner(pid, dest);
-    _local[pid] = dest;
-    _futures.remove(pid);
+    if (kIsWeb) {
+      // وب: کش فایل سیستمی نداریم؛ عکس مستقیم از سرور نمایش داده می‌شود
+      _futures.remove(pid);
+    } else {
+      final dest = await ChatService.mediaPath(name);
+      await File(dest).writeAsBytes(bytes);
+      await _tagOwner(pid, dest);
+      _local[pid] = dest;
+      _futures.remove(pid);
+    }
     final meta = {
       'id': 'photo_$pid',
       'pid': pid,
@@ -224,7 +229,9 @@ class UserAvatar extends StatelessWidget {
           return CircleAvatar(
             radius: radius,
             backgroundColor: Brand.teal.withOpacity(0.15),
-            backgroundImage: FileImage(File(p)),
+            backgroundImage: kIsWeb
+                ? NetworkImage(p)
+                : FileImage(File(p)),
           );
         }
         return CircleAvatar(
