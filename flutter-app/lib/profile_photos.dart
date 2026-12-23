@@ -227,12 +227,12 @@ class UserAvatar extends StatelessWidget {
       builder: (ctx, snap) {
         final p = snap.data;
         if (p != null) {
+          final ImageProvider provider =
+              kIsWeb ? NetworkImage(p) : FileImage(File(p));
           return CircleAvatar(
             radius: radius,
             backgroundColor: Brand.teal.withOpacity(0.15),
-            backgroundImage: kIsWeb
-                ? NetworkImage(p)
-                : FileImage(File(p)),
+            backgroundImage: provider,
           );
         }
         return CircleAvatar(
