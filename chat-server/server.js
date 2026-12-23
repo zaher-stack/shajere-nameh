@@ -117,6 +117,41 @@ async function saveReadCursor(channel_id, user_id, last_ms) {
   ).catch(() => {});
 }
 
+// حذف کامل و واقعی یک پیام — هیچ اثر و ردی باقی نمی‌ماند (نه tombstone، نه «پیام حذف شد»)
+async function deleteMessage(channel_id, msg_id) {
+  if (pool) {
+    const res = await pool.query(
+      `DELETE FROM messages WHERE channel_id = $1 AND msg_id = $2 RETURNING media_url`,
+      [channel_id, msg_id]
+    );
+    for (const row of res.rows) {
+      if (row.media_url) {
+        try {
+          const name = path.basename(new URL(row.media_url, PUBLIC_BASE_URL).pathname);
+          fs.unlink(path.join(MEDIA_DIR, decodeURIComponent(name)), () => {});
+        } catch (_) {}
+      }
+    }
+    return res.rowCount > 0;
+  }
+  const arr = localMessages.get(channel_id) || [];
+  const idx = arr.findIndex((x) => x.msg_id === msg_id);
+  if (idx < 0) return false;
+  const [row] = arr.splice(idx, 1);
+  if (row.media_url) {
+    try {
+      const name = path.basename(new URL(row.media_url, PUBLIC_BASE_URL).pathname);
+      fs.unlink(path.join(MEDIA_DIR, decodeURIComponent(name)), () => {});
+    } catch (_) {}
+  }
+  try {
+    const all = [];
+    for (const list of localMessages.values()) for (const r of list) all.push(r);
+    fs.writeFileSync(DATA_FILE, all.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  } catch (_) {}
+  return true;
+}
+
 // ===== مدیریت اتاق‌ها و اتصالات WebSocket =====
 const rooms = new Map(); // channelId -> Set<ws>
 const clients = new Set(); // Set<ws>
@@ -169,7 +204,7 @@ function sendJson(res, status, obj) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   });
   res.end(JSON.stringify(obj));
 }
@@ -192,6 +227,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/health') {
     return sendJson(res, 200, {
       ok: true,
+      now: Date.now(),
       mode: pool ? 'postgres' : 'local-jsonl',
       clients: clients.size,
       rooms: rooms.size,
@@ -211,6 +247,53 @@ const server = http.createServer(async (req, res) => {
       limit: url.searchParams.get('limit') || 200,
     });
     return sendJson(res, 200, { channel: ch, messages: rows });
+  }
+
+  // ارسال پیام از مسیر REST — برای کلاینت‌های بدون WebSocket (صفحهٔ ورود و…)
+  if (mHist && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const ch = decodeURIComponent(mHist[1]);
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      try {
+        const b = JSON.parse(raw || '{}');
+        const body_enc = String(b.body || '');
+        if (!body_enc.startsWith('BGB1:')) {
+          return sendJson(res, 400, { error: 'bad_body' });
+        }
+        const saved = await saveMessage({
+          channel_id: ch,
+          msg_id: String(b.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`),
+          body_enc,
+          created_ms: Number(b.t || Date.now()),
+        });
+        broadcast(ch, {
+          op: 'msg', ch, seq: saved.seq, id: saved.msg_id,
+          body: saved.body_enc, aurl: saved.media_url,
+          t: Number(saved.created_ms),
+        }, null);
+        return sendJson(res, 201, { ok: true, seq: saved.seq });
+      } catch (e) {
+        return sendJson(res, 500, { error: 'save_failed' });
+      }
+    });
+    return;
+  }
+
+  // حذف واقعی پیام (مسیر REST برای کلاینت آفلاین/ntfy)
+  const mDel = url.pathname.match(/^\/api\/channels\/([^/]+)\/messages\/([^/]+)$/);
+  if (mDel && req.method === 'DELETE') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const ch = decodeURIComponent(mDel[1]);
+    const id = decodeURIComponent(mDel[2]);
+    try {
+      await deleteMessage(ch, id);
+    } catch (e) {
+      console.error('[del]', e && e.message);
+    }
+    broadcast(ch, { op: 'del', ch, id, t: Date.now() }, null);
+    return sendJson(res, 200, { ok: true });
   }
 
   // آپلود فایل/تصویر/صوت
@@ -320,6 +403,18 @@ wss.on('connection', (ws, req) => {
       if (ws._uid) saveReadCursor(ch, ws._uid, t);
       return;
     }
+    if (op === 'del') {
+      const ch = String(j.ch || '');
+      const id = String(j.id || '');
+      if (!ch || !id) return;
+      try {
+        await deleteMessage(ch, id);
+      } catch (e) {
+        console.error('[del]', e && e.message);
+      }
+      broadcast(ch, { op: 'del', ch, id, t: Date.now() }, null);
+      return;
+    }
     if (op === 'msg') {
       const ch = String(j.ch || '');
       const msg_id = String(j.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
@@ -367,3 +462,4 @@ initStore().then(() => {
     console.log(`[chat-server] Listening on http://${HOST}:${PORT} (WS: /ws)`);
   });
 });
+
