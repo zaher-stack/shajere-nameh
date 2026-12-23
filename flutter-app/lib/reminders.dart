@@ -53,8 +53,8 @@ class Reminders {
   }
 
   static Future<void> notifyNow(
-      {
-    if (kIsWeb) return;required int id, required String title, required String body}) async {
+      {required int id, required String title, required String body}) async {
+    if (kIsWeb) return;
     await init();
     await _plugin.show(
       id,
@@ -68,11 +68,11 @@ class Reminders {
   }
 
   static Future<void> at(
-      {
-    if (kIsWeb) return;required int id,
+      {required int id,
       required String title,
       required String body,
       required DateTime when}) async {
+    if (kIsWeb) return;
     await init();
     final tehran = tz.getLocation('Asia/Tehran');
     await _zoned(id, title, body, when, tehran);
