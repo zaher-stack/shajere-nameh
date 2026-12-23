@@ -243,21 +243,22 @@ class _WizardScreenState extends State<WizardScreen> {
                                         fontWeight: FontWeight.bold,
                                         fontSize: 15)),
                                 const SizedBox(height: 12),
-                                if (autoSkip)
+                                TextField(
+                                  controller: input,
+                                  autofocus: true,
+                                  enabled: !skipSurname,
+                                  decoration:
+                                      InputDecoration(hintText: st.hint),
+                                  onSubmitted: (_) => _next(),
+                                ),
+                                if (autoSkip) ...[
+                                  const SizedBox(height: 6),
                                   Text(
                                     'این مورد در شجره‌ی شما ثبت نشده است — به گام بعد می‌رویم…',
                                     style: const TextStyle(
                                         color: Brand.textMuted, fontSize: 12),
-                                  )
-                                else
-                                  TextField(
-                                    controller: input,
-                                    autofocus: true,
-                                    enabled: !skipSurname,
-                                    decoration:
-                                        InputDecoration(hintText: st.hint),
-                                    onSubmitted: (_) => _next(),
                                   ),
+                                ],
                                 if (stepIndex == 1) ...[
                                   const SizedBox(height: 8),
                                   CheckboxListTile(

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// نمایش تمام‌صفحهٔ عکس پروفایل با بزرگ‌نمایی انگشتی
@@ -28,8 +29,10 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   void initState() {
     super.initState();
     try {
-      _stream = FileImage(File(widget.path))
-          .resolve(const ImageConfiguration());
+      final ImageProvider provider = kIsWeb
+          ? NetworkImage(widget.path)
+          : FileImage(File(widget.path));
+      _stream = provider.resolve(const ImageConfiguration());
       _listener = ImageStreamListener(
         (info, _) {
           if (mounted) setState(() => _image = info.image);

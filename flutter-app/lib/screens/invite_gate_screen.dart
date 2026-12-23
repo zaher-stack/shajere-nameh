@@ -9,6 +9,8 @@ import '../invite_code_attempt_lock.dart';
 import '../notify_admin.dart';
 import '../sessions.dart';
 import '../report_store.dart';
+import '../chat.dart';
+import '../support_voice.dart';
 import '../session.dart';
 import '../theme.dart';
 import 'admin_panel_screen.dart';
@@ -169,15 +171,147 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
   }
 
   Future<void> _contactAdmin() async {
-    final ok = await sendToAdmin(
-      'درخواست کمک برای ورود',
-      'کاربری نتوانسته وارد برنامه شود و درخواست راهنمایی/کد دعوت دارد.',
+    final ctrl = TextEditingController();
+    final vr = VoiceRecorder();
+    VoiceClip? clip;
+    var sec = 0;
+    Timer? timer;
+    if (!mounted) return;
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setD) {
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.support_agent_rounded, size: 20),
+                SizedBox(width: 8),
+                Text('ارتباط با مدیر', style: TextStyle(fontSize: 16)),
+              ],
+            ),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'اگر نتوانستید وارد شوید، پیام متنی یا صوتی بگذارید؛ مدیر پیگیری می‌کند.',
+                    style: TextStyle(
+                        fontSize: 12.5, color: Brand.textMuted, height: 1.6),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(hintText: 'متن پیام…'),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor:
+                              vr.recording ? Brand.coral : Brand.navy,
+                          side: BorderSide(
+                              color: vr.recording ? Brand.coral : Brand.teal),
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                        icon: Icon(
+                          vr.recording ? Icons.stop_rounded : Icons.mic_rounded,
+                          size: 17,
+                        ),
+                        label: Text(vr.recording
+                            ? '${faDigits(sec)} ثانیه — توقف'
+                            : 'پیام صوتی'),
+                        onPressed: () async {
+                          if (!vr.recording) {
+                            final ok = await vr.start();
+                            if (!ok) {
+                              setD(() {});
+                              return;
+                            }
+                            sec = 0;
+                            timer?.cancel();
+                            timer = Timer.periodic(
+                                const Duration(seconds: 1), (_) {
+                              sec++;
+                              if (ctx.mounted) {
+                                setD(() {});
+                              } else {
+                                timer?.cancel();
+                              }
+                            });
+                            setD(() {});
+                          } else {
+                            timer?.cancel();
+                            final c = await vr.stop();
+                            setD(() => clip = c);
+                          }
+                        },
+                      ),
+                      if (clip != null) ...[
+                        const SizedBox(width: 8),
+                        const Icon(Icons.check_circle_rounded,
+                            color: Colors.green, size: 17),
+                        const SizedBox(width: 4),
+                        const Text('صوتی ضبط شد',
+                            style:
+                                TextStyle(fontSize: 11.5, color: Brand.teal)),
+                        IconButton(
+                          tooltip: 'حذف صوت',
+                          icon: const Icon(Icons.delete_outline, size: 17),
+                          onPressed: () => setD(() => clip = null),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('انصراف'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  final hasText = ctrl.text.trim().isNotEmpty;
+                  if (!hasText && clip == null) return;
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('ارسال'),
+              ),
+            ],
+          );
+        });
+      },
     );
+    timer?.cancel();
+    if (vr.recording) await vr.cancel();
+    if (sent != true || !mounted) return;
+    final text = ctrl.text.trim();
+    var ok = false;
+    if (clip != null) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final key = 'adm_${now}_${text.hashCode}';
+      ok = await ChatService.postWithFile('adminbox', {
+        'ty': 'msg',
+        'k': key,
+        'id': key,
+        'n': 'درخواست کمک برای ورود',
+        'x': text.isEmpty ? 'پیام صوتی' : text,
+        'i': 'adm',
+        't': now,
+      }, clip!.bytes, 'sup_$now.${clip!.ext}');
+    } else {
+      ok = await sendToAdmin('درخواست کمک برای ورود', text);
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok
             ? 'پیام شما برای مدیر ارسال شد ✓ به‌زودی با شما تماس می‌گیرد.'
-            : 'ارسال ممکن نشد — بعداً دوباره تلاش کنید.')));
+            : 'ارسال ممکن نشد — اینترنت را بررسی و دوباره تلاش کنید.')));
   }
 
   @override
@@ -197,7 +331,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                       color: Colors.white.withOpacity(0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: Image.asset('assets/icon.png', width: 48, height: 48),
+                    child: Image.asset('assets/icon.png', width: 66, height: 66),
                   ),
                   const SizedBox(height: 14),
                   const Text(
@@ -240,8 +374,14 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                               fontSize: 17,
                               letterSpacing: 1.5,
                               fontWeight: FontWeight.bold),
-                          decoration: const InputDecoration(
-                              hintText: 'XXXXX-XXXXX-XXX-XXXXXX'),
+                          decoration: InputDecoration(
+                              hintText: 'XXXX-XXXX',
+                              hintStyle: TextStyle(
+                                color: Colors.black26,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 2,
+                              )),
                           onSubmitted: (_) => _submit(),
                         ),
                         const SizedBox(height: 10),
@@ -251,6 +391,12 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                             style: OutlinedButton.styleFrom(
                               foregroundColor: Brand.navy,
                               side: const BorderSide(color: Brand.teal),
+                              minimumSize: const Size.fromHeight(40),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              textStyle: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600),
                             ),
                             icon: const Icon(Icons.qr_code_scanner_rounded),
                             label: const Text('اسکن بارکد / QR'),
@@ -277,6 +423,14 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                         ],
                         const SizedBox(height: 14),
                         ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(42),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            textStyle: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold),
+                          ),
                           onPressed: busy ? null : _submit,
                           child: busy
                               ? const SizedBox(
@@ -323,8 +477,10 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                   const SizedBox(height: 14),
                   TextButton.icon(
                     style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: Colors.white.withOpacity(0.12)),
+                        foregroundColor: const Color(0xFF14213D),
+                        backgroundColor: const Color(0xFFF2B138),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10)),
                     icon: const Icon(Icons.support_agent_rounded, size: 18),
                     label: const Text('نتوانستم وارد شوم — ارتباط با مدیر'),
                     onPressed: busy ? null : _contactAdmin,

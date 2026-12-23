@@ -139,6 +139,12 @@ class ProfilePhotos {
 
   static Future<String?> _pathFor(String pid, {bool fetch = true}) async {
     if (pid.isEmpty) return null;
+    if (kIsWeb) {
+      // وب: فایل محلی نداریم — آدرس مستقیم سرور (کلید = pid، بدون قاطی‌شدن)
+      final url = _urls[pid];
+      if (url == null || url.isEmpty || !_urlBelongsTo(url, pid)) return null;
+      return url;
+    }
     if (_local.containsKey(pid)) {
       final p = _local[pid]!;
       return File(p).existsSync() ? p : null;

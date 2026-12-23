@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
+import 'package:http/http.dart' as http;
 import 'app_secret.dart';
+import 'chat_transport.dart';
 import 'data.dart';
 
 const _b32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -48,6 +50,28 @@ int? _b32Decode(String s) {
 int _todayDays() =>
     DateTime.now().toUtc().millisecondsSinceEpoch ~/ 86400000;
 
+/// روز جاری از ساعتِ سرور خودمان تا اختلاف ساعت دستگاه کاربر
+/// (مثلاً کامپیوتر با تاریخ اشتباه) باعث رد شدن کد معتبر نشود.
+Future<int> _serverTodayDays() async {
+  try {
+    final api = ChatBackendConfig.resolvedApiBase();
+    if (api == null) return _todayDays();
+    final resp = await http
+        .get(Uri.parse('$api/health'))
+        .timeout(const Duration(seconds: 4));
+    if (resp.statusCode == 200) {
+      final j = jsonDecode(resp.body);
+      if (j is Map && j['now'] is num) {
+        return DateTime.fromMillisecondsSinceEpoch((j['now'] as num).toInt())
+            .toUtc()
+            .millisecondsSinceEpoch ~/
+            86400000;
+      }
+    }
+  } catch (_) {}
+  return _todayDays();
+}
+
 Future<String> _mac(String payload) async {
   final mac = await Hmac.sha256().calculateMac(
     utf8.encode(payload),
@@ -94,11 +118,12 @@ Future<ParsedCode?> parseInviteCode(String code) async {
     if (AppData.instance.byId(pid) == null) return null;
     final suffix = await _mac('invite:$pid.$creator.$days');
     if (parts[3] != suffix) return null;
-    if (_todayDays() > days) {
+    final today = await _serverTodayDays();
+    if (today > days) {
       return ParsedCode(pid, creator, expired: true);
     }
     // کدهای قدیمی با اعتبار بیشتر از حد مجاز ( inviteValidDays ) پذیرفته نمی‌شوند
-    if (days > _todayDays() + inviteValidDays) {
+    if (days > today + inviteValidDays) {
       return ParsedCode(pid, creator, expired: true);
     }
     return ParsedCode(pid, creator);

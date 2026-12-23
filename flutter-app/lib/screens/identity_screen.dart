@@ -318,20 +318,21 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                         fontWeight: FontWeight.bold,
                                         fontSize: 15)),
                                 const SizedBox(height: 12),
-                                if (skipping)
+                                TextField(
+                                  controller: input,
+                                  autofocus: true,
+                                  decoration:
+                                      InputDecoration(hintText: st.hint),
+                                  onSubmitted: (_) => _nextStep(),
+                                ),
+                                if (skipping) ...[
+                                  const SizedBox(height: 6),
                                   const Text(
                                     'این مورد در شجره ثبت نشده — به گام بعد می‌رویم…',
                                     style: TextStyle(
                                         color: Brand.textMuted, fontSize: 12),
-                                  )
-                                else
-                                  TextField(
-                                    controller: input,
-                                    autofocus: true,
-                                    decoration:
-                                        InputDecoration(hintText: st.hint),
-                                    onSubmitted: (_) => _nextStep(),
                                   ),
+                                ],
                                 if (stepIndex == 1) ...[
                                   const SizedBox(height: 6),
                                   CheckboxListTile(

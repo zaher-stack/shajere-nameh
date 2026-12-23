@@ -27,7 +27,9 @@ import 'person_screen.dart';
 import 'security_screens.dart';
 import '../security_settings.dart';
 import '../app_secret.dart';
+import 'dart:async';
 import 'dart:convert';
+import 'package:audioplayers/audioplayers.dart';
 import 'dart:math';
 
 
@@ -65,6 +67,9 @@ Future<bool> _verifyAdminPass(String input, String stored) async {
   return await sha256Hex(input) == stored;
 }
 
+
+/// شمارندهٔ پیام‌های خوانده‌نشدهٔ صندوق مدیر — بین تب‌ها مشترک است
+final ValueNotifier<int> adminUnread = ValueNotifier<int>(0);
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -244,6 +249,47 @@ class _AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<_AdminShell> {
   int tab = 0;
+  Timer? _pollTimer;
+  int _seenTs = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    adminUnread.addListener(_onUnread);
+    _bootstrapPoll();
+  }
+
+  void _onUnread() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _bootstrapPoll() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _seenTs = prefs.getInt('admin_msg_seen') ?? 0;
+    } catch (_) {}
+    await _pollUnread();
+    _pollTimer = Timer.periodic(
+        const Duration(seconds: 25), (_) => _pollUnread());
+  }
+
+  Future<void> _pollUnread() async {
+    try {
+      final msgs = await fetchAdminMessages();
+      var unseen = 0;
+      for (final m in msgs) {
+        if (m.tsMs > _seenTs) unseen++;
+      }
+      adminUnread.value = unseen;
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    adminUnread.removeListener(_onUnread);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -300,7 +346,14 @@ class _AdminShellState extends State<_AdminShell> {
           BottomNavigationBarItem(
               icon: Icon(Icons.event_rounded), label: 'رویدادها'),
           BottomNavigationBarItem(
-              icon: Icon(Icons.mark_unread_chat_alt_rounded), label: 'پیام‌ها'),
+            icon: Badge(
+              isLabelVisible: adminUnread.value > 0,
+              label: Text('${adminUnread.value}'),
+              backgroundColor: const Color(0xFFE4572E),
+              child: const Icon(Icons.mark_unread_chat_alt_rounded),
+            ),
+            label: 'پیام‌ها',
+          ),
           BottomNavigationBarItem(
               icon: Icon(Icons.phonelink_lock_rounded), label: 'نشست‌ها'),
           BottomNavigationBarItem(
@@ -1120,10 +1173,23 @@ class _MessagesTabState extends State<_MessagesTab> {
   List<AdminMessage> msgs = [];
   bool loaded = false;
   bool busy = false;
+  int _seenAt = 0;
 
   Future<void> _fetch() async {
     setState(() => busy = true);
+    final prefs = await SharedPreferences.getInstance();
+    _seenAt = prefs.getInt('admin_msg_seen') ?? 0;
     final m = await fetchAdminMessages();
+    var maxT = _seenAt;
+    for (final x in m) {
+      if (x.tsMs > maxT) maxT = x.tsMs;
+    }
+    if (maxT > _seenAt) {
+      try {
+        await prefs.setInt('admin_msg_seen', maxT);
+      } catch (_) {}
+    }
+    adminUnread.value = 0;
     setState(() {
       msgs = m;
       loaded = true;
@@ -1199,12 +1265,22 @@ class _MessagesTabState extends State<_MessagesTab> {
                         final isReport = m.title.contains('گزارش') ||
                             m.title.contains('مشکل') ||
                             m.title.contains('اصلاح');
+                        final unread = m.tsMs > _seenAt;
                         return Card(
                           margin: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 4),
-                          color: isReport
-                              ? const Color(0xFFFFF6E5)
-                              : Colors.white,
+                          elevation: unread ? 2 : 1,
+                          color: unread
+                              ? const Color(0xFFFFF1DC)
+                              : isReport
+                                  ? const Color(0xFFFFF6E5)
+                                  : Colors.white,
+                          shape: unread
+                              ? RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  side: const BorderSide(
+                                      color: Color(0xFFF2B138), width: 1.2))
+                              : null,
                           child: Padding(
                             padding: const EdgeInsets.all(12),
                             child: Column(
@@ -1227,6 +1303,24 @@ class _MessagesTabState extends State<_MessagesTab> {
                                               fontWeight: FontWeight.bold,
                                               fontSize: 12.5)),
                                     ),
+                                    if (unread) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE4572E),
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                        ),
+                                        child: const Text('جدید',
+                                            style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 9.5,
+                                                fontWeight:
+                                                    FontWeight.bold)),
+                                      ),
+                                    ],
                                   ],
                                 ),
                                 const SizedBox(height: 6),
@@ -1234,13 +1328,29 @@ class _MessagesTabState extends State<_MessagesTab> {
                                     style: const TextStyle(fontSize: 11.5)),
                                 const SizedBox(height: 6),
                                 Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(m.time,
                                         style: const TextStyle(
                                             fontSize: 9.5,
                                             color: Brand.textMuted)),
+                                    const Spacer(),
+                                    if (m.aurl.isNotEmpty)
+                                      IconButton(
+                                        tooltip: 'پخش پیام صوتی',
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                            minWidth: 30, minHeight: 30),
+                                        icon: const Icon(
+                                            Icons.play_circle_rounded,
+                                            color: Brand.teal,
+                                            size: 22),
+                                        onPressed: () async {
+                                          try {
+                                            final ap = AudioPlayer();
+                                            await ap.play(UrlSource(m.aurl));
+                                          } catch (_) {}
+                                        },
+                                      ),
                                     TextButton.icon(
                                       icon: const Icon(Icons.reply_rounded,
                                           size: 15),

@@ -30,7 +30,29 @@ class ChatService {
     if (WsChatTransport.instance.isConnected) {
       return WsChatTransport.instance.sendEncrypted(channel, payload);
     }
-    // آفلاین → در صف Outbox می‌ماند و با اتصال بعدی ارسال می‌شود
+    // بدون WebSocket (مثلاً صفحهٔ ورود) — مسیر REST خودِ سرور
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase != null) {
+      try {
+        final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+        final enc = await encryptBundle(clear, kAppSecret);
+        final body = 'BGB1:${base64Encode(enc)}';
+        final resp = await http
+            .post(
+              Uri.parse(
+                  '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'id': payload['k'] ?? '',
+                'body': body,
+                't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
+              }),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode == 200 || resp.statusCode == 201) return true;
+      } catch (_) {}
+    }
+    // آفلاین واقعی → در صف Outbox می‌ماند و با اتصال بعدی ارسال می‌شود
     return false;
   }
 

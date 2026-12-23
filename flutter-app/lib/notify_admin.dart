@@ -29,7 +29,10 @@ class AdminMessage {
 
   /// شناسهٔ فرستنده (در صورت وجود) برای رساندن پاسخ به خودِ کاربر
   final String uid;
-  AdminMessage(this.title, this.body, this.time, [this.uid = '']);
+  final int tsMs;
+  final String aurl;
+  AdminMessage(this.title, this.body, this.time,
+      [this.uid = '', this.tsMs = 0, this.aurl = '']);
 }
 
 Future<List<AdminMessage>> fetchAdminMessages() async {
@@ -55,7 +58,8 @@ Future<List<AdminMessage>> fetchAdminMessages() async {
           .toString()
           .substring(0, 16)
           .replaceAll('T', ' ');
-      out.add(AdminMessage(title, body, ts, uid));
+      out.add(AdminMessage(title, body, ts, uid, t,
+            '${m['aurl'] ?? ''}'));
     }
     return out;
   } catch (_) {

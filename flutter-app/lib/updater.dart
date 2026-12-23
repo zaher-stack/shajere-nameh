@@ -22,7 +22,7 @@ const List<String> kVersionMirrorUrls = [
   'https://cdn.statically.io/gh/zaher-stack/bagzadeh-apk/master/data/version.json',
 ];
 const String kPrimaryVersionUrl =
-    'https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/version.json';
+    'https://shajare.payeshschool.ir/appmeta/version.json';
 const String _compileTimeAppVersion =
     String.fromEnvironment('APP_VERSION', defaultValue: '0.0.0');
 

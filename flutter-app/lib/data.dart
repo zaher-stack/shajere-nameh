@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:archive/archive.dart';
 import 'crypto.dart';
 import 'search/search_options.dart';
 
@@ -203,8 +204,26 @@ class _ParsedBundle {
   _ParsedBundle(this.persons, this.clansJson, this.eventsJson);
 }
 
+bool _isGzip(Uint8List b) => b.length > 1 && b[0] == 0x1f && b[1] == 0x8b;
+
+/// فشرده‌سازی/بازکردن امن روی هر دو پلتفرم — dart:io gzip در وب کار نمی‌کند
+Uint8List gzipDecodeWebSafe(List<int> bytes) {
+  if (kIsWeb) {
+    return Uint8List.fromList(const GZipDecoder().decodeBytes(bytes));
+  }
+  return Uint8List.fromList(gzip.decode(bytes));
+}
+
+Uint8List gzipEncodeWebSafe(List<int> bytes) {
+  if (kIsWeb) {
+    return Uint8List.fromList(const GZipEncoder().encode(bytes));
+  }
+  return Uint8List.fromList(gzip.encode(bytes));
+}
+
 _ParsedBundle _parseBundle(Uint8List gz) {
-  final map = jsonDecode(utf8.decode(gzip.decode(gz))) as Map<String, dynamic>;
+  final jsonBytes = _isGzip(gz) ? gzipDecodeWebSafe(gz) : gz;
+  final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
   final persons = <String, Person>{};
   for (final p in map['persons'] as List) {
     final per = Person.fromJson(p as Map<String, dynamic>);
@@ -266,7 +285,9 @@ class AppData {
           gz = await decryptBundle(await f.readAsBytes(), passphrase);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[AppData] local bundle read failed: $e');
+    }
     try {
       gz ??= await _loadBundled(passphrase);
     } catch (_) {
@@ -274,9 +295,11 @@ class AppData {
     }
     if (gz == null) {
       ensureLoaded();
+      debugPrint('[AppData] load FAILED: no bundle (decrypt/asset)');
       throw Exception('decrypt-failed');
     }
     await _populate(gz);
+    debugPrint('[AppData] OK persons=${persons.length}');
   }
 
   Future<Uint8List?> _loadBundled(String passphrase) async {
@@ -462,7 +485,7 @@ class AppData {
         // (در صورت timeout ذخیرهٔ محلی رد می‌شود ولی داده در حافظه سالم است).
         Future<Uint8List> pack() async {
           final raw = utf8.encode(jsonEncode(map));
-          return Uint8List.fromList(gzip.encode(raw));
+          return gzipEncodeWebSafe(raw);
         }
         final gzBytes = kIsWeb
             ? await pack()
