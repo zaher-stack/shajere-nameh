@@ -29,10 +29,14 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   void initState() {
     super.initState();
     try {
-      final ImageProvider provider = kIsWeb
-          ? NetworkImage(widget.path)
-          : FileImage(File(widget.path));
-      _stream = provider.resolve(const ImageConfiguration());
+      // بدون ternary (LUB به Object می‌رسد) — هر شاخه جداگانه resolve شود
+      if (kIsWeb) {
+        _stream =
+            NetworkImage(widget.path).resolve(const ImageConfiguration());
+      } else {
+        _stream =
+            FileImage(File(widget.path)).resolve(const ImageConfiguration());
+      }
       _listener = ImageStreamListener(
         (info, _) {
           if (mounted) setState(() => _image = info.image);

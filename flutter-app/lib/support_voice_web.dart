@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 class VoiceClip {
@@ -48,7 +49,8 @@ class VoiceRecorder {
 
   Future<bool> start() async {
     try {
-      final constraints = <String, JSAny>{'audio': true.toJS}.toJS;
+      final constraints = JSObject();
+      constraints.setProperty('audio'.toJS, true.toJS);
       final stream = await _getUserMedia(constraints).toDart;
       _stream = stream as JSObject;
       _chunks.clear();

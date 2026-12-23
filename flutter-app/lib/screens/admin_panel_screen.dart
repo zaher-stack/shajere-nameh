@@ -334,9 +334,9 @@ class _AdminShellState extends State<_AdminShell> {
         type: BottomNavigationBarType.fixed,
         selectedItemColor: Brand.navy,
         unselectedItemColor: Brand.textMuted,
-        items: const [
+        items: [
           BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_rounded), label: 'داشبورد'),
+              icon: const Icon(Icons.dashboard_rounded), label: 'داشبورد'),
           BottomNavigationBarItem(
               icon: Icon(Icons.people_rounded), label: 'کاربران'),
           BottomNavigationBarItem(
