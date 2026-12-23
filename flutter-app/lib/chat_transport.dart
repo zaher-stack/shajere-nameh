@@ -15,10 +15,11 @@ import 'crypto.dart';
 class ChatBackendConfig {
   static const String _kWsUrlPref = 'chat_ws_url';
   static const String _kApiUrlPref = 'chat_api_url';
-  static const String _compiledWs =
-      String.fromEnvironment('CHAT_WS_URL', defaultValue: '');
-  static const String _compiledApi =
-      String.fromEnvironment('CHAT_API_URL', defaultValue: '');
+  // پیش‌فرض داخلیِ سرور خودمان — حتی بدون --dart-define هم ارتباط برقرار باشد
+  static const String _compiledWs = String.fromEnvironment('CHAT_WS_URL',
+      defaultValue: 'wss://shajare.payeshschool.ir/ws');
+  static const String _compiledApi = String.fromEnvironment('CHAT_API_URL',
+      defaultValue: 'https://shajare.payeshschool.ir/api');
 
   static String? _wsUrl;
   static String? _apiUrl;
