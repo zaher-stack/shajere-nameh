@@ -43,6 +43,7 @@ class NotifService {
   static bool sound = true;
   static Timer? _timer;
   static final Map<String, int> _lastNotified = {};
+  static final Set<String> _notifiedKeys = {}; // شناسه پیام‌های اعلان‌شده — هیچ تکراری نباید برود
   static bool _inited = false;
   static final _plugin = FlutterLocalNotificationsPlugin();
 
@@ -59,12 +60,26 @@ class NotifService {
         if (v is num) _lastNotified[k] = v.toInt();
       });
     } catch (_) {}
+    try {
+      final rawK = prefs.getString('notified_keys') ?? '[]';
+      _notifiedKeys
+        ..clear()
+        ..addAll((jsonDecode(rawK) as List).map((e) => '$e'));
+    } catch (_) {}
   }
 
   static Future<void> _saveNotified() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('notified_map', jsonEncode(_lastNotified));
+      var keys = _notifiedKeys.toList();
+      if (keys.length > 800) {
+        keys = keys.sublist(keys.length - 800);
+        _notifiedKeys
+          ..clear()
+          ..addAll(keys);
+      }
+      await prefs.setString('notified_keys', jsonEncode(keys));
     } catch (_) {}
   }
 
@@ -127,6 +142,8 @@ class NotifService {
           // فقط پیام واقعی — رسید «خوانده شد»، حضور و... اعلان نمی‌شوند
           final ty = '${m['ty'] ?? ''}';
           if (ty.isNotEmpty && ty != 'msg') continue;
+          final mk = '${m['k'] ?? ''}';
+          if (mk.isNotEmpty && _notifiedKeys.contains(mk)) continue; // بدون هیچ نوتیف تکراری
           final t = ((m['t'] ?? 0) as num).toInt();
           if (t > newest) newest = t;
           if (t <= floor) continue;
@@ -145,6 +162,7 @@ class NotifService {
               body.isNotEmpty
                   ? body
                   : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد'));
+          if (mk.isNotEmpty && _notifiedKeys.add(mk)) changed = true;
         }
         if (newest != _lastNotified[ch]) {
           _lastNotified[ch] = newest;

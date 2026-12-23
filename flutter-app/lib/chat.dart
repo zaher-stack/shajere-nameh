@@ -24,30 +24,12 @@ class ChatService {
   /// ارسال پیام با اولویت WebSocket بلادرنگ، سپس fallback به ntfy.sh
   /// و در صورت قطعی اینترنت ذخیره در صف آفلاین (Outbox).
   static Future<bool> post(String channel, Map<String, dynamic> payload) async {
-    // ۱) مسیر سریع WebSocket (در صورت پیکربندی سرور)
+    // فقط اتصال مستقیم به سرور خودمان — بدون ntfy و بدون هیچ واسطه‌ای
     if (WsChatTransport.instance.isConnected) {
-      final wsOk = await WsChatTransport.instance.sendEncrypted(channel, payload);
-      if (wsOk) return true;
+      return WsChatTransport.instance.sendEncrypted(channel, payload);
     }
-
-    // ۲) مسیر سازگار فعلی (ntfy.sh با رمزنگاری E2EE)
-    try {
-      final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
-      final encBlob = await encryptBundle(clear, kAppSecret);
-      final body = 'BGB1:${base64Encode(encBlob)}';
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 12);
-      final req = await client
-          .postUrl(Uri.parse('https://ntfy.sh/${await chatTopic(channel)}'));
-      req.headers.set('Title', 'BGB');
-      req.write(body);
-      final resp = await req.close().timeout(const Duration(seconds: 15));
-      await resp.drain().catchError((_) {});
-      client.close();
-      return resp.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
+    // آفلاین → در صف Outbox می‌ماند و با اتصال بعدی ارسال می‌شود
+    return false;
   }
 
   /// ارسال Optimistic: در صورت شکست موقت شبکه، در صف آفلاین قرار می‌گیرد
@@ -169,27 +151,8 @@ class ChatService {
       } catch (_) {}
     }
 
-    // ۲) fallback سازگار به ntfy.sh
-    try {
-      final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
-      final encBlob = await encryptBundle(clear, kAppSecret);
-      final body = 'BGB1:${base64Encode(encBlob)}';
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 12);
-      final req = await client
-          .postUrl(Uri.parse('https://ntfy.sh/${await chatTopic(channel)}'));
-      req.headers.set('Title', 'BGB');
-      req.headers.set('Filename', filename);
-      req.headers.set('Message', body);
-      req.contentLength = bytes.length;
-      req.add(bytes);
-      final resp = await req.close().timeout(const Duration(seconds: 30));
-      await resp.drain().catchError((_) {});
-      client.close();
-      return resp.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
+    // بدون ntfy — فقط سرور خودمان؛ در صورت شکست در صف آفلاین می‌ماند
+    return false;
   }
 
   static Future<String> mediaPath(String name) async {
@@ -262,58 +225,15 @@ class ChatService {
               out.add(meta);
             } catch (_) {}
           }
-          if (out.isNotEmpty) return out;
-        } else {
-          client.close();
+          // سرور مرجع ماست — حتی اگر خالی بود همان را برمی‌گردانیم
+          return out;
         }
-      } catch (_) {}
-    }
-
-    // ۲) fallback سازگار به ntfy.sh
-    try {
-      final since = DateTime.now()
-              .subtract(Duration(hours: sinceHours))
-              .millisecondsSinceEpoch ~/
-          1000;
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 12);
-      final req = await client.getUrl(Uri.parse(
-          'https://ntfy.sh/${await chatTopic(channel)}/json?poll=1&since=$since'));
-      final resp = await req.close().timeout(const Duration(seconds: 20));
-      if (resp.statusCode != 200) {
         client.close();
         return [];
-      }
-      final body = await resp
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 20));
-      client.close();
-      final out = <Map<String, dynamic>>[];
-      for (final line in body.split('\n')) {
-        if (line.trim().isEmpty) continue;
-        try {
-          final j = jsonDecode(line) as Map<String, dynamic>;
-          if (j['event'] != 'message') continue;
-          final msg = (j['message'] ?? '') as String;
-          if (!msg.startsWith('BGB1:')) continue;
-          final blob = base64Decode(msg.substring(5));
-          final clear = await decryptBundle(Uint8List.fromList(blob), kAppSecret);
-          if (clear == null) continue;
-          final meta =
-              jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
-          final att = j['attachment'];
-          if (att is Map && att['url'] != null) {
-            meta['aurl'] = '${att['url']}';
-          }
-          if ('${meta['dl'] ?? 0}' == '1') continue; // بدون اثر از پیام حذف‌شده
-          out.add(meta);
-        } catch (_) {}
-      }
-      return out;
-    } catch (_) {
-      return [];
+      } catch (_) {}
     }
+    // بدون ntfy — هیچ پیامی از مسیر دیگری برنمی‌گردد (جلوگیری از اعلان تکراری)
+    return [];
   }
 
   static Future<List<Map<String, dynamic>>> loadLocal(String key) async {
