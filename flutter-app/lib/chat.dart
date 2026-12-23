@@ -61,6 +61,31 @@ class ChatService {
     return ok;
   }
 
+  /// حذف واقعی پیام روی سرور — برای همهٔ دستگاه‌ها محو می‌شود و هیچ ردی نمی‌ماند
+  static Future<bool> requestDelete(String channel, String msgKey) async {
+    if (msgKey.isEmpty || channel.isEmpty || channel == 'local') return false;
+    // ۱) مسیر WebSocket (بلادرنگ)
+    if (WsChatTransport.instance.isConnected) {
+      WsChatTransport.instance.sendDelete(channel, msgKey);
+      return true;
+    }
+    // ۲) مسیر REST در صورت قطعی WebSocket
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase != null) {
+      try {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 10);
+        final req = await client.deleteUrl(Uri.parse(
+            '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'));
+        final resp = await req.close().timeout(const Duration(seconds: 12));
+        await resp.drain().catchError((_) {});
+        client.close();
+        return resp.statusCode == 200;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   /// ارسال واکنش (Emoji Reaction) به‌صورت رویداد همگام‌سازی‌شده
   static Future<bool> postReaction({
     required String channel,
@@ -228,6 +253,12 @@ class ChatService {
               final meta = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
               if (row['seq'] != null) meta['seq'] = row['seq'];
               if (row['aurl'] != null) meta['aurl'] = '${row['aurl']}';
+              if ('${meta['dl'] ?? 0}' == '1') {
+                // پیام حذف‌شده نباید هیچ اثری داشته باشد — ردیف قدیمی را کامل پاک کن
+                WsChatTransport.instance
+                    .sendDelete(channel, '${meta['k'] ?? ''}');
+                continue;
+              }
               out.add(meta);
             } catch (_) {}
           }
@@ -275,6 +306,7 @@ class ChatService {
           if (att is Map && att['url'] != null) {
             meta['aurl'] = '${att['url']}';
           }
+          if ('${meta['dl'] ?? 0}' == '1') continue; // بدون اثر از پیام حذف‌شده
           out.add(meta);
         } catch (_) {}
       }

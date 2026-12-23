@@ -195,6 +195,27 @@ class _ChatScreenState extends State<ChatScreen> {
         }
         return;
       }
+      if (ev.type == 'delete') {
+        // حذف کامل از همه جا: فهرست باز، کش محلی کانال و پیش‌نمایش‌ها
+        final id = '${ev.data['id'] ?? ''}';
+        if (id.isNotEmpty) {
+          final key =
+              ev.channel == 'local' ? 'local_notes' : 'chat_${ev.channel}';
+          final msgs = await ChatService.loadLocal(key);
+          await ChatService.saveLocal(
+              key,
+              msgs
+                  .where((e) =>
+                      '${e['k']}' != id && '${e['dl'] ?? 0}' != '1')
+                  .toList());
+          if (ev.channel == activeChatId && mounted) {
+            setState(() =>
+                items = items.where((e) => '${e['k']}' != id).toList());
+          }
+          _loadEntries(silent: true);
+        }
+        return;
+      }
       if (ev.type == 'message') {
         final key = ev.channel == 'local' ? 'local_notes' : 'chat_${ev.channel}';
         final merged = await ChatService.mergeAndSaveLocal(key, 'k', [ev.data]);
@@ -232,7 +253,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String _previewOf(Map<String, dynamic>? m) {
     if (m == null) return '';
-    if ('${m['dl'] ?? 0}' == '1') return 'پیام حذف شد';
+    if ('${m['dl'] ?? 0}' == '1') return ''; // بدون هیچ اثری از پیام حذف‌شده
     if ('${m['img'] ?? ''}'.isNotEmpty) return '🖼 تصویر';
     if ('${m['aud'] ?? ''}'.isNotEmpty) return '🎙 پیام صوتی';
     if ('${m['fil'] ?? ''}'.isNotEmpty) return '📎 ${m['filn'] ?? 'فایل'}';
@@ -262,6 +283,7 @@ class _ChatScreenState extends State<ChatScreen> {
       for (final m in msgs) {
         final ty = '${m['ty'] ?? ''}';
         if (ty.isNotEmpty && ty != 'msg') continue;
+        if ('${m['dl'] ?? 0}' == '1') continue; // اثری در پیش‌نمایش از پیام حذف‌شده نماند
         final to = '${m['to'] ?? ''}';
         if (to.isNotEmpty && to != Session.myId) continue;
         last = m;
@@ -585,6 +607,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final visible = list.where((m) {
       final ty = '${m['ty'] ?? ''}';
       if (ty.isNotEmpty && ty != 'msg') return false;
+      if ('${m['dl'] ?? 0}' == '1') return false; // پیام حذف‌شده هرگز دیده نمی‌شود
       final to = '${m['to'] ?? ''}';
       return to.isEmpty || to == Session.myId;
     }).toList();
@@ -934,20 +957,32 @@ class _ChatScreenState extends State<ChatScreen> {
     final cid = activeChatId;
     final id = '${m['k'] ?? ''}';
     if (cid == null || id.isEmpty) return;
-    final tomb = Map<String, dynamic>.from(m)
-      ..['dl'] = 1
-      ..['x'] = ''
-      ..['img'] = ''
-      ..['aud'] = ''
-      ..['fil'] = ''
-      ..['t'] = DateTime.now().millisecondsSinceEpoch;
+    // حذف واقعی و کامل — نه «پیام حذف شد»، نه tombstone؛ هیچ اثری نباید بماند
     if (cid == 'local') {
-      items = items.map((e) => '${e['k']}' == id ? tomb : e).toList();
-      await ChatService.saveLocal('local_notes', items);
-    } else {
-      await ChatService.postOrQueue(cid, tomb);
+      final notes = await ChatService.loadLocal('local_notes');
+      final kept = notes
+          .where((e) =>
+              '${e['k']}' != id && '${e['dl'] ?? 0}' != '1')
+          .toList();
+      await ChatService.saveLocal('local_notes', kept);
+      if (mounted) {
+        setState(() => items = items.where((e) => '${e['k']}' != id).toList());
+      }
+      return;
     }
-    if (mounted) setState(() => items = items.map((e) => '${e['k']}' == id ? tomb : e).toList());
+    await ChatService.requestDelete(cid, id);
+    final key = 'chat_$cid';
+    final msgs = await ChatService.loadLocal(key);
+    await ChatService.saveLocal(
+        key,
+        msgs
+            .where((e) =>
+                '${e['k']}' != id && '${e['dl'] ?? 0}' != '1')
+            .toList());
+    if (mounted) {
+      setState(() => items = items.where((e) => '${e['k']}' != id).toList());
+    }
+    _loadEntries(silent: true);
   }
 
   void _showMsgMenu(Map<String, dynamic> m, TelegramPalette p) {
@@ -2242,16 +2277,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (isDel)
-                      Text(
-                        'این پیام حذف شد',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontStyle: FontStyle.italic,
-                          color: metaColor,
-                        ),
-                      )
-                    else ...[
+                    ...[
                       if ('${m['fw'] ?? ''}'.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 3),

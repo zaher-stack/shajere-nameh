@@ -226,6 +226,19 @@ class WsChatTransport {
     });
   }
 
+  /// درخواست حذف واقعی و کامل پیام از سرور (هیچ اثر و ردی باقی نمی‌ماند)
+  void sendDelete(String channel, String id) {
+    if (!isConnected || channel.isEmpty || channel == 'local' || id.isEmpty) {
+      return;
+    }
+    _sendRaw({
+      'op': 'del',
+      'ch': channel,
+      'id': id,
+      't': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
   Future<void> _onFrame(dynamic raw) async {
     if (raw is! String) return;
     try {
@@ -245,6 +258,10 @@ class WsChatTransport {
       }
       if (op == 'presence') {
         _events.add(RealtimeEvent(type: 'presence', channel: ch, data: j, ts: ts));
+        return;
+      }
+      if (op == 'del') {
+        _events.add(RealtimeEvent(type: 'delete', channel: ch, data: j, ts: ts));
         return;
       }
       if (op == 'msg') {
