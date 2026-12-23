@@ -225,14 +225,15 @@ class UserAvatar extends StatelessWidget {
     final child = FutureBuilder<String?>(
       future: ProfilePhotos.pathFor(pid),
       builder: (ctx, snap) {
-        final p = snap.data;
+        final String? p = snap.data;
         if (p != null) {
-          final ImageProvider provider =
-              kIsWeb ? NetworkImage(p) : FileImage(File(p));
+          final String path = p;
           return CircleAvatar(
             radius: radius,
             backgroundColor: Brand.teal.withOpacity(0.15),
-            backgroundImage: provider,
+            child: kIsWeb
+                ? Image.network(path, fit: BoxFit.cover)
+                : Image.file(File(path), fit: BoxFit.cover),
           );
         }
         return CircleAvatar(
