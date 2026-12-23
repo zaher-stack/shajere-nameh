@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:path_provider/path_provider.dart';
@@ -21,8 +23,8 @@ Future<String> chatTopic(String channel) async {
 }
 
 class ChatService {
-  /// ارسال پیام با اولویت WebSocket بلادرنگ، سپس fallback به ntfy.sh
-  /// و در صورت قطعی اینترنت ذخیره در صف آفلاین (Outbox).
+  /// ارسال پیام با اولویت WebSocket بلادرنگ از سرور خودمان؛
+  /// در صورت قطعی، در صف آفلاین (Outbox) می‌ماند.
   static Future<bool> post(String channel, Map<String, dynamic> payload) async {
     // فقط اتصال مستقیم به سرور خودمان — بدون ntfy و بدون هیچ واسطه‌ای
     if (WsChatTransport.instance.isConnected) {
@@ -55,13 +57,10 @@ class ChatService {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 10);
-        final req = await client.deleteUrl(Uri.parse(
-            '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'));
-        final resp = await req.close().timeout(const Duration(seconds: 12));
-        await resp.drain().catchError((_) {});
-        client.close();
+        final resp = await http
+            .delete(Uri.parse(
+                '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'))
+            .timeout(const Duration(seconds: 12));
         return resp.statusCode == 200;
       } catch (_) {}
     }
@@ -130,18 +129,15 @@ class ChatService {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 12);
-        final req = await client.postUrl(Uri.parse(
-            '$apiBase/api/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'));
-        req.headers.set('Content-Type', 'application/octet-stream');
-        req.contentLength = bytes.length;
-        req.add(bytes);
-        final resp = await req.close().timeout(const Duration(seconds: 40));
-        final respText = await resp.transform(utf8.decoder).join();
-        client.close();
+        final resp = await http
+            .post(
+              Uri.parse('$apiBase/api/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'),
+              body: bytes,
+              headers: {'Content-Type': 'application/octet-stream'},
+            )
+            .timeout(const Duration(seconds: 40));
         if (resp.statusCode == 200 || resp.statusCode == 201) {
-          final j = jsonDecode(respText) as Map<String, dynamic>;
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
           final url = '${j['url'] ?? ''}';
           if (url.isNotEmpty) {
             payload['aurl'] = url;
@@ -156,6 +152,7 @@ class ChatService {
   }
 
   static Future<String> mediaPath(String name) async {
+    if (kIsWeb) return '';
     final dir = await getApplicationDocumentsDirectory();
     final media = Directory('${dir.path}/media');
     if (!media.existsSync()) media.createSync(recursive: true);
@@ -164,21 +161,18 @@ class ChatService {
 
   static Future<String?> ensureMedia(String? localName, String? url) async {
     if (localName == null || localName.isEmpty) return null;
+    // در وب فایل محلی نداریم؛ آدرس شبکه را برمی‌گردانیم تا نمایش‌دهنده
+    // (با kIsWeb) تصویر را مستقیم از سرور بخواند.
+    if (kIsWeb) return (url == null || url.isEmpty) ? null : url;
     final path = await mediaPath(localName);
     if (File(path).existsSync()) return path;
     if (url == null || url.isEmpty) return null;
     try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-      final req = await client.getUrl(Uri.parse(url));
-      final resp = await req.close().timeout(const Duration(seconds: 30));
-      if (resp.statusCode != 200) {
-        client.close();
-        return null;
-      }
-      final bytes = await resp.fold<List<int>>(
-          <int>[], (acc, chunk) => acc..addAll(chunk));
-      client.close();
-      await File(path).writeAsBytes(bytes);
+      final resp = await http
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) return null;
+      await File(path).writeAsBytes(resp.bodyBytes);
       return path;
     } catch (_) {
       return null;
@@ -194,15 +188,12 @@ class ChatService {
         final sinceMs = DateTime.now()
             .subtract(Duration(hours: sinceHours))
             .millisecondsSinceEpoch;
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 8);
-        final req = await client.getUrl(Uri.parse(
-            '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=200'));
-        final resp = await req.close().timeout(const Duration(seconds: 12));
+        final resp = await http
+            .get(Uri.parse(
+                '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=200'))
+            .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {
-          final body = await resp.transform(utf8.decoder).join();
-          client.close();
-          final j = jsonDecode(body) as Map<String, dynamic>;
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
           final rows = (j['messages'] as List?) ?? const [];
           final out = <Map<String, dynamic>>[];
           for (final row in rows) {
@@ -228,7 +219,6 @@ class ChatService {
           // سرور مرجع ماست — حتی اگر خالی بود همان را برمی‌گردانیم
           return out;
         }
-        client.close();
         return [];
       } catch (_) {}
     }

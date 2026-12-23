@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'data.dart';
 import 'crypto.dart';
+import 'package:http/http.dart' as http;
 
 class FamilyEchoConfig {
   final String familyId, personId, key;
@@ -48,38 +49,24 @@ class FamilyEchoSync {
     // (بدون www) امتحان می‌شود تا اتصال به سایت از دست نرود.
     const hosts = ['www.familyecho.com', 'familyecho.com'];
     for (var attempt = 0; attempt <= retries; attempt++) {
-      HttpClient? client;
       try {
-        client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
         final ts = DateTime.now().millisecondsSinceEpoch;
         final host = hosts[attempt % hosts.length];
         final uri = Uri.parse(
             'https://$host/ap/ap_family_read.php?f=${cfg.familyId}&i=&p=${cfg.personId}&c=${cfg.key}&s=&_=$ts');
-        final req = await client.postUrl(uri);
-        req.headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
-        final resp = await req.close().timeout(const Duration(seconds: 30));
+        final resp = await http
+            .post(uri, headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+            })
+            .timeout(const Duration(seconds: 45));
         if (resp.statusCode != 200) {
-          client.close();
           continue;
         }
-        final bytes = <int>[];
-        // جریان قطع‌شده نباید همگام‌سازی را برای همیشه نگه دارد؛
-        // سقف کلی هم دارد تا جریانِ چکه‌کن (هر چند ثانیه یک بایت)
-        // که هرگز قطع نمی‌شود، دانلود را بی‌نهایت طول ندهد.
-        final sw = Stopwatch()..start();
-        await for (final chunk in resp.timeout(const Duration(seconds: 30))) {
-          if (sw.elapsed > const Duration(seconds: 150)) {
-            throw Exception('family read timeout');
-          }
-          bytes.addAll(chunk);
-        }
-        client.close();
-        final body = utf8.decode(bytes);
+        final body = resp.body;
         final j = jsonDecode(body) as Map<String, dynamic>;
         if (j['ok'] == true && j['t'] is String) return j;
         return null;
       } catch (_) {
-        client?.close();
         if (attempt == retries) return null;
         await Future.delayed(const Duration(seconds: 2));
       }

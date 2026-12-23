@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
@@ -64,12 +65,10 @@ class Sessions {
 
   static Future<Map<String, String>> _geo() async {
     try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-      final req = await client
-          .getUrl(Uri.parse('https://ipapi.co/json/'));
-      final resp = await req.close().timeout(const Duration(seconds: 8));
-      final body = await resp.transform(utf8.decoder).join();
-      client.close();
+      final resp = await http
+          .get(Uri.parse('https://ipapi.co/json/'))
+          .timeout(const Duration(seconds: 8));
+      final body = resp.body;
       final j = jsonDecode(body) as Map<String, dynamic>;
       return {
         'ip': '${j['ip'] ?? ''}',

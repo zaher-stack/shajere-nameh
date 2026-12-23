@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_bspatch/flutter_bspatch.dart';
+import 'bspatch_stub.dart'
+    if (dart.library.io) 'bspatch_io.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
@@ -178,6 +179,8 @@ class Updater {
   static Future<void>? _checkRunning;
 
   static Future<void> checkAll({bool forceFeSync = false}) async {
+    // در وب (PWA) به‌روزرسانی APK معنا ندارد و ابزارهای بومی در دسترس نیستند.
+    if (kIsWeb) return;
     // همیشه فقط یک بررسی همزمان: فراخوانی موازی (شروع برنامه + ضربه روی
     // قرص) قبلاً دو بررسی هم‌زمان می‌ساخت و وضعیت را گیج و کند می‌کرد.
     while (true) {

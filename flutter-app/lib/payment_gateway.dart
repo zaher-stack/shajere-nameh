@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
+import 'package:http/http.dart' as http;
 
 class GatewayConfig {
   String provider; // mock | zarinpal | idpay | zibal
@@ -170,13 +171,9 @@ class Gateway {
 
   static Future<String> _post(
       String url, String body, Map<String, String> headers) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
-    final req = await client.postUrl(Uri.parse(url));
-    headers.forEach((k, v) => req.headers.set(k, v));
-    req.write(body);
-    final resp = await req.close().timeout(const Duration(seconds: 25));
-    final out = await resp.transform(utf8.decoder).join();
-    client.close();
-    return out;
+    final resp = await http
+        .post(Uri.parse(url), headers: headers, body: body)
+        .timeout(const Duration(seconds: 25));
+    return resp.body;
   }
 }

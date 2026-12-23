@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'session.dart';
 import 'theme.dart';
+import 'package:http/http.dart' as http;
 
 /// عکس پروفایل کاربران — همگام‌سازی از طریق کانال profiles
 ///
@@ -72,18 +73,13 @@ class ProfilePhotos {
     }
     for (final e in targets) {
       try {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 10);
-        final req = await client.getUrl(Uri.parse(e.value));
-        final resp = await req.close().timeout(const Duration(seconds: 20));
+        final resp = await http
+            .get(Uri.parse(e.value))
+            .timeout(const Duration(seconds: 20));
         if (resp.statusCode != 200) {
-          client.close();
           continue; // بدون بررسی موفق، دوباره تلاش می‌شود
         }
-        final bytes = await resp.fold<List<int>>(
-            <int>[], (acc, chunk) => acc..addAll(chunk));
-        client.close();
-        final h = sha256.convert(bytes).bytes;
+        final h = sha256.convert(resp.bodyBytes).bytes;
         if (h.length == myHash.length && !_bytesDiffer(h, myHash)) {
           // پست اشتباه: باطل‌سازی با پیام جدیدتر با همان id
           await ChatService.post('profiles', {

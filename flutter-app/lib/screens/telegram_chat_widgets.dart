@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -478,6 +479,14 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
       if (mounted) setState(() => _playing = false);
       return;
     }
+    if (kIsWeb) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('پخش فایل صوتی در نسخه وب پشتیبانی نمی‌شود')),
+        );
+      }
+      return;
+    }
     final path = await ChatService.ensureMedia(widget.name, widget.url);
     if (path == null) {
       if (mounted) {
@@ -635,6 +644,11 @@ class TelegramMediaImage extends StatelessWidget {
                     style: TextStyle(fontSize: 11)),
           );
         }
+        Widget imageWidget(String src, BoxFit fit) {
+          // در وب (PWA) مسیر، آدرس شبکه است — مستقیم از سرور بخوان
+          if (kIsWeb) return Image.network(src, fit: fit);
+          return Image.file(File(src), fit: fit);
+        }
         return GestureDetector(
           onTap: () => showDialog<void>(
             context: context,
@@ -645,7 +659,7 @@ class TelegramMediaImage extends StatelessWidget {
                 children: [
                   InteractiveViewer(
                     child: Center(
-                      child: Image.file(File(path), fit: BoxFit.contain),
+                      child: imageWidget(path, BoxFit.contain),
                     ),
                   ),
                   Positioned(
@@ -664,7 +678,7 @@ class TelegramMediaImage extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 240, maxWidth: 260),
-              child: Image.file(File(path), fit: BoxFit.cover),
+              child: imageWidget(path, BoxFit.cover),
             ),
           ),
         );

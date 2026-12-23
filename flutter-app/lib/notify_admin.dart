@@ -1,54 +1,25 @@
-import 'dart:convert';
-import 'dart:io';
-import 'app_secret.dart';
 import 'chat.dart';
+
+/// صندوق مدیر — کاملاً روی سرور چت خودمان (کانال `adminbox`)؛
+/// بدون ntfy و بدون هیچ واسطهٔ بیرونی.
+const String _kAdminChannel = 'adminbox';
 
 /// ارسال پیام به صندوق مدیر. اگر `uid` داده شود، در ابتدای متن پیام
 /// برچسب `uid:...` می‌نشیند تا پنل بتواند پاسخ را به همان کاربر برساند.
 Future<bool> sendToAdmin(String subject, String body,
     {String uid = ''}) async {
   final payload = uid.isEmpty ? body : 'uid:$uid\n$body';
-  // تلاش اول و دوم: POST (روش اصلی)
-  for (var attempt = 1; attempt <= 2; attempt++) {
-    try {
-      final client =
-          HttpClient()..connectionTimeout = const Duration(seconds: 12);
-      final req = await client.postUrl(Uri.parse('https://ntfy.sh/$kNtfyTopic'));
-      req.headers
-          .set('Title', '=?UTF-8?B?${base64Encode(utf8.encode(subject))}?=');
-      req.headers.set('Tags', 'bell');
-      req.write('$subject\n$payload');
-      final resp = await req.close().timeout(const Duration(seconds: 15));
-      await resp.drain().catchError((_) {});
-      client.close();
-      // ignore: avoid_print
-      print('[NTFY] POST attempt=$attempt status=${resp.statusCode}');
-      if (resp.statusCode == 200) return true;
-    } catch (e) {
-      // ignore: avoid_print
-      print('[NTFY] POST attempt=$attempt error=$e');
-    }
-    await Future.delayed(const Duration(seconds: 2));
-  }
-  // تلاش سوم: GET publish (مسیری که روی مرورگر گوشی جواب می‌دهد)
-  try {
-    final client =
-        HttpClient()..connectionTimeout = const Duration(seconds: 12);
-    final q = Uri.encodeComponent(subject);
-    final m = Uri.encodeComponent('$subject\n$payload');
-    final req = await client
-        .getUrl(Uri.parse('https://ntfy.sh/$kNtfyTopic/publish?title=$q&message=$m'));
-    final resp = await req.close().timeout(const Duration(seconds: 15));
-    await resp.drain().catchError((_) {});
-    client.close();
-    // ignore: avoid_print
-    print('[NTFY] GET status=${resp.statusCode}');
-    return resp.statusCode == 200;
-  } catch (e) {
-    // ignore: avoid_print
-    print('[NTFY] GET error=$e');
-    return false;
-  }
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final key = 'adm_${now}_${payload.hashCode}';
+  return ChatService.postOrQueue(_kAdminChannel, {
+    'ty': 'msg',
+    'k': key,
+    'id': key,
+    'n': subject,
+    'x': payload,
+    'i': 'adm',
+    't': now,
+  });
 }
 
 class AdminMessage {
@@ -63,38 +34,28 @@ class AdminMessage {
 
 Future<List<AdminMessage>> fetchAdminMessages() async {
   try {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-    final req = await client.getUrl(
-        Uri.parse('https://ntfy.sh/$kNtfyTopic/json?poll=1'));
-    final resp = await req.close().timeout(const Duration(seconds: 15));
-    if (resp.statusCode != 200) {
-      client.close();
-      return [];
-    }
-    final body = await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
-    client.close();
+    final rows = await ChatService.poll(_kAdminChannel, sinceHours: 24 * 14);
+    rows.sort((a, b) => ((b['t'] ?? 0) as num).compareTo(((a['t'] ?? 0) as num)));
     final out = <AdminMessage>[];
-    for (final line in body.split('\n')) {
-      if (line.trim().isEmpty) continue;
-      try {
-        final j = jsonDecode(line) as Map<String, dynamic>;
-        if (j['event'] == 'message') {
-          var msg = (j['message'] ?? '') as String;
-          var uid = '';
-          final um = RegExp(r'^uid:([0-9A-Za-z]+)\n').firstMatch(msg);
-          if (um != null) {
-            uid = um.group(1)!;
-            msg = msg.substring(um.end);
-          }
-          final title = (j['title'] ?? '') as String;
-          final ts = DateTime.fromMillisecondsSinceEpoch(
-                  ((j['time'] ?? 0) as num).toInt() * 1000)
-              .toString()
-              .substring(0, 16)
-              .replaceAll('T', ' ');
-          out.add(AdminMessage(title, msg, ts, uid));
-        }
-      } catch (_) {}
+    for (final m in rows) {
+      final text = '${m['x'] ?? m['tx'] ?? ''}';
+      if (text.isEmpty) continue;
+      var uid = '';
+      var msg = text;
+      final um = RegExp(r'^uid:([0-9A-Za-z]+)\n').firstMatch(msg);
+      if (um != null) {
+        uid = um.group(1)!;
+        msg = msg.substring(um.end);
+      }
+      final nl = msg.indexOf('\n');
+      final title = nl == -1 ? msg.trim() : msg.substring(0, nl).trim();
+      final body = nl == -1 ? '' : msg.substring(nl + 1);
+      final t = ((m['t'] ?? 0) as num).toInt();
+      final ts = DateTime.fromMillisecondsSinceEpoch(t)
+          .toString()
+          .substring(0, 16)
+          .replaceAll('T', ' ');
+      out.add(AdminMessage(title, body, ts, uid));
     }
     return out;
   } catch (_) {

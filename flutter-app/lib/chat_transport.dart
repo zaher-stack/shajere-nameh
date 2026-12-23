@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -9,9 +9,9 @@ import 'app_secret.dart';
 import 'crypto.dart';
 
 /// تنظیمات اتصال سرور چت لحظه‌ای (WebSocket).
-/// اگر خالی باشد، برنامه خودکار از fallback (ntfy.sh) استفاده می‌کند
-/// و به محض وارد کردن آدرس سرور در پنل مدیر یا `--dart-define=CHAT_WS_URL=...`
-/// به ارتباط لحظه‌ای شبیه تلگرام (<50ms) متصل می‌شود.
+/// اگر خالی باشد، فقط اتصال لحظه‌ای غیرفعال می‌شود و برنامه روی
+/// همگام‌سازی REST خودمان می‌ماند. آدرس با `--dart-define=CHAT_WS_URL=...`
+/// یا از پنل مدیر تنظیم می‌شود.
 class ChatBackendConfig {
   static const String _kWsUrlPref = 'chat_ws_url';
   static const String _kApiUrlPref = 'chat_api_url';
@@ -82,7 +82,7 @@ class WsChatTransport {
   static final WsChatTransport instance = WsChatTransport._();
   WsChatTransport._();
 
-  WebSocket? _ws;
+  WebSocketChannel? _ws;
   Timer? _pingTimer;
   Timer? _reconnectTimer;
   bool _disposed = false;
@@ -95,7 +95,7 @@ class WsChatTransport {
 
   Stream<RealtimeEvent> get events => _events.stream;
   bool get isConnected =>
-      _ws != null && _ws!.readyState == WebSocket.open;
+      _ws != null && _ws!.readyState == WebSocketChannel.open;
 
   Future<void> ensureConnected(String userId) async {
     _userId = userId;
@@ -116,8 +116,8 @@ class WsChatTransport {
     try {
       final sep = url.contains('?') ? '&' : '?';
       final uri = Uri.parse('$url${sep}uid=${Uri.encodeComponent(_userId)}');
-      final ws = await WebSocket.connect(uri.toString())
-          .timeout(const Duration(seconds: 10));
+      final ws = WebSocketChannel.connect(uri);
+      await ws.ready.timeout(const Duration(seconds: 10));
       _ws = ws;
       _retryAttempt = 0;
       state.value = RealtimeState.connected;
@@ -144,7 +144,7 @@ class WsChatTransport {
         if (isConnected) _sendRaw({'op': 'ping', 't': DateTime.now().millisecondsSinceEpoch});
       });
 
-      ws.listen(
+      ws.stream.listen(
         _onFrame,
         onError: (_) => _scheduleReconnect(),
         onDone: _scheduleReconnect,
@@ -280,7 +280,7 @@ class WsChatTransport {
 
   void _sendRaw(Map<String, dynamic> m) {
     try {
-      _ws?.add(jsonEncode(m));
+      _ws?.sink.add(jsonEncode(m));
     } catch (_) {}
   }
 
@@ -288,7 +288,7 @@ class WsChatTransport {
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
     try {
-      await _ws?.close();
+      await _ws?.sink.close();
     } catch (_) {}
     _ws = null;
     await ensureConnected(_userId);
@@ -298,7 +298,7 @@ class WsChatTransport {
     _disposed = true;
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
-    _ws?.close();
+    _ws?.sink.close();
     _events.close();
   }
 }

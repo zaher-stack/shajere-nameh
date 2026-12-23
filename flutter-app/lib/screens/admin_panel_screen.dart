@@ -618,7 +618,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (⁦<۵۰ms⁩) کار می‌کنند. اگر خالی باشد، سیستم روی حالت سازگار (ntfy.sh) باقی می‌ماند.',
+                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (⁦<۵۰ms⁩) کار می‌کنند. اگر خالی باشد، از مسیر همگام‌سازی استاندارد سرور استفاده می‌شود.',
                 style: TextStyle(fontSize: 12, color: Brand.textMuted, height: 1.6),
               ),
               const SizedBox(height: 12),
@@ -665,7 +665,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
           content: Text(
             ChatBackendConfig.hasRealtimeServer
                 ? 'آدرس سرور ذخیره شد؛ در حال اتصال به WebSocket…'
-                : 'سرور لحظه‌ای غیرفعال شد؛ روی fallback (ntfy.sh) قرار گرفت.',
+                : 'سرور لحظه‌ای غیرفعال شد؛ همگام‌سازی از مسیر استاندارد انجام می‌شود.',
           ),
         ),
       );
@@ -731,7 +731,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                       child: Text(
                         ChatBackendConfig.hasRealtimeServer
                             ? '⚡ WebSocket'
-                            : 'ntfy.sh (Fallback)',
+                            : 'همگام‌سازی استاندارد',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 10.5,

@@ -1218,7 +1218,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     return Tooltip(
                       message: st == RealtimeState.connected
                           ? 'متصل لحظه‌ای (WebSocket)'
-                          : 'حالت سازگار (ntfy.sh)',
+                          : 'اتصال لحظه‌ای غیرفعال',
                       child: Container(
                         width: 9,
                         height: 9,
