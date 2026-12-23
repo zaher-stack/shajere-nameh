@@ -83,6 +83,7 @@ class WsChatTransport {
   WsChatTransport._();
 
   WebSocketChannel? _ws;
+  bool _open = false;
   Timer? _pingTimer;
   Timer? _reconnectTimer;
   bool _disposed = false;
@@ -94,8 +95,7 @@ class WsChatTransport {
       ValueNotifier<RealtimeState>(RealtimeState.fallback);
 
   Stream<RealtimeEvent> get events => _events.stream;
-  bool get isConnected =>
-      _ws != null && _ws!.readyState == WebSocketChannel.open;
+  bool get isConnected => _ws != null && _open;
 
   Future<void> ensureConnected(String userId) async {
     _userId = userId;
@@ -119,6 +119,7 @@ class WsChatTransport {
       final ws = WebSocketChannel.connect(uri);
       await ws.ready.timeout(const Duration(seconds: 10));
       _ws = ws;
+      _open = true;
       _retryAttempt = 0;
       state.value = RealtimeState.connected;
       _events.add(RealtimeEvent(
@@ -157,6 +158,7 @@ class WsChatTransport {
 
   void _scheduleReconnect() {
     _pingTimer?.cancel();
+    _open = false;
     _ws = null;
     if (_disposed) return;
     final url = ChatBackendConfig.wsUrl;
@@ -287,6 +289,7 @@ class WsChatTransport {
   Future<void> reconnectNow() async {
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
+    _open = false;
     try {
       await _ws?.sink.close();
     } catch (_) {}
