@@ -17,10 +17,66 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const tls = require('tls');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { URL } = require('url');
 const { WebSocketServer, WebSocket } = require('ws');
+
+// ===== تنظیمات ورود امن مدیر با کد تأیید ایمیل =====
+const ADMIN_ALLOWED_EMAIL = String(process.env.ADMIN_ALLOWED_EMAIL || 'reza.ahmadi.baneh@gmail.com').trim().toLowerCase();
+const SMTP_HOST = String(process.env.SMTP_HOST || '').trim();
+const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
+const SMTP_USER = String(process.env.SMTP_USER || '').trim();
+const SMTP_PASS = String(process.env.SMTP_PASS || '');
+const SMTP_FROM = String(process.env.SMTP_FROM || SMTP_USER || 'no-reply@payeshschool.ir').trim();
+const adminOtpState = { salt: '', hash: '', expiresAt: 0, attempts: 0, reqTimes: [] };
+
+function hashOtp(otp, salt) {
+  return crypto.createHash('sha256').update(`${salt}:${otp}`).digest('hex');
+}
+
+function sendSmtpEmail(to, subject, text) {
+  return new Promise((resolve, reject) => {
+    if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
+      return reject(new Error('smtp_not_configured'));
+    }
+    const socket = tls.connect({ host: SMTP_HOST, port: SMTP_PORT, servername: SMTP_HOST, timeout: 15000 });
+    socket.setEncoding('utf8');
+    let step = 0;
+    let buf = '';
+    const send = (line) => socket.write(`${line}\r\n`);
+    const finish = (err) => {
+      try { socket.end(); socket.destroy(); } catch {}
+      if (err) reject(err); else resolve(true);
+    };
+    socket.on('error', finish);
+    socket.on('timeout', () => finish(new Error('smtp_timeout')));
+    socket.on('data', (chunk) => {
+      buf += chunk;
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() || '';
+      for (const ln of lines) {
+        if (!/^\d{3} /.test(ln)) continue;
+        const code = Number(ln.slice(0, 3));
+        if (code >= 400) return finish(new Error(`smtp_${code}`));
+        if (step === 0 && code === 220) { step = 1; send('EHLO shajare.payeshschool.ir'); }
+        else if (step === 1 && code === 250) { step = 2; send('AUTH LOGIN'); }
+        else if (step === 2 && code === 334) { step = 3; send(Buffer.from(SMTP_USER).toString('base64')); }
+        else if (step === 3 && code === 334) { step = 4; send(Buffer.from(SMTP_PASS).toString('base64')); }
+        else if (step === 4 && code === 235) { step = 5; send(`MAIL FROM:<${SMTP_FROM}>`); }
+        else if (step === 5 && code === 250) { step = 6; send(`RCPT TO:<${to}>`); }
+        else if (step === 6 && code === 250) { step = 7; send('DATA'); }
+        else if (step === 7 && code === 354) {
+          step = 8;
+          const b64Subj = `=?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`;
+          const body = Buffer.from(text, 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+          send(`From: <${SMTP_FROM}>\r\nTo: <${to}>\r\nSubject: ${b64Subj}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${body}\r\n.`);
+        } else if (step === 8 && code === 250) { step = 9; send('QUIT'); return finish(); }
+      }
+    });
+  });
+}
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
