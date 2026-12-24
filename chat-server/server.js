@@ -347,6 +347,52 @@ async function saveTreeCache() {
   }
 }
 
+let appMetaCache = { body: '', fetchedAt: 0 };
+let appMetaFetching = false;
+const APPMETA_URL = String(process.env.APPMETA_URL || 'https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/version.json').trim();
+const APPMETA_DISK = path.join(MEDIA_DIR, '.appmeta_version.json');
+
+async function refreshAppMeta() {
+  if (appMetaFetching) return;
+  appMetaFetching = true;
+  try {
+    const resp = await fetch(APPMETA_URL, { signal: AbortSignal.timeout(10000) });
+    if (resp.ok) {
+      const txt = await resp.text();
+      const parsed = JSON.parse(txt);
+      if (parsed && typeof parsed === 'object' && 'apkVersion' in parsed) {
+        appMetaCache = { body: txt, fetchedAt: Date.now() };
+        try { fs.writeFileSync(APPMETA_DISK, txt, 'utf8'); } catch (_) {}
+      }
+    }
+  } catch (_) {
+    // حفظ آخرین کش معتبر روی حافظه/دیسک
+  } finally {
+    appMetaFetching = false;
+  }
+}
+
+async function getAppMetaVersionJson() {
+  if (!appMetaCache.body) {
+    try {
+      if (fs.existsSync(APPMETA_DISK)) {
+        const txt = fs.readFileSync(APPMETA_DISK, 'utf8');
+        const parsed = JSON.parse(txt);
+        if (parsed && typeof parsed === 'object' && 'apkVersion' in parsed) {
+          appMetaCache = { body: txt, fetchedAt: 0 };
+        }
+      }
+    } catch (_) {}
+  }
+  const age = Date.now() - (appMetaCache.fetchedAt || 0);
+  if (!appMetaCache.body) {
+    await refreshAppMeta();
+  } else if (age > 15 * 60 * 1000) {
+    refreshAppMeta().catch(() => {});
+  }
+  return appMetaCache.body || '';
+}
+
 async function refreshTree(reason = 'interval') {
   if (treeFetching) return;
   if (!treeCfg.f || !treeCfg.c) {
@@ -1433,6 +1479,26 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ===== متادیتای نسخهٔ اپ (آینهٔ رسمی و کش‌شده روی VPS برای کارکرد بدون VPN در ایران) =====
+  if ((url.pathname === '/appmeta/version.json' || url.pathname === '/api/appmeta/version.json') &&
+      (req.method === 'GET' || req.method === 'HEAD')) {
+    const body = await getAppMetaVersionJson();
+    if (!body) {
+      return sendJson(res, 503, { error: 'meta_unavailable' });
+    }
+    const etag = `"meta-${crypto.createHash('sha1').update(body).digest('hex').slice(0, 12)}"`;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache, must-revalidate' });
+      return res.end();
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-cache, must-revalidate',
+      ETag: etag,
+    });
+    return req.method === 'HEAD' ? res.end() : res.end(body);
+  }
+
   // ===== درخت خانوادگی کش‌شده (پشتیبانی از چک نسخه فوق‌سبک + 304 + HEAD) =====
   if (url.pathname === '/api/tree/version' && (req.method === 'GET' || req.method === 'HEAD')) {
     if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
@@ -1732,6 +1798,7 @@ initStore().then(() => {
     console.log(`[chat-server v2] Listening on http://${HOST}:${PORT} (WS: /ws, Call UI: /call)`);
   });
   refreshTree('boot').catch(() => {});
+  refreshAppMeta().catch(() => {});
   setInterval(() => refreshTree('interval').catch(() => {}), TREE_REFRESH_MS);
   // پایش خودکار فضای دیسک و فشرده‌سازی بدون اتلاف هر ۱۵ دقیقه
   checkStorageAndAutoCompress().catch(() => {});

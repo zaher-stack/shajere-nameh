@@ -211,13 +211,17 @@ class Updater {
     checkState.value = 'checking';
     phase.value = '';
     final meta = await _fetchMeta();
+    final prefs = await SharedPreferences.getInstance();
     if (meta == null) {
+      // حتی اگر متادیتای APK در دسترس نباشد، همگام‌سازی شجره‌نامه از سرور
+      // خودمان مستقل است و نباید متوقف شود.
+      if (feConfig != null) {
+        await _syncFamilyEcho(feConfig!, prefs, force: forceFeSync);
+      }
       phase.value = '';
       checkState.value = 'error';
       return;
     }
-
-    final prefs = await SharedPreferences.getInstance();
 
     final serverUrl = '${meta['serverUrl'] ?? ''}';
     if (serverUrl.isNotEmpty) {
