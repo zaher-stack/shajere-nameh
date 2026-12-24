@@ -104,6 +104,18 @@
       { urls: 'stun:global.stun.twilio.com:3478' }
     ]
   };
+  // دریافت خودکار اعتبارنامهٔ موقت TURN از سرور (فقط در صورت فعال بودن coturn)
+  async function loadIceServers() {
+    try {
+      const r = await fetch('/api/call/ice-servers', { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && Array.isArray(j.iceServers) && j.iceServers.length) {
+          ICE.iceServers = j.iceServers;
+        }
+      }
+    } catch (_) {}
+  }
 
   let ws = null;
   let localStream = null;
@@ -196,6 +208,7 @@
   }
 
   async function start() {
+    await loadIceServers();
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
         audio: true,

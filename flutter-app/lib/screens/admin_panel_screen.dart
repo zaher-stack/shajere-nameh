@@ -439,25 +439,37 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  // دکمهٔ اصلی: ورود مستقیم با حساب Google (مشابه سایت‌های استاندارد)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Brand.navy,
-                      elevation: 1,
-                      side: BorderSide(color: Brand.navy.withOpacity(0.25)),
+                  // روش اصلی: ارسال کد ۶ رقمی یک‌بارمصرف به ایمیل مجاز مدیر
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Brand.navy,
                       minimumSize: const Size.fromHeight(52),
                     ),
-                    icon: const Icon(Icons.account_circle_rounded,
-                        size: 24, color: Color(0xFF4285F4)),
+                    onPressed: busy ? null : _requestEmailOtp,
+                    icon: const Icon(Icons.mark_email_read_rounded, size: 22),
                     label: Text(
-                      googleEnabled
-                          ? 'ورود مستقیم با حساب Google'
-                          : 'ورود مستقیم با حساب Google (نیازمند تنظیم سرور)',
+                      otpSent
+                          ? 'ارسال مجدد کد ۶ رقمی به جیمیل'
+                          : 'ارسال کد تأیید ۶ رقمی به جیمیل',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    onPressed: busy ? null : _startGoogleLogin,
                   ),
+                  if (googleEnabled) ...[
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Brand.navy,
+                        elevation: 1,
+                        side: BorderSide(color: Brand.navy.withOpacity(0.25)),
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                      icon: const Icon(Icons.account_circle_rounded,
+                          size: 22, color: Color(0xFF4285F4)),
+                      label: const Text('ورود مستقیم با حساب Google'),
+                      onPressed: busy ? null : _startGoogleLogin,
+                    ),
+                  ],
                   if (showTokenPaste) ...[
                     const SizedBox(height: 12),
                     TextField(
@@ -477,30 +489,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           : () => _verifyServerToken(tokenCtrl.text),
                       icon: const Icon(Icons.verified_user_rounded),
                       label: const Text('تأیید ورود Google و فعال‌سازی اثر انگشت'),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: () =>
-                        setState(() => showOtpFallback = !showOtpFallback),
-                    icon: Icon(
-                      showOtpFallback
-                          ? Icons.expand_less_rounded
-                          : Icons.email_outlined,
-                      size: 18,
-                    ),
-                    label: Text(otpEnabled
-                        ? 'روش جایگزین: دریافت کد ۶ رقمی روی جیمیل'
-                        : 'روش جایگزین: کد تأیید ایمیل (SMTP)'),
-                  ),
-                  if (showOtpFallback) ...[
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: busy ? null : _requestEmailOtp,
-                      icon: const Icon(Icons.send_rounded, size: 18),
-                      label: Text(otpSent
-                          ? 'ارسال مجدد کد به جیمیل'
-                          : 'ارسال کد تأیید به جیمیل'),
                     ),
                   ],
                   if (otpSent) ...[
@@ -569,6 +557,10 @@ class _AdminShellState extends State<_AdminShell> {
   int tab = 0;
   Timer? _pollTimer;
   int _seenTs = 0;
+
+  void selectTab(int nextTab) {
+    if (mounted) setState(() => tab = nextTab);
+  }
 
   @override
   void initState() {
@@ -772,7 +764,7 @@ class _DashboardTab extends StatelessWidget {
         trailing: const Icon(Icons.chevron_left_rounded),
         onTap: () {
           final shell = context.findAncestorStateOfType<_AdminShellState>();
-          shell?.setState(() => shell.tab = tab);
+          shell?.selectTab(tab);
         },
       ),
     );
@@ -989,7 +981,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (⁦<۵۰ms⁩) کار می‌کنند. اگر خالی باشد، از مسیر همگام‌سازی استاندارد سرور استفاده می‌شود.',
+                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (\u2066<۵۰ms\u2069) کار می‌کنند. اگر خالی باشد، از مسیر همگام‌سازی استاندارد سرور استفاده می‌شود.',
                 style: TextStyle(fontSize: 12, color: Brand.textMuted, height: 1.6),
               ),
               const SizedBox(height: 12),
@@ -3194,29 +3186,6 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
     }
     return 'پروفایل و توضیحاتِ همه (زن و مرد) فقط برای بستگان درجهٔ '
         '${_fa(degree)} و نزدیک‌تر نمایش داده می‌شود (رفتار کلاسیک).';
-  }
-
-  Future<void> _changePass() async {
-    final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getString('admin_pass_hash') ?? '';
-    final oldOk = stored.isEmpty
-        ? await sha256Hex(oldCtrl.text.trim()) ==
-            await sha256Hex(kDefaultAdminPass)
-        : await _verifyAdminPass(oldCtrl.text.trim(), stored);
-    if (!oldOk) {
-      setState(() => passMsg = 'رمز فعلی اشتباه است.');
-      return;
-    }
-    if (newCtrl.text.trim().length < 4 ||
-        newCtrl.text.trim() != new2Ctrl.text.trim()) {
-      setState(() => passMsg = 'رمز جدید معتبر نیست یا تکرار آن متفاوت است.');
-      return;
-    }
-    await _setAdminPass(newCtrl.text.trim());
-    oldCtrl.clear();
-    newCtrl.clear();
-    new2Ctrl.clear();
-    setState(() => passMsg = 'رمز پنل تغییر کرد ✓');
   }
 
   @override

@@ -86,6 +86,10 @@ const GOOGLE_CLIENT_SECRET = String(process.env.GOOGLE_CLIENT_SECRET || '').trim
 const GOOGLE_REDIRECT_URI = String(process.env.GOOGLE_REDIRECT_URI || `${PUBLIC_BASE_URL}/api/admin/auth/google/callback`).trim();
 const adminOAuthStates = new Map();
 const adminSessionTokens = new Map();
+// ===== پیکربندی TURN امن (coturn با HMAC موقت ۲ ساعته) =====
+const TURN_HOST = String(process.env.TURN_HOST || '').trim();
+const TURN_PORT = Number(process.env.TURN_PORT || 3478);
+const TURN_SECRET = String(process.env.TURN_SECRET || '').trim();
 const MEDIA_DIR = process.env.MEDIA_DIR || path.join(__dirname, 'data', 'media');
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'messages.jsonl');
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
@@ -1298,6 +1302,32 @@ const server = http.createServer(async (req, res) => {
     } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });
     }
+  }
+
+  // ===== پیکربندی ICE (STUN + TURN موقت HMAC برای شبکه‌های موبایل 4G/5G) =====
+  if (url.pathname === '/api/call/ice-servers' && req.method === 'GET') {
+    const iceServers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:global.stun.twilio.com:3478' },
+    ];
+    let turnEnabled = false;
+    if (TURN_HOST && TURN_SECRET) {
+      const ttl = 2 * 60 * 60;
+      const username = `${Math.floor(Date.now() / 1000) + ttl}:bgb`;
+      const credential = crypto.createHmac('sha1', TURN_SECRET).update(username).digest('base64');
+      iceServers.push({
+        urls: [
+          `turn:${TURN_HOST}:${TURN_PORT}?transport=udp`,
+          `turn:${TURN_HOST}:${TURN_PORT}?transport=tcp`,
+        ],
+        username,
+        credential,
+      });
+      turnEnabled = true;
+    }
+    return sendJson(res, 200, { ok: true, turn_enabled: turnEnabled, iceServers });
   }
 
   // ===== پیکربندی ورود مدیر (Google OAuth 2.0 + SMTP OTP) =====
