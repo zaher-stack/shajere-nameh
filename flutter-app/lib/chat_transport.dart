@@ -90,6 +90,12 @@ class WsChatTransport {
   bool _disposed = false;
   int _retryAttempt = 0;
   String _userId = '';
+  int _lastSeenMs = 0;
+  final Map<String, Completer<bool>> _pendingAcks = {};
+  // سقف انتظار تأیید سرور (ack) برای هر پیام؛ بیشتر شود پیام «ارسال‌نشده» حساب و در صف آفلاین می‌ماند
+  static const Duration _ackTimeout = Duration(seconds: 10);
+  // اگر به این مدت هیچ فریمی (حتی pong) نرسد، سوکت مرده (زنده‌نما) حساب می‌شود و وصل مجدد انجام می‌شود
+  static const int _deadAfterMs = 75000;
   final Set<String> _subscriptions = {};
   final _events = StreamController<RealtimeEvent>.broadcast();
   final ValueNotifier<RealtimeState> state =
@@ -122,6 +128,7 @@ class WsChatTransport {
       _ws = ws;
       _open = true;
       _retryAttempt = 0;
+      _lastSeenMs = DateTime.now().millisecondsSinceEpoch;
       state.value = RealtimeState.connected;
       _events.add(RealtimeEvent(
         type: 'state',
@@ -129,6 +136,13 @@ class WsChatTransport {
         data: const {'connected': true},
         ts: DateTime.now().millisecondsSinceEpoch,
       ));
+
+      ws.stream.listen(
+        _onFrame,
+        onError: (_) => _scheduleReconnect(),
+        onDone: _scheduleReconnect,
+        cancelOnError: true,
+      );
 
       // بازیابی اشتراک کانال‌های باز
       if (_subscriptions.isNotEmpty) {
@@ -143,22 +157,46 @@ class WsChatTransport {
 
       _pingTimer?.cancel();
       _pingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
-        if (isConnected) _sendRaw({'op': 'ping', 't': DateTime.now().millisecondsSinceEpoch});
+        if (!isConnected) return;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        // watchdog: اگر مدتی هیچ پاسخی نیامد، سوکت «زنده‌نما» مرده است؛ قطع و وصل مجدد
+        if (_lastSeenMs > 0 && now - _lastSeenMs > _deadAfterMs) {
+          _handleDeadSocket();
+          return;
+        }
+        _sendRaw({'op': 'ping', 't': now});
       });
 
-      ws.stream.listen(
-        _onFrame,
-        onError: (_) => _scheduleReconnect(),
-        onDone: _scheduleReconnect,
-        cancelOnError: true,
-      );
     } catch (_) {
       _scheduleReconnect();
     }
   }
 
+  void _handleDeadSocket() {
+    _failPendingAcks();
+    try {
+      _ws?.sink.close();
+    } catch (_) {}
+    _scheduleReconnect();
+  }
+
+  void _failPendingAcks() {
+    if (_pendingAcks.isEmpty) return;
+    final pending = _pendingAcks.values.toList();
+    _pendingAcks.clear();
+    for (final c in pending) {
+      if (!c.isCompleted) c.complete(false);
+    }
+  }
+
+  void _completeAck(String id) {
+    final c = _pendingAcks.remove(id);
+    if (c != null && !c.isCompleted) c.complete(true);
+  }
+
   void _scheduleReconnect() {
     _pingTimer?.cancel();
+    _failPendingAcks();
     _open = false;
     _ws = null;
     if (_disposed) return;
@@ -194,15 +232,25 @@ class WsChatTransport {
       final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
       final enc = await encryptBundle(clear, kAppSecret);
       final body = 'BGB1:${base64Encode(enc)}';
+      // شناسهٔ پایدار: اول k (پیام)، بعد id (رسید/حضور/…) — سرور با ON CONFLICT همان ردیف را به‌روزرسانی می‌کند
+      final id = '${payload['k'] ?? payload['id'] ?? ''}';
+      // فقط وقتی «ارسال موفق» حساب می‌شود که سرور ack بدهد؛ وگرنه false → پیام در صف آفلاین می‌ماند
+      Completer<bool>? ack;
+      if (id.isNotEmpty) {
+        ack = Completer<bool>();
+        _pendingAcks[id] = ack;
+      }
       _sendRaw({
         'op': 'msg',
         'ch': channel,
-        // شناسهٔ پایدار: اول k (پیام)، بعد id (رسید/حضور/…) — سرور با ON CONFLICT همان ردیف را به‌روزرسانی می‌کند
-        'id': '${payload['k'] ?? payload['id'] ?? ''}',
+        'id': id,
         't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
         'body': body,
       });
-      return true;
+      if (ack == null) return true;
+      final ok = await ack.future.timeout(_ackTimeout, onTimeout: () => false);
+      _pendingAcks.remove(id);
+      return ok;
     } catch (_) {
       return false;
     }
@@ -251,6 +299,12 @@ class WsChatTransport {
       final ch = '${j['ch'] ?? ''}';
       final ts = ((j['t'] ?? DateTime.now().millisecondsSinceEpoch) as num).toInt();
 
+      _lastSeenMs = DateTime.now().millisecondsSinceEpoch;
+      final fid = '${j['id'] ?? ''}';
+      if (op == 'ack') {
+        if (fid.isNotEmpty) _completeAck(fid);
+        return;
+      }
       if (op == 'pong') return;
       if (op == 'dms') {
         // لیست چت‌های شخصی کاربر از سرور — برای کشف گیرندهٔ تازه
@@ -274,6 +328,8 @@ class WsChatTransport {
         return;
       }
       if (op == 'msg') {
+        // echo سرور به فرستنده هم تأیید دریافت حساب می‌شود
+        if (fid.isNotEmpty) _completeAck(fid);
         final body = '${j['body'] ?? ''}';
         if (!body.startsWith('BGB1:')) return;
         final blob = base64Decode(body.substring(5));
@@ -296,6 +352,7 @@ class WsChatTransport {
   Future<void> reconnectNow() async {
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
+    _failPendingAcks();
     _open = false;
     try {
       await _ws?.sink.close();
@@ -306,6 +363,7 @@ class WsChatTransport {
 
   void dispose() {
     _disposed = true;
+    _failPendingAcks();
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
     _ws?.sink.close();

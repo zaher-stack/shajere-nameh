@@ -636,6 +636,12 @@ wss.on('connection', (ws, req) => {
       };
       broadcast(ch, frame, null); // ارسال به همه اعضای اتاق از جمله فرستنده برای تایید seq
       deliverDmPeers(ch, frame); // تحویل مستقیم به دو طرفِ چت شخصی (گیرندهٔ تازه بدون subscribe)
+      // تأیید صریح دریافت برای فرستنده — کلاینت بدون ack پیام را «ارسال‌شده» حساب نمی‌کند و در صف آفلاین می‌گذارد
+      try {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ op: 'ack', id: saved.msg_id, seq: saved.seq, ch }));
+        }
+      } catch (_) {}
     }
   });
 
