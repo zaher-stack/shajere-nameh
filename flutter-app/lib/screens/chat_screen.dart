@@ -16,6 +16,7 @@ import '../person_pick.dart';
 import '../privacy.dart';
 import '../profile_photos.dart';
 import '../reminders.dart';
+import '../server_clock.dart';
 import '../session.dart';
 import '../view_scope.dart';
 import '../voting.dart';
@@ -1421,7 +1422,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       final isActive = e.id == activeChatId &&
                           MediaQuery.of(context).size.width >= 840;
                       final dt = e.lastTs > 0
-                          ? DateTime.fromMillisecondsSinceEpoch(e.lastTs)
+                          ? ServerClock.tehranDateTime(e.lastTs)
                           : null;
                       final timeStr = dt == null
                           ? ''
@@ -2053,7 +2054,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             final mid = '${m['k'] ?? ''}';
                             final mine = m['i'] == Session.myId;
                             final ts = ((m['t'] ?? 0) as num).toInt();
-                            final dt = ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : null;
+                            final dt = ts > 0 ? ServerClock.tehranDateTime(ts) : null;
                             final prevOlder = idx + 1 < items.length ? items[idx + 1] : null;
                             final nextNewer = idx - 1 >= 0 ? items[idx - 1] : null;
 
@@ -2066,7 +2067,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             final showDay = prevOlder == null ||
                                 dt == null ||
                                 (() {
-                                  final dt2 = DateTime.fromMillisecondsSinceEpoch(
+                                  final dt2 = ServerClock.tehranDateTime(
                                       ((prevOlder['t'] ?? 0) as num).toInt());
                                   return dt.year != dt2.year ||
                                       dt.month != dt2.month ||

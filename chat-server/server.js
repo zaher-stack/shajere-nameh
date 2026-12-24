@@ -124,6 +124,7 @@ async function initStore() {
     await pool.query(schema);
     // بازسازی ایندکس سریع dm_index برای پیام‌های قدیمی موجود
     await backfillDmIndex();
+    await backfillMediaFiles();
     await loadSettings();
     await loadTreeCache();
     console.log('[store] PostgreSQL connected & schema v2 verified.');
@@ -163,6 +164,25 @@ async function backfillDmIndex() {
     }
   } catch (e) {
     console.error('[dm_index] backfill failed:', e && e.message);
+  }
+}
+
+async function backfillMediaFiles() {
+  if (!pool) return;
+  try {
+    for (const fname of fs.readdirSync(MEDIA_DIR)) {
+      const full = path.join(MEDIA_DIR, fname);
+      const st = fs.statSync(full);
+      if (!st.isFile()) continue;
+      await pool.query(
+        `INSERT INTO media_files (name, channel_id, uploader_id, size_bytes, mime, created_ms)
+         VALUES ($1, '', '', $2, $3, $4)
+         ON CONFLICT (name) DO NOTHING`,
+        [fname, st.size, mimeFromName(fname), Math.round(st.mtimeMs) || Date.now()]
+      ).catch(() => {});
+    }
+  } catch (e) {
+    console.error('[media_files] backfill failed:', e && e.message);
   }
 }
 
@@ -1088,9 +1108,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // ===== دانلود فایل با پشتیبانی HTTP Range (206) برای پخش سریع صوت/ویدیو =====
+  // ===== دانلود فایل با پشتیبانی HTTP Range (206) و HEAD برای پخش سریع صوت/ویدیو =====
   const mFile = url.pathname.match(/^\/api\/media\/([^/]+)$/);
-  if (mFile && req.method === 'GET') {
+  if (mFile && (req.method === 'GET' || req.method === 'HEAD')) {
     const safe = path.basename(decodeURIComponent(mFile[1]));
     const full = path.join(MEDIA_DIR, safe);
     if (!fs.existsSync(full)) return sendJson(res, 404, { error: 'not_found' });
@@ -1113,6 +1133,7 @@ const server = http.createServer(async (req, res) => {
         'Cache-Control': 'public, max-age=604800',
         'Access-Control-Allow-Origin': '*',
       });
+      if (req.method === 'HEAD') return res.end();
       return fs.createReadStream(full, { start, end }).pipe(res);
     }
     res.writeHead(200, {
@@ -1122,6 +1143,7 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': 'public, max-age=604800',
       'Access-Control-Allow-Origin': '*',
     });
+    if (req.method === 'HEAD') return res.end();
     return fs.createReadStream(full).pipe(res);
   }
 

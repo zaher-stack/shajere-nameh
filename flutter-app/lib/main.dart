@@ -193,7 +193,13 @@ class _SplashGateState extends State<SplashGate> {
     // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
     Future(() async {
       try {
+        await ServerClock.init();
+      } catch (_) {}
+      try {
         await NotifService.start();
+      } catch (_) {}
+      try {
+        await PresenceService.start(isAppOpen: true);
       } catch (_) {}
       try {
         // نگه‌داشتن اتصال در پس‌زمینه — دریافت فوری پیام حتی با بسته بودن برنامه
@@ -316,8 +322,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    ServerClock.init();
-    PresenceService.start(isAppOpen: true);
     _rtSub = WsChatTransport.instance.events.listen(_handleGlobalRealtime);
     _updateTimer =
         Timer.periodic(const Duration(hours: 6), (_) => _maybeCheckUpdate());

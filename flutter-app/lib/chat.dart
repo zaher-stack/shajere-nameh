@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'chat_transport.dart';
 import 'crypto.dart';
+import 'server_clock.dart';
+import 'session.dart';
 
 Future<String> chatTopic(String channel) async {
   final mac = await Hmac.sha256().calculateMac(
@@ -41,12 +43,15 @@ class ChatService {
             .post(
               Uri.parse(
                   '$apiBase/channels/${Uri.encodeComponent(channel)}/messages'),
-              headers: {'Content-Type': 'application/json'},
+              headers: {
+                'Content-Type': 'application/json',
+                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
+              },
               body: jsonEncode({
                 // شناسهٔ پایدار: k برای پیام، id برای رسید/حضور/تنظیمات — جلوی ردیف تکراری سرور را می‌گیرد
                 'id': payload['k'] ?? payload['id'] ?? '',
                 'body': body,
-                't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
+                't': payload['t'] ?? ServerClock.nowMs(),
               }),
             )
             .timeout(const Duration(seconds: 12));
@@ -81,8 +86,13 @@ class ChatService {
     if (apiBase != null) {
       try {
         final resp = await http
-            .delete(Uri.parse(
-                '$apiBase/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'))
+            .delete(
+              Uri.parse(
+                  '$apiBase/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'),
+              headers: {
+                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
+              },
+            )
             .timeout(const Duration(seconds: 12));
         return resp.statusCode == 200;
       } catch (_) {}
@@ -156,7 +166,10 @@ class ChatService {
             .post(
               Uri.parse('$apiBase/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'),
               body: bytes,
-              headers: {'Content-Type': 'application/octet-stream'},
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
+              },
             )
             .timeout(const Duration(seconds: 40));
         if (resp.statusCode == 200 || resp.statusCode == 201) {
@@ -208,12 +221,15 @@ class ChatService {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final sinceMs = DateTime.now()
-            .subtract(Duration(hours: sinceHours))
-            .millisecondsSinceEpoch;
+        final sinceMs = ServerClock.nowMs() - Duration(hours: sinceHours).inMilliseconds;
         final resp = await http
-            .get(Uri.parse(
-                '$apiBase/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=200'))
+            .get(
+              Uri.parse(
+                  '$apiBase/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=200'),
+              headers: {
+                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
+              },
+            )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;

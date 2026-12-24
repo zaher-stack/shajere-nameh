@@ -7,6 +7,7 @@ import '../data.dart';
 import '../funds.dart';
 import '../payment_gateway.dart';
 import '../privacy.dart';
+import '../server_clock.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../view_scope.dart';
@@ -227,7 +228,7 @@ class _FundsScreenState extends State<FundsScreen> {
                     decoration: BoxDecoration(
                         color: const Color(0xFF1D3557),
                         borderRadius: BorderRadius.circular(8)),
-                    child: Text('صندوق ${_faNum(f.no)}',
+                    child: Text('صندوق ${ServerClock.faDigits(f.no.toString().padLeft(2, '0'))}',
                         style: const TextStyle(
                             color: Colors.white,
                             fontSize: 9.5,

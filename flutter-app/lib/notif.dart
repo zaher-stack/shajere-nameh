@@ -242,6 +242,7 @@ class NotifService {
       final me = Session.myId;
       if (me.isEmpty) return;
       WsChatTransport.instance.subscribe('public');
+      WsChatTransport.instance.subscribe('announcements');
       for (final c in ChannelRegistry.channels) {
         if (!c.deleted && ChannelRegistry.isMember(c, me)) {
           WsChatTransport.instance.subscribe(c.id);
@@ -305,7 +306,7 @@ class NotifService {
         if (changed) await _saveNotified();
         return;
       }
-      final chans = <String>['public'];
+      final chans = <String>['public', 'announcements'];
       for (final c in ChannelRegistry.channels) {
         if (!c.deleted && ChannelRegistry.isMember(c, me)) chans.add(c.id);
       }
@@ -481,7 +482,7 @@ class Unread {
   }
 
   static Future<int> total() async {
-    var n = await forChannel('public');
+    var n = await forChannel('public') + await forChannel('announcements');
     for (final c in ChannelRegistry.channels) {
       if (!c.deleted && ChannelRegistry.isMember(c, Session.myId)) {
         n += await forChannel(c.id);
