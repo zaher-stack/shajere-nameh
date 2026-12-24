@@ -38,22 +38,39 @@ class FamilyEchoConfig {
 
 class FamilyEchoSync {
   static final ValueNotifier<String> status = ValueNotifier('');
+  static String lastError = '';
 
-  static Future<int?> fetchVersion(FamilyEchoConfig cfg) async {
+  static Future<int?> fetchVersion(FamilyEchoConfig cfg, {int retries = 2}) async {
     final apiBase = ChatBackendConfig.resolvedApiBase();
-    if (apiBase == null) return null;
-    try {
-      // استعلام فوق‌سبک نسخه (~80 بایت) به‌جای دانلود کل شجره‌نامه (3MB)!
-      final resp = await http
-          .get(Uri.parse('$apiBase/tree/version'))
-          .timeout(const Duration(seconds: 10));
-      if (resp.statusCode == 200) {
-        final j = jsonDecode(resp.body) as Map<String, dynamic>;
-        if (j['ok'] == true && j['v'] is num) return (j['v'] as num).toInt();
+    if (apiBase == null) {
+      lastError = 'no_api_base';
+      return null;
+    }
+    for (var attempt = 0; attempt <= retries; attempt++) {
+      try {
+        // فقط استعلام فوق‌سبک نسخه (~99 بایت) — هرگز کل شجره‌نامه (3MB)
+        // صرفاً برای چک‌کردن نسخه دانلود نمی‌شود تا روی VPN/اینترنت ضعیف تایم‌اوت نخورد.
+        final resp = await http
+            .get(Uri.parse('$apiBase/tree/version'))
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode == 200) {
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          if (j['ok'] == true && j['v'] is num) {
+            lastError = '';
+            return (j['v'] as num).toInt();
+          }
+          lastError = 'server_cache_empty';
+        } else {
+          lastError = 'http_${resp.statusCode}';
+        }
+      } catch (_) {
+        lastError = 'network_timeout';
       }
-    } catch (_) {}
-    final res = await _readFamily(cfg);
-    return res == null ? null : (res['v'] as num).toInt();
+      if (attempt < retries) {
+        await Future.delayed(const Duration(seconds: 2));
+      }
+    }
+    return null;
   }
 
   static Future<Map<String, dynamic>?> _readFamily(FamilyEchoConfig cfg,
@@ -61,7 +78,10 @@ class FamilyEchoSync {
     // فقط از طریق سرور خودمان: سرور هر ۱۵ دقیقه از سایت می‌گیرد و کش
     // می‌کند؛ برنامه فقط در صورت تغییر نسخه (`?v=...`) دادهٔ جدید می‌گیرد.
     final apiBase = ChatBackendConfig.resolvedApiBase();
-    if (apiBase == null) return null;
+    if (apiBase == null) {
+      lastError = 'no_api_base';
+      return null;
+    }
     for (var attempt = 0; attempt <= retries; attempt++) {
       try {
         final q = knownVersion != null && knownVersion > 0
@@ -69,18 +89,29 @@ class FamilyEchoSync {
             : '';
         final resp = await http
             .get(Uri.parse('$apiBase/tree$q'))
-            .timeout(const Duration(seconds: 20));
+            .timeout(const Duration(seconds: 60));
         if (resp.statusCode == 304) {
+          lastError = '';
           return {'ok': true, 'unchanged': true, 'v': knownVersion ?? 0};
         }
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
-          if (j['unchanged'] == true) return j;
-          if (j['ok'] == true && j['t'] is String) return j;
+          if (j['unchanged'] == true) {
+            lastError = '';
+            return j;
+          }
+          if (j['ok'] == true && j['t'] is String) {
+            lastError = '';
+            return j;
+          }
+          lastError = 'invalid_payload';
+        } else {
+          lastError = 'http_${resp.statusCode}';
         }
         // پاسخ نامعتبر/خطای موقت — تلاش دوباره
       } catch (_) {
-        // خطای شبکه — تلاش دوباره
+        // خطای شبکه/تایم‌اوت — تلاش دوباره
+        lastError = 'network_timeout';
       }
       if (attempt < retries) {
         await Future.delayed(const Duration(seconds: 2));

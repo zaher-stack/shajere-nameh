@@ -345,7 +345,10 @@ class Updater {
       FamilyEchoSync.status.value = 'در حال بررسی Family Echo…';
       final version = await FamilyEchoSync.fetchVersion(cfg);
       if (version == null) {
-        FamilyEchoSync.status.value = 'اتصال به Family Echo برقرار نشد';
+        final err = FamilyEchoSync.lastError;
+        FamilyEchoSync.status.value = err == 'server_cache_empty'
+            ? 'سرور در حال دریافت اطلاعات از Family Echo است'
+            : 'ارتباط با سرور شجره‌نامه برقرار نشد (اگر فیلترشکن روشن است، خاموش کنید)';
         return;
       }
       await prefs.setInt('fe_sync_time', now);
@@ -361,7 +364,8 @@ class Updater {
         dataVersionNotifier.value++;
         FamilyEchoSync.status.value = 'به‌روزرسانی از Family Echo انجام شد ✓';
       } else {
-        FamilyEchoSync.status.value = 'همگام‌سازی انجام نشد';
+        FamilyEchoSync.status.value =
+            'دانلود تغییرات کامل نشد (اگر فیلترشکن روشن است، خاموش کنید)';
       }
     } catch (_) {
       FamilyEchoSync.status.value = 'خطا در همگام‌سازی';

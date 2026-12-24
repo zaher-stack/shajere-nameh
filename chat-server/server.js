@@ -1433,38 +1433,54 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // ===== درخت خانوادگی کش‌شده (پشتیبانی از چک نسخه فوق‌سبک + 304) =====
-  if (url.pathname === '/api/tree/version' && req.method === 'GET') {
+  // ===== درخت خانوادگی کش‌شده (پشتیبانی از چک نسخه فوق‌سبک + 304 + HEAD) =====
+  if (url.pathname === '/api/tree/version' && (req.method === 'GET' || req.method === 'HEAD')) {
     if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
     const etag = treeCache.v ? `"tree-${treeCache.v}-${treeCache.t ? treeCache.t.length : 0}"` : '';
-    return sendJson(res, 200, {
+    const body = JSON.stringify({
       ok: !!treeCache.t,
       v: treeCache.v || 0,
       etag,
       size: treeCache.t ? treeCache.t.length : 0,
       fetched_at: treeCache.fetchedAt || 0,
     });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=60',
+      ...(etag ? { ETag: etag } : {}),
+    });
+    return req.method === 'HEAD' ? res.end() : res.end(body);
   }
 
-  if (url.pathname === '/api/tree' && req.method === 'GET') {
+  if (url.pathname === '/api/tree' && (req.method === 'GET' || req.method === 'HEAD')) {
     if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
     const clientV = Number(url.searchParams.get('v') || 0);
     const etag = treeCache.v ? `"tree-${treeCache.v}-${treeCache.t ? treeCache.t.length : 0}"` : '';
     if (treeCache.t && etag && req.headers['if-none-match'] === etag) {
-      res.writeHead(304, { ETag: etag, 'Cache-Control': 'public, max-age=60' });
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'public, max-age=120' });
       return res.end();
     }
     if (treeCache.t && clientV > 0 && clientV === Number(treeCache.v)) {
-      res.setHeader('ETag', etag);
-      return sendJson(res, 200, {
+      const body = JSON.stringify({
         ok: true,
         unchanged: true,
         v: treeCache.v,
         etag,
         fetched_at: treeCache.fetchedAt,
       });
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=120',
+        ...(etag ? { ETag: etag } : {}),
+      });
+      return req.method === 'HEAD' ? res.end() : res.end(body);
     }
     if (etag) res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    if (req.method === 'HEAD') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end();
+    }
     return sendJson(res, 200, {
       ok: !!treeCache.t,
       v: treeCache.v,
