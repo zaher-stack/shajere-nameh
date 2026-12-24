@@ -145,6 +145,7 @@ class SplashGate extends StatefulWidget {
 
 class _SplashGateState extends State<SplashGate> {
   String status = 'در حال آماده‌سازی…';
+  double progress = 0.1;
   bool ready = false;
   bool unlocked = false;
 
@@ -154,12 +155,20 @@ class _SplashGateState extends State<SplashGate> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _boot());
   }
 
+  Future<void> _setStep(String s, double p) async {
+    if (!mounted) return;
+    setState(() {
+      status = s;
+      progress = p;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 24));
+  }
+
   Future<void> _boot() async {
     final appVersionFuture = Updater.loadAppVersion();
-    setState(() => status = 'در حال باز کردن اطلاعات خانواده…');
+    await _setStep('در حال باز کردن اطلاعات خانواده…', 0.2);
     AppData.instance.setPassphrase(kAppSecret);
-    // همهٔ آماده‌سازی‌های مستقل همزمان اجرا می‌شوند تا برنامه
-    // در کسری از ثانیه بالا بیاید (شبکه هم مهلت ۳ ثانیه‌ای دارد).
+    // همهٔ آماده‌سازی‌های مستقل همزمان اجرا می‌شوند تا برنامه سریع بالا بیاید
     final dataFuture = AppData.instance.load(kAppSecret).catchError((_) {
       AppData.instance.ensureLoaded();
     });
@@ -168,6 +177,7 @@ class _SplashGateState extends State<SplashGate> {
     final blockedFuture = Sessions.deviceBlocked()
         .timeout(const Duration(seconds: 3), onTimeout: () => false);
     await dataFuture;
+    await _setStep('در حال آماده‌سازی نشست کاربری…', 0.72);
     final prefs = await prefsFuture;
     await sessionFuture;
     var storedUnlock = prefs.getBool('unlocked') ?? false;
@@ -182,6 +192,7 @@ class _SplashGateState extends State<SplashGate> {
       await prefs.setBool('unlocked', false);
     }
     await appVersionFuture;
+    await _setStep('آماده شد ✓', 1.0);
     if (!mounted) return;
     setState(() {
       ready = true;
@@ -276,7 +287,19 @@ class _SplashGateState extends State<SplashGate> {
                   style: TextStyle(color: Colors.white70, fontSize: 15),
                 ),
                 const SizedBox(height: 28),
-                const CircularProgressIndicator(color: Colors.white),
+                SizedBox(
+                  width: 210,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 6,
+                      backgroundColor: Colors.white24,
+                      valueColor:
+                          const AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 14),
                 Text(status,
                     style:
@@ -733,6 +756,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
+    final topPad = MediaQuery.of(context).padding.top;
     return ListView(
       padding: EdgeInsets.zero,
       children: [
@@ -741,7 +765,7 @@ class _HomeScreenState extends State<HomeScreen> {
             gradient: Brand.gradient,
             borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
           ),
-          padding: const EdgeInsets.fromLTRB(20, 48, 20, 22),
+          padding: EdgeInsets.fromLTRB(20, topPad > 0 ? topPad + 14 : 22, 20, 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

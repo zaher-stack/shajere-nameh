@@ -30,6 +30,7 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
+    final topPad = MediaQuery.of(context).padding.top;
     return ListView(
       padding: EdgeInsets.zero,
       children: [
@@ -38,7 +39,7 @@ class MoreScreen extends StatelessWidget {
             gradient: Brand.gradient,
             borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
           ),
-          padding: const EdgeInsets.fromLTRB(16, 44, 16, 20),
+          padding: EdgeInsets.fromLTRB(16, topPad > 0 ? topPad + 14 : 20, 16, 20),
           child: const Text('⚙️ بیشتر',
               style: TextStyle(
                   color: Colors.white,

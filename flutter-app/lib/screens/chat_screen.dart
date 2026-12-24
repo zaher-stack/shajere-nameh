@@ -1821,20 +1821,16 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       ),
                     ),
-                    if (activeChatId != null && activeChatId!.startsWith('dm_')) ...[
+                    if (dmWith != null && dmWith!.isNotEmpty) ...[
                       Builder(builder: (_) {
-                        final parts = activeChatId!.split('_');
-                        final peerId = parts.length == 3
-                            ? (parts[1] == Session.myId ? parts[2] : parts[1])
-                            : '';
-                        final peerName = AppData.instance.persons[peerId]?.displayName ?? 'کاربر';
-                        if (peerId.isEmpty) return const SizedBox.shrink();
+                        final peerId = dmWith!;
+                        final peerName = AppData.instance.persons[peerId]?.displayName ?? title;
                         return Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
                               tooltip: 'تماس صوتی',
-                              icon: Icon(Icons.call_rounded, color: p.brand, size: 21),
+                              icon: Icon(Icons.call, color: p.brand, size: 22),
                               onPressed: () => CallLauncher.startDirectCall(
                                 context,
                                 peerId: peerId,
@@ -1844,7 +1840,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             ),
                             IconButton(
                               tooltip: 'تماس تصویری',
-                              icon: Icon(Icons.videocam_rounded, color: p.brand, size: 22),
+                              icon: Icon(Icons.videocam, color: p.brand, size: 23),
                               onPressed: () => CallLauncher.startDirectCall(
                                 context,
                                 peerId: peerId,
@@ -1858,7 +1854,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     ] else if (activeChatId != null && activeChatId != 'local') ...[
                       IconButton(
                         tooltip: 'کنفرانس صوتی / تصویری گروهی',
-                        icon: Icon(Icons.video_call_rounded, color: p.brand, size: 23),
+                        icon: Icon(Icons.video_call, color: p.brand, size: 24),
                         onPressed: () => CallLauncher.startGroupConference(
                           context,
                           room: activeChatId!,
@@ -2505,18 +2501,21 @@ class _ChatScreenState extends State<ChatScreen> {
                       ],
                     ],
                     const SizedBox(height: 2),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: emojiOnly
-                          ? Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: p.sysPill,
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                              child: metaRow,
-                            )
-                          : metaRow,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        emojiOnly
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: p.sysPill,
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: metaRow,
+                              )
+                            : metaRow,
+                      ],
                     ),
                   ],
                 ),

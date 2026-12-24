@@ -64,6 +64,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final topPad = MediaQuery.of(context).padding.top;
     return Column(
       children: [
         Container(
@@ -71,7 +72,7 @@ class _SearchScreenState extends State<SearchScreen> {
             gradient: Brand.gradient,
             borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
           ),
-          padding: const EdgeInsets.fromLTRB(16, 44, 16, 18),
+          padding: EdgeInsets.fromLTRB(16, topPad > 0 ? topPad + 14 : 20, 16, 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

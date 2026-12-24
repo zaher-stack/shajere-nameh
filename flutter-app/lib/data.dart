@@ -449,6 +449,7 @@ class AppData {
     lastGz = gz;
     final parsed =
         kIsWeb ? _parseBundle(gz) : await Isolate.run(() => _parseBundle(gz));
+    if (kIsWeb) await Future<void>.delayed(Duration.zero);
     persons = parsed.persons;
     // اصلاح جابه‌جایی پدر/مادر پیش از ساخت فرزندان، شاخه‌ها و نسل‌ها
     fixSwappedParentsPure(persons);
@@ -470,6 +471,21 @@ class AppData {
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
     _computeSubClan();
+    if (kIsWeb) {
+      // روی وب، ایندکس جستجو را پس از نمایش صفحهٔ اصلی می‌سازیم تا
+      // صفحهٔ لودینگ بسیار سریع‌تر باز شود و منجمد به نظر نرسد.
+      await Future<void>.delayed(Duration.zero);
+      recomputeLineageDistances();
+      _index.clear();
+      _post.clear();
+      loaded = true;
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        if (_index.isEmpty && persons.isNotEmpty) {
+          _buildSearchIndex();
+        }
+      });
+      return;
+    }
     // بازمحاسبهٔ نسل و ایندکس جستجو — خارج از ترد اصلی (رفع لگ هنگام همگام‌سازی)
     await _rebuildDerived();
     loaded = true;
@@ -863,6 +879,9 @@ class AppData {
     Iterable<String> Function(Person person)? visibleNameFields,
   }) {
     if (limit <= 0 || !options.hasAnyCategory) return const [];
+    if (_index.isEmpty && persons.isNotEmpty) {
+      _buildSearchIndex();
+    }
     final query = normalizeSearchText(
       q,
       ignoreCase: options.ignoreCase,

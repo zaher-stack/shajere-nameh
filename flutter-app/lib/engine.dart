@@ -13,10 +13,13 @@ List<String> normTokens(String s) {
   return t.split(' ').where((x) => x.isNotEmpty).toList();
 }
 
+final _punctRe = RegExp(r'[()\[\]{}،,._\-*/\\|~+=<>@#$%^&!?;:]');
+final _wsRe = RegExp(r'\s+');
+
 List<String> strippedTokens(String s) {
   final toks = s
-      .replaceAll(RegExp(r'[()\[\]{}،,._\-*/\\|~+=<>@#$%^&!?;:]'), ' ')
-      .split(RegExp(r'\s+'))
+      .replaceAll(_punctRe, ' ')
+      .split(_wsRe)
       .map((x) => normKey(x))
       .where((x) => x.isNotEmpty && x.length >= 2)
       .toList();
@@ -83,6 +86,65 @@ double scoreMatch(String answer, String expected) {
     }
   }
   return 0;
+}
+
+/// تطابق سخت‌گیرانه مخصوص احراز هویت: پس از حذف القاب و نرمال‌سازی
+/// حروف عربی/فارسی و نیم‌فاصله، فقط تساوی دقیقِ کامل توکن‌ها مجاز است.
+/// از برخورد خطرناک نام‌های مشابه مثل «روژین» و «روژینا» کاملاً جلوگیری می‌کند.
+double scoreMatchStrict(String answer, String expected) {
+  final aFull = normKey(answer);
+  final eFull = normKey(expected);
+  if (aFull.isEmpty || eFull.isEmpty) return 0;
+  if (aFull == eFull) return 1.0;
+  final aToks = strippedTokens(answer);
+  final eToks = strippedTokens(expected);
+  if (aToks.isEmpty || eToks.isEmpty) return 0;
+  final aSorted = aToks.toList()..sort();
+  final eSorted = eToks.toList()..sort();
+  if (aSorted.join('|') == eSorted.join('|')) return 1.0;
+  // فقط اگر همهٔ کلمات ورودی، دقیقاً (حرف‌به‌حرف) برابر یک کلمهٔ کامل در نام مرجع باشند
+  final eSet = eToks.toSet();
+  if (aToks.every(eSet.contains)) return 0.95;
+  return 0;
+}
+
+bool matchAnswerStrict(String answer, List<String> candidates) {
+  for (final c in candidates) {
+    if (scoreMatchStrict(answer, c) >= 0.95) return true;
+  }
+  return false;
+}
+
+/// تطابق دقیق نام کوچکِ خود شخص (نباید «روژینا» با «روژین» یکی گرفته شود).
+bool matchFirstNameStrict(String answer, Person p) {
+  final aToks = strippedTokens(answer);
+  if (aToks.isEmpty) return false;
+  final givenToks = p.given.isNotEmpty ? strippedTokens(p.given) : <String>[];
+  if (givenToks.isNotEmpty) {
+    final gSet = givenToks.toSet();
+    if (aToks.every(gSet.contains) &&
+        (aToks.length == 1 ? givenToks.first == aToks.first : aToks.length == givenToks.length)) {
+      return true;
+    }
+    // نام‌های مستعار داخل گیومه (مثل «...»)
+    for (final alias in extractAliases(p.name)) {
+      if (scoreMatchStrict(answer, alias) >= 0.95) return true;
+    }
+    if (p.nickname.isNotEmpty && scoreMatchStrict(answer, p.nickname) >= 0.95) {
+      return true;
+    }
+    return false;
+  }
+  final nameToks = strippedTokens(p.name);
+  if (nameToks.isEmpty) return false;
+  // اگر فقط یک کلمه وارد شده، باید دقیقاً برابر نام اول (توکن نخست) یا کل نام باشد
+  if (aToks.length == 1) {
+    return nameToks.first == aToks.first ||
+        extractAliases(p.name).any((al) => scoreMatchStrict(answer, al) >= 0.95) ||
+        (p.nickname.isNotEmpty && scoreMatchStrict(answer, p.nickname) >= 0.95);
+  }
+  final nSet = nameToks.toSet();
+  return aToks.every(nSet.contains);
 }
 
 bool matchAnswer(String answer, List<String> candidates, {double threshold = 0.75}) {

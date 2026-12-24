@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../chat.dart';
 import '../chat_transport.dart';
 import '../data.dart';
+import '../media_download.dart';
 import '../privacy.dart';
 import '../session.dart';
 import '../voting.dart';
@@ -697,16 +698,75 @@ class TelegramMediaImage extends StatelessWidget {
               child: Stack(
                 children: [
                   InteractiveViewer(
+                    minScale: 1.0,
+                    maxScale: 5.0,
                     child: Center(
                       child: imageWidget(path, BoxFit.contain),
                     ),
                   ),
                   Positioned(
-                    top: 12,
-                    left: 12,
-                    child: IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Colors.white),
-                      onPressed: () => Navigator.pop(ctx),
+                    top: 10,
+                    left: 10,
+                    right: 10,
+                    child: SafeArea(
+                      child: Row(
+                        children: [
+                          Container(
+                            decoration: const BoxDecoration(
+                              color: Colors.black54,
+                              shape: BoxShape.circle,
+                            ),
+                            child: IconButton(
+                              tooltip: 'بستن',
+                              icon: const Icon(Icons.close_rounded, color: Colors.white),
+                              onPressed: () => Navigator.pop(ctx),
+                            ),
+                          ),
+                          const Spacer(),
+                          Container(
+                            decoration: const BoxDecoration(
+                              color: Colors.black54,
+                              shape: BoxShape.circle,
+                            ),
+                            child: IconButton(
+                              tooltip: 'دانلود تصویر',
+                              icon: const Icon(Icons.download_rounded, color: Colors.white),
+                              onPressed: () async {
+                                final fileName = name.contains('.')
+                                    ? name
+                                    : 'photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+                                final res = await saveMediaFile(
+                                  pathOrUrl: path,
+                                  fileName: fileName,
+                                );
+                                if (ctx.mounted) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    SnackBar(content: Text(res.message)),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                          if (!kIsWeb) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              decoration: const BoxDecoration(
+                                color: Colors.black54,
+                                shape: BoxShape.circle,
+                              ),
+                              child: IconButton(
+                                tooltip: 'اشتراک‌گذاری',
+                                icon: const Icon(Icons.share_rounded, color: Colors.white),
+                                onPressed: () async {
+                                  await SharePlus.instance.share(
+                                    ShareParams(files: [XFile(path)]),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -759,6 +819,15 @@ class TelegramFileTile extends StatelessWidget {
           }
           return;
         }
+        if (kIsWeb) {
+          final res = await saveMediaFile(pathOrUrl: path, fileName: label);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(res.message)),
+            );
+          }
+          return;
+        }
         await SharePlus.instance.share(
           ShareParams(files: [XFile(path)], text: label),
         );
@@ -796,7 +865,7 @@ class TelegramFileTile extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'برای دریافت و اشتراک لمس کنید',
+                  kIsWeb ? 'برای دانلود لمس کنید' : 'برای ذخیره یا اشتراک لمس کنید',
                   style: TextStyle(
                     fontSize: 10.5,
                     color: mine ? p.outMeta : p.inMeta,
@@ -804,6 +873,27 @@ class TelegramFileTile extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'دانلود',
+            icon: Icon(Icons.download_rounded, color: badge, size: 20),
+            onPressed: () async {
+              final path = await ChatService.ensureMedia(name, url);
+              if (path == null) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('فایل در دسترس نیست')),
+                  );
+                }
+                return;
+              }
+              final res = await saveMediaFile(pathOrUrl: path, fileName: label);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(res.message)),
+                );
+              }
+            },
           ),
         ],
       ),

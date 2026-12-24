@@ -827,11 +827,12 @@ function deliverDmPeers(channelId, payload) {
 function leaveConfRoom(ws) {
   if (!ws._confRoom) return;
   const rId = ws._confRoom;
+  const pId = ws._confPeerId || ws._uid;
   const rm = confRooms.get(rId);
   if (rm) {
-    const info = rm.get(ws._uid);
-    rm.delete(ws._uid);
-    const leftFrame = JSON.stringify({ op: 'conf_left', room: rId, uid: ws._uid, name: info ? info.name : '' });
+    const info = rm.get(pId);
+    rm.delete(pId);
+    const leftFrame = JSON.stringify({ op: 'conf_left', room: rId, uid: pId, name: info ? info.name : '' });
     for (const [, peer] of rm) {
       if (peer.ws.readyState === WebSocket.OPEN) {
         try { peer.ws.send(leftFrame); } catch (_) {}
@@ -840,6 +841,7 @@ function leaveConfRoom(ws) {
     if (rm.size === 0) confRooms.delete(rId);
   }
   ws._confRoom = null;
+  ws._confPeerId = null;
 }
 
 function checkRate(ws) {
@@ -1691,7 +1693,7 @@ wss.on('connection', (ws, req) => {
       const uId = String(j.uid || ws._uid || '').slice(0, 64);
       if (!uId) return;
       if (ws._confRoom && ws._confRoom !== rId) leaveConfRoom(ws);
-      ws._uid = uId;
+      ws._confPeerId = uId;
       ws._confRoom = rId;
       let rm = confRooms.get(rId);
       if (!rm) { rm = new Map(); confRooms.set(rId, rm); }
@@ -1715,12 +1717,13 @@ wss.on('connection', (ws, req) => {
     if (op === 'conf_signal') {
       const rId = String(j.room || '');
       const to = String(j.to || '');
+      const fromId = ws._confPeerId || String(j.from || ws._uid || '');
       const rm = confRooms.get(rId);
       if (!rm || !to) return;
       const target = rm.get(to);
       if (target && target.ws.readyState === WebSocket.OPEN) {
         target.ws.send(JSON.stringify({
-          op: 'conf_signal', room: rId, from: ws._uid, to, name: String(j.name || ''), data: j.data,
+          op: 'conf_signal', room: rId, from: fromId, to, name: String(j.name || ''), data: j.data,
         }));
       }
       return;

@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+import 'media_download.dart';
 
 /// نمایش تمام‌صفحهٔ عکس پروفایل با بزرگ‌نمایی انگشتی
 ///
@@ -87,6 +89,32 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: Text(widget.title, style: const TextStyle(fontSize: 15)),
+        actions: [
+          IconButton(
+            tooltip: 'دانلود تصویر',
+            icon: const Icon(Icons.download_rounded),
+            onPressed: () async {
+              final raw = widget.path.split('/').last.split('?').first;
+              final name = raw.contains('.') ? raw : 'photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+              final res = await saveMediaFile(pathOrUrl: widget.path, fileName: name);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(res.message)),
+                );
+              }
+            },
+          ),
+          if (!kIsWeb)
+            IconButton(
+              tooltip: 'اشتراک‌گذاری',
+              icon: const Icon(Icons.share_rounded),
+              onPressed: () async {
+                await SharePlus.instance.share(
+                  ShareParams(files: [XFile(widget.path)]),
+                );
+              },
+            ),
+        ],
       ),
       body: Center(
         child: GestureDetector(

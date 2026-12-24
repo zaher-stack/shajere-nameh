@@ -2,45 +2,68 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>تماس صوتی / تصویری — بگ‌زاده‌های بانه</title>
 <style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; font-family: Tahoma, "Segoe UI", Arial, sans-serif;
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    height: 100dvh; overflow: hidden;
+    font-family: Tahoma, "Segoe UI", Arial, sans-serif;
     background: #0b141e; color: #f8fafc;
-    min-height: 100vh; display: flex; flex-direction: column;
   }
+  body { display: flex; flex-direction: column; }
   .top {
-    padding: 12px 16px; background: #14212e; border-bottom: 1px solid #223447;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: #14212e; border-bottom: 1px solid #223447;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex: none;
   }
   .title { font-size: 14.5px; font-weight: bold; }
-  .sub { font-size: 11.5px; color: #94a3b8; }
+  .sub { font-size: 11.5px; color: #94a3b8; margin-top: 2px; }
+  .status {
+    text-align: center; padding: 7px 12px; font-size: 12px; color: #bae6fd;
+    background: rgba(42,171,238,0.12); border-bottom: 1px solid rgba(42,171,238,0.25);
+    flex: none;
+  }
   .grid {
-    flex: 1; padding: 12px; display: grid; gap: 10px;
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 12px; display: grid; gap: 10px;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     align-content: center;
+  }
+  .grid.two { grid-template-columns: 1fr; }
+  @media (min-width: 700px) {
+    .grid.two { grid-template-columns: repeat(2, 1fr); }
   }
   .tile {
     position: relative; background: #162433; border: 1.5px solid #23384d;
     border-radius: 16px; overflow: hidden; aspect-ratio: 4/3;
+    max-height: 58dvh;
     display: flex; align-items: center; justify-content: center;
   }
   .tile video { width: 100%; height: 100%; object-fit: cover; background: #0f172a; }
   .tile.local video { transform: scaleX(-1); }
   .tile .label {
-    position: absolute; bottom: 8px; right: 8px; left: 8px;
-    background: rgba(10,18,28,0.68); color: #fff; font-size: 12px;
+    position: absolute; bottom: 8px; right: 8px;
+    background: rgba(10,18,28,0.72); color: #fff; font-size: 12px;
     padding: 4px 10px; border-radius: 99px; display: inline-flex; width: fit-content;
+    max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .tile .av {
     width: 68px; height: 68px; border-radius: 50%; background: #2aabee;
     color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: bold;
   }
+  .tile .state-badge {
+    position: absolute; top: 8px; left: 8px;
+    background: rgba(10,18,28,0.68); color: #fde68a; font-size: 10.5px;
+    padding: 3px 8px; border-radius: 99px;
+  }
   .bar {
-    padding: 14px 16px 20px; background: #14212e; border-top: 1px solid #223447;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
+    background: #14212e; border-top: 1px solid #223447;
     display: flex; justify-content: center; align-items: center; gap: 14px; flex-wrap: wrap;
+    flex: none;
   }
   .btn {
     border: none; border-radius: 99px; width: 52px; height: 52px;
@@ -49,14 +72,31 @@
   }
   .btn.off { background: #475569; opacity: 0.85; }
   .btn.end { background: #dc2626; width: 62px; }
-  .btn.join { background: #16a34a; width: auto; padding: 0 22px; font-size: 14px; font-weight: bold; }
-  .status {
-    text-align: center; padding: 8px 12px; font-size: 12.5px; color: #bae6fd;
-    background: rgba(42,171,238,0.12); border-bottom: 1px solid rgba(42,171,238,0.25);
-  }
   .copy-btn {
     border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
-    padding: 6px 12px; border-radius: 99px; font-size: 11.5px; cursor: pointer; font-family: inherit;
+    padding: 7px 12px; border-radius: 99px; font-size: 11.5px; cursor: pointer; font-family: inherit;
+    white-space: nowrap;
+  }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(6,12,20,0.88);
+    display: none; align-items: center; justify-content: center; padding: 20px; z-index: 50;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    background: #14212e; border: 1px solid #2a3f54; border-radius: 18px;
+    padding: 20px; width: 100%; max-width: 340px; text-align: center;
+  }
+  .modal h3 { margin: 0 0 8px; font-size: 16px; }
+  .modal p { margin: 0 0 14px; font-size: 12.5px; color: #94a3b8; line-height: 1.7; }
+  .modal input {
+    width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid #334155;
+    background: #0f1a25; color: #fff; font-size: 14px; font-family: inherit; margin-bottom: 12px;
+    text-align: center;
+  }
+  .modal button {
+    width: 100%; padding: 11px; border: none; border-radius: 12px;
+    background: #2aabee; color: #fff; font-size: 14px; font-weight: bold;
+    cursor: pointer; font-family: inherit;
   }
 </style>
 </head>
@@ -66,7 +106,7 @@
     <div class="title" id="roomTitle">تماس امن شجره‌نامه</div>
     <div class="sub" id="timer">00:00 · در حال آماده‌سازی…</div>
   </div>
-  <button class="copy-btn" onclick="copyLink()">کپی لینک جلسه</button>
+  <button class="copy-btn" onclick="copyLink()">کپی لینک دعوت</button>
 </div>
 <div class="status" id="statusBar">در حال اتصال به سرور صوتی/تصویری…</div>
 <div class="grid" id="grid">
@@ -82,19 +122,59 @@
   <button class="btn end" title="قطع تماس" onclick="hangup()">📞</button>
 </div>
 
+<div class="modal-bg" id="nameModal">
+  <div class="modal">
+    <h3>ورود به گفتگوی تصویری</h3>
+    <p>لطفاً نام خود را وارد کنید تا دیگران شما را بشناسند:</p>
+    <input id="nameInput" type="text" placeholder="مثلاً: روژینا احمدی" maxlength="40" />
+    <button id="joinBtn">ورود به تماس</button>
+  </div>
+</div>
+
 <script>
 (function () {
   const qs = new URLSearchParams(location.search);
-  const room = (qs.get('room') || 'general').trim();
-  const uid = (qs.get('uid') || ('u_' + Math.random().toString(36).slice(2, 8))).trim();
-  const name = (qs.get('name') || 'عضو خانواده').trim();
+  const room = (qs.get('room') || 'general').trim().slice(0, 80);
   const kind = qs.get('video') === '1' ? 'video' : 'audio';
-  const mode = qs.get('mode') || 'conf'; // call | conf
-  const title = qs.get('title') || (mode === 'conf' ? 'کنفرانس گروهی' : 'تماس خصوصی');
+  const mode = qs.get('mode') || 'conf';
+  const isInvite = qs.get('invite') === '1';
+  const title = qs.get('title') || (mode === 'group' || mode === 'conf' ? 'کنفرانس گروهی' : 'تماس خصوصی');
+
+  // شناسهٔ کاملاً یکتا برای هر تب/نشست — جلوگیری قطعی از برخورد uid
+  // حتی اگر لینک قدیمیِ حاوی &uid=... برای شخص دیگری ارسال شده باشد!
+  const randId = () => {
+    try {
+      const a = new Uint8Array(6);
+      crypto.getRandomValues(a);
+      return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+    } catch (_) {
+      return Math.random().toString(36).slice(2, 10);
+    }
+  };
+  const baseUid = (qs.get('uid') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  const connId = (isInvite || !baseUid ? 'g_' : ('u_' + baseUid + '_')) + randId();
+
+  let displayName = (!isInvite ? (qs.get('name') || '').trim() : '').slice(0, 40);
 
   document.getElementById('roomTitle').textContent = `${title} (${kind === 'video' ? 'تصویری' : 'صوتی'})`;
-  document.getElementById('localLbl').textContent = `${name} (شما)`;
-  document.getElementById('localAv').textContent = name.charAt(0) || 'ش';
+
+  function applyLocalName() {
+    const nm = displayName || 'عضو خانواده';
+    document.getElementById('localLbl').textContent = `${nm} (شما)`;
+    document.getElementById('localAv').textContent = nm.charAt(0) || 'ش';
+  }
+  applyLocalName();
+
+  // ساخت لینک دعوتِ تمیز بدون uid و نام فرستنده
+  function buildShareUrl() {
+    const u = new URL(location.origin + location.pathname);
+    u.searchParams.set('mode', mode);
+    u.searchParams.set('room', room);
+    u.searchParams.set('video', kind === 'video' ? '1' : '0');
+    u.searchParams.set('title', title);
+    u.searchParams.set('invite', '1');
+    return u.toString();
+  }
 
   const ICE = {
     iceServers: [
@@ -104,7 +184,6 @@
       { urls: 'stun:global.stun.twilio.com:3478' }
     ]
   };
-  // دریافت خودکار اعتبارنامهٔ موقت TURN از سرور (فقط در صورت فعال بودن coturn)
   async function loadIceServers() {
     try {
       const r = await fetch('/api/call/ice-servers', { cache: 'no-store' });
@@ -122,83 +201,181 @@
   let micOn = true;
   let camOn = kind === 'video';
   let startedAt = Date.now();
-  const peers = new Map(); // peerId -> { pc, tile, name }
+  // Map یکتا بر پایهٔ peerConnId — هیچ‌گاه کارت تکراری یا خالی ساخته نمی‌شود
+  const peers = new Map(); // connId -> { pc, tile, name, hasStream, timer }
 
   function setStatus(txt) { document.getElementById('statusBar').textContent = txt; }
-  window.copyLink = function () {
-    navigator.clipboard?.writeText(location.href);
-    setStatus('لینک جلسه کپی شد — برای اعضا ارسال کنید ✓');
+  window.copyLink = async function () {
+    const shareUrl = buildShareUrl();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      setStatus('لینک دعوت تمیز کپی شد — برای اعضا ارسال کنید ✓');
+    } catch (_) {
+      prompt('این لینک دعوت را کپی کنید:', shareUrl);
+    }
   };
+
+  function updateGridLayout() {
+    const grid = document.getElementById('grid');
+    const total = grid.querySelectorAll('.tile').length;
+    grid.classList.toggle('two', total === 2);
+  }
+
+  function activePeerCount() {
+    return peers.size;
+  }
 
   setInterval(() => {
     const s = Math.floor((Date.now() - startedAt) / 1000);
     const m = String(Math.floor(s / 60)).padStart(2, '0');
     const ss = String(s % 60).padStart(2, '0');
-    document.getElementById('timer').textContent = `${m}:${ss} · ${peers.size + 1} نفر متصل`;
+    document.getElementById('timer').textContent = `${m}:${ss} · ${activePeerCount() + 1} نفر متصل`;
   }, 1000);
 
   function ensureTile(pid, pName) {
-    let entry = peers.get(pid);
-    if (entry && entry.tile) return entry.tile;
+    const existingEntry = peers.get(pid);
+    if (existingEntry && existingEntry.tile) {
+      if (pName && !existingEntry.name) {
+        existingEntry.name = pName;
+        const lbl = existingEntry.tile.querySelector('.label');
+        if (lbl) lbl.textContent = pName;
+      }
+      return existingEntry.tile;
+    }
+    const domTile = document.getElementById('tile_' + pid);
+    if (domTile) {
+      if (pName) {
+        const lbl = domTile.querySelector('.label');
+        if (lbl) lbl.textContent = pName;
+      }
+      return domTile;
+    }
     const tile = document.createElement('div');
     tile.className = 'tile';
     tile.id = 'tile_' + pid;
     const v = document.createElement('video');
-    v.autoplay = true; v.playsInline = true;
+    v.autoplay = true;
+    v.playsInline = true;
+    const av = document.createElement('div');
+    av.className = 'av';
+    av.textContent = (pName || 'ع').charAt(0) || 'ع';
+    const badge = document.createElement('div');
+    badge.className = 'state-badge';
+    badge.textContent = 'در حال اتصال…';
     const lbl = document.createElement('div');
     lbl.className = 'label';
-    lbl.textContent = pName || pid;
+    lbl.textContent = pName || 'عضو خانواده';
     tile.appendChild(v);
+    tile.appendChild(av);
+    tile.appendChild(badge);
     tile.appendChild(lbl);
+    v.style.display = 'none';
     document.getElementById('grid').appendChild(tile);
+    updateGridLayout();
     return tile;
   }
 
   function removePeer(pid) {
     const entry = peers.get(pid);
-    if (!entry) return;
-    try { entry.pc.close(); } catch (_) {}
-    entry.tile?.remove();
-    peers.delete(pid);
+    if (entry) {
+      if (entry.pc) { try { entry.pc.close(); } catch (_) {} }
+      if (entry.tile) entry.tile.remove();
+      peers.delete(pid);
+    }
+    const orphan = document.getElementById('tile_' + pid);
+    if (orphan) orphan.remove();
+    updateGridLayout();
+  }
+
+  function ensurePeerEntry(pid, pName) {
+    let entry = peers.get(pid);
+    if (entry) {
+      if (pName && pName !== entry.name) {
+        entry.name = pName;
+        const lbl = entry.tile?.querySelector('.label');
+        if (lbl) lbl.textContent = pName;
+        const av = entry.tile?.querySelector('.av');
+        if (av) av.textContent = pName.charAt(0) || 'ع';
+      }
+      return entry;
+    }
+    const tile = ensureTile(pid, pName);
+    entry = { pc: null, tile, name: pName || 'عضو خانواده', hasStream: false, iceQueue: [] };
+    peers.set(pid, entry);
+    return entry;
   }
 
   async function createPC(peerId, peerName, initiator) {
-    if (peers.has(peerId)) return peers.get(peerId).pc;
+    const entry = ensurePeerEntry(peerId, peerName);
+    if (entry.pc) return entry.pc;
+
     const pc = new RTCPeerConnection(ICE);
-    const tile = ensureTile(peerId, peerName);
-    const videoEl = tile.querySelector('video');
-    peers.set(peerId, { pc, tile, name: peerName });
+    entry.pc = pc;
+    const videoEl = entry.tile.querySelector('video');
+    const avEl = entry.tile.querySelector('.av');
+    const badgeEl = entry.tile.querySelector('.state-badge');
 
     if (localStream) {
       localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
     }
 
     pc.ontrack = (ev) => {
-      if (ev.streams && ev.streams[0]) videoEl.srcObject = ev.streams[0];
+      const stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+      if (videoEl.srcObject !== stream) {
+        videoEl.srcObject = stream;
+      }
+      const hasVideo = stream.getVideoTracks().length > 0;
+      if (hasVideo) {
+        videoEl.style.display = 'block';
+        if (avEl) avEl.style.display = 'none';
+      }
+      entry.hasStream = true;
+      if (badgeEl) badgeEl.style.display = 'none';
     };
     pc.onicecandidate = (ev) => {
       if (ev.candidate && ws && ws.readyState === 1) {
         ws.send(JSON.stringify({
-          op: 'conf_signal', room, to: peerId, from: uid, name,
+          op: 'conf_signal', room, to: peerId, from: connId, name: displayName,
           data: { type: 'ice', candidate: ev.candidate }
         }));
       }
     };
     pc.onconnectionstatechange = () => {
-      if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
-        if (pc.connectionState === 'closed') removePeer(peerId);
-      } else if (pc.connectionState === 'connected') {
-        setStatus('ارتباط برقرار است ✓');
+      const st = pc.connectionState;
+      if (st === 'connected') {
+        if (badgeEl) badgeEl.style.display = 'none';
+        setStatus(`ارتباط برقرار است (${peers.size + 1} نفر) ✓`);
+      } else if (st === 'connecting') {
+        if (badgeEl) { badgeEl.style.display = 'block'; badgeEl.textContent = 'در حال اتصال…'; }
+      } else if (st === 'failed' || st === 'closed') {
+        removePeer(peerId);
+      } else if (st === 'disconnected') {
+        if (badgeEl) { badgeEl.style.display = 'block'; badgeEl.textContent = 'ضعیف / در حال بازیابی…'; }
+        setTimeout(() => {
+          const cur = peers.get(peerId);
+          if (cur && cur.pc && cur.pc.connectionState === 'disconnected') {
+            removePeer(peerId);
+          }
+        }, 8000);
       }
     };
 
     if (initiator) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      ws.send(JSON.stringify({
-        op: 'conf_signal', room, to: peerId, from: uid, name,
+      sendWs({
+        op: 'conf_signal', room, to: peerId, from: connId, name: displayName,
         data: { type: 'offer', sdp: offer.sdp }
-      }));
+      });
     }
     return pc;
   }
@@ -207,7 +384,35 @@
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
   }
 
+  function askNameIfNeeded() {
+    return new Promise((resolve) => {
+      if (displayName) {
+        resolve(displayName);
+        return;
+      }
+      let saved = '';
+      try { saved = localStorage.getItem('bagzadeh_call_name') || ''; } catch (_) {}
+      const modal = document.getElementById('nameModal');
+      const inp = document.getElementById('nameInput');
+      const btn = document.getElementById('joinBtn');
+      inp.value = saved;
+      modal.classList.add('open');
+      setTimeout(() => inp.focus(), 100);
+      const done = () => {
+        const v = (inp.value || '').trim().slice(0, 40) || 'عضو خانواده';
+        try { localStorage.setItem('bagzadeh_call_name', v); } catch (_) {}
+        displayName = v;
+        applyLocalName();
+        modal.classList.remove('open');
+        resolve(v);
+      };
+      btn.onclick = done;
+      inp.onkeydown = (e) => { if (e.key === 'Enter') done(); };
+    });
+  }
+
   async function start() {
+    await askNameIfNeeded();
     await loadIceServers();
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
@@ -227,10 +432,10 @@
     }
 
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-    ws = new WebSocket(`${proto}${location.host}/ws?uid=${encodeURIComponent(uid)}`);
+    ws = new WebSocket(`${proto}${location.host}/ws?uid=${encodeURIComponent(connId)}`);
     ws.onopen = () => {
       setStatus('متصل به اتاق — منتظر پیوستن سایر اعضا…');
-      sendWs({ op: 'conf_join', room, uid, name, video: camOn });
+      sendWs({ op: 'conf_join', room, uid: connId, name: displayName, video: camOn });
       startedAt = Date.now();
     };
     ws.onmessage = async (ev) => {
@@ -238,33 +443,54 @@
       try { j = JSON.parse(ev.data); } catch (_) { return; }
       if (j.op === 'conf_peers' && j.room === room) {
         for (const p of (j.peers || [])) {
-          if (p.uid === uid) continue;
+          if (!p.uid || p.uid === connId) continue;
+          // فقط یک طرف Offer می‌سازد تا هیچ‌گاه کارت یا اتصال تکراری شکل نگیرد
           await createPC(p.uid, p.name, true);
         }
         if ((j.peers || []).length > 0) setStatus('در حال برقراری ارتباط…');
-      } else if (j.op === 'conf_joined' && j.room === room && j.uid !== uid) {
+      } else if (j.op === 'conf_joined' && j.room === room && j.uid && j.uid !== connId) {
         setStatus(`${j.name || 'عضو جدید'} وارد جلسه شد`);
-        ensureTile(j.uid, j.name);
-      } else if (j.op === 'conf_left' && j.room === room) {
+        ensurePeerEntry(j.uid, j.name);
+      } else if (j.op === 'conf_left' && j.room === room && j.uid) {
         removePeer(j.uid);
         setStatus(`${j.name || 'یک عضو'} جلسه را ترک کرد`);
-      } else if (j.op === 'conf_signal' && j.room === room && j.to === uid) {
+      } else if (j.op === 'conf_signal' && j.room === room && j.to === connId && j.from && j.from !== connId) {
         const d = j.data || {};
         if (d.type === 'offer') {
-          const pc = await createPC(j.from, j.name, false);
+          const entry = ensurePeerEntry(j.from, j.name);
+          if (entry.pc && entry.pc.signalingState === 'have-local-offer') {
+            // حل تداخل دو طرفه (glare)
+            if (connId < j.from) return;
+            await entry.pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+          }
+          const pc = entry.pc || await createPC(j.from, j.name, false);
           await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+          while (entry.iceQueue.length) {
+            const c = entry.iceQueue.shift();
+            await pc.addIceCandidate(c).catch(() => {});
+          }
           const ans = await pc.createAnswer();
           await pc.setLocalDescription(ans);
           sendWs({
-            op: 'conf_signal', room, to: j.from, from: uid, name,
+            op: 'conf_signal', room, to: j.from, from: connId, name: displayName,
             data: { type: 'answer', sdp: ans.sdp }
           });
         } else if (d.type === 'answer') {
           const entry = peers.get(j.from);
-          if (entry) await entry.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+          if (entry && entry.pc && entry.pc.signalingState === 'have-local-offer') {
+            await entry.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+            while (entry.iceQueue.length) {
+              const c = entry.iceQueue.shift();
+              await entry.pc.addIceCandidate(c).catch(() => {});
+            }
+          }
         } else if (d.type === 'ice' && d.candidate) {
-          const entry = peers.get(j.from);
-          if (entry) await entry.pc.addIceCandidate(d.candidate).catch(() => {});
+          const entry = ensurePeerEntry(j.from, j.name);
+          if (entry.pc && entry.pc.remoteDescription) {
+            await entry.pc.addIceCandidate(d.candidate).catch(() => {});
+          } else {
+            entry.iceQueue.push(d.candidate);
+          }
         }
       }
     };
@@ -286,7 +512,7 @@
         vt = vs.getVideoTracks()[0];
         localStream.addTrack(vt);
         document.getElementById('localVideo').srcObject = localStream;
-        peers.forEach(({ pc }) => pc.addTrack(vt, localStream));
+        peers.forEach(({ pc }) => { if (pc) pc.addTrack(vt, localStream); });
       } catch (_) { return; }
     }
     camOn = !camOn;
@@ -296,15 +522,15 @@
     document.getElementById('camBtn').classList.toggle('off', !camOn);
   };
   window.hangup = function () {
-    try { sendWs({ op: 'conf_leave', room, uid, name }); } catch (_) {}
-    peers.forEach((_, pid) => removePeer(pid));
+    try { sendWs({ op: 'conf_leave', room, uid: connId, name: displayName }); } catch (_) {}
+    Array.from(peers.keys()).forEach((pid) => removePeer(pid));
     localStream?.getTracks().forEach(t => t.stop());
     try { ws?.close(); } catch (_) {}
     setStatus('تماس پایان یافت.');
     setTimeout(() => { try { window.close(); } catch (_) { history.back(); } }, 400);
   };
   window.addEventListener('beforeunload', () => {
-    try { sendWs({ op: 'conf_leave', room, uid, name }); } catch (_) {}
+    try { sendWs({ op: 'conf_leave', room, uid: connId, name: displayName }); } catch (_) {}
   });
 
   start();
