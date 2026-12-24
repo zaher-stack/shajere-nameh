@@ -780,6 +780,20 @@ function mimeFromName(name) {
   return 'application/octet-stream';
 }
 
+function sniffMime(fullPath, fallback) {
+  try {
+    const fd = fs.openSync(fullPath, 'r');
+    const buf = Buffer.alloc(12);
+    const n = fs.readSync(fd, buf, 0, 12, 0);
+    fs.closeSync(fd);
+    if (n >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'image/png';
+    if (n >= 3 && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'image/jpeg';
+    if (n >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    if (n >= 6 && buf.toString('ascii', 0, 4) === 'GIF8') return 'image/gif';
+  } catch (_) {}
+  return fallback;
+}
+
 function readJsonBody(req, maxBytes = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -1115,7 +1129,7 @@ const server = http.createServer(async (req, res) => {
     const full = path.join(MEDIA_DIR, safe);
     if (!fs.existsSync(full)) return sendJson(res, 404, { error: 'not_found' });
     const stat = fs.statSync(full);
-    const mime = mimeFromName(safe);
+    const mime = sniffMime(full, mimeFromName(safe));
     const range = req.headers.range;
     if (range) {
       const m = /bytes=(\d*)-(\d*)/.exec(range);

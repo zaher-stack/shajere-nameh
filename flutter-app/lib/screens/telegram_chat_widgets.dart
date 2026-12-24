@@ -646,9 +646,47 @@ class TelegramMediaImage extends StatelessWidget {
           );
         }
         Widget imageWidget(String src, BoxFit fit) {
+          Widget brokenFallback() => Container(
+                height: 110,
+                width: 210,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text('تصویر در دسترس نیست',
+                    style: TextStyle(fontSize: 11)),
+              );
           // در وب (PWA) مسیر، آدرس شبکه است — مستقیم از سرور بخوان
-          if (kIsWeb) return Image.network(src, fit: fit);
-          return Image.file(File(src), fit: fit);
+          if (kIsWeb) {
+            return Image.network(
+              src,
+              fit: fit,
+              loadingBuilder: (ctx, child, progress) {
+                if (progress == null) return child;
+                return Container(
+                  height: 110,
+                  width: 210,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              },
+              errorBuilder: (_, __, ___) => brokenFallback(),
+            );
+          }
+          return Image.file(
+            File(src),
+            fit: fit,
+            errorBuilder: (_, __, ___) => brokenFallback(),
+          );
         }
         return GestureDetector(
           onTap: () => showDialog<void>(

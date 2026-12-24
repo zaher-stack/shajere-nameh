@@ -1709,15 +1709,16 @@ class _ChatScreenState extends State<ChatScreen> {
           end: Alignment.bottomLeft,
         ),
       ),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(
-                painter: TelegramDoodlePainter(color: p.doodleColor),
+      child: ClipRect(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: TelegramDoodlePainter(color: p.doodleColor),
+                ),
               ),
             ),
-          ),
           Column(
             children: [
               // هدر گفتگو
@@ -2171,6 +2172,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
         ],
+        ),
       ),
     );
   }
