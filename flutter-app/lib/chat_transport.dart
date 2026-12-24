@@ -197,7 +197,8 @@ class WsChatTransport {
       _sendRaw({
         'op': 'msg',
         'ch': channel,
-        'id': '${payload['k'] ?? ''}',
+        // شناسهٔ پایدار: اول k (پیام)، بعد id (رسید/حضور/…) — سرور با ON CONFLICT همان ردیف را به‌روزرسانی می‌کند
+        'id': '${payload['k'] ?? payload['id'] ?? ''}',
         't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
         'body': body,
       });
@@ -251,6 +252,11 @@ class WsChatTransport {
       final ts = ((j['t'] ?? DateTime.now().millisecondsSinceEpoch) as num).toInt();
 
       if (op == 'pong') return;
+      if (op == 'dms') {
+        // لیست چت‌های شخصی کاربر از سرور — برای کشف گیرندهٔ تازه
+        _events.add(RealtimeEvent(type: 'dms', channel: '', data: j, ts: ts));
+        return;
+      }
       if (op == 'typing') {
         _events.add(RealtimeEvent(type: 'typing', channel: ch, data: j, ts: ts));
         return;

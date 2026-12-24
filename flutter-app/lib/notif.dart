@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'channels.dart';
 import 'chat.dart';
+import 'chat_transport.dart';
 import 'session.dart';
 import 'funds.dart';
+import 'notif_stub.dart'
+    if (dart.library.html) 'notif_web.dart' as notif_platform;
 
 /// سکوت/باصدا برای کانال‌ها، گروه‌ها و اشخاص
 class MuteStore {
@@ -42,6 +47,8 @@ class NotifService {
   static bool enabled = true;
   static bool sound = true;
   static Timer? _timer;
+  static Timer? _pollDebounce;
+  static StreamSubscription<dynamic>? _rtSub;
   static final Map<String, int> _lastNotified = {};
   static final Set<String> _notifiedKeys = {}; // شناسه پیام‌های اعلان‌شده — هیچ تکراری نباید برود
   static bool _inited = false;
@@ -103,18 +110,163 @@ class NotifService {
       try {
         WidgetsBinding.instance.addObserver(_LifecycleWatcher());
       } catch (_) {}
+      // وب: مجوز نمایش نوتیف مرورگر — با اولین لمس کاربر (الزام مرورگر)
+      if (kIsWeb) {
+        try {
+          notif_platform.armPermissionOnFirstTap();
+        } catch (_) {}
+      }
+      // شنوندهٔ رویدادها باید قبل از اتصال وصل شود — وگرنه رویداد 'dms'
+      // که سرور بلافاصله هنگام اتصال می‌فرستد افتاده و کشف چت‌های تازه انجام نمی‌شود
+      try {
+        _rtSub ??= WsChatTransport.instance.events.listen(_onRealtimeEvent);
+      } catch (_) {}
+      // اتصال لحظه‌ای از همان شروع برنامه
+      try {
+        final me = Session.myId;
+        if (me.isNotEmpty) {
+          await WsChatTransport.instance.ensureConnected(me);
+        }
+      } catch (_) {}
     }
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 12), (_) => pollOnce());
     Future.delayed(const Duration(seconds: 5), pollOnce);
   }
 
+  /// رویدادهای لحظه‌ای سرور — همیشه فعال است (حتی وقتی صفحهٔ چت بسته است)
+  static Future<void> _onRealtimeEvent(RealtimeEvent ev) async {
+    try {
+      if (ev.type == 'dms') {
+        // لیست چت‌های شخصی از سرور: هر کانال ناشناس را کشف و اشتراک بزن
+        final chans = (ev.data['channels'] as List?) ?? const [];
+        var changed = false;
+        for (final c in chans) {
+          final ch = '$c';
+          if (!ch.startsWith('dm_')) continue;
+          final peer = _peerOfDm(ch);
+          if (peer == null) continue;
+          final dms = await DmStore.list();
+          if (!dms.contains(peer)) {
+            await DmStore.add(peer);
+            changed = true;
+          }
+          // پایهٔ اعلان: اولین دیدن — پیام‌های اخیرِ نخوانده باید اعلان شوند
+          if (!_lastNotified.containsKey(ch)) {
+            _lastNotified[ch] = 0;
+            changed = true;
+          }
+          WsChatTransport.instance.subscribe(ch);
+        }
+        if (changed) await _saveNotified();
+        return;
+      }
+      if (ev.type == 'delete') {
+        // حذف واقعی پیام: از کش محلی هم پاک شود حتی وقتی صفحهٔ چت بسته است
+        final id = '${ev.data['id'] ?? ''}';
+        if (id.isNotEmpty) {
+          final key =
+              ev.channel == 'local' ? 'local_notes' : 'chat_${ev.channel}';
+          final msgs = await ChatService.loadLocal(key);
+          await ChatService.saveLocal(
+              key,
+              msgs
+                  .where((e) =>
+                      '${e['k']}' != id && '${e['dl'] ?? 0}' != '1')
+                  .toList());
+        }
+        return;
+      }
+      if (ev.type == 'message') {
+        final ch = ev.channel;
+        // پیام مستقیم از کسی که هنوز در فهرست چت‌های من نیست
+        if (ch.startsWith('dm_')) {
+          final peer = _peerOfDm(ch);
+          if (peer != null) {
+            final dms = await DmStore.list();
+            if (!dms.contains(peer)) {
+              await DmStore.add(peer);
+              if (!_lastNotified.containsKey(ch)) {
+                _lastNotified[ch] = 0;
+              }
+              await _saveNotified();
+              WsChatTransport.instance.subscribe(ch);
+            }
+          }
+        }
+        // ذخیره در کش محلی حتی وقتی صفحهٔ چت بسته است
+        if (ch.isNotEmpty && ch != 'local') {
+          try {
+            await ChatService.mergeAndSaveLocal('chat_$ch', 'k', [ev.data]);
+          } catch (_) {}
+        }
+        // اعلان نزدیک‌به‌لحظه (با debounce تا پیام‌های پشت‌سرهم یکی شوند)
+        _pollDebounce?.cancel();
+        _pollDebounce =
+            Timer(const Duration(milliseconds: 900), () => pollOnce());
+      }
+    } catch (_) {}
+  }
+
+  /// طرف مقابل چت شخصی dm_A_B را برمی‌گرداند (اگر من یکی از دو طرف باشم)
+  static String? _peerOfDm(String ch) {
+    final me = Session.myId;
+    if (me.isEmpty) return null;
+    final p = ch.split('_');
+    if (p.length != 3) return null;
+    if (p[1] == me && p[2] != me) return p[2];
+    if (p[2] == me && p[1] != me) return p[1];
+    return null;
+  }
+
   static Future<void> pollOnce() async {
-    if (!enabled) return;
     try {
       final me = Session.myId;
       if (me.isEmpty) return;
+      // حضور/آخرین بازدید — با throttle داخلی ۳ دقیقه (قبلاً هیچ‌جا صدا زده نمی‌شد)
+      try {
+        await Presence.heartbeat();
+      } catch (_) {}
+      // اتصال لحظه‌ای — اگر start قبل از ورود اجرا شده باشد یا قطع شده باشد
+      try {
+        if (!WsChatTransport.instance.isConnected) {
+          await WsChatTransport.instance.ensureConnected(me);
+        }
+      } catch (_) {}
       final nowMs = DateTime.now().millisecondsSinceEpoch;
+      var changed = false;
+      // کشف چت‌های شخصی تازه از سرور (حتی وقتی اتصال لحظه‌ای برقرار نیست)
+      try {
+        final apiBase = ChatBackendConfig.resolvedApiBase();
+        if (apiBase != null) {
+          final resp = await http
+              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'))
+              .timeout(const Duration(seconds: 10));
+          if (resp.statusCode == 200) {
+            final j = jsonDecode(resp.body) as Map<String, dynamic>;
+            final list = (j['channels'] as List?) ?? const [];
+            final known = await DmStore.list();
+            var disc = false;
+            for (final c in list) {
+              final ch = '$c';
+              final peer = _peerOfDm(ch);
+              if (peer == null || known.contains(peer)) continue;
+              await DmStore.add(peer);
+              known.add(peer);
+              // پایهٔ اعلان صفر → پیام‌های اخیرِ همین چت تازه اعلان شوند
+              if (!_lastNotified.containsKey(ch)) _lastNotified[ch] = 0;
+              WsChatTransport.instance.subscribe(ch);
+              disc = true;
+            }
+            if (disc) changed = true;
+          }
+        }
+      } catch (_) {}
+      // نوتیف‌ها: فقط وقتی فعال است — ولی اتصال/کشف/حضور همیشه انجام می‌شود
+      if (!enabled) {
+        if (changed) await _saveNotified();
+        return;
+      }
       final chans = <String>['public'];
       for (final c in ChannelRegistry.channels) {
         if (!c.deleted && ChannelRegistry.isMember(c, me)) chans.add(c.id);
@@ -124,7 +276,6 @@ class NotifService {
         chans.add(dmChannelId(me, d));
       }
       final prefs = await SharedPreferences.getInstance();
-      var changed = false;
       for (final ch in chans) {
         if (MuteStore.isMuted(ch)) continue;
         final msgs = await ChatService.poll(ch, sinceHours: 6);
@@ -179,6 +330,13 @@ class NotifService {
   }
 
   static Future<void> _show(String title, String body) async {
+    // وب: نوتیفیکشن مرورگر (PWA) — پلاگین محلی روی وب کار نمی‌کند
+    if (kIsWeb) {
+      try {
+        await notif_platform.showWebNotification(title, body);
+      } catch (_) {}
+      return;
+    }
     try {
       await _plugin.show(
         DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -287,7 +445,8 @@ class Presence {
     lastPost = now;
     await ChatService.post('presence', {
       'ty': 'pres',
-      'id': 'pres_${me}_$now',
+      // شناسه پایدار به‌ازای هر کاربر — ON CONFLICT همان ردیف را به‌روز می‌کند (بدون ردیف تکراری)
+      'id': 'pres_$me',
       'pid': me,
       't': now,
     });

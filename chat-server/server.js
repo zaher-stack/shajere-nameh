@@ -188,6 +188,47 @@ function broadcast(channelId, payload, exceptWs = null) {
   }
 }
 
+// لیست چت‌های شخصی کاربر (dm_A_B) — برای کشف گیرندهٔ تازه هنگام اتصال
+async function listDmChannels(uid) {
+  if (!uid) return [];
+  const out = [];
+  try {
+    if (pool) {
+      const res = await pool.query(
+        `SELECT DISTINCT channel_id FROM messages WHERE channel_id LIKE 'dm\\_%'`);
+      for (const r of res.rows) {
+        const p = String(r.channel_id).split('_'); // ['dm', A, B]
+        if (p.length === 3 && (p[1] === uid || p[2] === uid)) out.push(r.channel_id);
+      }
+    } else {
+      for (const ch of localMessages.keys()) {
+        if (!ch.startsWith('dm_')) continue;
+        const p = ch.split('_');
+        if (p.length === 3 && (p[1] === uid || p[2] === uid)) out.push(ch);
+      }
+    }
+  } catch (e) {
+    console.error('[dms]', e && e.message);
+  }
+  return out;
+}
+
+// تحویل مستقیم پیام چت شخصی به سوکت‌های دو طرف (حتی اگر هنوز subscribe نکرده‌اند)
+function deliverDmPeers(channelId, payload) {
+  if (!channelId.startsWith('dm_')) return;
+  const p = channelId.split('_');
+  if (p.length !== 3) return;
+  const peers = new Set([p[1], p[2]]);
+  const room = rooms.get(channelId);
+  const raw = JSON.stringify(payload);
+  for (const c of wss.clients) {
+    if (!c._uid || !peers.has(c._uid)) continue;
+    if (c.readyState !== WebSocket.OPEN) continue;
+    if (room && room.has(c)) continue; // عضو اتاق قبلاً broadcast شده — بدون تکرار
+    try { c.send(raw); } catch (_) {}
+  }
+}
+
 function checkRate(ws) {
   const now = Date.now();
   if (now - ws._rlWin > 5000) {
@@ -268,11 +309,13 @@ const server = http.createServer(async (req, res) => {
           body_enc,
           created_ms: Number(b.t || Date.now()),
         });
-        broadcast(ch, {
+        const frame = {
           op: 'msg', ch, seq: saved.seq, id: saved.msg_id,
           body: saved.body_enc, aurl: saved.media_url,
           t: Number(saved.created_ms),
-        }, null);
+        };
+        broadcast(ch, frame, null);
+        deliverDmPeers(ch, frame); // تحویل مستقیم به دو طرفِ چت شخصی (گیرندهٔ تازه بدون subscribe)
         return sendJson(res, 201, { ok: true, seq: saved.seq });
       } catch (e) {
         return sendJson(res, 500, { error: 'save_failed' });
@@ -336,6 +379,15 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // لیست چت‌های شخصی کاربر — برای کشف گیرندهٔ تازه از مسیر REST (بدون WebSocket)
+  if (url.pathname === '/api/dms' && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const uid = (url.searchParams.get('uid') || '').trim();
+    if (!uid) return sendJson(res, 400, { error: 'no_uid' });
+    const channels = await listDmChannels(uid);
+    return sendJson(res, 200, { uid, channels });
+  }
+
   // دانلود فایل/تصویر/صوت
   const mFile = url.pathname.match(/^\/api\/media\/([^/]+)$/);
   if (mFile && req.method === 'GET') {
@@ -356,6 +408,15 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 })
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   ws._uid = String(url.searchParams.get('uid') || '').slice(0, 64);
+
+  // کشف چت‌های شخصی: لیست کانال‌های dm کاربر را همان ابتدا بفرست تا کلاینت subscribe کند
+  if (ws._uid) {
+    listDmChannels(ws._uid).then((chs) => {
+      if (chs.length && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify({ op: 'dms', channels: chs })); } catch (_) {}
+      }
+    }).catch(() => {});
+  }
   ws._rooms = new Set();
   ws._alive = true;
   ws._rlWin = Date.now();
@@ -422,7 +483,7 @@ wss.on('connection', (ws, req) => {
       const created_ms = Number(j.t || Date.now());
       if (!ch || !body_enc.startsWith('BGB1:')) return;
       const saved = await saveMessage({ channel_id: ch, msg_id, body_enc, created_ms });
-      broadcast(ch, {
+      const frame = {
         op: 'msg',
         ch,
         seq: saved.seq,
@@ -430,7 +491,9 @@ wss.on('connection', (ws, req) => {
         body: saved.body_enc,
         aurl: saved.media_url,
         t: Number(saved.created_ms),
-      }, null); // ارسال به همه اعضای اتاق از جمله فرستنده برای تایید seq
+      };
+      broadcast(ch, frame, null); // ارسال به همه اعضای اتاق از جمله فرستنده برای تایید seq
+      deliverDmPeers(ch, frame); // تحویل مستقیم به دو طرفِ چت شخصی (گیرندهٔ تازه بدون subscribe)
     }
   });
 

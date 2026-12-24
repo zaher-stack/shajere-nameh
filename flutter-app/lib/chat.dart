@@ -43,7 +43,8 @@ class ChatService {
                   '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
-                'id': payload['k'] ?? '',
+                // شناسهٔ پایدار: k برای پیام، id برای رسید/حضور/تنظیمات — جلوی ردیف تکراری سرور را می‌گیرد
+                'id': payload['k'] ?? payload['id'] ?? '',
                 'body': body,
                 't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
               }),

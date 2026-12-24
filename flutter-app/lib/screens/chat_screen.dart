@@ -377,6 +377,15 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() => entries = list);
       _fillEmptyPreviews();
     }
+
+    // اشتراک خودکار همهٔ گفتگوهای شناخته‌شده → دریافت لحظه‌ای پیام ورودی
+    // بدون نیاز به باز کردن هر چت (subscribe idempotent است)
+    try {
+      for (final e in list) {
+        if (e.id == 'local' || e.joinable) continue;
+        WsChatTransport.instance.subscribe(e.id);
+      }
+    } catch (_) {}
   }
 
   /// جدیدترین پیامِ متعلق به خودم (برای پیش‌نمایش لیست گفتگو)

@@ -109,6 +109,8 @@ class Sessions {
   /// ثبت نشست جدید هنگام ورود + هشدار چنددستگاهی به مدیر
   static Future<bool> recordLogin(
       {required String uid, required String name}) async {
+    // شناسهٔ خالی یعنی هنوز وارد نشده — ردیف بی‌هویت نساز (منشأ ردیف‌های uid خالی)
+    if (uid.isEmpty) return false;
     if (await deviceBlocked()) return false;
     final prefs = await SharedPreferences.getInstance();
     final old = prefs.getString('session_id');
