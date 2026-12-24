@@ -26,6 +26,7 @@ import 'funds_screen.dart';
 import 'person_screen.dart';
 import 'announcements_screen.dart';
 import '../call_launcher.dart';
+import '../web_voice_recorder.dart';
 import 'telegram_chat_widgets.dart';
 
 /// صفحه‌ی گفتگوی بازطراحی‌شده دقیقاً با گرافیک و امکانات تلگرام
@@ -84,6 +85,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final inChatSearchCtrl = TextEditingController();
   final scroll = ScrollController();
   final recorder = AudioRecorder();
+  final _webRec = WebVoiceRecorder();
 
   Timer? _pollTimer;
   Timer? _recTimer;
@@ -246,6 +248,7 @@ class _ChatScreenState extends State<ChatScreen> {
     inChatSearchCtrl.dispose();
     scroll.dispose();
     recorder.dispose();
+    _webRec.dispose();
     super.dispose();
   }
 
@@ -721,19 +724,21 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _sendMedia(List<int> bytes, String kind,
-      {String? fileName, int durationSec = 0}) async {
+      {String? fileName, int durationSec = 0, String? forcedExt}) async {
     final cid = activeChatId;
     if (cid == null || sending) return;
     setState(() => sending = true);
     final me = AppData.instance.byId(Session.myId);
     final ts = DateTime.now().millisecondsSinceEpoch;
-    final ext = kind == 'img'
-        ? 'jpg'
-        : kind == 'aud'
-            ? 'm4a'
-            : (fileName != null && fileName.contains('.')
-                ? fileName.split('.').last
-                : 'bin');
+    final ext = forcedExt != null && forcedExt.isNotEmpty
+        ? forcedExt
+        : (kind == 'img'
+            ? 'jpg'
+            : kind == 'aud'
+                ? 'm4a'
+                : (fileName != null && fileName.contains('.')
+                    ? fileName.split('.').last
+                    : 'bin'));
     final name = fileName == null
         ? '${kind}_${ts}_${Session.myId}.$ext'
         : '${kind}_${ts}_${Session.myId}_$fileName';
@@ -839,17 +844,56 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _toggleRecord() async {
     if (_recBusy || sending) return;
-    if (kIsWeb) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('ضبط صوتی در نسخه وب در دسترس نیست')),
-        );
-      }
-      return;
-    }
     _recBusy = true;
     try {
+      if (kIsWeb) {
+        if (recording) {
+          final dur = _recSec;
+          _recTimer?.cancel();
+          final rec = await _webRec.stop();
+          if (mounted) {
+            setState(() {
+              recording = false;
+              _recSec = 0;
+            });
+          }
+          if (rec != null && rec.bytes.isNotEmpty) {
+            await _sendMedia(
+              rec.bytes,
+              'aud',
+              durationSec: dur > 0 ? dur : 1,
+              forcedExt: rec.ext,
+            );
+          } else if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('صدایی ضبط نشد؛ دوباره امتحان کنید')),
+            );
+          }
+          return;
+        }
+        final ok = await _webRec.start();
+        if (!ok) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('دسترسی به میکروفون داده نشد یا مرورگر از ضبط صوت پشتیبانی نمی‌کند'),
+              ),
+            );
+          }
+          return;
+        }
+        if (mounted) {
+          setState(() {
+            recording = true;
+            _recSec = 0;
+          });
+        }
+        _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted) setState(() => _recSec++);
+        });
+        return;
+      }
+
       if (recording) {
         final dur = _recSec;
         _recTimer?.cancel();
@@ -882,7 +926,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _cancelRecord() async {
     _recTimer?.cancel();
-    await recorder.stop();
+    if (kIsWeb) {
+      await _webRec.cancel();
+    } else {
+      await recorder.stop();
+    }
     if (mounted) {
       setState(() {
         recording = false;
@@ -1410,36 +1458,68 @@ class _ChatScreenState extends State<ChatScreen> {
 
           // فهرست ردیف‌ها
           Expanded(
-            child: Stack(
-              children: [
-                RefreshIndicator(
-                  onRefresh: _loadEntries,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 80),
-                    itemCount: filtered.length,
-                    itemBuilder: (_, idx) {
-                      final e = filtered[idx];
-                      final isActive = e.id == activeChatId &&
-                          MediaQuery.of(context).size.width >= 840;
-                      final dt = e.lastTs > 0
-                          ? ServerClock.tehranDateTime(e.lastTs)
-                          : null;
-                      final timeStr = dt == null
-                          ? ''
-                          : toFaDigits(
-                              '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}');
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => _openEntry(e),
-                        onLongPress: () => _chatRowMenu(e, p),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                          margin: const EdgeInsets.only(bottom: 2),
+            child: Container(
+              color: p.dark
+                  ? const Color(0xFF0C131C)
+                  : const Color(0xFFF0F2F8),
+              child: Stack(
+                children: [
+                  RefreshIndicator(
+                    onRefresh: _loadEntries,
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 88),
+                      itemCount: filtered.length,
+                      itemBuilder: (_, idx) {
+                        final e = filtered[idx];
+                        final isActive = e.id == activeChatId &&
+                            MediaQuery.of(context).size.width >= 840;
+                        final dt = e.lastTs > 0
+                            ? ServerClock.tehranDateTime(e.lastTs)
+                            : null;
+                        final timeStr = dt == null
+                            ? ''
+                            : toFaDigits(
+                                '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}');
+                        final cardBg = isActive
+                            ? p.activeTile
+                            : (p.dark
+                                ? const Color(0xFF1A2534)
+                                : Colors.white);
+                        final cardBorder = isActive
+                            ? p.brand.withValues(alpha: 0.9)
+                            : (p.dark
+                                ? Colors.white.withValues(alpha: 0.14)
+                                : const Color(0xFFDCE0EE));
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 7),
                           decoration: BoxDecoration(
-                            color: isActive ? p.activeTile : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: cardBorder,
+                              width: p.dark ? 1.1 : 1.0,
+                            ),
+                            boxShadow: p.dark || isActive
+                                ? null
+                                : const [
+                                    BoxShadow(
+                                      color: Color(0x0D1B2240),
+                                      blurRadius: 6,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
                           ),
-                          child: Row(
+                          child: Material(
+                            color: Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => _openEntry(e),
+                              onLongPress: () => _chatRowMenu(e, p),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 11, vertical: 10),
+                                child: Row(
                             children: [
                               TelegramAvatar(
                                 seed: e.id,
@@ -1572,8 +1652,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             ],
                           ),
                         ),
-                      );
-                    },
+                      ),
+                    ),
+                  );
+                },
                   ),
                 ),
 
@@ -1589,6 +1671,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ],
@@ -1821,48 +1904,67 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       ),
                     ),
-                    if (dmWith != null && dmWith!.isNotEmpty) ...[
-                      Builder(builder: (_) {
-                        final peerId = dmWith!;
-                        final peerName = AppData.instance.persons[peerId]?.displayName ?? title;
+                    Builder(builder: (_) {
+                      final effectiveDmPeer =
+                          (dmWith != null && dmWith!.isNotEmpty)
+                              ? dmWith
+                              : entry?.dmPeerId;
+                      if (effectiveDmPeer != null &&
+                          effectiveDmPeer.isNotEmpty) {
+                        final peerName =
+                            AppData.instance.persons[effectiveDmPeer]?.displayName ??
+                                title;
                         return Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
+                            _HeaderCallButton(
                               tooltip: 'تماس صوتی',
-                              icon: Icon(Icons.call, color: p.brand, size: 22),
-                              onPressed: () => CallLauncher.startDirectCall(
+                              bg: p.brandSoft,
+                              color: p.brand,
+                              kind: _CallIconKind.voice,
+                              onTap: () => CallLauncher.startDirectCall(
                                 context,
-                                peerId: peerId,
+                                peerId: effectiveDmPeer,
                                 peerName: peerName,
                                 video: false,
                               ),
                             ),
-                            IconButton(
+                            const SizedBox(width: 5),
+                            _HeaderCallButton(
                               tooltip: 'تماس تصویری',
-                              icon: Icon(Icons.videocam, color: p.brand, size: 23),
-                              onPressed: () => CallLauncher.startDirectCall(
+                              bg: p.brandSoft,
+                              color: p.brand,
+                              kind: _CallIconKind.video,
+                              onTap: () => CallLauncher.startDirectCall(
                                 context,
-                                peerId: peerId,
+                                peerId: effectiveDmPeer,
                                 peerName: peerName,
                                 video: true,
                               ),
                             ),
+                            const SizedBox(width: 2),
                           ],
                         );
-                      }),
-                    ] else if (activeChatId != null && activeChatId != 'local') ...[
-                      IconButton(
-                        tooltip: 'کنفرانس صوتی / تصویری گروهی',
-                        icon: Icon(Icons.video_call, color: p.brand, size: 24),
-                        onPressed: () => CallLauncher.startGroupConference(
-                          context,
-                          room: activeChatId!,
-                          roomTitle: def?.name ?? 'گفتگوی گروهی',
-                          video: true,
-                        ),
-                      ),
-                    ],
+                      }
+                      if (activeChatId != null && activeChatId != 'local') {
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 2),
+                          child: _HeaderCallButton(
+                            tooltip: 'کنفرانس صوتی / تصویری گروهی',
+                            bg: p.brandSoft,
+                            color: p.brand,
+                            kind: _CallIconKind.group,
+                            onTap: () => CallLauncher.startGroupConference(
+                              context,
+                              room: activeChatId!,
+                              roomTitle: def?.name ?? 'گفتگوی گروهی',
+                              video: true,
+                            ),
+                          ),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    }),
                     IconButton(
                       icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
                       onPressed: () => setState(() {
@@ -2812,3 +2914,112 @@ class _ChatScreenState extends State<ChatScreen> {
 }
 
 double min(double a, double b) => a < b ? a : b;
+
+enum _CallIconKind { voice, video, group }
+
+/// دکمهٔ تماس با آیکون برداری مستقل از فونت `MaterialIcons` تا روی هیچ دستگاه یا کش قدیمی ناپدید نشود.
+class _HeaderCallButton extends StatelessWidget {
+  final String tooltip;
+  final Color bg;
+  final Color color;
+  final _CallIconKind kind;
+  final VoidCallback onTap;
+
+  const _HeaderCallButton({
+    required this.tooltip,
+    required this.bg,
+    required this.color,
+    required this.kind,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: Center(
+              child: CustomPaint(
+                size: const Size(20, 20),
+                painter: _CallVectorPainter(color: color, kind: kind),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CallVectorPainter extends CustomPainter {
+  final Color color;
+  final _CallIconKind kind;
+  const _CallVectorPainter({required this.color, required this.kind});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24.0;
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+
+    if (kind == _CallIconKind.voice) {
+      // گوشی تماس برداری (مستقل از فونت)
+      final p = Path()
+        ..moveTo(6.6 * s, 10.8 * s)
+        ..cubicTo(8.0 * s, 13.6 * s, 10.4 * s, 15.9 * s, 13.2 * s, 17.4 * s)
+        ..lineTo(15.4 * s, 15.2 * s)
+        ..cubicTo(15.7 * s, 14.9 * s, 16.1 * s, 14.8 * s, 16.5 * s, 15.0 * s)
+        ..cubicTo(17.6 * s, 15.3 * s, 18.8 * s, 15.5 * s, 20.0 * s, 15.5 * s)
+        ..cubicTo(20.6 * s, 15.5 * s, 21.0 * s, 15.9 * s, 21.0 * s, 16.5 * s)
+        ..lineTo(21.0 * s, 20.0 * s)
+        ..cubicTo(21.0 * s, 20.6 * s, 20.6 * s, 21.0 * s, 20.0 * s, 21.0 * s)
+        ..cubicTo(10.6 * s, 21.0 * s, 3.0 * s, 13.4 * s, 3.0 * s, 4.0 * s)
+        ..cubicTo(3.0 * s, 3.4 * s, 3.4 * s, 3.0 * s, 4.0 * s, 3.0 * s)
+        ..lineTo(7.5 * s, 3.0 * s)
+        ..cubicTo(8.1 * s, 3.0 * s, 8.5 * s, 3.4 * s, 8.5 * s, 4.0 * s)
+        ..cubicTo(8.5 * s, 5.2 * s, 8.7 * s, 6.4 * s, 9.0 * s, 7.5 * s)
+        ..cubicTo(9.1 * s, 7.9 * s, 9.0 * s, 8.3 * s, 8.8 * s, 8.6 * s)
+        ..close();
+      canvas.drawPath(p, fill);
+    } else {
+      // دوربین ویدیو (و به‌علاوه برای کنفرانس گروهی)
+      final body = RRect.fromRectAndRadius(
+        Rect.fromLTWH(2.5 * s, 6.0 * s, 13.5 * s, 12.0 * s),
+        Radius.circular(2.6 * s),
+      );
+      canvas.drawRRect(body, stroke);
+      final lens = Path()
+        ..moveTo(16.2 * s, 10.2 * s)
+        ..lineTo(21.2 * s, 7.2 * s)
+        ..lineTo(21.2 * s, 16.8 * s)
+        ..lineTo(16.2 * s, 13.8 * s)
+        ..close();
+      canvas.drawPath(lens, stroke);
+      if (kind == _CallIconKind.group) {
+        canvas.drawLine(Offset(9.25 * s, 9.2 * s), Offset(9.25 * s, 14.8 * s), stroke);
+        canvas.drawLine(Offset(6.45 * s, 12.0 * s), Offset(12.05 * s, 12.0 * s), stroke);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CallVectorPainter old) =>
+      old.color != color || old.kind != kind;
+}

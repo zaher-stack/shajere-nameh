@@ -884,7 +884,9 @@ function mimeFromName(name) {
   if (ext === '.webp') return 'image/webp';
   if (ext === '.gif') return 'image/gif';
   if (ext === '.mp4') return 'video/mp4';
-  if (ext === '.webm') return 'video/webm';
+  if (ext === '.webm') {
+    return path.basename(name).toLowerCase().startsWith('aud_') ? 'audio/webm' : 'video/webm';
+  }
   if (ext === '.m4a' || ext === '.aac') return 'audio/mp4';
   if (ext === '.ogg' || ext === '.opus') return 'audio/ogg';
   if (ext === '.mp3') return 'audio/mpeg';
