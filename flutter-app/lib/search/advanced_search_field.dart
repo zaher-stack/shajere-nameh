@@ -83,7 +83,10 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
       autofocus: widget.autofocus,
       textDirection: widget.textDirection,
       textInputAction: widget.textInputAction,
-      onChanged: (query) => widget.onChanged(query, _options),
+      onChanged: (query) {
+        setState(() {});
+        widget.onChanged(query, _options);
+      },
       onSubmitted: widget.onSubmitted,
       // کادر سرچ بزرگ‌تر و خوانا‌تر: متن ۱۶.۵ و جای کافی برای انگشت
       style: const TextStyle(fontSize: 16.5, height: 1.5),
@@ -114,6 +117,17 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (customSuffix != null) customSuffix,
+            if (_controller.text.isNotEmpty)
+              IconButton(
+                tooltip: 'پاک کردن',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close_rounded, size: 19),
+                onPressed: () {
+                  _controller.clear();
+                  setState(() {});
+                  widget.onChanged('', _options);
+                },
+              ),
             IconButton(
               key: const ValueKey<String>('advanced-search-options'),
               tooltip: 'تنظیمات جستجوی پیشرفته',

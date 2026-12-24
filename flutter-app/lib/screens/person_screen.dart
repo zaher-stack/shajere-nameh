@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
 import '../contacts.dart';
+import '../chat_transport.dart';
 import '../data.dart';
 import '../engine.dart';
+import '../funds.dart';
 import '../invite_sheet.dart';
 import '../kinship.dart';
+import '../presence_service.dart';
 import '../privacy.dart';
 import '../profile_photo.dart';
 import '../profile_photos.dart';
@@ -168,6 +171,7 @@ class PersonScreen extends StatelessWidget {
             ),
           if (canViewContact(p, Session.myId, Session.isAdmin))
             _ContactCard(p: p),
+          _PresenceStatsCard(personId: p.id),
           _FamilyProseCard(p: p),
           if (p.id != Session.myId) _RelationCard(target: p),
           if (line != null && line.length > 1)
@@ -1534,4 +1538,153 @@ class _LineageCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// کارت وضعیت حضور، آخرین بازدید، آمار ورود و زنجیرهٔ دعوت در پروفایل اصلی شخص
+class _PresenceStatsCard extends StatelessWidget {
+  final String personId;
+  const _PresenceStatsCard({required this.personId});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: PresenceService.version,
+      builder: (ctx, _, __) {
+        final rec = PresenceService.recordOfSync(personId);
+        final hasEntered = rec != null && rec.hasEverEntered;
+        final isOn = hasEntered && rec.isOnlineNow();
+        final statusText = PresenceService.formatStatus(rec);
+        final statusColor = isOn
+            ? const Color(0xFF16A34A)
+            : (hasEntered ? const Color(0xFF0284C7) : Brand.textMuted);
+
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: isOn
+                            ? const Color(0xFF22C55E)
+                            : (hasEntered ? const Color(0xFF38BDF8) : const Color(0xFFCBD5E1)),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'وضعیت حضور و فعالیت در برنامه',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        statusText,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: statusColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (hasEntered) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 6,
+                    children: [
+                      _statPill('کل ورودها', '${toFaDigits(rec.totalOpens)} بار'),
+                      _statPill('روزهای فعال', '${toFaDigits(rec.activeDays.length)} روز'),
+                      if (rec.distinctDeviceCount > 0)
+                        _statPill('دستگاه‌ها', '${toFaDigits(rec.distinctDeviceCount)} گوشی'),
+                      if (rec.device.isNotEmpty)
+                        _statPill('سیستم', rec.device),
+                    ],
+                  ),
+                  if (rec.firstSeen > 0 || rec.entryMethod.isNotEmpty || rec.inviterId.isNotEmpty) ...[
+                    const Divider(height: 16),
+                    if (rec.firstSeen > 0)
+                      Text(
+                        'اولین ورود: ${FundRegistry.faJalaliDateTime(DateTime.fromMillisecondsSinceEpoch(rec.firstSeen))}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Brand.textMuted,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    if (Session.isAdmin && rec.entryMethod.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          'روش ورود: ${rec.entryMethod}',
+                          style: const TextStyle(fontSize: 11.5, color: Brand.textMuted),
+                        ),
+                      ),
+                    if (Session.isAdmin && rec.inviterId.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: InkWell(
+                          onTap: rec.inviterId == 'ADMIN'
+                              ? null
+                              : () => openView(context, PersonScreen(personId: rec.inviterId)),
+                          child: Text(
+                            rec.inviterId == 'ADMIN'
+                                ? 'دعوت‌شده توسط: مدیر برنامه'
+                                : 'دعوت‌شده توسط: ${AppData.instance.byId(rec.inviterId)?.displayName ?? rec.inviterId} ↗',
+                            style: TextStyle(
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.bold,
+                              color: rec.inviterId == 'ADMIN'
+                                  ? const Color(0xFF7C3AED)
+                                  : const Color(0xFF0284C7),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ] else ...[
+                  const SizedBox(height: 6),
+                  const Text(
+                    'این شخص تاکنون هیچ‌وقت وارد برنامه نشده است.',
+                    style: TextStyle(fontSize: 11.5, color: Brand.textMuted),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _statPill(String k, String v) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(k, style: const TextStyle(fontSize: 10, color: Brand.textMuted)),
+          Text(
+            v,
+            style: const TextStyle(
+              fontSize: 12.2,
+              fontWeight: FontWeight.bold,
+              color: Brand.navy,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      );
 }

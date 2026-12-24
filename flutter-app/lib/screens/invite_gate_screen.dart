@@ -138,6 +138,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     if (parsed.creatorId.isNotEmpty) {
       await prefs.setString('inviter', parsed.creatorId);
     }
+    await prefs.setString('entry_method', 'کد دعوت');
     await Session.load();
 
     final data = AppData.instance;

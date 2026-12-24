@@ -13,6 +13,9 @@ import 'keepalive.dart';
 import 'sessions.dart';
 import 'channels.dart';
 import 'chat_transport.dart';
+import 'presence_service.dart';
+import 'server_clock.dart';
+import 'call_launcher.dart';
 import 'contacts.dart';
 import 'funds.dart';
 import 'payment_gateway.dart';
@@ -306,20 +309,90 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final List<Widget> _stack = [];
   final List<int> _tabHistory = [0];
   Timer? _updateTimer;
+  StreamSubscription<RealtimeEvent>? _rtSub;
   DateTime _lastUpdateCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ServerClock.init();
+    PresenceService.start(isAppOpen: true);
+    _rtSub = WsChatTransport.instance.events.listen(_handleGlobalRealtime);
     _updateTimer =
         Timer.periodic(const Duration(hours: 6), (_) => _maybeCheckUpdate());
+  }
+
+  void _handleGlobalRealtime(RealtimeEvent ev) {
+    if (!mounted) return;
+    if (ev.type == 'call_invite') {
+      final fromUid = '${ev.data['from'] ?? ''}';
+      final fromName = '${ev.data['name'] ?? 'عضو خانواده'}';
+      final room = '${ev.data['room'] ?? ''}';
+      final video = ev.data['video'] == true;
+      if (fromUid.isEmpty || room.isEmpty || fromUid == Session.myId) return;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Row(
+              children: [
+                Icon(video ? Icons.videocam_rounded : Icons.call_rounded, color: Colors.teal),
+                const SizedBox(width: 8),
+                Expanded(child: Text(video ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی')),
+              ],
+            ),
+            content: Text('$fromName در حال تماس با شماست…'),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  WsChatTransport.instance.sendRawSignal({
+                    'op': 'call_reject',
+                    'to': fromUid,
+                    'room': room,
+                  });
+                  Navigator.pop(ctx);
+                },
+                child: const Text('رد تماس', style: TextStyle(color: Colors.red)),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  CallLauncher.acceptIncoming(
+                    context,
+                    room: room,
+                    fromUid: fromUid,
+                    fromName: fromName,
+                    video: video,
+                  );
+                },
+                icon: Icon(video ? Icons.videocam : Icons.call, size: 18),
+                label: const Text('پاسخ'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else if (ev.type == 'storage_alert' && Session.isAdmin) {
+      final msg = '${ev.data['message'] ?? 'هشدار حافظه سرور'}';
+      final level = '${ev.data['level'] ?? 'warn'}';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 10),
+          backgroundColor: level == 'critical' ? Colors.red.shade800 : Colors.orange.shade800,
+          content: Text(msg),
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _updateTimer?.cancel();
+    _rtSub?.cancel();
     super.dispose();
   }
 

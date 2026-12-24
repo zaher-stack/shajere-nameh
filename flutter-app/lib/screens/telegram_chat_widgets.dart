@@ -44,10 +44,10 @@ class TelegramPalette {
       ? const Color(0xFF0E1621)
       : (purple ? const Color(0xFFE5E0F4) : const Color(0xFFDCEAD3));
   Color get chatGradBottom => dark
-      ? const Color(0xFF0A1019)
+      ? const Color(0xFF0B121B)
       : (purple ? const Color(0xFFD4CCE8) : const Color(0xFFC8DFC2));
   Color get doodleColor => dark
-      ? Colors.white.withValues(alpha: 0.06)
+      ? Colors.white.withValues(alpha: 0.045)
       : (purple
           ? const Color(0xFF5E5296).withValues(alpha: 0.10)
           : const Color(0xFF4B6B4D).withValues(alpha: 0.14));
@@ -56,14 +56,18 @@ class TelegramPalette {
       ? (purple ? const Color(0xFF766AC8) : const Color(0xFF2B5278))
       : (purple ? const Color(0xFFEFEAFD) : const Color(0xFFEFFDDE));
   Color get outMeta => dark
-      ? (purple ? const Color(0xFFDCD7F7) : const Color(0xFF8EB5D9))
+      ? (purple ? const Color(0xFFDCD7F7) : const Color(0xFF7EB2E6))
       : (purple ? const Color(0xFF766AC8) : const Color(0xFF4FAE4E));
   Color get inBubble => dark ? const Color(0xFF182533) : Colors.white;
-  Color get inMeta => dark ? const Color(0xFF6F8295) : const Color(0xFF707579);
+  Color get inMeta => dark ? const Color(0xFF6E8599) : const Color(0xFF707579);
 
   Color get sysPill => dark
-      ? Colors.black.withValues(alpha: 0.40)
-      : const Color(0xFF466046).withValues(alpha: 0.42);
+      ? const Color(0xFF1D2C3A).withValues(alpha: 0.85)
+      : const Color(0xFF466046).withValues(alpha: 0.44);
+
+  Color get replyAccent => dark
+      ? (purple ? const Color(0xFFC7B8FF) : const Color(0xFF5FA8E6))
+      : (purple ? const Color(0xFF766AC8) : const Color(0xFF2AABEE));
 
   Color get unread => dark ? const Color(0xFF2AABEE) : const Color(0xFF4FAE4E);
   Color get unreadMuted => dark ? const Color(0xFF3E546A) : const Color(0xFFB0B6BC);
@@ -292,9 +296,14 @@ class _TelegramRichTextState extends State<TelegramRichText> {
   @override
   Widget build(BuildContext context) {
     final baseStyle = TextStyle(
+      fontFamily: 'Vazirmatn',
       fontSize: 14.5,
-      height: 1.52,
-      color: widget.mine && widget.p.dark ? Colors.white : widget.p.text,
+      fontWeight: FontWeight.w500,
+      height: 1.48,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: widget.mine && widget.p.dark
+          ? Colors.white
+          : (widget.p.dark ? const Color(0xFFF1F5F9) : const Color(0xFF111827)),
     );
     final linkColor = widget.mine && widget.p.dark
         ? const Color(0xFFB5E0FF)

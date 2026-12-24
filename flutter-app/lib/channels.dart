@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'chat.dart';
 import 'data.dart';
+import 'notify_admin.dart';
 
 class ChannelDef {
   String id;
@@ -248,6 +249,17 @@ class ChannelRegistry {
     return isAdmin || allCouncilIds().contains(pid);
   }
 
+  /// آیا این کاربر عضو یک کانال/گروه اختصاصی خانوادگی دارای شورا است؟
+  static bool hasFamilyCouncilChannel(String pid) {
+    if (pid.isEmpty) return false;
+    return channels.any((c) =>
+        !c.deleted &&
+        c.id != councilChannelId &&
+        c.id != 'public' &&
+        c.councilId.isNotEmpty &&
+        isMember(c, pid));
+  }
+
   /// شورا فقط برای زیرمجموعه‌ی خودش مجوز دیدن کامل دارد
   static bool isCouncilOf(String viewerId, String targetId) {
     if (viewerId.isEmpty || targetId.isEmpty) return false;
@@ -291,3 +303,213 @@ String newId(String prefix) {
 }
 
 String adminPersonId() => kAdminPersonIds.isNotEmpty ? kAdminPersonIds.first : '';
+
+/// درخواست ساخت کانال اختصاصی خانوادگی و تعیین شورا
+class ChannelRequestItem {
+  final String id;
+  final String uid;
+  final String name;
+  final String branch;
+  final String note;
+  final int ts;
+  final bool done;
+  final int doneAt;
+  final bool seen; // false => جدید (قرمز) | true && !done => پیگیری‌نشده (نارنجی)
+
+  const ChannelRequestItem({
+    required this.id,
+    required this.uid,
+    required this.name,
+    required this.branch,
+    required this.note,
+    required this.ts,
+    this.done = false,
+    this.doneAt = 0,
+    this.seen = false,
+  });
+
+  String get stateKey => done ? 'done' : (seen ? 'pending' : 'new');
+}
+
+/// ذخیره‌سازی و همگام‌سازی درخواست‌های ساخت کانال بین کاربران و پنل مدیر
+/// (دقیقاً هم‌الگو با گزارش‌های شجره‌نامه در پنل مدیریت)
+class ChannelRequestStore {
+  static const String topic = 'channel_requests';
+  static const String cacheKey = 'chanreq_cache';
+  static const String _seenPrefsKey = 'admin_chanreq_seen_ids';
+  static List<ChannelRequestItem> items = [];
+
+  static Future<Set<String>> _loadSeenIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_seenPrefsKey) ?? const []).toSet();
+  }
+
+  static Future<void> markSeen(String requestId) async {
+    if (requestId.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final set = (prefs.getStringList(_seenPrefsKey) ?? const []).toSet();
+    if (set.add(requestId)) {
+      await prefs.setStringList(_seenPrefsKey, set.toList());
+    }
+    items = items
+        .map((x) => x.id == requestId
+            ? ChannelRequestItem(
+                id: x.id,
+                uid: x.uid,
+                name: x.name,
+                branch: x.branch,
+                note: x.note,
+                ts: x.ts,
+                done: x.done,
+                doneAt: x.doneAt,
+                seen: true,
+              )
+            : x)
+        .toList();
+  }
+
+  /// فقط درخواست‌هایی که هنوز کانال اختصاصی برای کاربرشان ساخته نشده برگردانده می‌شوند.
+  static List<ChannelRequestItem> activeForAdmin() => items
+      .where((x) => !ChannelRegistry.hasFamilyCouncilChannel(x.uid))
+      .toList();
+
+  static Future<List<ChannelRequestItem>> load() async {
+    final list = await ChatService.syncLatest(topic, cacheKey, 'id');
+    final seenIds = await _loadSeenIds();
+    final doneMap = <String, int>{};
+    for (final m in list) {
+      if ('${m['ty']}' == 'chanreq_done') {
+        final rid = '${m['rid'] ?? ''}';
+        final t = ((m['t'] ?? 0) as num).toInt();
+        if (rid.isNotEmpty && (doneMap[rid] == null || t > doneMap[rid]!)) {
+          doneMap[rid] = t;
+        }
+      }
+    }
+    final out = <ChannelRequestItem>[];
+    for (final m in list) {
+      if ('${m['ty']}' != 'chanreq') continue;
+      final id = '${m['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      final uid = '${m['uid'] ?? ''}';
+      // اگر کانال اختصاصی این کاربر ساخته شده باشد، درخواست به‌صورت خودکار حذف می‌شود
+      if (ChannelRegistry.hasFamilyCouncilChannel(uid)) continue;
+      final doneTs = doneMap[id] ?? 0;
+      out.add(ChannelRequestItem(
+        id: id,
+        uid: uid,
+        name: '${m['name'] ?? ''}',
+        branch: '${m['branch'] ?? ''}',
+        note: '${m['note'] ?? ''}',
+        ts: ((m['t'] ?? 0) as num).toInt(),
+        done: doneTs > 0,
+        doneAt: doneTs,
+        seen: seenIds.contains(id) || doneTs > 0,
+      ));
+    }
+    // مرتب‌سازی: جدید ← پیگیری‌نشده ← پیگیری‌شده
+    int rank(ChannelRequestItem x) => x.done ? 2 : (x.seen ? 1 : 0);
+    out.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      return b.ts.compareTo(a.ts);
+    });
+    items = out;
+    return out;
+  }
+
+  static Future<bool> hasPendingFor(String uid) async {
+    if (uid.isEmpty) return false;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('chanreq_sent_$uid') == true) return true;
+    return items.any((x) => x.uid == uid && !x.done);
+  }
+
+  static Future<bool> submit({
+    required String uid,
+    required String name,
+    required String branch,
+    required String note,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = 'crq_${uid}_$now';
+    final ok = await ChatService.post(topic, {
+      'ty': 'chanreq',
+      'id': id,
+      'uid': uid,
+      'name': name,
+      'branch': branch,
+      'note': note.trim(),
+      't': now,
+    });
+    // ارسال اعلان آنی به مدیر هم‌زمان با ثبت در پنل مدیریت
+    final notifOk = await sendToAdmin(
+      'درخواست ساخت کانال: $name',
+      'کاربر: $name ($uid)\n'
+          '${branch.isNotEmpty ? 'شاخه: $branch\n' : ''}'
+          '${note.trim().isNotEmpty ? 'توضیحات:\n${note.trim()}' : 'بدون توضیح اضافی'}',
+      uid: uid,
+    );
+    if (ok || notifOk) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('chanreq_sent_$uid', true);
+      items = [
+        ChannelRequestItem(
+          id: id,
+          uid: uid,
+          name: name,
+          branch: branch,
+          note: note.trim(),
+          ts: now,
+        ),
+        ...items.where((x) => x.id != id),
+      ];
+      return true;
+    }
+    return false;
+  }
+
+  static Future<bool> markDone(ChannelRequestItem item) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ok = await ChatService.post(topic, {
+      'ty': 'chanreq_done',
+      'id': 'crd_${item.uid}_$now',
+      'rid': item.id,
+      'uid': item.uid,
+      'name': item.name,
+      't': now,
+    });
+    if (ok) {
+      if (item.uid.isNotEmpty) {
+        await ChatService.post('public', {
+          'ty': 'msg',
+          'id': 'cr_ok_$now',
+          'to': item.uid,
+          'n': '✅ درخواست ساخت کانال اختصاصی شما بررسی و ثبت شد.',
+          't': now,
+        });
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('chanreq_sent_${item.uid}', false);
+      }
+      items = items
+          .map((x) => x.id == item.id
+              ? ChannelRequestItem(
+                  id: x.id,
+                  uid: x.uid,
+                  name: x.name,
+                  branch: x.branch,
+                  note: x.note,
+                  ts: x.ts,
+                  done: true,
+                  doneAt: now,
+                )
+              : x)
+          .toList()
+        ..sort((a, b) {
+          if (a.done != b.done) return a.done ? 1 : -1;
+          return b.ts.compareTo(a.ts);
+        });
+    }
+    return ok;
+  }
+}

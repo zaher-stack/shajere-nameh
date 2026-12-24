@@ -23,6 +23,9 @@ import '../theme.dart';
 import '../updater.dart';
 import '../search/advanced_search_field.dart';
 import '../search/search_options.dart';
+import 'admin_storage_screen.dart';
+import 'admin_users_analytics.dart';
+import '../presence_service.dart';
 import 'person_screen.dart';
 import 'security_screens.dart';
 import '../security_settings.dart';
@@ -839,6 +842,32 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                 icon: const Icon(Icons.cloud_sync_rounded, size: 18),
                 label: const Text('سرور چت', style: TextStyle(fontSize: 12)),
                 onPressed: _serverSettingsDialog,
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                icon: const Icon(Icons.storage_rounded, size: 18),
+                label: const Text('حافظه و رسانه', style: TextStyle(fontSize: 12)),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdminStorageScreen()),
+                ),
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: 'آمار کاربران و حضور زنده',
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.analytics_rounded, color: Brand.teal),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const _AdminPresenceAnalyticsPage()),
+                ),
               ),
               const SizedBox(width: 6),
               IconButton(
@@ -1935,6 +1964,51 @@ class FamilyReportDetailScreen extends StatelessWidget {
             ),
           const SizedBox(height: 24),
         ],
+      ),
+    );
+  }
+}
+
+class _AdminPresenceAnalyticsPage extends StatefulWidget {
+  const _AdminPresenceAnalyticsPage();
+  @override
+  State<_AdminPresenceAnalyticsPage> createState() =>
+      _AdminPresenceAnalyticsPageState();
+}
+
+class _AdminPresenceAnalyticsPageState
+    extends State<_AdminPresenceAnalyticsPage> {
+  bool _refreshing = false;
+
+  Future<void> _doRefresh() async {
+    setState(() => _refreshing = true);
+    try {
+      await PresenceService.syncNow(force: true);
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('آمار کاربران و حضور زنده')),
+        body: ValueListenableBuilder<int>(
+          valueListenable: PresenceService.version,
+          builder: (_, __, ___) => ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              AdminPresenceAnalyticsPanel(
+                analytics: PresenceService.buildAnalytics(),
+                refreshing: _refreshing,
+                onRefresh: _doRefresh,
+                onPickFilter: (_) {},
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

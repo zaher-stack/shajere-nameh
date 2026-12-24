@@ -23,6 +23,8 @@ import 'channel_admin_screen.dart';
 import 'channel_sheet.dart';
 import 'funds_screen.dart';
 import 'person_screen.dart';
+import 'announcements_screen.dart';
+import '../call_launcher.dart';
 import 'telegram_chat_widgets.dart';
 
 /// صفحه‌ی گفتگوی بازطراحی‌شده دقیقاً با گرافیک و امکانات تلگرام
@@ -1364,6 +1366,46 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           Divider(height: 1, color: p.borderSubtle),
+          // کانال عمومی اعلان‌ها (اعلان فوت + صندوق تعذیه + اطلاعیه‌های رسمی شورا/مدیر)
+          InkWell(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AnnouncementsScreen()),
+            ),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: p.brand.withOpacity(0.08),
+                border: Border(bottom: BorderSide(color: p.borderSubtle)),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 19,
+                    backgroundColor: p.brand,
+                    child: const Icon(Icons.campaign_rounded, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('اعلان‌ها',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 13.5, color: p.textStrong)),
+                        Text('اعلان فوت، صندوق تعذیه و اطلاعیه‌های رسمی',
+                            style: TextStyle(fontSize: 11.5, color: p.muted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_left_rounded, color: p.muted),
+                ],
+              ),
+            ),
+          ),
 
           // فهرست ردیف‌ها
           Expanded(
@@ -1777,6 +1819,52 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       ),
                     ),
+                    if (activeChatId != null && activeChatId!.startsWith('dm_')) ...[
+                      Builder(builder: (_) {
+                        final parts = activeChatId!.split('_');
+                        final peerId = parts.length == 3
+                            ? (parts[1] == Session.myId ? parts[2] : parts[1])
+                            : '';
+                        final peerName = AppData.instance.persons[peerId]?.displayName ?? 'کاربر';
+                        if (peerId.isEmpty) return const SizedBox.shrink();
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'تماس صوتی',
+                              icon: Icon(Icons.call_rounded, color: p.brand, size: 21),
+                              onPressed: () => CallLauncher.startDirectCall(
+                                context,
+                                peerId: peerId,
+                                peerName: peerName,
+                                video: false,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'تماس تصویری',
+                              icon: Icon(Icons.videocam_rounded, color: p.brand, size: 22),
+                              onPressed: () => CallLauncher.startDirectCall(
+                                context,
+                                peerId: peerId,
+                                peerName: peerName,
+                                video: true,
+                              ),
+                            ),
+                          ],
+                        );
+                      }),
+                    ] else if (activeChatId != null && activeChatId != 'local') ...[
+                      IconButton(
+                        tooltip: 'کنفرانس صوتی / تصویری گروهی',
+                        icon: Icon(Icons.video_call_rounded, color: p.brand, size: 23),
+                        onPressed: () => CallLauncher.startGroupConference(
+                          context,
+                          room: activeChatId!,
+                          roomTitle: def?.name ?? 'گفتگوی گروهی',
+                          video: true,
+                        ),
+                      ),
+                    ],
                     IconButton(
                       icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
                       onPressed: () => setState(() {

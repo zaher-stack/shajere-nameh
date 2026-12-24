@@ -18,6 +18,11 @@ class UserSession {
 
   /// شناسهٔ پایدار دستگاه (برای گروه‌بندی یک گوشی = یک ردیف)
   String du;
+
+  /// شناسهٔ دعوت‌کننده و نحوهٔ ورود این دستگاه (برای بررسی امنیتی)
+  String inv;
+  String em;
+
   UserSession({
     required this.id,
     required this.uid,
@@ -27,6 +32,8 @@ class UserSession {
     this.city = '',
     this.t = 0,
     this.du = '',
+    this.inv = '',
+    this.em = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -38,6 +45,8 @@ class UserSession {
         'ct': city,
         't': t,
         if (du.isNotEmpty) 'du': du,
+        if (inv.isNotEmpty) 'inv': inv,
+        if (em.isNotEmpty) 'em': em,
       };
 
   static UserSession fromJson(Map<String, dynamic> j) => UserSession(
@@ -49,6 +58,8 @@ class UserSession {
         city: '${j['ct'] ?? ''}',
         t: ((j['t'] ?? 0) as num).toInt(),
         du: '${j['du'] ?? ''}',
+        inv: '${j['inv'] ?? ''}',
+        em: '${j['em'] ?? ''}',
       );
 }
 
@@ -122,6 +133,10 @@ class Sessions {
     }
     final geo = await _geo();
     final du = await deviceId();
+    final inv = (prefs.getString('inviter') ?? '').trim();
+    final em = (prefs.getString('entry_method') ?? '').trim().isNotEmpty
+        ? prefs.getString('entry_method')!
+        : (inv.isNotEmpty ? 'کد دعوت' : 'ورود مستقیم');
     final id = 'sn${DateTime.now().millisecondsSinceEpoch}';
     currentId = id;
     await prefs.setString('session_id', id);
@@ -135,6 +150,8 @@ class Sessions {
       city: geo['city'] ?? '',
       t: DateTime.now().millisecondsSinceEpoch,
       du: du,
+      inv: inv,
+      em: em,
     );
     await ChatService.post('sessions', {'ty': 'sess', ...s.toJson()});
     await checkMultiDevice(uid: uid, name: name);

@@ -1,20 +1,23 @@
 'use strict';
 
 /**
- * سرور چت لحظه‌ای (WebSocket + REST) برای شجره‌نامه (shajere-nameh)
- * -------------------------------------------------------------------
- * - انتقال پیام‌های رمزنگاری‌شدهٔ سرتاسری (BGB1:...) — سرور هرگز متن خام را نمی‌بیند!
- * - تأخیر ارسال زیر ۵۰ میلی‌ثانیه روی WebSocket (معادل تجربهٔ تلگرام)
- * - دو حالت ذخیره‌سازی:
- *     1) PostgreSQL (در صورت تنظیم DATABASE_URL — مخصوص تولید)
- *     2) حافظه + فایل JSONL محلی (بدون نیاز به هیچ دیتابیسی — برای تست فوری)
- * - قابلیت‌ها: پیام لحظه‌ای، تایپ زنده، رسید خوانده‌شدن، حضور، آپلود/دانلود رسانه،
- *              همگام‌سازی delta با `since` و `since_seq`، محدودیت نرخ ساده (Rate Limit)
+ * سرور چت لحظه‌ای، حضور، تماس صوتی/تصویری و ذخیره‌سازی ماندگار شجره‌نامه (نسخه ۲)
+ * -------------------------------------------------------------------------------
+ * - پیام‌های رمزنگاری‌شدهٔ سرتاسری (BGB1:... و BGB1Z:... فشرده بدون اتلاف)
+ * - سازگار کامل با تمام کلاینت‌های قبلی و جدید Android + Web PWA
+ * - امنیت حریم خصوصی چت‌های شخصی (dm_A_B فقط برای A و B)
+ * - همگام‌سازی دلتا (GET /api/sync) + del_events برای حذف واقعی در کلاینت آفلاین
+ * - ساعت مرجع سرور (GET /api/time — Asia/Tehran +03:30)
+ * - حضور زنده و آمار بازدید در PostgreSQL + پخش آنی روی WebSocket
+ * - کنترل سهمیه رسانه توسط مدیر + ثبت در media_files + پخش HTTP Range (206)
+ * - پایش خودکار دیسک + فشرده‌سازی بدون اتلاف پیام‌ها بدون حذف حتی یک پیام + هشدار مدیر
+ * - سیگنالینگ کامل تماس صوتی/تصویری یک‌به‌یک و کنفرانس گروهی WebRTC + صفحه /call
  */
 
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const zlib = require('zlib');
 const crypto = require('crypto');
 const { URL } = require('url');
 const { WebSocketServer, WebSocket } = require('ws');
@@ -24,17 +27,94 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
 const MEDIA_DIR = process.env.MEDIA_DIR || path.join(__dirname, 'data', 'media');
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'messages.jsonl');
-const MAX_MEDIA_BYTES = Number(process.env.MAX_MEDIA_MB || 25) * 1024 * 1024;
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
-const API_KEY = (process.env.CHAT_API_KEY || '').trim(); // اختیاری
+const API_KEY = (process.env.CHAT_API_KEY || '').trim();
+const DEFAULT_MAX_MEDIA_MB = Number(process.env.MAX_MEDIA_MB || 25);
+const TREE_REFRESH_MS = 15 * 60 * 1000;
+const TREE_MIN_GAP_MS = 60 * 1000;
+const TREE_SECRET = (process.env.TREE_SECRET || '').trim();
+const TREE_FILE = process.env.TREE_FILE || path.join(__dirname, 'data', 'tree.json');
+const ADMIN_IDS = new Set(
+  String(process.env.ADMIN_PERSON_IDS || '').split(',').map((s) => s.trim()).filter(Boolean)
+);
+const CALL_HTML_PATH = path.join(__dirname, 'call.html');
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
 
+// ===== تنظیمات قابل مدیریت از پنل مدیر =====
+const DEFAULT_SETTINGS = {
+  max_media_mb: DEFAULT_MAX_MEDIA_MB,
+  max_total_media_mb: 8192, // سقف کل رسانه (مگابایت) — قابل تغییر در پنل مدیر
+  allow_video: true,
+  allow_voice: true,
+  allow_files: true,
+  compress_threshold_pct: 70, // بالای این درصد، فشرده‌سازی خودکار بدون اتلاف شروع می‌شود
+  alert_threshold_pct: 80, // بالای این درصد، هشدار ارتقای حافظه برای مدیر ثبت می‌شود
+  auto_compress: true,
+};
+let serverSettings = { ...DEFAULT_SETTINGS };
+
+// ===== توابع فشرده‌سازی بدون اتلاف (Lossless Gzip) =====
+function compressBodyEnc(bodyEnc) {
+  if (!bodyEnc || !bodyEnc.startsWith('BGB1:')) return bodyEnc;
+  try {
+    const raw = Buffer.from(bodyEnc, 'utf8');
+    const gz = zlib.gzipSync(raw, { level: 9 });
+    const cand = 'BGB1Z:' + gz.toString('base64');
+    return cand.length < bodyEnc.length ? cand : bodyEnc;
+  } catch (_) {
+    return bodyEnc;
+  }
+}
+
+function decompressBodyEnc(bodyEnc) {
+  if (!bodyEnc || !bodyEnc.startsWith('BGB1Z:')) return bodyEnc;
+  try {
+    const gz = Buffer.from(bodyEnc.slice(6), 'base64');
+    return zlib.gunzipSync(gz).toString('utf8');
+  } catch (_) {
+    return bodyEnc;
+  }
+}
+
+// ===== زمان مرجع سرور (تهران +03:30) =====
+function tehranTimeInfo() {
+  const utcMs = Date.now();
+  const offsetMin = 210; // Asia/Tehran UTC+3:30
+  const tehranMs = utcMs + offsetMin * 60 * 1000;
+  const d = new Date(tehranMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  const tehranIso =
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}` +
+    `T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+03:30`;
+  return { utc_ms: utcMs, tz: 'Asia/Tehran', offset_min: offsetMin, tehran_iso: tehranIso };
+}
+
+// ===== کنترل حریم خصوصی چت‌های شخصی =====
+function parseDmPeers(channelId) {
+  if (!channelId || !channelId.startsWith('dm_')) return null;
+  const parts = channelId.split('_');
+  if (parts.length !== 3 || !parts[1] || !parts[2]) return null;
+  return [parts[1], parts[2]];
+}
+
+function canAccessChannel(uid, channelId) {
+  const peers = parseDmPeers(channelId);
+  if (!peers) return true; // کانال‌های عمومی/گروهی/شورا با کلید E2EE محافظت می‌شوند
+  if (!uid) return true; // سازگاری با درخواست‌های قدیمی بدون هدر uid (فقط تا مهاجرت کامل کلاینت‌ها)
+  if (ADMIN_IDS.has(uid)) return true;
+  return peers[0] === uid || peers[1] === uid;
+}
+
 // ===== لایهٔ ذخیره‌سازی (PostgreSQL یا JSONL محلی) =====
 let pool = null;
 let localSeq = 0;
-const localMessages = new Map(); // channel -> array of rows
+let localDelSeq = 0;
+const localMessages = new Map();
+const localDelEvents = [];
+const localPresence = new Map();
+const localAlerts = [];
 
 async function initStore() {
   if (DATABASE_URL) {
@@ -42,16 +122,11 @@ async function initStore() {
     pool = new Pool({ connectionString: DATABASE_URL, max: 20 });
     const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
     await pool.query(schema);
-    // کش درخت خانوادگی (Family Echo) — فقط سرور از سایت می‌گیرد، هر ۱۵ دقیقه
-    await pool.query(`CREATE TABLE IF NOT EXISTS tree_cache (
-      id         BOOLEAN PRIMARY KEY DEFAULT TRUE,
-      cfg_json   TEXT NOT NULL DEFAULT '{}',
-      v          BIGINT NOT NULL DEFAULT 0,
-      t          TEXT NOT NULL DEFAULT '',
-      fetched_at BIGINT NOT NULL DEFAULT 0
-    )`);
-    console.log('[store] PostgreSQL connected & schema verified.');
+    // بازسازی ایندکس سریع dm_index برای پیام‌های قدیمی موجود
+    await backfillDmIndex();
+    await loadSettings();
     await loadTreeCache();
+    console.log('[store] PostgreSQL connected & schema v2 verified.');
     return;
   }
   if (fs.existsSync(DATA_FILE)) {
@@ -71,14 +146,72 @@ async function initStore() {
   await loadTreeCache();
 }
 
+async function backfillDmIndex() {
+  if (!pool) return;
+  try {
+    const res = await pool.query(`
+      SELECT channel_id, MAX(created_ms) AS last_ms
+      FROM messages
+      WHERE channel_id LIKE 'dm\\_%'
+      GROUP BY channel_id
+    `);
+    for (const r of res.rows) {
+      const peers = parseDmPeers(r.channel_id);
+      if (!peers) continue;
+      const t = Number(r.last_ms) || Date.now();
+      await upsertDmIndex(r.channel_id, peers[0], peers[1], t);
+    }
+  } catch (e) {
+    console.error('[dm_index] backfill failed:', e && e.message);
+  }
+}
+
+async function upsertDmIndex(channelId, p1, p2, ms) {
+  if (!pool) return;
+  await pool.query(
+    `INSERT INTO dm_index (channel_id, user_id, peer_id, last_ms)
+     VALUES ($1, $2, $3, $4), ($1, $3, $2, $4)
+     ON CONFLICT (channel_id, user_id) DO UPDATE
+       SET last_ms = GREATEST(dm_index.last_ms, EXCLUDED.last_ms)`,
+    [channelId, p1, p2, ms]
+  ).catch(() => {});
+}
+
+async function loadSettings() {
+  if (!pool) return;
+  try {
+    const res = await pool.query(`SELECT value_json FROM server_settings WHERE key = 'main'`);
+    if (res.rows[0]) {
+      serverSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(res.rows[0].value_json || '{}') };
+    }
+  } catch (e) {
+    console.error('[settings] load failed:', e && e.message);
+  }
+}
+
+async function saveSettings(patch) {
+  const clean = { ...serverSettings };
+  if (patch.max_media_mb !== undefined) clean.max_media_mb = Math.min(200, Math.max(1, Number(patch.max_media_mb) || DEFAULT_MAX_MEDIA_MB));
+  if (patch.max_total_media_mb !== undefined) clean.max_total_media_mb = Math.min(500000, Math.max(100, Number(patch.max_total_media_mb) || 8192));
+  if (patch.allow_video !== undefined) clean.allow_video = !!patch.allow_video;
+  if (patch.allow_voice !== undefined) clean.allow_voice = !!patch.allow_voice;
+  if (patch.allow_files !== undefined) clean.allow_files = !!patch.allow_files;
+  if (patch.auto_compress !== undefined) clean.auto_compress = !!patch.auto_compress;
+  if (patch.compress_threshold_pct !== undefined) clean.compress_threshold_pct = Math.min(95, Math.max(30, Number(patch.compress_threshold_pct) || 70));
+  if (patch.alert_threshold_pct !== undefined) clean.alert_threshold_pct = Math.min(98, Math.max(40, Number(patch.alert_threshold_pct) || 80));
+  serverSettings = clean;
+  if (pool) {
+    await pool.query(
+      `INSERT INTO server_settings (key, value_json, updated_ms)
+       VALUES ('main', $1, $2)
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_ms = EXCLUDED.updated_ms`,
+      [JSON.stringify(clean), Date.now()]
+    );
+  }
+  return clean;
+}
+
 // ===== درخت خانوادگی از Family Echo (کش سمت سرور) =====
-// فقط سرور به سایت وصل می‌شود (هر ۱۵ دقیقه)؛ برنامه‌های وب و اندروید فقط
-// از سرور خودمان می‌خوانند — هم فشار روی API سایت کم می‌شود، هم اتصال وب
-// (CORS) دیگر لازم نیست و اطلاعات همیشه تازه است.
-const TREE_REFRESH_MS = 15 * 60 * 1000;
-const TREE_MIN_GAP_MS = 60 * 1000; // حداقل فاصلهٔ هر بار دریافت از سایت
-const TREE_SECRET = (process.env.TREE_SECRET || '').trim();
-const TREE_FILE = process.env.TREE_FILE || path.join(__dirname, 'data', 'tree.json');
 let treeCfg = {
   f: (process.env.FE_F || '').trim(),
   p: (process.env.FE_P || '').trim(),
@@ -161,26 +294,31 @@ async function refreshTree(reason = 'interval') {
   }
 }
 
+// ===== پیام‌ها (ماندگار + بدون تکرار + فشرده‌سازی بدون اتلاف) =====
 async function saveMessage({ channel_id, msg_id, body_enc, media_url = null, created_ms }) {
+  const peers = parseDmPeers(channel_id);
+  const ts = Number(created_ms || Date.now());
   if (pool) {
     const res = await pool.query(
-      `INSERT INTO messages (msg_id, channel_id, body_enc, media_url, created_ms)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO messages (msg_id, channel_id, body_enc, media_url, compressed, created_ms)
+       VALUES ($1, $2, $3, $4, FALSE, $5)
        ON CONFLICT (channel_id, msg_id) DO UPDATE
          SET body_enc = EXCLUDED.body_enc,
+             compressed = FALSE,
              media_url = COALESCE(EXCLUDED.media_url, messages.media_url),
              created_ms = GREATEST(messages.created_ms, EXCLUDED.created_ms)
        RETURNING seq, msg_id, channel_id, body_enc, media_url, created_ms`,
-      [msg_id, channel_id, body_enc, media_url, created_ms]
+      [msg_id, channel_id, body_enc, media_url, ts]
     );
+    if (peers) await upsertDmIndex(channel_id, peers[0], peers[1], ts);
     return res.rows[0];
   }
-  const row = { seq: ++localSeq, msg_id, channel_id, body_enc, media_url, created_ms };
+  const row = { seq: ++localSeq, msg_id, channel_id, body_enc, media_url, created_ms: ts, compressed: false };
   const arr = localMessages.get(channel_id) || [];
   const idx = arr.findIndex((x) => x.msg_id === msg_id);
   if (idx >= 0) arr[idx] = { ...arr[idx], ...row };
   else arr.push(row);
-  localMessages.set(channel_id, arr.slice(-2000));
+  localMessages.set(channel_id, arr);
   fs.appendFile(DATA_FILE, JSON.stringify(row) + '\n', () => {});
   return row;
 }
@@ -196,39 +334,59 @@ async function getMessages(channel_id, { sinceMs = 0, sinceSeq = 0, limit = 200 
        LIMIT $4`,
       [channel_id, Number(sinceMs) || 0, Number(sinceSeq) || 0, cap]
     );
-    return res.rows;
+    return res.rows.map((r) => ({ ...r, seq: Number(r.seq), t: Number(r.t), body: decompressBodyEnc(r.body) }));
   }
   const arr = localMessages.get(channel_id) || [];
   return arr
     .filter((r) => r.created_ms >= (Number(sinceMs) || 0) && r.seq > (Number(sinceSeq) || 0))
     .sort((a, b) => b.seq - a.seq)
     .slice(0, cap)
-    .map((r) => ({ seq: r.seq, msg_id: r.msg_id, body: r.body_enc, aurl: r.media_url, t: r.created_ms }));
+    .map((r) => ({ seq: r.seq, msg_id: r.msg_id, body: decompressBodyEnc(r.body_enc), aurl: r.media_url, t: r.created_ms }));
 }
 
-async function saveReadCursor(channel_id, user_id, last_ms) {
+async function getDelEvents(channel_id, sinceSeq = 0) {
+  if (pool) {
+    const res = await pool.query(
+      `SELECT seq, msg_id, deleted_ms FROM del_events WHERE channel_id = $1 AND seq > $2 ORDER BY seq ASC LIMIT 500`,
+      [channel_id, Number(sinceSeq) || 0]
+    );
+    return res.rows.map((r) => ({ seq: Number(r.seq), id: r.msg_id, t: Number(r.deleted_ms) }));
+  }
+  return localDelEvents.filter((d) => d.ch === channel_id && d.seq > (Number(sinceSeq) || 0));
+}
+
+async function saveReadCursor(channel_id, user_id, last_ms, last_seq = 0) {
   if (!pool) return;
   await pool.query(
-    `INSERT INTO read_cursors (channel_id, user_id, last_ms)
-     VALUES ($1, $2, $3)
+    `INSERT INTO read_cursors (channel_id, user_id, last_ms, last_seq)
+     VALUES ($1, $2, $3, $4)
      ON CONFLICT (channel_id, user_id) DO UPDATE
-       SET last_ms = GREATEST(read_cursors.last_ms, EXCLUDED.last_ms)`,
-    [channel_id, user_id, last_ms]
+       SET last_ms = GREATEST(read_cursors.last_ms, EXCLUDED.last_ms),
+           last_seq = GREATEST(read_cursors.last_seq, EXCLUDED.last_seq)`,
+    [channel_id, user_id, last_ms, Number(last_seq) || 0]
   ).catch(() => {});
 }
 
-// حذف کامل و واقعی یک پیام — هیچ اثر و ردی باقی نمی‌ماند (نه tombstone، نه «پیام حذف شد»)
+// حذف کامل و واقعی پیام از messages + ثبت tombstone سبک (بدون محتوا) در del_events
 async function deleteMessage(channel_id, msg_id) {
+  const now = Date.now();
   if (pool) {
     const res = await pool.query(
       `DELETE FROM messages WHERE channel_id = $1 AND msg_id = $2 RETURNING media_url`,
       [channel_id, msg_id]
     );
+    await pool.query(
+      `INSERT INTO del_events (channel_id, msg_id, deleted_ms) VALUES ($1, $2, $3)`,
+      [channel_id, msg_id, now]
+    ).catch(() => {});
+    // حذف فایل رسانه روی دیسک اگر media_url ثبت شده باشد
     for (const row of res.rows) {
       if (row.media_url) {
         try {
           const name = path.basename(new URL(row.media_url, PUBLIC_BASE_URL).pathname);
-          fs.unlink(path.join(MEDIA_DIR, decodeURIComponent(name)), () => {});
+          const safe = decodeURIComponent(name);
+          fs.unlink(path.join(MEDIA_DIR, safe), () => {});
+          await pool.query(`DELETE FROM media_files WHERE name = $1`, [safe]).catch(() => {});
         } catch (_) {}
       }
     }
@@ -236,34 +394,224 @@ async function deleteMessage(channel_id, msg_id) {
   }
   const arr = localMessages.get(channel_id) || [];
   const idx = arr.findIndex((x) => x.msg_id === msg_id);
-  if (idx < 0) return false;
-  const [row] = arr.splice(idx, 1);
-  if (row.media_url) {
-    try {
-      const name = path.basename(new URL(row.media_url, PUBLIC_BASE_URL).pathname);
-      fs.unlink(path.join(MEDIA_DIR, decodeURIComponent(name)), () => {});
-    } catch (_) {}
-  }
-  try {
-    const all = [];
-    for (const list of localMessages.values()) for (const r of list) all.push(r);
-    fs.writeFileSync(DATA_FILE, all.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  } catch (_) {}
-  return true;
+  if (idx >= 0) arr.splice(idx, 1);
+  localDelEvents.push({ seq: ++localDelSeq, ch: channel_id, id: msg_id, t: now });
+  return idx >= 0;
 }
 
-// ===== مدیریت اتاق‌ها و اتصالات WebSocket =====
+// ===== حضور زنده و آمار بازدید در PostgreSQL =====
+async function upsertPresence({ uid, online = false, seen = 0, first = 0, opens = 0, device = '', inv = '', em = '', days = null }) {
+  if (!uid) return;
+  const now = Date.now();
+  const seenMs = Number(seen) > 0 ? Number(seen) : now;
+  const daysJson = Array.isArray(days) ? JSON.stringify(days.slice(-120)) : null;
+  if (pool) {
+    await pool.query(
+      `INSERT INTO presence (user_id, last_seen, first_seen, online, total_opens, device, inviter_id, entry_method, active_days)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, '[]'))
+       ON CONFLICT (user_id) DO UPDATE SET
+         last_seen = GREATEST(presence.last_seen, EXCLUDED.last_seen),
+         first_seen = CASE WHEN presence.first_seen = 0 THEN EXCLUDED.first_seen ELSE LEAST(presence.first_seen, NULLIF(EXCLUDED.first_seen, 0)) END,
+         online = EXCLUDED.online,
+         total_opens = GREATEST(presence.total_opens, EXCLUDED.total_opens),
+         device = CASE WHEN EXCLUDED.device <> '' THEN EXCLUDED.device ELSE presence.device END,
+         inviter_id = CASE WHEN EXCLUDED.inviter_id <> '' THEN EXCLUDED.inviter_id ELSE presence.inviter_id END,
+         entry_method = CASE WHEN EXCLUDED.entry_method <> '' THEN EXCLUDED.entry_method ELSE presence.entry_method END,
+         active_days = CASE WHEN $9 IS NOT NULL THEN $9 ELSE presence.active_days END`,
+      [uid, seenMs, Number(first) || seenMs, !!online, Number(opens) || 0, String(device || ''), String(inv || ''), String(em || ''), daysJson]
+    ).catch((e) => console.error('[presence]', e && e.message));
+    return;
+  }
+  const cur = localPresence.get(uid) || { uid, last_seen: 0, first_seen: seenMs, online: false, total_opens: 0, device: '', inv: '', em: '', days: [] };
+  cur.last_seen = Math.max(cur.last_seen, seenMs);
+  cur.online = !!online;
+  cur.total_opens = Math.max(cur.total_opens, Number(opens) || 0);
+  if (device) cur.device = String(device);
+  if (inv) cur.inv = String(inv);
+  if (em) cur.em = String(em);
+  if (Array.isArray(days)) cur.days = days.slice(-120);
+  localPresence.set(uid, cur);
+}
+
+async function listPresence() {
+  const now = Date.now();
+  if (pool) {
+    const res = await pool.query(`SELECT * FROM presence ORDER BY last_seen DESC LIMIT 5000`);
+    return res.rows.map((r) => {
+      const liveSockets = onlineUsers.get(r.user_id) || 0;
+      const last = Number(r.last_seen) || 0;
+      const isOn = liveSockets > 0 || (r.online && now - last < 90 * 1000);
+      let days = [];
+      try { days = JSON.parse(r.active_days || '[]'); } catch (_) {}
+      return {
+        uid: r.user_id,
+        on: isOn ? 1 : 0,
+        seen: last,
+        first: Number(r.first_seen) || 0,
+        opens: Number(r.total_opens) || 0,
+        dev: r.device || '',
+        inv: r.inviter_id || '',
+        em: r.entry_method || '',
+        days,
+      };
+    });
+  }
+  return Array.from(localPresence.values()).map((r) => ({
+    uid: r.uid,
+    on: (onlineUsers.get(r.uid) || 0) > 0 || (r.online && now - r.last_seen < 90 * 1000) ? 1 : 0,
+    seen: r.last_seen,
+    first: r.first_seen,
+    opens: r.total_opens,
+    dev: r.device,
+    inv: r.inv,
+    em: r.em,
+    days: r.days,
+  }));
+}
+
+// ===== پایش حافظه سرور + فشرده‌سازی خودکار بدون اتلاف پیام‌ها =====
+function getDiskStats(targetDir) {
+  try {
+    if (typeof fs.statfsSync === 'function') {
+      const st = fs.statfsSync(targetDir);
+      const total = st.blocks * st.bsize;
+      const free = st.bavail * st.bsize;
+      const used = total - free;
+      const usedPct = total > 0 ? Math.round((used / total) * 1000) / 10 : 0;
+      return { total_bytes: total, used_bytes: used, free_bytes: free, used_pct: usedPct };
+    }
+  } catch (_) {}
+  return { total_bytes: 0, used_bytes: 0, free_bytes: 0, used_pct: 0 };
+}
+
+async function getMediaStats() {
+  if (pool) {
+    const res = await pool.query(`SELECT COUNT(*)::int AS cnt, COALESCE(SUM(size_bytes),0)::bigint AS bytes FROM media_files`);
+    return { count: res.rows[0].cnt, total_bytes: Number(res.rows[0].bytes) };
+  }
+  let count = 0; let total = 0;
+  try {
+    for (const f of fs.readdirSync(MEDIA_DIR)) {
+      const st = fs.statSync(path.join(MEDIA_DIR, f));
+      if (st.isFile()) { count++; total += st.size; }
+    }
+  } catch (_) {}
+  return { count, total_bytes: total };
+}
+
+async function getDbStats() {
+  if (!pool) {
+    let msgs = 0;
+    for (const arr of localMessages.values()) msgs += arr.length;
+    return { message_count: msgs, compressed_count: 0, db_bytes: 0 };
+  }
+  const m = await pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE compressed)::int AS comp FROM messages`);
+  const sz = await pool.query(`SELECT pg_database_size(current_database())::bigint AS bytes`);
+  return {
+    message_count: m.rows[0].total,
+    compressed_count: m.rows[0].comp,
+    db_bytes: Number(sz.rows[0].bytes),
+  };
+}
+
+async function compressOldMessages(batchSize = 500) {
+  if (!pool) return { compressed: 0, saved_bytes: 0 };
+  const res = await pool.query(
+    `SELECT seq, body_enc FROM messages WHERE compressed = FALSE AND body_enc LIKE 'BGB1:%' ORDER BY created_ms ASC LIMIT $1`,
+    [Math.min(2000, Math.max(50, Number(batchSize) || 500))]
+  );
+  let compressed = 0;
+  let savedBytes = 0;
+  for (const r of res.rows) {
+    const comp = compressBodyEnc(r.body_enc);
+    if (comp !== r.body_enc) {
+      savedBytes += r.body_enc.length - comp.length;
+      await pool.query(`UPDATE messages SET body_enc = $1, compressed = TRUE WHERE seq = $2`, [comp, r.seq]);
+      compressed++;
+    } else {
+      await pool.query(`UPDATE messages SET compressed = TRUE WHERE seq = $1`, [r.seq]);
+    }
+  }
+  return { compressed, saved_bytes: savedBytes };
+}
+
+async function recordStorageAlert({ level, message, usedPct, compressedCount = 0, savedBytes = 0 }) {
+  const id = `sa_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+  const now = Date.now();
+  if (pool) {
+    await pool.query(
+      `INSERT INTO storage_alerts (id, level, message, used_pct, compressed_count, saved_bytes, created_ms)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, level, message, usedPct, compressedCount, savedBytes, now]
+    ).catch(() => {});
+  } else {
+    localAlerts.unshift({ id, level, message, used_pct: usedPct, compressed_count: compressedCount, saved_bytes: savedBytes, created_ms: now, acked: false });
+  }
+  // ارسال مستقیم اعلان به کانال مدیران (بدون نیاز به سرویس خارجی)
+  console.log(`[storage-alert:${level}] ${message}`);
+  const alertFrame = {
+    op: 'storage_alert',
+    id,
+    level,
+    message,
+    used_pct: usedPct,
+    compressed_count: compressedCount,
+    saved_bytes: savedBytes,
+    t: now,
+  };
+  broadcast('adminbox', alertFrame, null);
+  for (const adminId of ADMIN_IDS) sendToUser(adminId, alertFrame);
+}
+
+async function checkStorageAndAutoCompress() {
+  try {
+    const disk = getDiskStats(MEDIA_DIR);
+    let compRes = { compressed: 0, saved_bytes: 0 };
+    if (serverSettings.auto_compress && disk.used_pct >= serverSettings.compress_threshold_pct) {
+      compRes = await compressOldMessages(1000);
+      if (compRes.compressed > 0) {
+        await recordStorageAlert({
+          level: 'info',
+          message: `فشرده‌سازی خودکار بدون اتلاف انجام شد: ${compRes.compressed} پیام فشرده شد و ${(compRes.saved_bytes / 1024).toFixed(1)} KB آزاد گردید. هیچ پیامی حذف نشد.`,
+          usedPct: disk.used_pct,
+          compressedCount: compRes.compressed,
+          savedBytes: compRes.saved_bytes,
+        });
+      }
+    }
+    if (disk.used_pct >= serverSettings.alert_threshold_pct) {
+      await recordStorageAlert({
+        level: disk.used_pct >= 90 ? 'critical' : 'warn',
+        message: `هشدار حافظه سرور: ${disk.used_pct}% از فضای دیسک پر شده است (${(disk.free_bytes / (1024 * 1024 * 1024)).toFixed(2)} GB آزاد). لطفاً برای ارتقای حافظه اقدام کنید. تمام پیام‌ها و رسانه‌ها بدون حذف محفوظ هستند.`,
+        usedPct: disk.used_pct,
+        compressedCount: compRes.compressed,
+        savedBytes: compRes.saved_bytes,
+      });
+    }
+  } catch (e) {
+    console.error('[storage-monitor]', e && e.message);
+  }
+}
+
+async function listStorageAlerts() {
+  if (pool) {
+    const res = await pool.query(`SELECT * FROM storage_alerts ORDER BY created_ms DESC LIMIT 30`);
+    return res.rows;
+  }
+  return localAlerts.slice(0, 30);
+}
+
+// ===== مدیریت اتاق‌ها، اتصالات WebSocket، و اتاق‌های کنفرانس WebRTC =====
 const rooms = new Map(); // channelId -> Set<ws>
 const clients = new Set(); // Set<ws>
 const onlineUsers = new Map(); // userId -> count of sockets
+const confRooms = new Map(); // roomId -> Map<uid, { ws, name, video, joinedAt }>
 
 function subscribe(ws, channelId) {
   if (!channelId || typeof channelId !== 'string') return;
+  if (!canAccessChannel(ws._uid, channelId)) return; // مسدودسازی دسترسی غیرمجاز به چت خصوصی دیگران
   let set = rooms.get(channelId);
-  if (!set) {
-    set = new Set();
-    rooms.set(channelId, set);
-  }
+  if (!set) { set = new Set(); rooms.set(channelId, set); }
   set.add(ws);
   ws._rooms.add(channelId);
 }
@@ -288,63 +636,94 @@ function broadcast(channelId, payload, exceptWs = null) {
   }
 }
 
-// لیست چت‌های شخصی کاربر (dm_A_B) — برای کشف گیرندهٔ تازه هنگام اتصال
+function broadcastPresence(uid, online, lastSeen) {
+  const raw = JSON.stringify({ op: 'presence', uid, on: online ? 1 : 0, seen: lastSeen, t: Date.now() });
+  for (const c of wss.clients) {
+    if (c.readyState === WebSocket.OPEN) {
+      try { c.send(raw); } catch (_) {}
+    }
+  }
+}
+
+function sendToUser(uid, payload) {
+  const raw = JSON.stringify(payload);
+  let sent = 0;
+  for (const c of wss.clients) {
+    if (c._uid === uid && c.readyState === WebSocket.OPEN) {
+      try { c.send(raw); sent++; } catch (_) {}
+    }
+  }
+  return sent;
+}
+
+// لیست چت‌های شخصی کاربر (سریع و ایندکس‌شده با dm_index)
 async function listDmChannels(uid) {
   if (!uid) return [];
-  const out = [];
   try {
     if (pool) {
       const res = await pool.query(
-        `SELECT DISTINCT channel_id FROM messages WHERE channel_id LIKE 'dm\\_%'`);
-      for (const r of res.rows) {
-        const p = String(r.channel_id).split('_'); // ['dm', A, B]
-        if (p.length === 3 && (p[1] === uid || p[2] === uid)) out.push(r.channel_id);
-      }
-    } else {
-      for (const ch of localMessages.keys()) {
-        if (!ch.startsWith('dm_')) continue;
-        const p = ch.split('_');
-        if (p.length === 3 && (p[1] === uid || p[2] === uid)) out.push(ch);
-      }
+        `SELECT channel_id FROM dm_index WHERE user_id = $1 ORDER BY last_ms DESC LIMIT 200`,
+        [uid]
+      );
+      return res.rows.map((r) => r.channel_id);
     }
+    const out = [];
+    for (const ch of localMessages.keys()) {
+      const p = parseDmPeers(ch);
+      if (p && (p[0] === uid || p[1] === uid)) out.push(ch);
+    }
+    return out;
   } catch (e) {
     console.error('[dms]', e && e.message);
+    return [];
   }
-  return out;
 }
 
-// تحویل مستقیم پیام چت شخصی به سوکت‌های دو طرف (حتی اگر هنوز subscribe نکرده‌اند)
 function deliverDmPeers(channelId, payload) {
-  if (!channelId.startsWith('dm_')) return;
-  const p = channelId.split('_');
-  if (p.length !== 3) return;
-  const peers = new Set([p[1], p[2]]);
+  const p = parseDmPeers(channelId);
+  if (!p) return;
+  const peers = new Set(p);
   const room = rooms.get(channelId);
   const raw = JSON.stringify(payload);
   for (const c of wss.clients) {
     if (!c._uid || !peers.has(c._uid)) continue;
     if (c.readyState !== WebSocket.OPEN) continue;
-    if (room && room.has(c)) continue; // عضو اتاق قبلاً broadcast شده — بدون تکرار
+    if (room && room.has(c)) continue;
     try { c.send(raw); } catch (_) {}
   }
 }
 
-function checkRate(ws) {
-  const now = Date.now();
-  if (now - ws._rlWin > 5000) {
-    ws._rlWin = now;
-    ws._rlCount = 0;
+function leaveConfRoom(ws) {
+  if (!ws._confRoom) return;
+  const rId = ws._confRoom;
+  const rm = confRooms.get(rId);
+  if (rm) {
+    const info = rm.get(ws._uid);
+    rm.delete(ws._uid);
+    const leftFrame = JSON.stringify({ op: 'conf_left', room: rId, uid: ws._uid, name: info ? info.name : '' });
+    for (const [, peer] of rm) {
+      if (peer.ws.readyState === WebSocket.OPEN) {
+        try { peer.ws.send(leftFrame); } catch (_) {}
+      }
+    }
+    if (rm.size === 0) confRooms.delete(rId);
   }
-  ws._rlCount++;
-  return ws._rlCount <= 40; // حداکثر ۴۰ فریم در ۵ ثانیه
+  ws._confRoom = null;
 }
 
-// ===== سرور HTTP (REST + رسانه + سلامت) =====
+function checkRate(ws) {
+  const now = Date.now();
+  if (now - ws._rlWin > 5000) { ws._rlWin = now; ws._rlCount = 0; }
+  ws._rlCount++;
+  return ws._rlCount <= 80; // سقف بهینه برای تماس/تایپ/چت بلادرنگ
+}
+
+// ===== سرور HTTP (REST + رسانه + Range Streaming + ساعت مرجع + پنل مدیر + /call) =====
 function sendJson(res, status, obj) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   });
   res.end(JSON.stringify(obj));
@@ -356,93 +735,314 @@ function authorized(req) {
   return auth === `Bearer ${API_KEY}`;
 }
 
+function reqUserId(req, url) {
+  return String(req.headers['x-user-id'] || url.searchParams.get('uid') || '').trim();
+}
+
 function safeFileName(name) {
   const base = path.basename(String(name || 'file.bin')).replace(/[^A-Za-z0-9._\-]/g, '_');
   return `${Date.now()}_${crypto.randomBytes(4).toString('hex')}_${base}`;
+}
+
+function mimeFromName(name) {
+  const ext = path.extname(name).toLowerCase();
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  if (ext === '.gif') return 'image/gif';
+  if (ext === '.mp4') return 'video/mp4';
+  if (ext === '.webm') return 'video/webm';
+  if (ext === '.m4a' || ext === '.aac') return 'audio/mp4';
+  if (ext === '.ogg' || ext === '.opus') return 'audio/ogg';
+  if (ext === '.mp3') return 'audio/mpeg';
+  if (ext === '.wav') return 'audio/wav';
+  if (ext === '.pdf') return 'application/pdf';
+  return 'application/octet-stream';
+}
+
+function readJsonBody(req, maxBytes = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (c) => {
+      raw += c;
+      if (raw.length > maxBytes) { reject(new Error('too_large')); req.destroy(); }
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(raw || '{}')); } catch (e) { reject(e); }
+    });
+    req.on('error', reject);
+  });
 }
 
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return sendJson(res, 204, {});
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
+  // ===== سلامت + ساعت مرجع سرور =====
   if (url.pathname === '/health') {
+    const ti = tehranTimeInfo();
     return sendJson(res, 200, {
       ok: true,
-      now: Date.now(),
+      now: ti.utc_ms,
+      tz: ti.tz,
+      offset_min: ti.offset_min,
+      tehran_iso: ti.tehran_iso,
       mode: pool ? 'postgres' : 'local-jsonl',
       clients: clients.size,
       rooms: rooms.size,
       online_users: onlineUsers.size,
+      active_conferences: confRooms.size,
       uptime_s: Math.round(process.uptime()),
+      version: '2.0.0',
     });
   }
 
-  // دریافت تاریخچه و همگام‌سازی delta
+  if (url.pathname === '/api/time' && req.method === 'GET') {
+    return sendJson(res, 200, tehranTimeInfo());
+  }
+
+  // ===== صفحه تماس صوتی/تصویری و کنفرانس گروهی (WebRTC) =====
+  if (url.pathname === '/call' && req.method === 'GET') {
+    if (fs.existsSync(CALL_HTML_PATH)) {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      });
+      return fs.createReadStream(CALL_HTML_PATH).pipe(res);
+    }
+    return sendJson(res, 404, { error: 'call_ui_missing' });
+  }
+
+  // ===== همگام‌سازی چندکاناله Delta (معادل getDifference تلگرام) =====
+  if (url.pathname === '/api/sync' && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const uid = reqUserId(req, url);
+    const sinceParam = (url.searchParams.get('since') || '').trim();
+    const result = {};
+    const deleted = {};
+    if (sinceParam) {
+      for (const pair of sinceParam.split(',').slice(0, 80)) {
+        const idx = pair.lastIndexOf(':');
+        if (idx <= 0) continue;
+        const ch = decodeURIComponent(pair.slice(0, idx));
+        if (!canAccessChannel(uid, ch)) continue;
+        const lastSeq = Number(pair.slice(idx + 1)) || 0;
+        const msgs = await getMessages(ch, { sinceSeq: lastSeq, limit: 150 });
+        const dels = await getDelEvents(ch, lastSeq);
+        if (msgs.length) result[ch] = msgs;
+        if (dels.length) deleted[ch] = dels;
+      }
+    }
+    return sendJson(res, 200, { ...tehranTimeInfo(), messages: result, deleted });
+  }
+
+  // ===== حضور زنده و آمار =====
+  if (url.pathname === '/api/presence' && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const users = await listPresence();
+    return sendJson(res, 200, { ...tehranTimeInfo(), users });
+  }
+
+  if (url.pathname === '/api/presence' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    try {
+      const b = await readJsonBody(req);
+      const uid = String(b.uid || '').trim();
+      if (!uid) return sendJson(res, 400, { error: 'no_uid' });
+      const online = b.on === 1 || b.on === true;
+      await upsertPresence({
+        uid, online, seen: b.seen || Date.now(), first: b.first || 0,
+        opens: b.opens || 0, device: b.dev || '', inv: b.inv || '', em: b.em || '', days: b.days || null,
+      });
+      broadcastPresence(uid, online, Number(b.seen || Date.now()));
+      return sendJson(res, 200, { ok: true, ...tehranTimeInfo() });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'bad_request' });
+    }
+  }
+
+  // ===== تنظیمات عمومی و پنل مدیریت حافظه/رسانه =====
+  if (url.pathname === '/api/settings' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, settings: serverSettings });
+  }
+
+  if (url.pathname === '/api/admin/settings' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    try {
+      const b = await readJsonBody(req);
+      const saved = await saveSettings(b);
+      return sendJson(res, 200, { ok: true, settings: saved });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/storage' && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const [disk, media, db, alerts] = await Promise.all([
+      getDiskStats(MEDIA_DIR),
+      getMediaStats(),
+      getDbStats(),
+      listStorageAlerts(),
+    ]);
+    return sendJson(res, 200, {
+      ok: true, ...tehranTimeInfo(), settings: serverSettings,
+      disk, media, db, alerts,
+    });
+  }
+
+  if (url.pathname === '/api/admin/compress' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const resComp = await compressOldMessages(2000);
+    if (resComp.compressed > 0) {
+      const disk = getDiskStats(MEDIA_DIR);
+      await recordStorageAlert({
+        level: 'info',
+        message: `فشرده‌سازی دستی انجام شد: ${resComp.compressed} پیام فشرده شد و ${(resComp.saved_bytes / 1024).toFixed(1)} KB آزاد شد (بدون حذف هیچ پیامی).`,
+        usedPct: disk.used_pct,
+        compressedCount: resComp.compressed,
+        savedBytes: resComp.saved_bytes,
+      });
+    }
+    return sendJson(res, 200, { ok: true, ...resComp });
+  }
+
+  const mAckAlert = url.pathname.match(/^\/api\/admin\/alerts\/([^/]+)\/ack$/);
+  if (mAckAlert && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const id = decodeURIComponent(mAckAlert[1]);
+    if (pool) {
+      await pool.query(`UPDATE storage_alerts SET acked = TRUE WHERE id = $1`, [id]).catch(() => {});
+    } else {
+      const a = localAlerts.find((x) => x.id === id);
+      if (a) a.acked = true;
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ===== ذخیرهٔ push token برای اعلان مطمئن و بدون تکرار =====
+  if (url.pathname === '/api/push/register' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    try {
+      const b = await readJsonBody(req);
+      const uid = String(b.uid || '').trim();
+      const deviceId = String(b.device_id || 'default').trim().slice(0, 80);
+      const token = String(b.token || '').trim();
+      if (!uid || !token) return sendJson(res, 400, { error: 'bad_push_token' });
+      if (pool) {
+        await pool.query(
+          `INSERT INTO push_tokens (user_id, device_id, fcm_token, updated_ms)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (user_id, device_id) DO UPDATE
+             SET fcm_token = EXCLUDED.fcm_token, updated_ms = EXCLUDED.updated_ms`,
+          [uid, deviceId, token, Date.now()]
+        );
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'bad_request' });
+    }
+  }
+
+  // ===== لیست کنفرانس‌های فعال =====
+  if (url.pathname === '/api/conferences' && req.method === 'GET') {
+    const list = [];
+    for (const [room, rm] of confRooms) {
+      list.push({
+        room,
+        count: rm.size,
+        peers: Array.from(rm.entries()).map(([uid, p]) => ({ uid, name: p.name, video: p.video })),
+      });
+    }
+    return sendJson(res, 200, { ok: true, conferences: list });
+  }
+
+  // ===== دریافت تاریخچه و ارسال پیام کانال =====
   const mHist = url.pathname.match(/^\/api\/channels\/([^/]+)\/messages$/);
   if (mHist && req.method === 'GET') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const ch = decodeURIComponent(mHist[1]);
+    const uid = reqUserId(req, url);
+    if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
     const rows = await getMessages(ch, {
       sinceMs: url.searchParams.get('since') || 0,
       sinceSeq: url.searchParams.get('since_seq') || 0,
       limit: url.searchParams.get('limit') || 200,
     });
-    return sendJson(res, 200, { channel: ch, messages: rows });
+    const deleted = await getDelEvents(ch, url.searchParams.get('since_seq') || 0);
+    return sendJson(res, 200, { channel: ch, messages: rows, deleted, ...tehranTimeInfo() });
   }
 
-  // ارسال پیام از مسیر REST — برای کلاینت‌های بدون WebSocket (صفحهٔ ورود و…)
   if (mHist && req.method === 'POST') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const ch = decodeURIComponent(mHist[1]);
-    let raw = '';
-    req.on('data', (c) => { raw += c; });
-    req.on('end', async () => {
-      try {
-        const b = JSON.parse(raw || '{}');
-        const body_enc = String(b.body || '');
-        if (!body_enc.startsWith('BGB1:')) {
-          return sendJson(res, 400, { error: 'bad_body' });
-        }
-        const saved = await saveMessage({
-          channel_id: ch,
-          msg_id: String(b.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`),
-          body_enc,
-          created_ms: Number(b.t || Date.now()),
-        });
-        const frame = {
-          op: 'msg', ch, seq: saved.seq, id: saved.msg_id,
-          body: saved.body_enc, aurl: saved.media_url,
-          t: Number(saved.created_ms),
-        };
-        broadcast(ch, frame, null);
-        deliverDmPeers(ch, frame); // تحویل مستقیم به دو طرفِ چت شخصی (گیرندهٔ تازه بدون subscribe)
-        return sendJson(res, 201, { ok: true, seq: saved.seq });
-      } catch (e) {
-        return sendJson(res, 500, { error: 'save_failed' });
-      }
-    });
-    return;
+    const uid = reqUserId(req, url);
+    if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
+    try {
+      const b = await readJsonBody(req, 512 * 1024);
+      const body_enc = String(b.body || '');
+      if (!body_enc.startsWith('BGB1:')) return sendJson(res, 400, { error: 'bad_body' });
+      const saved = await saveMessage({
+        channel_id: ch,
+        msg_id: String(b.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`),
+        body_enc,
+        media_url: b.aurl ? String(b.aurl) : null,
+        created_ms: Number(b.t || Date.now()),
+      });
+      const frame = {
+        op: 'msg', ch, seq: Number(saved.seq), id: saved.msg_id,
+        body: decompressBodyEnc(saved.body_enc), aurl: saved.media_url,
+        t: Number(saved.created_ms),
+      };
+      broadcast(ch, frame, null);
+      deliverDmPeers(ch, frame);
+      return sendJson(res, 201, { ok: true, seq: Number(saved.seq), server_ms: Date.now() });
+    } catch (_) {
+      return sendJson(res, 500, { error: 'save_failed' });
+    }
   }
 
-  // حذف واقعی پیام (مسیر REST برای کلاینت آفلاین/ntfy)
+  // ===== حذف واقعی پیام =====
   const mDel = url.pathname.match(/^\/api\/channels\/([^/]+)\/messages\/([^/]+)$/);
   if (mDel && req.method === 'DELETE') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const ch = decodeURIComponent(mDel[1]);
     const id = decodeURIComponent(mDel[2]);
-    try {
-      await deleteMessage(ch, id);
-    } catch (e) {
-      console.error('[del]', e && e.message);
-    }
+    const uid = reqUserId(req, url);
+    if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
+    try { await deleteMessage(ch, id); } catch (e) { console.error('[del]', e && e.message); }
     broadcast(ch, { op: 'del', ch, id, t: Date.now() }, null);
+    deliverDmPeers(ch, { op: 'del', ch, id, t: Date.now() });
     return sendJson(res, 200, { ok: true });
   }
 
-  // آپلود فایل/تصویر/صوت
+  // ===== آپلود فایل با کنترل سهمیه قابل تنظیم توسط مدیر =====
   if (url.pathname === '/api/media' && req.method === 'POST') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
-    const fname = safeFileName(url.searchParams.get('name'));
+    const rawName = String(url.searchParams.get('name') || 'file.bin');
+    const mime = mimeFromName(rawName);
+    if (mime.startsWith('video/') && !serverSettings.allow_video) {
+      return sendJson(res, 403, { error: 'video_disabled_by_admin' });
+    }
+    if (mime.startsWith('audio/') && !serverSettings.allow_voice) {
+      return sendJson(res, 403, { error: 'voice_disabled_by_admin' });
+    }
+    if (!mime.startsWith('image/') && !mime.startsWith('video/') && !mime.startsWith('audio/') && !serverSettings.allow_files) {
+      return sendJson(res, 403, { error: 'files_disabled_by_admin' });
+    }
+    const maxBytes = serverSettings.max_media_mb * 1024 * 1024;
+    const mStats = await getMediaStats();
+    if (mStats.total_bytes >= serverSettings.max_total_media_mb * 1024 * 1024) {
+      await recordStorageAlert({
+        level: 'warn',
+        message: `سقف کل فضای رسانه‌ها (${serverSettings.max_total_media_mb} MB) پر شده است. می‌توانید آن را در پنل مدیریت افزایش دهید.`,
+        usedPct: getDiskStats(MEDIA_DIR).used_pct,
+      });
+      return sendJson(res, 507, { error: 'total_media_quota_exceeded' });
+    }
+    const fname = safeFileName(rawName);
+    const ch = String(url.searchParams.get('ch') || '');
+    const uploader = reqUserId(req, url);
     const dest = path.join(MEDIA_DIR, fname);
     let size = 0;
     const stream = fs.createWriteStream(dest);
@@ -450,11 +1050,11 @@ const server = http.createServer(async (req, res) => {
 
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_MEDIA_BYTES) {
+      if (size > maxBytes) {
         aborted = true;
         stream.destroy();
         fs.unlink(dest, () => {});
-        sendJson(res, 413, { error: 'file_too_large' });
+        sendJson(res, 413, { error: 'file_too_large', max_mb: serverSettings.max_media_mb });
         req.destroy();
       } else {
         stream.write(chunk);
@@ -462,11 +1062,20 @@ const server = http.createServer(async (req, res) => {
     });
     req.on('end', () => {
       if (aborted) return;
-      stream.end(() => {
+      stream.end(async () => {
+        if (pool) {
+          await pool.query(
+            `INSERT INTO media_files (name, channel_id, uploader_id, size_bytes, mime, created_ms)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (name) DO NOTHING`,
+            [fname, ch, uploader, size, mime, Date.now()]
+          ).catch(() => {});
+        }
         sendJson(res, 201, {
           ok: true,
           name: fname,
           size,
+          mime,
           url: `${PUBLIC_BASE_URL}/api/media/${encodeURIComponent(fname)}`,
         });
       });
@@ -479,7 +1088,44 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // لیست چت‌های شخصی کاربر — برای کشف گیرندهٔ تازه از مسیر REST (بدون WebSocket)
+  // ===== دانلود فایل با پشتیبانی HTTP Range (206) برای پخش سریع صوت/ویدیو =====
+  const mFile = url.pathname.match(/^\/api\/media\/([^/]+)$/);
+  if (mFile && req.method === 'GET') {
+    const safe = path.basename(decodeURIComponent(mFile[1]));
+    const full = path.join(MEDIA_DIR, safe);
+    if (!fs.existsSync(full)) return sendJson(res, 404, { error: 'not_found' });
+    const stat = fs.statSync(full);
+    const mime = mimeFromName(safe);
+    const range = req.headers.range;
+    if (range) {
+      const m = /bytes=(\d*)-(\d*)/.exec(range);
+      const start = m && m[1] ? Number(m[1]) : 0;
+      const end = m && m[2] ? Math.min(stat.size - 1, Number(m[2])) : stat.size - 1;
+      if (start >= stat.size || end < start) {
+        res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+        return res.end();
+      }
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': end - start + 1,
+        'Content-Type': mime,
+        'Cache-Control': 'public, max-age=604800',
+        'Access-Control-Allow-Origin': '*',
+      });
+      return fs.createReadStream(full, { start, end }).pipe(res);
+    }
+    res.writeHead(200, {
+      'Content-Length': stat.size,
+      'Accept-Ranges': 'bytes',
+      'Content-Type': mime,
+      'Cache-Control': 'public, max-age=604800',
+      'Access-Control-Allow-Origin': '*',
+    });
+    return fs.createReadStream(full).pipe(res);
+  }
+
+  // ===== لیست چت‌های شخصی کاربر =====
   if (url.pathname === '/api/dms' && req.method === 'GET') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const uid = (url.searchParams.get('uid') || '').trim();
@@ -488,18 +1134,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { uid, channels });
   }
 
-  // دانلود فایل/تصویر/صوت
-  const mFile = url.pathname.match(/^\/api\/media\/([^/]+)$/);
-  if (mFile && req.method === 'GET') {
-    const safe = path.basename(decodeURIComponent(mFile[1]));
-    const full = path.join(MEDIA_DIR, safe);
-    if (!fs.existsSync(full)) return sendJson(res, 404, { error: 'not_found' });
-    res.writeHead(200, { 'Cache-Control': 'public, max-age=604800' });
-    fs.createReadStream(full).pipe(res);
-    return;
-  }
-
-  // درخت خانوادگی کش‌شده — تنها مسیر برنامه‌ها (وب و اندروید) برای خواندن شجره
+  // ===== درخت خانوادگی کش‌شده =====
   if (url.pathname === '/api/tree' && req.method === 'GET') {
     if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
     return sendJson(res, 200, {
@@ -512,30 +1147,23 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // دریافت پیکربندی (f/p/c) از برنامه — سرور خودش هر ۱۵ دقیقه از سایت می‌گیرد
   if (url.pathname === '/api/tree/config' && req.method === 'POST') {
-    let raw = '';
-    req.on('data', (c) => { raw += c; });
-    req.on('end', async () => {
-      try {
-        const b = JSON.parse(raw || '{}');
-        if (!TREE_SECRET || String(b.token || '') !== TREE_SECRET) {
-          return sendJson(res, 403, { error: 'bad_token' });
-        }
-        const f = String(b.f || ''), p = String(b.p || ''), c = String(b.c || '');
-        if (!f || !c) return sendJson(res, 400, { error: 'bad_config' });
-        treeCfg = { f, p, c };
-        await saveTreeCache();
-        refreshTree('config').catch(() => {});
-        return sendJson(res, 200, { ok: true });
-      } catch (_) {
-        return sendJson(res, 500, { error: 'bad_request' });
+    try {
+      const b = await readJsonBody(req);
+      if (!TREE_SECRET || String(b.token || '') !== TREE_SECRET) {
+        return sendJson(res, 403, { error: 'bad_token' });
       }
-    });
-    return;
+      const f = String(b.f || ''), p = String(b.p || ''), c = String(b.c || '');
+      if (!f || !c) return sendJson(res, 400, { error: 'bad_config' });
+      treeCfg = { f, p, c };
+      await saveTreeCache();
+      refreshTree('config').catch(() => {});
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 500, { error: 'bad_request' });
+    }
   }
 
-  // دریافت دستی و فوری از سایت (با رعایت حداقل فاصلهٔ ۶۰ ثانیه)
   if (url.pathname === '/api/tree/refresh' && req.method === 'POST') {
     refreshTree('manual').catch(() => {});
     return sendJson(res, 202, { ok: true });
@@ -550,108 +1178,194 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 })
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   ws._uid = String(url.searchParams.get('uid') || '').slice(0, 64);
+  ws._rooms = new Set();
+  ws._alive = true;
+  ws._rlWin = Date.now();
+  ws._rlCount = 0;
+  ws._confRoom = null;
 
-  // کشف چت‌های شخصی: لیست کانال‌های dm کاربر را همان ابتدا بفرست تا کلاینت subscribe کند
+  clients.add(ws);
   if (ws._uid) {
+    const prev = onlineUsers.get(ws._uid) || 0;
+    onlineUsers.set(ws._uid, prev + 1);
+    const now = Date.now();
+    upsertPresence({ uid: ws._uid, online: true, seen: now }).catch(() => {});
+    if (prev === 0) broadcastPresence(ws._uid, true, now);
+    // ارسال لیست چت‌های شخصی کاربر هنگام اتصال
     listDmChannels(ws._uid).then((chs) => {
       if (chs.length && ws.readyState === WebSocket.OPEN) {
         try { ws.send(JSON.stringify({ op: 'dms', channels: chs })); } catch (_) {}
       }
     }).catch(() => {});
   }
-  ws._rooms = new Set();
-  ws._alive = true;
-  ws._rlWin = Date.now();
-  ws._rlCount = 0;
-
-  clients.add(ws);
-  if (ws._uid) {
-    onlineUsers.set(ws._uid, (onlineUsers.get(ws._uid) || 0) + 1);
-  }
 
   ws.on('pong', () => { ws._alive = true; });
 
   ws.on('message', async (buf) => {
+    try {
     if (!checkRate(ws)) return;
     let j;
-    try {
-      j = JSON.parse(buf.toString('utf8'));
-    } catch (_) {
-      return;
-    }
+    try { j = JSON.parse(buf.toString('utf8')); } catch (_) { return; }
     const op = String(j.op || '');
 
     if (op === 'ping') {
-      return ws.send(JSON.stringify({ op: 'pong', t: Date.now() }));
+      const ti = tehranTimeInfo();
+      return ws.send(JSON.stringify({ op: 'pong', t: ti.utc_ms, tz: ti.tz, offset_min: ti.offset_min }));
     }
     if (op === 'sub' && Array.isArray(j.channels)) {
-      for (const ch of j.channels.slice(0, 100)) subscribe(ws, String(ch));
+      for (const ch of j.channels.slice(0, 120)) subscribe(ws, String(ch));
       return;
     }
     if (op === 'unsub' && Array.isArray(j.channels)) {
       for (const ch of j.channels) unsubscribe(ws, String(ch));
       return;
     }
+    if (op === 'presence') {
+      const uid = ws._uid || String(j.uid || '');
+      if (!uid) return;
+      const now = Date.now();
+      const online = j.on === 1 || j.on === true;
+      await upsertPresence({
+        uid, online, seen: Number(j.seen || now), first: Number(j.first || 0),
+        opens: Number(j.opens || 0), device: String(j.dev || ''),
+        inv: String(j.inv || ''), em: String(j.em || ''), days: Array.isArray(j.days) ? j.days : null,
+      });
+      broadcastPresence(uid, online, Number(j.seen || now));
+      return;
+    }
     if (op === 'typing') {
       const ch = String(j.ch || '');
-      if (!ch) return;
+      if (!ch || !canAccessChannel(ws._uid, ch)) return;
       broadcast(ch, { op: 'typing', ch, uid: ws._uid, name: String(j.name || ''), rec: !!j.rec, t: Date.now() }, ws);
       return;
     }
     if (op === 'read') {
       const ch = String(j.ch || '');
       const t = Number(j.t || Date.now());
-      if (!ch) return;
-      broadcast(ch, { op: 'read', ch, uid: ws._uid, t }, ws);
-      if (ws._uid) saveReadCursor(ch, ws._uid, t);
+      if (!ch || !canAccessChannel(ws._uid, ch)) return;
+      broadcast(ch, { op: 'read', ch, uid: ws._uid, t, seq: Number(j.seq || 0) }, ws);
+      if (ws._uid) saveReadCursor(ch, ws._uid, t, Number(j.seq || 0));
       return;
     }
     if (op === 'del') {
       const ch = String(j.ch || '');
       const id = String(j.id || '');
-      if (!ch || !id) return;
-      try {
-        await deleteMessage(ch, id);
-      } catch (e) {
-        console.error('[del]', e && e.message);
-      }
-      broadcast(ch, { op: 'del', ch, id, t: Date.now() }, null);
+      if (!ch || !id || !canAccessChannel(ws._uid, ch)) return;
+      try { await deleteMessage(ch, id); } catch (e) { console.error('[del]', e && e.message); }
+      const delFrame = { op: 'del', ch, id, t: Date.now() };
+      broadcast(ch, delFrame, null);
+      deliverDmPeers(ch, delFrame);
       return;
     }
+
+    // ===== سیگنالینگ تماس صوتی/تصویری یک‌به‌یک =====
+    if (op === 'call_invite' || op === 'call_ring' || op === 'call_accept' || op === 'call_reject' || op === 'call_end') {
+      const to = String(j.to || '');
+      if (!to) return;
+      sendToUser(to, {
+        op,
+        from: ws._uid,
+        name: String(j.name || ''),
+        room: String(j.room || ''),
+        video: !!j.video,
+        mode: String(j.mode || 'call'),
+        t: Date.now(),
+      });
+      return;
+    }
+
+    // ===== سیگنالینگ کنفرانس صوتی/تصویری گروهی (WebRTC Mesh) =====
+    if (op === 'conf_join') {
+      const rId = String(j.room || 'general').slice(0, 80);
+      const uId = String(j.uid || ws._uid || '').slice(0, 64);
+      if (!uId) return;
+      if (ws._confRoom && ws._confRoom !== rId) leaveConfRoom(ws);
+      ws._uid = uId;
+      ws._confRoom = rId;
+      let rm = confRooms.get(rId);
+      if (!rm) { rm = new Map(); confRooms.set(rId, rm); }
+      const peers = Array.from(rm.entries())
+        .filter(([pid]) => pid !== uId)
+        .map(([pid, p]) => ({ uid: pid, name: p.name, video: p.video }));
+      rm.set(uId, { ws, name: String(j.name || uId), video: !!j.video, joinedAt: Date.now() });
+      ws.send(JSON.stringify({ op: 'conf_peers', room: rId, peers }));
+      const joined = JSON.stringify({ op: 'conf_joined', room: rId, uid: uId, name: String(j.name || uId), video: !!j.video });
+      for (const [pid, p] of rm) {
+        if (pid !== uId && p.ws.readyState === WebSocket.OPEN) {
+          try { p.ws.send(joined); } catch (_) {}
+        }
+      }
+      return;
+    }
+    if (op === 'conf_leave') {
+      leaveConfRoom(ws);
+      return;
+    }
+    if (op === 'conf_signal') {
+      const rId = String(j.room || '');
+      const to = String(j.to || '');
+      const rm = confRooms.get(rId);
+      if (!rm || !to) return;
+      const target = rm.get(to);
+      if (target && target.ws.readyState === WebSocket.OPEN) {
+        target.ws.send(JSON.stringify({
+          op: 'conf_signal', room: rId, from: ws._uid, to, name: String(j.name || ''), data: j.data,
+        }));
+      }
+      return;
+    }
+
+    // ===== پیام چت =====
     if (op === 'msg') {
       const ch = String(j.ch || '');
+      if (!ch || !canAccessChannel(ws._uid, ch)) return;
       const msg_id = String(j.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
       const body_enc = String(j.body || '');
       const created_ms = Number(j.t || Date.now());
-      if (!ch || !body_enc.startsWith('BGB1:')) return;
-      const saved = await saveMessage({ channel_id: ch, msg_id, body_enc, created_ms });
+      if (!body_enc.startsWith('BGB1:')) return;
+      const saved = await saveMessage({
+        channel_id: ch,
+        msg_id,
+        body_enc,
+        media_url: j.aurl ? String(j.aurl) : null,
+        created_ms,
+      });
       const frame = {
         op: 'msg',
         ch,
-        seq: saved.seq,
+        seq: Number(saved.seq),
         id: saved.msg_id,
-        body: saved.body_enc,
+        body: decompressBodyEnc(saved.body_enc),
         aurl: saved.media_url,
         t: Number(saved.created_ms),
       };
-      broadcast(ch, frame, null); // ارسال به همه اعضای اتاق از جمله فرستنده برای تایید seq
-      deliverDmPeers(ch, frame); // تحویل مستقیم به دو طرفِ چت شخصی (گیرندهٔ تازه بدون subscribe)
-      // تأیید صریح دریافت برای فرستنده — کلاینت بدون ack پیام را «ارسال‌شده» حساب نمی‌کند و در صف آفلاین می‌گذارد
+      broadcast(ch, frame, null);
+      deliverDmPeers(ch, frame);
       try {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ op: 'ack', id: saved.msg_id, seq: saved.seq, ch }));
+          ws.send(JSON.stringify({ op: 'ack', id: saved.msg_id, seq: Number(saved.seq), ch, t: Date.now() }));
         }
       } catch (_) {}
+    }
+    } catch (e) {
+      console.error('[ws-msg]', e && e.message);
     }
   });
 
   ws.on('close', () => {
+    leaveConfRoom(ws);
     for (const ch of ws._rooms) unsubscribe(ws, ch);
     clients.delete(ws);
     if (ws._uid) {
       const c = (onlineUsers.get(ws._uid) || 1) - 1;
-      if (c <= 0) onlineUsers.delete(ws._uid);
-      else onlineUsers.set(ws._uid, c);
+      if (c <= 0) {
+        onlineUsers.delete(ws._uid);
+        const now = Date.now();
+        upsertPresence({ uid: ws._uid, online: false, seen: now }).catch(() => {});
+        broadcastPresence(ws._uid, false, now);
+      } else {
+        onlineUsers.set(ws._uid, c);
+      }
     }
   });
 });
@@ -670,10 +1384,11 @@ setInterval(() => {
 
 initStore().then(() => {
   server.listen(PORT, HOST, () => {
-    console.log(`[chat-server] Listening on http://${HOST}:${PORT} (WS: /ws)`);
+    console.log(`[chat-server v2] Listening on http://${HOST}:${PORT} (WS: /ws, Call UI: /call)`);
   });
-  // همگام‌سازی درخت خانوادگی: بار اول هنگام روشن شدن + هر ۱۵ دقیقه
   refreshTree('boot').catch(() => {});
   setInterval(() => refreshTree('interval').catch(() => {}), TREE_REFRESH_MS);
+  // پایش خودکار فضای دیسک و فشرده‌سازی بدون اتلاف هر ۱۵ دقیقه
+  checkStorageAndAutoCompress().catch(() => {});
+  setInterval(() => checkStorageAndAutoCompress().catch(() => {}), 15 * 60 * 1000);
 });
-

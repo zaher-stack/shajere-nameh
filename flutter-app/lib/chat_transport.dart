@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'crypto.dart';
+import 'server_clock.dart';
 
 /// تنظیمات اتصال سرور چت لحظه‌ای (WebSocket).
 /// اگر خالی باشد، فقط اتصال لحظه‌ای غیرفعال می‌شود و برنامه روی
@@ -291,6 +292,31 @@ class WsChatTransport {
     });
   }
 
+  /// ارسال فوری وضعیت آنلاین/آفلاین کاربر روی WebSocket (لحظه‌ای در کل برنامه)
+  void sendPresence({
+    required bool online,
+    required int ts,
+    required String name,
+    String event = 'hb',
+    String device = '',
+    int firstSeen = 0,
+    int openCount = 0,
+  }) {
+    if (!isConnected || _userId.isEmpty) return;
+    _sendRaw({
+      'op': 'presence',
+      'uid': _userId,
+      'pid': _userId,
+      'n': name,
+      'on': online ? 1 : 0,
+      'ev': event,
+      if (device.isNotEmpty) 'dv': device,
+      if (firstSeen > 0) 'fs': firstSeen,
+      if (openCount > 0) 'oc': openCount,
+      't': ts,
+    });
+  }
+
   Future<void> _onFrame(dynamic raw) async {
     if (raw is! String) return;
     try {
@@ -302,13 +328,26 @@ class WsChatTransport {
       _lastSeenMs = DateTime.now().millisecondsSinceEpoch;
       final fid = '${j['id'] ?? ''}';
       if (op == 'ack') {
+        ServerClock.applyServerMs(ts);
         if (fid.isNotEmpty) _completeAck(fid);
         return;
       }
-      if (op == 'pong') return;
+      if (op == 'pong') {
+        ServerClock.applyServerMs(ts);
+        return;
+      }
       if (op == 'dms') {
         // لیست چت‌های شخصی کاربر از سرور — برای کشف گیرندهٔ تازه
         _events.add(RealtimeEvent(type: 'dms', channel: '', data: j, ts: ts));
+        return;
+      }
+      if (op == 'storage_alert') {
+        _events.add(RealtimeEvent(type: 'storage_alert', channel: 'adminbox', data: j, ts: ts));
+        return;
+      }
+      if (op == 'call_invite' || op == 'call_ring' || op == 'call_accept' ||
+          op == 'call_reject' || op == 'call_end') {
+        _events.add(RealtimeEvent(type: op, channel: '', data: j, ts: ts));
         return;
       }
       if (op == 'typing') {
@@ -341,6 +380,12 @@ class WsChatTransport {
         _events.add(RealtimeEvent(type: 'message', channel: ch, data: meta, ts: ts));
       }
     } catch (_) {}
+  }
+
+  /// ارسال فریم سیگنالینگ خام (تماس صوتی/تصویری یک‌به‌یک و کنفرانس گروهی)
+  void sendRawSignal(Map<String, dynamic> m) {
+    if (!isConnected) return;
+    _sendRaw(m);
   }
 
   void _sendRaw(Map<String, dynamic> m) {
