@@ -12,7 +12,6 @@ import '../view_scope.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../crypto.dart';
 import '../chat.dart';
 import '../sessions.dart';
 import '../notif.dart';
@@ -33,11 +32,9 @@ import '../presence_service.dart';
 import 'person_screen.dart';
 import 'security_screens.dart';
 import '../security_settings.dart';
-import '../app_secret.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:audioplayers/audioplayers.dart';
-import 'dart:math';
 
 
 Future<bool> reportPersonProblem(Person p, String note) async {
@@ -47,31 +44,6 @@ Future<bool> reportPersonProblem(Person p, String note) async {
         'اصلاح مورد نیاز در Family Echo:\n$note',
     uid: Session.myId,
   );
-}
-
-/// ساخت هش PBKDF2 (با نمک) برای رمز پنل
-Future<String> _deriveAdminHash(String pass, String saltB64) async {
-  final key = await deriveKey(pass, base64Decode(saltB64));
-  final bytes = await key.extractBytes();
-  return 'pbkdf2\$$pbkdf2Iterations\$$saltB64\$${base64Encode(bytes)}';
-}
-
-/// ذخیرهٔ رمز پنل با نمک تصادفی (فرمت pbkdf2$iterations$salt$hash)
-Future<void> _setAdminPass(String pass) async {
-  final rnd = Random.secure();
-  final salt = List<int>.generate(16, (_) => rnd.nextInt(256));
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.setString(
-      'admin_pass_hash', await _deriveAdminHash(pass, base64Encode(salt)));
-}
-
-/// بررسی رمز: فرمت جدید pbkdf2 یا مهاجرت خودکار از هش قدیمی sha256
-Future<bool> _verifyAdminPass(String input, String stored) async {
-  final parts = stored.split('\$');
-  if (parts.length == 4 && parts[0] == 'pbkdf2') {
-    return await _deriveAdminHash(input, parts[2]) == stored;
-  }
-  return await sha256Hex(input) == stored;
 }
 
 
@@ -92,7 +64,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   bool checking = true;
   bool emailVerified = false;
   bool otpSent = false;
-  bool showOtpFallback = false;
   bool showTokenPaste = false;
   bool googleEnabled = false;
   bool otpEnabled = false;
