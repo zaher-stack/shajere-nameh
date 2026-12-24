@@ -28,6 +28,8 @@ List<CommonLink> distinctCommons(List<CommonLink> commons) {
     var redundant = false;
     for (final o in commons) {
       if (o.id == c.id) continue;
+      // هرگز یک مسیر خالص خط پدری را به‌خاطر مسیر مادری/ترکیبیِ پایین‌تر حذف نکن!
+      if (c.isPurePatrilineal && !o.isPurePatrilineal) continue;
       // اگر c نیای o باشد (o پایین‌تر از همان مسیر است) → c تکراری است
       if (ancOf[o.id]!.contains(c.id)) {
         redundant = true;
@@ -37,14 +39,6 @@ List<CommonLink> distinctCommons(List<CommonLink> commons) {
     if (!redundant) keep.add(c);
   }
   return keep;
-}
-
-/// ترتیب نمایش نقطه‌های اشتراک:
-/// ۱) پدری  ۲) ترکیبی (پدری و مادری)  ۳) مادری — و در هر گروه، نزدیک‌ترین اول
-int _typeRank(String type) {
-  if (type == 'P') return 0;
-  if (type == 'X') return 1;
-  return 2;
 }
 
 class RelationPathsCard extends StatelessWidget {
@@ -79,8 +73,10 @@ class RelationPathsCard extends StatelessWidget {
     }
     var commons = distinctCommons(commonLinks(a, b));
     commons.sort((x, y) {
-      final r = _typeRank(x.type).compareTo(_typeRank(y.type));
-      if (r != 0) return r;
+      final pr = x.priorityRank.compareTo(y.priorityRank);
+      if (pr != 0) return pr;
+      final ms = x.maternalSteps.compareTo(y.maternalSteps);
+      if (ms != 0) return ms;
       final d = (x.dA + x.dB).compareTo(y.dA + y.dB);
       if (d != 0) return d;
       return x.dA.compareTo(y.dA);
@@ -186,14 +182,18 @@ class _Section extends StatelessWidget {
         link.pathB.length > 2 ? sideOfPath(link.pathB.sublist(1)) : '';
     final mothersPaternal =
         sa == 'M' && sb == 'M' && secA == 'P' && secB == 'P';
-    final sideLabel = link.type == 'P'
-        ? 'از طرف پدری'
-        : link.type == 'M'
-            ? (mothersPaternal
-                ? 'از طرف مادری (از خط پدری مادر)'
-                : 'از طرف مادری')
-            : 'ترکیبی (پدری و مادری)';
-    final accent = primary ? Brand.coral : Brand.plum;
+    final sideLabel = link.isPurePatrilineal
+        ? 'مستقیم خط پدری (اولویت اول)'
+        : link.type == 'P'
+            ? 'از طرف پدری'
+            : link.type == 'M'
+                ? (mothersPaternal
+                    ? 'از طرف مادری (از خط پدری مادر)'
+                    : 'از طرف مادری')
+                : 'ترکیبی (پدری و مادری)';
+    final accent = link.isPurePatrilineal
+        ? Brand.teal
+        : (primary ? Brand.coral : Brand.plum);
 
     final chainA = fullChain(a, link.id);
     final chainB = fullChain(b, link.id);
@@ -554,38 +554,86 @@ class _OtherPathsState extends State<_OtherPaths> {
 
   @override
   Widget build(BuildContext context) {
+    final patCount = widget.others.where((c) => c.type == 'P').length;
+    final matCount = widget.others.where((c) => c.type == 'M').length;
+    final mixCount = widget.others.where((c) => c.type == 'X').length;
+    final kinds = <String>[
+      if (patCount > 0) '$patCount پدری',
+      if (mixCount > 0) '$mixCount ترکیبی',
+      if (matCount > 0) '$matCount مادری',
+    ].join(' · ');
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFF7F4EF),
+        color: const Color(0xFFF3F8F7),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE5DED2)),
+        border: Border.all(color: Brand.teal.withOpacity(0.45), width: 1.4),
       ),
       child: Column(
         children: [
           InkWell(
+            borderRadius: BorderRadius.circular(14),
             onTap: () => setState(() => open = !open),
             child: Padding(
               padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               child: Row(
                 children: [
-                  const Icon(Icons.account_tree_rounded,
-                      size: 17, color: Brand.navy),
-                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Brand.teal.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.alt_route_rounded,
+                        size: 18, color: Brand.teal),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      'سایر مسیرهای ارتباط (${widget.others.length} مسیر)',
-                      style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.bold,
-                          color: Brand.navy),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${widget.others.length} نسبت و مسیر مشترک دیگر نیز وجود دارد',
+                          style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w900,
+                              color: Brand.navy),
+                        ),
+                        if (kinds.isNotEmpty)
+                          Text(
+                            '$kinds — برای باز کردن ضربه بزنید',
+                            style: TextStyle(
+                                fontSize: 11, color: Colors.grey.shade700),
+                          ),
+                      ],
                     ),
                   ),
-                  Icon(
-                      open
-                          ? Icons.keyboard_arrow_up_rounded
-                          : Icons.keyboard_arrow_down_rounded,
-                      size: 20),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Brand.teal,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          open ? 'بستن' : 'مشاهده',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold),
+                        ),
+                        Icon(
+                          open
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),

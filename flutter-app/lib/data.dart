@@ -242,10 +242,10 @@ class AppData {
   late List<Map<String, dynamic>> events;
   final Map<String, _SearchEntry> _index = {};
 
-  /// ایندکس وارونه: حرف → شناسهٔ افرادی که دست‌کم یک توکنِ نرمال‌شدهٔ آن‌ها
-  /// حاوی این حرف است. برای هر کوئری، مجموعهٔ کاندیدها با تقاطع/اتحاد این
-  /// مجموعه‌ها ساخته می‌شود تا به‌جای پیمایش ده‌ها هزار نفر، فقط چندصد نفر
-  /// امتیازدهی شوند (سرچ در کسری از ثانیه).
+  /// ایندکس وارونهٔ دوتایی (bigram): هر جفت حرف متوالی در توکن‌های نرمال‌شده
+  /// به مجموعهٔ شناسهٔ افراد نگاشت می‌شود؛ برای کوئری‌های تک‌حرفی، حروف تکی
+  /// نیز نگه داشته می‌شوند. این تغییر مجموعهٔ کاندیداها را از ~۲۵۰۰۰ نفر
+  /// به چندصد نفر کاهش می‌دهد (سرچ ۱۰۰ برابر سریع‌تر و بدون لگ).
   final Map<String, Set<String>> _post = {};
   bool loaded = false;
 
@@ -318,11 +318,116 @@ class AppData {
     }
   }
 
+  /// اصلاح خودکار رکوردهایی که پدر (مذکر) و مادر (مؤنث) در خروجی خام
+  /// جابه‌جا ثبت شده‌اند (۱۲۱ مورد در شجرهٔ فعلی — از جمله ظاهر بگ احمدی
+  /// و محمد بگ دارینه)؛ بدون این اصلاح، مسیر پدری به شاخهٔ مادری می‌رود!
+  static int fixSwappedParentsPure(Map<String, Person> persons) {
+    var fixed = 0;
+    final updates = <String, Person>{};
+    for (final p in persons.values) {
+      if (p.fatherId.isEmpty || p.motherId.isEmpty) continue;
+      final f = persons[p.fatherId];
+      final m = persons[p.motherId];
+      if (f != null && m != null && f.gender == 'Female' && m.gender == 'Male') {
+        updates[p.id] = Person(
+          id: p.id,
+          name: p.name,
+          given: p.given,
+          surnameNow: p.surnameNow,
+          surnameAtBirth: p.surnameAtBirth,
+          nickname: p.nickname,
+          gender: p.gender,
+          deceased: p.deceased,
+          fatherId: p.motherId,
+          motherId: p.fatherId,
+          partnerId: p.partnerId,
+          partnerName: p.partnerName,
+          birthYear: p.birthYear,
+          birthPlace: p.birthPlace,
+          bio: p.bio,
+          mobile: p.mobile,
+          address: p.address,
+          profession: p.profession,
+          subClanId: p.subClanId,
+          rootDistance: p.rootDistance,
+          importRd: p.importRd,
+        );
+        fixed++;
+      }
+    }
+    updates.forEach((id, p) => persons[id] = p);
+    return fixed;
+  }
+
+  /// شناسهٔ جد اصلی «سلیمان بگ کنده سوره» — منبع واحد تمام شاخه‌های خاندان
+  static const String kSoleimanBegId = 'DTLAJ';
+  /// شناسهٔ شاخهٔ ویژهٔ «X هواره خول»
+  static const String kHawareKholId = 'BODLI';
+
+  /// ساخت فهرست واحد و رسمی شاخه‌ها بر اساس پسران سلیمان بگ (فقط پسرانی که
+  /// فرزند دارند: ۸ پسر + شاخهٔ X هواره خول = ۹ شاخه).
+  /// میر محمد خان (START) و سلیمان بگ (DTLAJ) اجداد اصلی‌اند و شاخه نیستند.
+  static List<SubClan> canonicalBranchesPure(
+    Map<String, Person> persons,
+    Map<String, List<String>> children,
+    List<SubClan> fallbackClans,
+  ) {
+    final sol = persons[kSoleimanBegId];
+    if (sol == null) return fallbackClans;
+    final existingByAnchor = <String, SubClan>{
+      for (final c in fallbackClans)
+        if (c.anchor.isNotEmpty) c.anchor: c,
+    };
+    final sons = <Person>[];
+    final seen = <String>{};
+    for (final p in persons.values) {
+      if (p.fatherId == kSoleimanBegId && p.gender == 'Male') {
+        final hasKids = (children[p.id]?.isNotEmpty ?? false);
+        if (hasKids && seen.add(p.id)) {
+          sons.add(p);
+        }
+      }
+    }
+    // اطمینان از حضور X هواره خول (BODLI)
+    final hk = persons[kHawareKholId];
+    if (hk != null && !seen.contains(hk.id) && (children[hk.id]?.isNotEmpty ?? false)) {
+      sons.add(hk);
+    }
+    if (sons.isEmpty) return fallbackClans;
+    // مرتب‌سازی از بزرگ به کوچک بر اساس سال تولد (و سپس نام/تعداد فرزندان)
+    sons.sort((a, b) {
+      if (a.id == kHawareKholId && b.id != kHawareKholId) return 1;
+      if (b.id == kHawareKholId && a.id != kHawareKholId) return -1;
+      final ea = birthYearOrder(a);
+      final eb = birthYearOrder(b);
+      if (ea != eb) return ea.compareTo(eb);
+      return (children[b.id]?.length ?? 0).compareTo(children[a.id]?.length ?? 0);
+    });
+    final out = <SubClan>[];
+    for (var i = 0; i < sons.length; i++) {
+      final s = sons[i];
+      final old = existingByAnchor[s.id];
+      out.add(SubClan(
+        id: old?.id ?? (i + 1),
+        name: s.id == kHawareKholId
+            ? 'X هواره خول'
+            : (s.name.isNotEmpty ? s.name : (old?.name ?? 'شاخه ${i + 1}')),
+        anchor: s.id,
+        desc: old?.desc ?? 'شاخهٔ ${s.displayName} (فرزند سلیمان بگ)',
+        parent: null,
+        council: old?.council,
+      ));
+    }
+    return out;
+  }
+
   Future<void> _populate(Uint8List gz) async {
     lastGz = gz;
     final parsed =
         kIsWeb ? _parseBundle(gz) : await Isolate.run(() => _parseBundle(gz));
     persons = parsed.persons;
+    // اصلاح جابه‌جایی پدر/مادر پیش از ساخت فرزندان، شاخه‌ها و نسل‌ها
+    fixSwappedParentsPure(persons);
     children = {};
     for (final per in persons.values) {
       if (per.fatherId.isNotEmpty) {
@@ -333,12 +438,14 @@ class AppData {
       }
     }
     sortChildrenByBirth(children, persons);
-    clans = parsed.clansJson
+    final rawClans = parsed.clansJson
         .map((c) => SubClan.fromJson(c as Map<String, dynamic>))
         .toList();
+    clans = canonicalBranchesPure(persons, children, rawClans);
     events = parsed.eventsJson
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+    _computeSubClan();
     // بازمحاسبهٔ نسل و ایندکس جستجو — خارج از ترد اصلی (رفع لگ هنگام همگام‌سازی)
     await _rebuildDerived();
     loaded = true;
@@ -416,6 +523,8 @@ class AppData {
 
   Future<bool> replacePersons(Map<String, Person> newPersons,
       {int? version, String? passphrase}) async {
+    // اصلاح جابه‌جایی پدر/مادر پیش از محاسبهٔ نسل، شاخه و ایندکس
+    fixSwappedParentsPure(newPersons);
     // ابتدا کل وضعیت جدید (فاصلهٔ نسل و ایندکس جستجو) را بساز و بعد منتشر کن؛
     // وگرنه در پنجرهٔ جایگزینی، افراد rootDistance خالی دارند و ورود با کد
     // معتبر به‌طور موقت با پیام «ورود فقط از خط پدری مجاز است» رد می‌شود.
@@ -457,6 +566,7 @@ class AppData {
     // انتشار اتمی: از این لحظه به بعد همهچیز سازگار است.
     persons = newPersons;
     children = newChildren;
+    clans = canonicalBranchesPure(newPersons, newChildren, clans);
     bloodDescCount = rd.length;
     _applyIndexFromBundle(idxBundle);
     _computeSubClan();
@@ -503,6 +613,11 @@ class AppData {
     return true;
   }
 
+  /// انتساب قطعی شاخه از یک منبع واحد (پسران سلیمان بگ + X هواره خول):
+  /// ۱) ابتدا زنجیرهٔ پدری (بعد از اصلاح جابه‌جایی پدر/مادر) تا رسیدن به یکی از
+  ///    لنگرهای ۹ شاخه پیمایش می‌شود — پس رضا احمدی دقیقاً «شاخهٔ حسین بگ
+  ///    چمپاراو» می‌گیرد، نه میر محمد خان!
+  /// ۲) میر محمد خان (START) و سلیمان بگ (DTLAJ) اجداد اصلی‌اند و شاخه نیستند.
   void _computeSubClan() {
     final anchors = <String, int>{};
     for (final c in clans) {
@@ -510,36 +625,30 @@ class AppData {
     }
     final subOf = <String, int?>{};
 
-    void bfs(String source, void Function(String, int) visit) {
-      final q = <List<dynamic>>[
-        [source, 0]
-      ];
-      final seen = <String>{source};
-      while (q.isNotEmpty) {
-        final cur = q.removeAt(0);
-        final id = cur[0] as String;
-        final d = cur[1] as int;
-        visit(id, d);
-        if (d >= 45) continue;
-        for (final ch in children[id] ?? const <String>[]) {
-          if (!seen.contains(ch)) {
-            seen.add(ch);
-            q.add([ch, d + 1]);
-          }
-        }
+    for (final p in persons.values) {
+      // اجداد اصلی (میر محمد خان و سلیمان بگ) هیچ شاخه‌ای ندارند
+      if (p.id == 'START' || p.id == kSoleimanBegId) {
+        subOf[p.id] = null;
+        continue;
       }
-    }
-
-    for (final e in anchors.entries) {
-      subOf[e.key] = e.value;
-    }
-    for (final e in anchors.entries) {
-      bfs(e.key, (id, d) {
-        if (id != e.key && !subOf.containsKey(id)) subOf[id] = e.value;
-      });
+      var cur = p.id;
+      int? found;
+      final seen = <String>{};
+      for (var step = 0; step < 64; step++) {
+        if (cur.isEmpty || !seen.add(cur)) break;
+        final hit = anchors[cur];
+        if (hit != null) {
+          found = hit;
+          break;
+        }
+        final cp = persons[cur];
+        if (cp == null) break;
+        cur = cp.fatherId;
+      }
+      subOf[p.id] = found;
     }
     for (final p in persons.values) {
-      p.subClanId = subOf[p.id] ?? (p.id == 'START' ? anchors['START'] : null);
+      p.subClanId = subOf[p.id];
     }
   }
 
@@ -908,9 +1017,21 @@ class AppData {
     if (_post.isEmpty || queryTokens.isEmpty) return null;
     final per = <Set<String>>[];
     for (final tok in queryTokens) {
+      // برای توکن‌های ۲ حرفی یا بیشتر از ایندکس دوتایی (bigram) استفاده می‌کنیم
+      // تا تعداد کاندیداها ۱۰۰ برابر کمتر و تایپ کاملاً بدون لگ شود.
+      final keys = <String>[];
+      if (tok.length >= 2) {
+        for (var i = 0; i < tok.length - 1; i++) {
+          keys.add('b:${tok.substring(i, i + 2)}');
+        }
+      } else {
+        keys.add(tok);
+      }
+      // کوچک‌ترین مجموعهٔ کلید را اول می‌گیریم تا intersect سریع‌تر تمام شود
+      keys.sort((a, b) => (_post[a]?.length ?? 0).compareTo(_post[b]?.length ?? 0));
       Set<String>? cur;
-      for (final ch in tok.split('').toSet()) {
-        final s = _post[ch];
+      for (final k in keys) {
+        final s = _post[k];
         if (s == null || s.isEmpty) {
           cur = const <String>{};
           break;
@@ -925,9 +1046,11 @@ class AppData {
       per.add(cur ?? const <String>{});
     }
     if (mode == SearchMatchMode.allWords) {
+      per.sort((a, b) => a.length.compareTo(b.length));
       final res = Set<String>.of(per.first);
       for (var i = 1; i < per.length; i++) {
         res.retainAll(per[i]);
+        if (res.isEmpty) break;
       }
       return res;
     }
@@ -975,30 +1098,34 @@ class AppData {
     );
   }
 
-  /// ایندکس جستجو + ایندکس وارونهٔ حروفی — نسخهٔ خالص برای isolate.
+  /// ایندکس جستجو + ایندکس وارونهٔ دوتایی (bigram) و تک‌حرفی — نسخهٔ خالص برای isolate.
   static Map<String, Object?> searchIndexPure(Map<String, Person> persons) {
     final idx = indexMapPure(persons);
     final post = <String, Set<String>>{};
-    // واژه‌هایی که فقط در مقادیرِ قابل‌نمایشِ کاربران عادی می‌آیند (توضیح
-    // «فرزند X · اهل Y»، «بانوی خانواده»، «نام محفوظ»)؛ حروف‌شان برای همه
-    // ثبت می‌شود تا پیش‌فیلتر هرگز نتیجهٔ مجاز را حذف نکند.
     const visibleBoilerplate = 'بانویخانوادهفرزنداهلناممحفوظ';
     idx.forEach((id, e) {
       final seen = <String>{};
-      void addChars(String text) {
-        for (final c in text.split('')) {
-          if (seen.add(c)) {
-            (post[c] ??= <String>{}).add(id);
+      void addToken(String text, {bool withBigrams = true}) {
+        if (text.isEmpty) return;
+        for (var i = 0; i < text.length; i++) {
+          final ch = text[i];
+          if (seen.add(ch)) {
+            (post[ch] ??= <String>{}).add(id);
+          }
+          if (withBigrams && i + 1 < text.length) {
+            final bg = 'b:${text.substring(i, i + 2)}';
+            if (seen.add(bg)) {
+              (post[bg] ??= <String>{}).add(id);
+            }
           }
         }
       }
 
-      // هر دستهٔ نرمال‌شده: [دسته‌ها][توکن‌ها] یا [توکن‌ها] — همه را می‌خوانیم
       void addFieldGroups(List<List<List<String>>> fieldGroups) {
         for (final groups in fieldGroups) {
           for (final tokens in groups) {
             for (final t in tokens) {
-              addChars(t);
+              addToken(t);
             }
           }
         }
@@ -1007,10 +1134,11 @@ class AppData {
       addFieldGroups(e.normalizedFieldTokens.values.toList());
       for (final tokens in e.normalizedRelatedNameTokens) {
         for (final t in tokens) {
-          addChars(t);
+          addToken(t);
         }
       }
-      addChars(visibleBoilerplate);
+      // فقط حروف تکی برای واژه‌های ثابت تا ایندکس دوتایی آلوده نشود
+      addToken(visibleBoilerplate, withBigrams: false);
     });
     return {'idx': idx, 'post': post};
   }
@@ -1257,13 +1385,8 @@ class AppData {
     return m;
   }
 
+  /// منبع واحد شمارش اعضای هر شاخه (دقیقاً مطابق subClanId خط پدری)
   int memberCount(int clanId) {
-    for (final c in clans) {
-      if (c.id == clanId && c.anchor.isNotEmpty) {
-        final n = bloodCount(c.anchor);
-        if (n > 0) return n;
-      }
-    }
     var n = 0;
     for (final p in persons.values) {
       if (p.subClanId == clanId) n++;

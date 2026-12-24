@@ -6,6 +6,7 @@ import '../chat_transport.dart';
 import '../data.dart';
 import '../funds.dart';
 import '../kinship.dart';
+import '../privacy.dart';
 import '../relation_paths.dart';
 import '../search/advanced_search_field.dart';
 import '../search/search_options.dart';
@@ -36,6 +37,7 @@ class AnnouncementsScreen extends StatefulWidget {
 class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+  bool _showExpired = false;
   StreamSubscription<RealtimeEvent>? _sub;
 
   @override
@@ -56,13 +58,58 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     super.dispose();
   }
 
+  /// اعمال پیام‌های ویرایش (`ann_edit`) و حذف (`ann_delete`) بدون حذف فیزیکی از سرور
+  List<Map<String, dynamic>> _resolveActiveItems(List<Map<String, dynamic>> raw) {
+    final deleted = <String>{};
+    final edits = <String, Map<String, dynamic>>{};
+    final base = <Map<String, dynamic>>[];
+    for (final m in raw) {
+      final kind = '${m['kind'] ?? ''}';
+      final tid = '${m['targetId'] ?? ''}';
+      if (kind == 'ann_delete' && tid.isNotEmpty) {
+        deleted.add(tid);
+      } else if (kind == 'ann_edit' && tid.isNotEmpty) {
+        final existing = edits[tid];
+        final mt = (m['t'] as num?)?.toInt() ?? 0;
+        final et = (existing?['t'] as num?)?.toInt() ?? -1;
+        if (mt >= et) edits[tid] = m;
+      } else {
+        base.add(m);
+      }
+    }
+    final out = <Map<String, dynamic>>[];
+    for (final m in base) {
+      final id = '${m['id'] ?? ''}';
+      if (id.isNotEmpty && deleted.contains(id)) continue;
+      final patch = id.isNotEmpty ? edits[id] : null;
+      if (patch != null) {
+        final merged = Map<String, dynamic>.from(m);
+        patch.forEach((k, v) {
+          if (k != 'id' && k != 'kind' && k != 'targetId') merged[k] = v;
+        });
+        merged['editedAt'] = patch['t'];
+        out.add(merged);
+      } else {
+        out.add(m);
+      }
+    }
+    out.sort((a, b) =>
+        ((b['t'] as num?)?.toInt() ?? 0).compareTo((a['t'] as num?)?.toInt() ?? 0));
+    return out;
+  }
+
+  bool _isExpired(Map<String, dynamic> m) {
+    final exp = (m['expiresAt'] as num?)?.toInt() ?? 0;
+    return exp > 0 && ServerClock.nowMs() > exp;
+  }
+
   Future<void> _load({bool silent = false}) async {
     if (!silent) setState(() => _loading = true);
     try {
       final cached = await ChatService.loadLocal(AnnouncementsScreen.channelId);
       if (cached.isNotEmpty && mounted) {
         setState(() {
-          _items = cached.reversed.toList();
+          _items = _resolveActiveItems(cached);
           _loading = false;
         });
       }
@@ -73,12 +120,60 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       );
       if (mounted) {
         setState(() {
-          _items = fresh.reversed.toList();
+          _items = _resolveActiveItems(fresh);
           _loading = false;
         });
       }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _deleteAnnouncement(Map<String, dynamic> msg) async {
+    final id = '${msg['id'] ?? ''}';
+    if (id.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('حذف اعلان'),
+          content: const Text('این اعلان از دید کاربران برداشته می‌شود. مطمئن هستید؟'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Brand.coral),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await ChatService.postOrQueue(AnnouncementsScreen.channelId, {
+      'id': 'del_${ServerClock.nowMs()}_${Session.myId}',
+      'kind': 'ann_delete',
+      'targetId': id,
+      'from': Session.myId,
+      't': ServerClock.nowMs(),
+    });
+    _load(silent: true);
+  }
+
+  Future<void> _editAnnouncement(Map<String, dynamic> msg) async {
+    final kind = '${msg['kind'] ?? ''}';
+    if (kind == 'obituary') {
+      final posted = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _ObituaryFormSheet(existing: msg),
+      );
+      if (posted == true) _load(silent: true);
+    } else {
+      final posted = await _openGeneralComposer(existing: msg);
+      if (posted == true) _load(silent: true);
     }
   }
 
@@ -130,58 +225,100 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     }
   }
 
-  Future<bool?> _openGeneralComposer() async {
-    final titleCtl = TextEditingController();
-    final bodyCtl = TextEditingController();
+  Future<bool?> _openGeneralComposer({Map<String, dynamic>? existing}) async {
+    final titleCtl = TextEditingController(text: '${existing?['title'] ?? ''}');
+    final bodyCtl = TextEditingController(text: '${existing?['text'] ?? ''}');
+    int? expiresAt = (existing?['expiresAt'] as num?)?.toInt();
     return showDialog<bool>(
       context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('اعلان عمومی جدید'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtl,
-                  decoration: const InputDecoration(labelText: 'عنوان اعلان'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final expLabel = expiresAt == null || expiresAt == 0
+              ? 'بدون تاریخ انقضا'
+              : 'انقضا: ${ServerClock.faDateTime(expiresAt!)}';
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              title: Text(existing == null ? 'اعلان عمومی جدید' : 'ویرایش اعلان'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: titleCtl,
+                      decoration: const InputDecoration(labelText: 'عنوان اعلان'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: bodyCtl,
+                      minLines: 3,
+                      maxLines: 6,
+                      decoration: const InputDecoration(
+                        labelText: 'متن اطلاعیه',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.event_rounded, size: 18),
+                      label: Text(expLabel, style: const TextStyle(fontSize: 12.5)),
+                      onPressed: () async {
+                        final now = DateTime.now();
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: expiresAt != null && expiresAt! > 0
+                              ? DateTime.fromMillisecondsSinceEpoch(expiresAt!)
+                              : now.add(const Duration(days: 7)),
+                          firstDate: now,
+                          lastDate: now.add(const Duration(days: 365 * 3)),
+                        );
+                        if (picked != null) {
+                          final endOfDay = DateTime(
+                              picked.year, picked.month, picked.day, 23, 59, 59);
+                          setDlg(() => expiresAt = endOfDay.millisecondsSinceEpoch);
+                        }
+                      },
+                    ),
+                    if (expiresAt != null && expiresAt! > 0)
+                      TextButton(
+                        onPressed: () => setDlg(() => expiresAt = 0),
+                        child: const Text('حذف تاریخ انقضا'),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: bodyCtl,
-                  minLines: 3,
-                  maxLines: 6,
-                  decoration: const InputDecoration(
-                    labelText: 'متن اطلاعیه',
-                    border: OutlineInputBorder(),
-                  ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+                FilledButton(
+                  onPressed: () async {
+                    final text = bodyCtl.text.trim();
+                    if (text.isEmpty) return;
+                    final me = AppData.instance.persons[Session.myId];
+                    final isEdit = existing != null;
+                    await ChatService.postOrQueue(AnnouncementsScreen.channelId, {
+                      'id': isEdit
+                          ? 'edit_${ServerClock.nowMs()}_${Session.myId}'
+                          : 'ann_${ServerClock.nowMs()}_${Session.myId}',
+                      'kind': isEdit ? 'ann_edit' : 'announcement',
+                      if (isEdit) 'targetId': '${existing['id']}',
+                      'title': titleCtl.text.trim().isEmpty
+                          ? 'اطلاعیه رسمی'
+                          : titleCtl.text.trim(),
+                      'text': text,
+                      'expiresAt': expiresAt ?? 0,
+                      'from': Session.myId,
+                      'fromName': me?.displayName ?? 'مدیریت',
+                      't': ServerClock.nowMs(),
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx, true);
+                  },
+                  child: Text(existing == null ? 'انتشار' : 'ذخیره تغییرات'),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
-            FilledButton(
-              onPressed: () async {
-                final text = bodyCtl.text.trim();
-                if (text.isEmpty) return;
-                final me = AppData.instance.persons[Session.myId];
-                await ChatService.postOrQueue(AnnouncementsScreen.channelId, {
-                  'id': 'ann_${ServerClock.nowMs()}_${Session.myId}',
-                  'kind': 'announcement',
-                  'title': titleCtl.text.trim().isEmpty ? 'اطلاعیه رسمی' : titleCtl.text.trim(),
-                  'text': text,
-                  'from': Session.myId,
-                  'fromName': me?.displayName ?? 'مدیریت',
-                  't': ServerClock.nowMs(),
-                });
-                if (ctx.mounted) Navigator.pop(ctx, true);
-              },
-              child: const Text('انتشار'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -189,12 +326,23 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   @override
   Widget build(BuildContext context) {
     final canPost = AnnouncementsScreen.canPost();
+    final expiredCount = _items.where(_isExpired).length;
+    final visible = _showExpired ? _items : _items.where((m) => !_isExpired(m)).toList();
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('اعلان‌ها'),
           actions: [
+            if (expiredCount > 0)
+              TextButton.icon(
+                onPressed: () => setState(() => _showExpired = !_showExpired),
+                icon: Icon(
+                  _showExpired ? Icons.visibility_off_outlined : Icons.history_rounded,
+                  size: 18,
+                ),
+                label: Text(_showExpired ? 'مخفی‌سازی منقضی' : 'منقضی ($expiredCount)'),
+              ),
             IconButton(onPressed: () => _load(), icon: const Icon(Icons.refresh)),
           ],
         ),
@@ -207,7 +355,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
             : null,
         body: _loading
             ? const Center(child: CircularProgressIndicator())
-            : _items.isEmpty
+            : visible.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
@@ -216,8 +364,12 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                         children: [
                           Icon(Icons.campaign_outlined, size: 54, color: Colors.grey.shade400),
                           const SizedBox(height: 10),
-                          const Text('هنوز اعلانی ثبت نشده است',
-                              style: TextStyle(fontWeight: FontWeight.w700)),
+                          Text(
+                            _items.isNotEmpty && expiredCount > 0
+                                ? 'اعلان فعالی وجود ندارد ($expiredCount اعلان منقضی‌شده)'
+                                : 'هنوز اعلانی ثبت نشده است',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                           const SizedBox(height: 6),
                           Text(
                             canPost
@@ -234,12 +386,27 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                     onRefresh: _load,
                     child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-                      itemCount: _items.length,
+                      itemCount: visible.length,
                       itemBuilder: (ctx, i) {
-                        final msg = _items[i];
+                        final msg = visible[i];
                         final kind = '${msg['kind'] ?? ''}';
-                        if (kind == 'obituary') return _ObituaryCard(data: msg);
-                        return _GeneralAnnouncementCard(data: msg);
+                        final expired = _isExpired(msg);
+                        if (kind == 'obituary') {
+                          return _ObituaryCard(
+                            data: msg,
+                            expired: expired,
+                            canManage: canPost,
+                            onEdit: () => _editAnnouncement(msg),
+                            onDelete: () => _deleteAnnouncement(msg),
+                          );
+                        }
+                        return _GeneralAnnouncementCard(
+                          data: msg,
+                          expired: expired,
+                          canManage: canPost,
+                          onEdit: () => _editAnnouncement(msg),
+                          onDelete: () => _deleteAnnouncement(msg),
+                        );
                       },
                     ),
                   ),
@@ -250,13 +417,26 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 
 class _GeneralAnnouncementCard extends StatelessWidget {
   final Map<String, dynamic> data;
-  const _GeneralAnnouncementCard({required this.data});
+  final bool expired;
+  final bool canManage;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  const _GeneralAnnouncementCard({
+    required this.data,
+    required this.expired,
+    required this.canManage,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
     final t = (data['t'] as num?)?.toInt() ?? ServerClock.nowMs();
+    final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
+    final editedAt = (data['editedAt'] as num?)?.toInt() ?? 0;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
+      color: expired ? Colors.grey.shade100 : null,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -264,7 +444,8 @@ class _GeneralAnnouncementCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.campaign_rounded, color: Brand.teal),
+                Icon(Icons.campaign_rounded,
+                    color: expired ? Colors.grey : Brand.teal),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -274,8 +455,61 @@ class _GeneralAnnouncementCard extends StatelessWidget {
                 ),
                 Text(ServerClock.faDateTime(t),
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                if (canManage)
+                  PopupMenuButton<String>(
+                    tooltip: 'مدیریت اعلان',
+                    onSelected: (v) {
+                      if (v == 'edit') onEdit();
+                      if (v == 'delete') onDelete();
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Row(children: [
+                          Icon(Icons.edit_rounded, size: 18),
+                          SizedBox(width: 8),
+                          Text('ویرایش'),
+                        ]),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(children: [
+                          Icon(Icons.delete_outline_rounded,
+                              size: 18, color: Brand.coral),
+                          SizedBox(width: 8),
+                          Text('حذف', style: TextStyle(color: Brand.coral)),
+                        ]),
+                      ),
+                    ],
+                  ),
               ],
             ),
+            if (expired || expiresAt > 0 || editedAt > 0) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  if (expired)
+                    Chip(
+                      label: const Text('منقضی شده', style: TextStyle(fontSize: 10.5)),
+                      backgroundColor: Colors.red.shade50,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  if (expiresAt > 0)
+                    Chip(
+                      label: Text('انقضا: ${ServerClock.faDateTime(expiresAt)}',
+                          style: const TextStyle(fontSize: 10.5)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  if (editedAt > 0)
+                    Chip(
+                      label: const Text('ویرایش‌شده', style: TextStyle(fontSize: 10.5)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 8),
             Text('${data['text'] ?? ''}', style: const TextStyle(height: 1.7, fontSize: 13.5)),
             if ('${data['fromName'] ?? ''}'.isNotEmpty) ...[
@@ -292,7 +526,17 @@ class _GeneralAnnouncementCard extends StatelessWidget {
 
 class _ObituaryCard extends StatefulWidget {
   final Map<String, dynamic> data;
-  const _ObituaryCard({required this.data});
+  final bool expired;
+  final bool canManage;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  const _ObituaryCard({
+    required this.data,
+    required this.expired,
+    required this.canManage,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   @override
   State<_ObituaryCard> createState() => _ObituaryCardState();
@@ -428,6 +672,41 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                   ServerClock.faDateTime(t),
                   style: const TextStyle(color: Colors.white70, fontSize: 11),
                 ),
+                if (widget.expired ||
+                    ((d['expiresAt'] as num?)?.toInt() ?? 0) > 0 ||
+                    ((d['editedAt'] as num?)?.toInt() ?? 0) > 0) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      if (widget.expired) 'منقضی شده',
+                      if (((d['expiresAt'] as num?)?.toInt() ?? 0) > 0)
+                        'انقضا: ${ServerClock.faDateTime((d['expiresAt'] as num).toInt())}',
+                      if (((d['editedAt'] as num?)?.toInt() ?? 0) > 0) 'ویرایش‌شده',
+                    ].join(' · '),
+                    style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 10.5),
+                  ),
+                ],
+                if (widget.canManage) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton.icon(
+                        style: TextButton.styleFrom(foregroundColor: Colors.white),
+                        onPressed: widget.onEdit,
+                        icon: const Icon(Icons.edit_rounded, size: 16),
+                        label: const Text('ویرایش', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFFFCA5A5)),
+                        onPressed: widget.onDelete,
+                        icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                        label: const Text('حذف', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -581,9 +860,10 @@ class _ObituaryCardState extends State<_ObituaryCard> {
   }
 }
 
-/// فرم ثبت اعلان فوت با جستجوی پیشرفته متوفی + استخراج بستگان + تعریف صندوق تعذیه
+/// فرم ثبت/ویرایش اعلان فوت با جستجوی استاندارد شجره‌نامه + استخراج بستگان + تاریخ انقضا + صندوق تعذیه
 class _ObituaryFormSheet extends StatefulWidget {
-  const _ObituaryFormSheet();
+  final Map<String, dynamic>? existing;
+  const _ObituaryFormSheet({this.existing});
 
   @override
   State<_ObituaryFormSheet> createState() => _ObituaryFormSheetState();
@@ -609,6 +889,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
   final _fundDeadlineCtl = TextEditingController();
   final _fundCardCtl = TextEditingController();
 
+  int _expiresAt = 0;
   List<Person> _matches = [];
   Person? _selected;
   bool _saving = false;
@@ -616,7 +897,28 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
   @override
   void initState() {
     super.initState();
-    _deathDtCtl.text = ServerClock.faDateTime(ServerClock.nowMs());
+    final ex = widget.existing;
+    if (ex != null) {
+      final did = '${ex['deceasedId'] ?? ''}';
+      if (did.isNotEmpty) _selected = AppData.instance.byId(did);
+      _searchCtl.text = '${ex['deceasedName'] ?? ''}';
+      _deathDtCtl.text = '${ex['deathDateTime'] ?? ''}';
+      _burialDtCtl.text = '${ex['burialDateTime'] ?? ''}';
+      _burialPlaceCtl.text = '${ex['burialPlace'] ?? ''}';
+      _ceremonyDtCtl.text = '${ex['ceremonyDateTime'] ?? ''}';
+      _menVenueCtl.text = '${ex['menVenue'] ?? ''}';
+      _womenVenueCtl.text = '${ex['womenVenue'] ?? ''}';
+      if ('${ex['condolenceText'] ?? ''}'.isNotEmpty) {
+        _condolenceCtl.text = '${ex['condolenceText']}';
+      }
+      _expiresAt = (ex['expiresAt'] as num?)?.toInt() ?? 0;
+      _fundTitleCtl.text = '${ex['fundTitle'] ?? ''}';
+      final fa = (ex['fundAmount'] as num?)?.toInt() ?? 0;
+      if (fa > 0) _fundAmountCtl.text = '$fa';
+      _fundDeadlineCtl.text = '${ex['fundDeadline'] ?? ''}';
+    } else {
+      _deathDtCtl.text = ServerClock.faDateTime(ServerClock.nowMs());
+    }
   }
 
   @override
@@ -650,10 +952,14 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
       setState(() => _matches = []);
       return;
     }
+    final searchPrivacy =
+        PersonSearchPrivacy(myId: Session.myId, isAdmin: Session.isAdmin);
     final res = AppData.instance.searchAdvanced(
       trimmed,
       options: opts,
       limit: 12,
+      canSearchSensitive: searchPrivacy.canSearchDetails,
+      visibleNameFields: searchPrivacy.publicNameFields,
     );
     setState(() => _matches = res);
   }
@@ -683,7 +989,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
       final child = app.persons[cid];
       if (child == null) continue;
       children.add({'id': child.id, 'name': child.displayName});
-      if (child.gender == 'f' && child.partnerId.isNotEmpty && app.persons.containsKey(child.partnerId)) {
+      if (child.gender == 'Female' && child.partnerId.isNotEmpty && app.persons.containsKey(child.partnerId)) {
         sonsInLaw.add({'id': child.partnerId, 'name': app.persons[child.partnerId]!.displayName});
       }
     }
@@ -742,9 +1048,13 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
         await FundRegistry.saveFund(f);
       }
 
+      final isEdit = widget.existing != null;
       final payload = <String, dynamic>{
-        'id': 'obit_${ServerClock.nowMs()}_${dec.id}',
-        'kind': 'obituary',
+        'id': isEdit
+            ? 'edit_${ServerClock.nowMs()}_${Session.myId}'
+            : 'obit_${ServerClock.nowMs()}_${dec.id}',
+        'kind': isEdit ? 'ann_edit' : 'obituary',
+        if (isEdit) 'targetId': '${widget.existing!['id']}',
         'deceasedId': dec.id,
         'deceasedName': dec.displayName,
         'parents': rels['parents'],
@@ -758,6 +1068,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
         'menVenue': _menVenueCtl.text.trim(),
         'womenVenue': _womenVenueCtl.text.trim(),
         'condolenceText': _condolenceCtl.text.trim(),
+        'expiresAt': _expiresAt,
         if (fundNo > 0) 'fundId': fundId,
         if (fundNo > 0) 'fundNo': fundNo,
         if (fundNo > 0) 'fundTitle': fundTitle,
@@ -790,14 +1101,18 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
           controller: sc,
           padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 24),
           children: [
-            const Text('ثبت اعلان فوت', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            Text(
+              widget.existing == null ? 'ثبت اعلان فوت' : 'ویرایش اعلان فوت',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+            ),
             const SizedBox(height: 10),
             AdvancedSearchField(
               controller: _searchCtl,
+              initialOptions: const SearchOptions(),
+              textDirection: TextDirection.rtl,
               decoration: const InputDecoration(
-                labelText: 'جستجوی متوفی در شجره‌نامه *',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
+                hintText: 'نام، سال، مکان یا اطلاعات مجاز متوفی را بنویسید…',
+                prefixIcon: Icon(Icons.search_rounded),
               ),
               onChanged: _onSearch,
             ),
@@ -805,24 +1120,35 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
               Container(
                 margin: const EdgeInsets.only(top: 6),
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade300),
+                  color: Colors.white,
+                  border: Border.all(color: const Color(0xFFE0DAD2)),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
                   children: _matches
                       .map((p) => ListTile(
                             dense: true,
-                            title: Text(p.displayName),
+                            title: Text(
+                              displayNameFor(p,
+                                  myId: Session.myId, isAdmin: Session.isAdmin),
+                              style: const TextStyle(
+                                  fontSize: 12.5, fontWeight: FontWeight.bold),
+                            ),
                             subtitle: Text(
-                              'پدر: ${AppData.instance.persons[p.fatherId]?.displayName ?? '—'}',
+                              describeFor(p,
+                                  myId: Session.myId, isAdmin: Session.isAdmin),
+                              style: const TextStyle(fontSize: 10.5),
                             ),
                             onTap: () {
                               setState(() {
                                 _selected = p;
                                 _matches = [];
-                                _searchCtl.text = p.displayName;
+                                _searchCtl.text = displayNameFor(p,
+                                    myId: Session.myId,
+                                    isAdmin: Session.isAdmin);
                                 if (_fundTitleCtl.text.isEmpty) {
-                                  _fundTitleCtl.text = 'تعذیه مرحوم/مرحومه ${p.displayName}';
+                                  _fundTitleCtl.text =
+                                      'تعذیه مرحوم/مرحومه ${p.displayName}';
                                 }
                               });
                             },
@@ -895,6 +1221,36 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                 border: OutlineInputBorder(),
               ),
             ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.event_rounded, size: 18),
+              label: Text(
+                _expiresAt > 0
+                    ? 'تاریخ انقضا: ${ServerClock.faDateTime(_expiresAt)}'
+                    : 'تعیین تاریخ انقضا (اختیاری)',
+              ),
+              onPressed: () async {
+                final now = DateTime.now();
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _expiresAt > 0
+                      ? DateTime.fromMillisecondsSinceEpoch(_expiresAt)
+                      : now.add(const Duration(days: 14)),
+                  firstDate: now,
+                  lastDate: now.add(const Duration(days: 365 * 3)),
+                );
+                if (picked != null) {
+                  setState(() => _expiresAt = DateTime(
+                          picked.year, picked.month, picked.day, 23, 59, 59)
+                      .millisecondsSinceEpoch);
+                }
+              },
+            ),
+            if (_expiresAt > 0)
+              TextButton(
+                onPressed: () => setState(() => _expiresAt = 0),
+                child: const Text('حذف تاریخ انقضا'),
+              ),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(12),

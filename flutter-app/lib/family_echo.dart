@@ -41,25 +41,42 @@ class FamilyEchoSync {
   static final ValueNotifier<String> status = ValueNotifier('');
 
   static Future<int?> fetchVersion(FamilyEchoConfig cfg) async {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) return null;
+    try {
+      // استعلام فوق‌سبک نسخه (~80 بایت) به‌جای دانلود کل شجره‌نامه (3MB)!
+      final resp = await http
+          .get(Uri.parse('$apiBase/tree/version'))
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (j['ok'] == true && j['v'] is num) return (j['v'] as num).toInt();
+      }
+    } catch (_) {}
     final res = await _readFamily(cfg);
     return res == null ? null : (res['v'] as num).toInt();
   }
 
   static Future<Map<String, dynamic>?> _readFamily(FamilyEchoConfig cfg,
-      {int retries = 2}) async {
+      {int retries = 2, int? knownVersion}) async {
     // فقط از طریق سرور خودمان: سرور هر ۱۵ دقیقه از سایت می‌گیرد و کش
-    // می‌کند؛ برنامه (وب و اندروید) دیگر مستقیم به سایت وصل نمی‌شود
-    // (مشکل اتصال وب و بار روی API سایت هم حل می‌شود).
+    // می‌کند؛ برنامه فقط در صورت تغییر نسخه (`?v=...`) دادهٔ جدید می‌گیرد.
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) return null;
     for (var attempt = 0; attempt <= retries; attempt++) {
       try {
-        final ts = DateTime.now().millisecondsSinceEpoch;
+        final q = knownVersion != null && knownVersion > 0
+            ? '?v=$knownVersion'
+            : '';
         final resp = await http
-            .get(Uri.parse('$apiBase/tree?_=$ts'))
+            .get(Uri.parse('$apiBase/tree$q'))
             .timeout(const Duration(seconds: 20));
+        if (resp.statusCode == 304) {
+          return {'ok': true, 'unchanged': true, 'v': knownVersion ?? 0};
+        }
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          if (j['unchanged'] == true) return j;
           if (j['ok'] == true && j['t'] is String) return j;
         }
         // پاسخ نامعتبر/خطای موقت — تلاش دوباره
@@ -94,8 +111,11 @@ class FamilyEchoSync {
 
   static Future<bool> sync(AppData data, FamilyEchoConfig cfg,
       {String? passphrase}) async {
-    final res = await _readFamily(cfg);
+    // ابتدا نسخهٔ فعلی روی گوشی را به سرور می‌فرستیم؛ فقط در صورت تغییر
+    // واقعی نسخه، بدنهٔ جدید دانلود و جایگزین می‌شود (حداقل فشار روی سرور).
+    final res = await _readFamily(cfg, knownVersion: data.feVersion);
     if (res == null) return false;
+    if (res['unchanged'] == true) return true;
     final version = (res['v'] as num).toInt();
     final persons = parseScript(res['t'] as String);
     if (persons.length < 1000) return false;

@@ -116,17 +116,29 @@ class CallLauncher {
 
   static Future<void> _launch(BuildContext context, Uri uri) async {
     try {
-      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      // باز کردن داخل برنامه (سبک، بدون نیاز به SDK سنگین WebRTC و مصرف RAM بسیار کم)
+      var ok = await launchUrl(
+        uri,
+        mode: LaunchMode.inAppBrowserView,
+        webViewConfiguration: const WebViewConfiguration(enableJavaScript: true),
+      );
+      if (!ok) {
+        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
       if (!ok && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('باز کردن صفحه تماس ممکن نشد.')),
         );
       }
     } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('خطا در اتصال به سرور تماس.')),
-        );
+      try {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('خطا در اتصال به سرور تماس.')),
+          );
+        }
       }
     }
   }

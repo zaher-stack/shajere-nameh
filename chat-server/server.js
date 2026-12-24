@@ -1144,7 +1144,7 @@ const server = http.createServer(async (req, res) => {
         'Accept-Ranges': 'bytes',
         'Content-Length': end - start + 1,
         'Content-Type': mime,
-        'Cache-Control': 'public, max-age=604800',
+        'Cache-Control': 'public, max-age=31536000, immutable',
         'Access-Control-Allow-Origin': '*',
       });
       if (req.method === 'HEAD') return res.end();
@@ -1154,7 +1154,7 @@ const server = http.createServer(async (req, res) => {
       'Content-Length': stat.size,
       'Accept-Ranges': 'bytes',
       'Content-Type': mime,
-      'Cache-Control': 'public, max-age=604800',
+      'Cache-Control': 'public, max-age=31536000, immutable',
       'Access-Control-Allow-Origin': '*',
     });
     if (req.method === 'HEAD') return res.end();
@@ -1170,12 +1170,111 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { uid, channels });
   }
 
-  // ===== درخت خانوادگی کش‌شده =====
+  // ===== ورود ایمیل مدیر (فقط reza.ahmadi.baneh@gmail.com) =====
+  if (url.pathname === '/api/admin/auth/request-otp' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const email = String(b.email || '').trim().toLowerCase();
+      if (email !== ADMIN_ALLOWED_EMAIL) {
+        return sendJson(res, 403, { ok: false, error: 'email_not_allowed' });
+      }
+      const now = Date.now();
+      adminOtpState.reqTimes = adminOtpState.reqTimes.filter((t) => now - t < 15 * 60 * 1000);
+      if (adminOtpState.reqTimes.length >= 5) {
+        return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+      }
+      if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
+        return sendJson(res, 503, { ok: false, error: 'smtp_not_configured' });
+      }
+      const otp = String(crypto.randomInt(100000, 999999));
+      const salt = crypto.randomBytes(16).toString('hex');
+      adminOtpState.salt = salt;
+      adminOtpState.hash = hashOtp(otp, salt);
+      adminOtpState.expiresAt = now + 5 * 60 * 1000;
+      adminOtpState.attempts = 0;
+      adminOtpState.reqTimes.push(now);
+      await sendSmtpEmail(
+        ADMIN_ALLOWED_EMAIL,
+        'کد تأیید ورود به پنل مدیریت شجره‌نامه',
+        `کد ۶ رقمی ورود به پنل مدیریت برنامه بگ‌زاده‌های بانه:\n\n${otp}\n\nاین کد تا ۵ دقیقه معتبر است. اگر شما این درخواست را نداده‌اید، این پیام را نادیده بگیرید.`,
+      );
+      return sendJson(res, 200, { ok: true, expires_in_s: 300 });
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, error: e && e.message ? e.message : 'send_failed' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/auth/verify-otp' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const email = String(b.email || '').trim().toLowerCase();
+      const code = String(b.code || '').replace(/\D/g, '').trim();
+      if (email !== ADMIN_ALLOWED_EMAIL) {
+        return sendJson(res, 403, { ok: false, error: 'email_not_allowed' });
+      }
+      const now = Date.now();
+      if (!adminOtpState.hash || now > adminOtpState.expiresAt) {
+        return sendJson(res, 400, { ok: false, error: 'otp_expired' });
+      }
+      if (adminOtpState.attempts >= 5) {
+        adminOtpState.hash = '';
+        return sendJson(res, 429, { ok: false, error: 'too_many_attempts' });
+      }
+      adminOtpState.attempts++;
+      const actual = Buffer.from(hashOtp(code, adminOtpState.salt), 'hex');
+      const expected = Buffer.from(adminOtpState.hash, 'hex');
+      const match = actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+      if (!match) {
+        return sendJson(res, 401, { ok: false, error: 'bad_code' });
+      }
+      // یک‌بارمصرف: پاک کردن هش بلافاصله پس از تأیید موفق
+      adminOtpState.hash = '';
+      adminOtpState.expiresAt = 0;
+      const token = crypto.randomBytes(24).toString('hex');
+      const expiresAt = now + 30 * 24 * 60 * 60 * 1000;
+      adminSessionTokens.set(token, expiresAt);
+      return sendJson(res, 200, { ok: true, email: ADMIN_ALLOWED_EMAIL, token, expires_at: expiresAt });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  // ===== درخت خانوادگی کش‌شده (پشتیبانی از چک نسخه فوق‌سبک + 304) =====
+  if (url.pathname === '/api/tree/version' && req.method === 'GET') {
+    if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
+    const etag = treeCache.v ? `"tree-${treeCache.v}-${treeCache.t ? treeCache.t.length : 0}"` : '';
+    return sendJson(res, 200, {
+      ok: !!treeCache.t,
+      v: treeCache.v || 0,
+      etag,
+      size: treeCache.t ? treeCache.t.length : 0,
+      fetched_at: treeCache.fetchedAt || 0,
+    });
+  }
+
   if (url.pathname === '/api/tree' && req.method === 'GET') {
     if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
+    const clientV = Number(url.searchParams.get('v') || 0);
+    const etag = treeCache.v ? `"tree-${treeCache.v}-${treeCache.t ? treeCache.t.length : 0}"` : '';
+    if (treeCache.t && etag && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'public, max-age=60' });
+      return res.end();
+    }
+    if (treeCache.t && clientV > 0 && clientV === Number(treeCache.v)) {
+      res.setHeader('ETag', etag);
+      return sendJson(res, 200, {
+        ok: true,
+        unchanged: true,
+        v: treeCache.v,
+        etag,
+        fetched_at: treeCache.fetchedAt,
+      });
+    }
+    if (etag) res.setHeader('ETag', etag);
     return sendJson(res, 200, {
       ok: !!treeCache.t,
       v: treeCache.v,
+      etag,
       t: treeCache.t,
       fetched_at: treeCache.fetchedAt,
       age_ms: treeCache.fetchedAt ? Date.now() - treeCache.fetchedAt : -1,

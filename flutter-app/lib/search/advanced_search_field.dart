@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -39,6 +40,7 @@ typedef ValueChangedWithOptions = void Function(
 class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
   TextEditingController? _ownedController;
   late SearchOptions _options;
+  Timer? _debounce;
 
   TextEditingController get _controller =>
       widget.controller ?? _ownedController!;
@@ -54,8 +56,20 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _ownedController?.dispose();
     super.dispose();
+  }
+
+  void _emitDebounced(String query) {
+    _debounce?.cancel();
+    if (query.trim().isEmpty) {
+      widget.onChanged(query, _options);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 160), () {
+      if (mounted) widget.onChanged(query, _options);
+    });
   }
 
   Future<void> _editOptions() async {
@@ -85,9 +99,13 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
       textInputAction: widget.textInputAction,
       onChanged: (query) {
         setState(() {});
-        widget.onChanged(query, _options);
+        _emitDebounced(query);
       },
-      onSubmitted: widget.onSubmitted,
+      onSubmitted: (query) {
+        _debounce?.cancel();
+        widget.onChanged(query, _options);
+        widget.onSubmitted?.call(query);
+      },
       // کادر سرچ بزرگ‌تر و خوانا‌تر: متن ۱۶.۵ و جای کافی برای انگشت
       style: const TextStyle(fontSize: 16.5, height: 1.5),
       decoration: widget.decoration.copyWith(

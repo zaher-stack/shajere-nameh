@@ -158,6 +158,19 @@ class BranchesScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 20),
         children: [
+          Container(
+            margin: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF4F2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF2A9D8F).withOpacity(0.35)),
+            ),
+            child: const Text(
+              'شاخه‌های رسمی طایفه دقیقاً بر اساس پسران دارای فرزندِ «سلیمان بگ کنده سوره» (۸ پسر) به همراه شاخهٔ «X هواره خول» محاسبه می‌شوند. «میر محمد خان» و «سلیمان بگ» اجداد اصلی‌اند و شاخه محسوب نمی‌شوند.',
+              style: TextStyle(fontSize: 11.5, height: 1.7, fontWeight: FontWeight.w600),
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.all(12),
             child: Text(

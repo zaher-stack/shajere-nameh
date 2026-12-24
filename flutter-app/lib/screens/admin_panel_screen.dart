@@ -20,6 +20,8 @@ import '../family_echo.dart';
 import '../invite_sheet.dart';
 import '../notify_admin.dart';
 import '../theme.dart';
+import '../server_clock.dart';
+import 'package:http/http.dart' as http;
 import '../updater.dart';
 import '../search/advanced_search_field.dart';
 import '../search/search_options.dart';
@@ -81,9 +83,16 @@ class AdminPanelScreen extends StatefulWidget {
   State<AdminPanelScreen> createState() => _AdminPanelScreenState();
 }
 
+const String kAdminAllowedEmail = 'reza.ahmadi.baneh@gmail.com';
+
 class _AdminPanelScreenState extends State<AdminPanelScreen> {
   bool gateOpen = false;
   bool checking = true;
+  bool emailVerified = false;
+  bool otpSent = false;
+  bool busy = false;
+  final emailCtrl = TextEditingController(text: kAdminAllowedEmail);
+  final otpCtrl = TextEditingController();
   final gateCtrl = TextEditingController();
   String message = '';
 
@@ -95,6 +104,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   @override
   void dispose() {
+    emailCtrl.dispose();
+    otpCtrl.dispose();
     gateCtrl.dispose();
     super.dispose();
   }
@@ -102,27 +113,146 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _checkSession() async {
     final prefs = await SharedPreferences.getInstance();
     final until = prefs.getInt('admin_until') ?? 0;
-    final ok = DateTime.now().millisecondsSinceEpoch < until;
+    final verifiedEmail =
+        (prefs.getString('admin_verified_email') ?? '').trim().toLowerCase();
+    final isVerified = verifiedEmail == kAdminAllowedEmail &&
+        (prefs.getBool('admin_email_verified') ?? false);
+    final ok = isVerified && ServerClock.nowMs() < until;
     setState(() {
+      emailVerified = isVerified;
       gateOpen = ok;
       checking = false;
     });
   }
 
-  Future<void> _grant() async {
+  Future<void> _grant({String? emailToken, int? expiresAt}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('admin_until',
-        DateTime.now().add(const Duration(days: 7)).millisecondsSinceEpoch);
-    setState(() => gateOpen = true);
+    await prefs.setBool('admin_email_verified', true);
+    await prefs.setString('admin_verified_email', kAdminAllowedEmail);
+    if (emailToken != null && emailToken.isNotEmpty) {
+      await prefs.setString('admin_email_token', emailToken);
+    }
+    await prefs.setInt(
+      'admin_until',
+      expiresAt ??
+          DateTime.now().add(const Duration(days: 7)).millisecondsSinceEpoch,
+    );
+    setState(() {
+      emailVerified = true;
+      gateOpen = true;
+    });
+  }
+
+  Future<void> _requestEmailOtp() async {
+    final email = emailCtrl.text.trim().toLowerCase();
+    if (email != kAdminAllowedEmail) {
+      setState(() => message =
+          'فقط ایمیل مجاز مدیر ($kAdminAllowedEmail) اجازهٔ ورود دارد.');
+      return;
+    }
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$apiBase/admin/auth/request-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email}),
+          )
+          .timeout(const Duration(seconds: 18));
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (resp.statusCode == 200 && j['ok'] == true) {
+        setState(() {
+          otpSent = true;
+          message = 'کد تأیید ۶ رقمی به $kAdminAllowedEmail ارسال شد (معتبر به مدت ۵ دقیقه).';
+        });
+      } else if (j['error'] == 'smtp_not_configured') {
+        setState(() => message =
+            'ارسال ایمیل روی سرور هنوز پیکربندی نشده است. متغیرهای SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS را در .env سرور تنظیم کنید.');
+      } else if (j['error'] == 'rate_limited') {
+        setState(() => message =
+            'تعداد درخواست کد زیاد بوده است؛ لطفاً ۱۵ دقیقه دیگر تلاش کنید.');
+      } else if (j['error'] == 'email_not_allowed') {
+        setState(() => message =
+            'فقط ایمیل $kAdminAllowedEmail مجاز به ورود به پنل مدیریت است.');
+      } else {
+        setState(() => message = 'ارسال کد تأیید ناموفق بود (${j['error'] ?? resp.statusCode}).');
+      }
+    } catch (_) {
+      setState(() => message = 'خطا در ارتباط با سرور برای ارسال ایمیل.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _verifyEmailOtp() async {
+    final email = emailCtrl.text.trim().toLowerCase();
+    final code = otpCtrl.text.trim();
+    if (email != kAdminAllowedEmail) {
+      setState(() => message = 'ایمیل مجاز نیست.');
+      return;
+    }
+    if (code.length < 6) {
+      setState(() => message = 'کد ۶ رقمی ارسال‌شده به جیمیل را کامل وارد کنید.');
+      return;
+    }
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$apiBase/admin/auth/verify-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email, 'code': code}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (resp.statusCode == 200 && j['ok'] == true) {
+        await _grant(
+          emailToken: '${j['token'] ?? ''}',
+          expiresAt: (j['expires_at'] as num?)?.toInt(),
+        );
+      } else {
+        setState(() => message = switch ('${j['error'] ?? ''}') {
+              'otp_expired' => 'کد منقضی شده است؛ دوباره درخواست کد بزنید.',
+              'too_many_attempts' => 'تعداد تلاش نادرست بیش از حد بود؛ کد جدید بگیرید.',
+              'bad_code' => 'کد واردشده اشتباه است.',
+              _ => 'تأیید کد انجام نشد.',
+            });
+      }
+    } catch (_) {
+      setState(() => message = 'خطا در بررسی کد تأیید.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _biometric() async {
+    if (!emailVerified) {
+      setState(() => message =
+          'ابتدا یک بار با کد تأیید جیمیل ($kAdminAllowedEmail) وارد شوید تا اثر انگشت فعال شود.');
+      return;
+    }
     final auth = LocalAuthentication();
     try {
       final supported = await auth.isDeviceSupported();
       final canCheck = await auth.canCheckBiometrics;
       if (!supported && !canCheck) {
-        setState(() => message = 'بیومتریک روی این دستگاه موجود نیست — از رمز استفاده کنید.');
+        setState(() => message = 'بیومتریک روی این دستگاه موجود نیست — از تأیید ایمیل استفاده کنید.');
         return;
       }
       final ok = await auth.authenticate(
@@ -136,45 +266,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         setState(() => message = 'تأیید بیومتریک انجام نشد.');
       }
     } catch (_) {
-      setState(() => message = 'بیومتریک در دسترس نیست — از رمز استفاده کنید.');
-    }
-  }
-
-  Future<void> _openGate() async {
-    final prefs = await SharedPreferences.getInstance();
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final lockUntil = prefs.getInt('admin_lock_until') ?? 0;
-    if (now < lockUntil) {
-      final mins = ((lockUntil - now) / 60000).ceil();
-      setState(() => message =
-          'چند بار رمز اشتباه وارد شده؛ $mins دقیقه دیگر دوباره تلاش کنید.');
-      return;
-    }
-    final stored = prefs.getString('admin_pass_hash') ?? '';
-    final input = gateCtrl.text.trim();
-    bool ok;
-    if (stored.isEmpty) {
-      // رمز پیش‌فرض فقط تا نخستین ورود؛ بعد از آن ذخیره و غیرفعال می‌شود
-      ok = await sha256Hex(input) == await sha256Hex(kDefaultAdminPass);
-      if (ok) await _setAdminPass(input);
-    } else {
-      ok = await _verifyAdminPass(input, stored);
-      if (ok && !stored.startsWith('pbkdf2\$')) await _setAdminPass(input);
-    }
-    if (ok) {
-      await prefs.setInt('admin_fail_count', 0);
-      await _grant();
-    } else {
-      final fails = (prefs.getInt('admin_fail_count') ?? 0) + 1;
-      await prefs.setInt('admin_fail_count', fails);
-      if (fails >= 5) {
-        await prefs.setInt('admin_lock_until', now + 15 * 60 * 1000);
-        await prefs.setInt('admin_fail_count', 0);
-        setState(() => message = '۵ بار رمز اشتباه — پنل تا ۱۵ دقیقه قفل شد.');
-      } else {
-        setState(() =>
-            message = 'رمز پنل اشتباه است. (${5 - fails} تلاش تا قفل موقت)');
-      }
+      setState(() => message = 'بیومتریک در دسترس نیست — از تأیید ایمیل استفاده کنید.');
     }
   }
 
@@ -189,51 +281,111 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         body: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Brand.navy.withOpacity(0.1),
-                    shape: BoxShape.circle,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Brand.navy.withOpacity(0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.admin_panel_settings_rounded,
+                          size: 46, color: Brand.navy),
+                    ),
                   ),
-                  child: const Icon(Icons.admin_panel_settings_rounded,
-                      size: 46, color: Brand.navy),
-                ),
-                const SizedBox(height: 16),
-                const Text('ورود مدیر',
-                    style:
-                        TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                const Text('با اثر انگشت یا رمز اختصاصی وارد شوید',
-                    style: TextStyle(color: Brand.textMuted, fontSize: 12)),
-                const SizedBox(height: 20),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: Brand.teal,
-                      minimumSize: const Size.fromHeight(52)),
-                  icon: const Icon(Icons.fingerprint_rounded, size: 26),
-                  label: const Text('ورود با اثر انگشت'),
-                  onPressed: _biometric,
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: gateCtrl,
-                  obscureText: true,
-                  textAlign: TextAlign.center,
-                  decoration: const InputDecoration(hintText: 'رمز پنل مدیریت'),
-                  onSubmitted: (_) => _openGate(),
-                ),
-                if (message.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text('ورود امن مدیر',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  Text(
+                    emailVerified
+                        ? 'ایمیل تأیید شده است — می‌توانید با اثر انگشت یا کد جیمیل وارد شوید.'
+                        : 'ورود فقط با تأیید ایمیل مدیر ($kAdminAllowedEmail) مجاز است. پس از نخستین تأیید، اثر انگشت فعال می‌شود.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Brand.textMuted, fontSize: 12, height: 1.7),
+                  ),
+                  const SizedBox(height: 20),
+                  if (emailVerified) ...[
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Brand.teal,
+                          minimumSize: const Size.fromHeight(52)),
+                      icon: const Icon(Icons.fingerprint_rounded, size: 26),
+                      label: const Text('ورود سریع با اثر انگشت'),
+                      onPressed: busy ? null : _biometric,
+                    ),
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                  ],
+                  TextField(
+                    controller: emailCtrl,
+                    readOnly: true,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.center,
+                    decoration: const InputDecoration(
+                      labelText: 'ایمیل مجاز مدیر',
+                      prefixIcon: Icon(Icons.mark_email_read_rounded),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                   const SizedBox(height: 10),
-                  Text(message,
-                      style: const TextStyle(color: Brand.coral, fontSize: 12)),
+                  FilledButton.icon(
+                    onPressed: busy ? null : _requestEmailOtp,
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: Text(otpSent ? 'ارسال مجدد کد به جیمیل' : 'ارسال کد تأیید به جیمیل'),
+                  ),
+                  if (otpSent) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: otpCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      textAlign: TextAlign.center,
+                      textDirection: TextDirection.ltr,
+                      decoration: const InputDecoration(
+                        labelText: 'کد ۶ رقمی ایمیل',
+                        hintText: '123456',
+                        border: OutlineInputBorder(),
+                      ),
+                      onSubmitted: (_) => _verifyEmailOtp(),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Brand.navy,
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                      icon: const Icon(Icons.verified_user_rounded),
+                      label: const Text('تأیید کد و فعال‌سازی اثر انگشت'),
+                      onPressed: busy ? null : _verifyEmailOtp,
+                    ),
+                  ],
+                  if (busy) ...[
+                    const SizedBox(height: 12),
+                    const Center(child: CircularProgressIndicator()),
+                  ],
+                  if (message.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: otpSent && message.contains('ارسال شد')
+                            ? Brand.teal
+                            : Brand.coral,
+                        fontSize: 12,
+                        height: 1.6,
+                      ),
+                    ),
+                  ],
                 ],
-                const SizedBox(height: 12),
-                TextButton(
-                    onPressed: _openGate,
-                    child: const Text('ورود با رمز')),
-              ],
+              ),
             ),
           ),
         ),

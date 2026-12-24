@@ -1,29 +1,63 @@
+import 'dart:collection';
 import 'data.dart';
 import 'privacy.dart';
 import 'session.dart';
 import 'engine.dart' show bestLineage, ancestorMap;
 
+/// بازسازی مسیر رو به بالا از روی نقشهٔ والدهای BFS (O(عمق) به‌جای BFS مجدد)
+List<String> _reconstructPath(Map<String, String> prev, String startId, String endId) {
+  final path = <String>[endId];
+  var cur = endId;
+  final guard = <String>{endId};
+  while (cur != startId) {
+    final p = prev[cur];
+    if (p == null || p == cur || !guard.add(p)) break;
+    path.add(p);
+    cur = p;
+  }
+  return path.reversed.toList();
+}
+
+/// مسیر خالص پدری (فقط یال‌های fatherId) از شخص تا ریشه
+List<String> purePaternalChain(Person from) {
+  final data = AppData.instance;
+  final chain = <String>[from.id];
+  final seen = <String>{from.id};
+  var cur = from.id;
+  for (var i = 0; i < 64; i++) {
+    final per = data.byId(cur);
+    if (per == null || per.fatherId.isEmpty || !seen.add(per.fatherId)) break;
+    chain.add(per.fatherId);
+    cur = per.fatherId;
+  }
+  return chain;
+}
+
+/// آیا تمام یال‌های یک مسیر فقط از خط پدری (fatherId) عبور می‌کنند؟
+bool isPurePaternalPath(List<String> path) {
+  if (path.length < 2) return true;
+  final data = AppData.instance;
+  for (var i = 0; i < path.length - 1; i++) {
+    final child = data.byId(path[i]);
+    if (child == null || child.fatherId != path[i + 1]) return false;
+  }
+  return true;
+}
+
 List<String>? upwardPathTo(Person from, String toId) {
   if (from.id == toId) return [from.id];
   final data = AppData.instance;
   final prev = <String, String>{from.id: from.id};
-  final q = <String>[from.id];
+  final q = Queue<String>()..add(from.id);
   while (q.isNotEmpty) {
-    final cur = q.removeAt(0);
+    final cur = q.removeFirst();
     final per = data.byId(cur);
     if (per == null) continue;
     for (final par in [per.fatherId, per.motherId]) {
       if (par.isEmpty || prev.containsKey(par)) continue;
       prev[par] = cur;
       if (par == toId) {
-        final path = <String>[toId];
-        var c = prev[toId]!;
-        while (c != from.id) {
-          path.add(c);
-          c = prev[c]!;
-        }
-        path.add(from.id);
-        return path.reversed.toList();
+        return _reconstructPath(prev, from.id, toId);
       }
       q.add(par);
     }
@@ -52,7 +86,36 @@ class CommonLink {
   final List<String> pathB;
   CommonLink(this.id, this.dA, this.dB, this.pathA, this.pathB);
 
+  bool get isPurePatrilineal =>
+      isPurePaternalPath(pathA) && isPurePaternalPath(pathB);
+
+  /// تعداد یال‌های مادری در کل مسیر دوطرفه (برای مرتب‌سازی دقیق)
+  int get maternalSteps {
+    final data = AppData.instance;
+    var m = 0;
+    for (final path in [pathA, pathB]) {
+      for (var i = 0; i < path.length - 1; i++) {
+        final child = data.byId(path[i]);
+        if (child != null && child.fatherId != path[i + 1]) m++;
+      }
+    }
+    return m;
+  }
+
+  /// رتبهٔ دقیق مسیر:
+  /// 0 = خط پدری خالص (بالاترین اولویت)
+  /// 1 = شروع از خط پدری هر دو طرف (P/P)
+  /// 2 = ترکیبی (X)
+  /// 3 = خط مادری (M/M)
+  int get priorityRank {
+    if (isPurePatrilineal) return 0;
+    if (type == 'P') return 1;
+    if (type == 'X') return 2;
+    return 3;
+  }
+
   String get type {
+    if (isPurePatrilineal) return 'P';
     final sa = sideOfPath(pathA);
     final sb = sideOfPath(pathB);
     if (sa == 'P' && sb == 'P') return 'P';
@@ -63,50 +126,110 @@ class CommonLink {
   }
 }
 
+/// موتور مسیریابی دوطرفه (الگوی گوگل‌مپ):
+/// ۱) مسیر خالص خط پدری (A → پدر… ↔ B → پدر…) را دقیقاً اول استخراج می‌کند.
+/// ۲) دو جبههٔ BFS همزمان از A و B با Queue (O(1)) گسترش می‌یابند و تمام
+///    نقاط مشترک واقعی را بدون تکرار، بدون حذف مسیر پدری و با کمترین گام
+///    جمع‌آوری و رتبه‌بندی می‌کنند.
 List<CommonLink> commonLinks(Person a, Person b) {
   final data = AppData.instance;
-  final seen = <String, int>{a.id: 0};
-  final q = <String>[a.id];
-  while (q.isNotEmpty) {
-    final cur = q.removeAt(0);
-    final d = seen[cur]!;
-    final per = data.byId(cur);
-    if (per == null) continue;
-    for (final par in [per.fatherId, per.motherId]) {
-      if (par.isNotEmpty && !seen.containsKey(par)) {
-        seen[par] = d + 1;
+  final found = <String, CommonLink>{};
+
+  // گام ۱: کشف قطعی نزدیک‌ترین نقطهٔ اشتراک خط پدری خالص
+  final patA = purePaternalChain(a);
+  final patB = purePaternalChain(b);
+  final idxPatA = <String, int>{for (var i = 0; i < patA.length; i++) patA[i]: i};
+  for (var j = 0; j < patB.length; j++) {
+    final id = patB[j];
+    final i = idxPatA[id];
+    if (i != null) {
+      found[id] = CommonLink(id, i, j, patA.sublist(0, i + 1), patB.sublist(0, j + 1));
+      break;
+    }
+  }
+
+  // گام ۲: جستجوی دوطرفهٔ لایه‌به‌لایه از هر دو طرف (گوگل‌مپ)
+  final distA = <String, int>{a.id: 0};
+  final prevA = <String, String>{a.id: a.id};
+  final qA = Queue<String>()..add(a.id);
+
+  final distB = <String, int>{b.id: 0};
+  final prevB = <String, String>{b.id: b.id};
+  final qB = Queue<String>()..add(b.id);
+
+  void stepFrom(
+    Queue<String> q,
+    Map<String, int> distSelf,
+    Map<String, String> prevSelf,
+    Map<String, int> distOther,
+    Map<String, String> prevOther,
+    bool isSideA,
+  ) {
+    final layerCount = q.length;
+    for (var k = 0; k < layerCount; k++) {
+      final cur = q.removeFirst();
+      final dSelf = distSelf[cur]!;
+      if (dSelf >= 24) continue;
+      final per = data.byId(cur);
+      if (per == null) continue;
+      // اولویت بررسی پدر قبل از مادر برای انتخاب کوتاه‌ترین مسیر پدری
+      for (final par in [per.fatherId, per.motherId]) {
+        if (par.isEmpty || distSelf.containsKey(par)) continue;
+        distSelf[par] = dSelf + 1;
+        prevSelf[par] = cur;
         q.add(par);
+        final dOther = distOther[par];
+        if (dOther != null) {
+          final pa = isSideA
+              ? _reconstructPath(prevSelf, a.id, par)
+              : _reconstructPath(prevOther, a.id, par);
+          final pb = isSideA
+              ? _reconstructPath(prevOther, b.id, par)
+              : _reconstructPath(prevSelf, b.id, par);
+          final dA = isSideA ? dSelf + 1 : dOther;
+          final dB = isSideA ? dOther : dSelf + 1;
+          final candidate = CommonLink(par, dA, dB, pa, pb);
+          final existing = found[par];
+          if (existing == null ||
+              candidate.priorityRank < existing.priorityRank ||
+              (candidate.priorityRank == existing.priorityRank &&
+                  (candidate.dA + candidate.dB) < (existing.dA + existing.dB))) {
+            found[par] = candidate;
+          }
+        }
       }
     }
   }
-  final out = <CommonLink>[];
-  final seenB = <String, int>{b.id: 0};
-  final qb = <String>[b.id];
-  final parentsB = <String, String>{};
-  while (qb.isNotEmpty) {
-    final cur = qb.removeAt(0);
-    final d = seenB[cur]!;
-    if (seen.containsKey(cur)) {
-      final pa = upwardPathTo(a, cur);
-      final pb = upwardPathTo(b, cur);
-      if (pa != null && pb != null) {
-        out.add(CommonLink(cur, seen[cur]!, d, pa, pb));
-      }
-    }
-    final per = data.byId(cur);
-    if (per == null) continue;
-    for (final par in [per.fatherId, per.motherId]) {
-      if (par.isNotEmpty && !seenB.containsKey(par)) {
-        seenB[par] = d + 1;
-        parentsB[par] = cur;
-        qb.add(par);
-      }
+
+  // حالت‌های مستقیم: یکی جد دیگری است
+  while (qA.isNotEmpty || qB.isNotEmpty) {
+    if (qA.isNotEmpty && (qA.length <= qB.length || qB.isEmpty)) {
+      stepFrom(qA, distA, prevA, distB, prevB, true);
+    } else if (qB.isNotEmpty) {
+      stepFrom(qB, distB, prevB, distA, prevA, false);
     }
   }
+  // بررسی حالت مستقیم a ∈ ancestors(b) یا b ∈ ancestors(a)
+  if (distB.containsKey(a.id) && !found.containsKey(a.id)) {
+    final pb = _reconstructPath(prevB, b.id, a.id);
+    found[a.id] = CommonLink(a.id, 0, distB[a.id]!, [a.id], pb);
+  }
+  if (distA.containsKey(b.id) && !found.containsKey(b.id)) {
+    final pa = _reconstructPath(prevA, a.id, b.id);
+    found[b.id] = CommonLink(b.id, distA[b.id]!, 0, pa, [b.id]);
+  }
+
+  final out = found.values.toList();
+  // مرتب‌سازی: ۱) خط پدری خالص  ۲) شروع پدری  ۳) ترکیبی  ۴) مادری؛
+  // در هر گروه: کوتاه‌ترین فاصله و کمترین گام مادری
   out.sort((x, y) {
+    final pr = x.priorityRank.compareTo(y.priorityRank);
+    if (pr != 0) return pr;
+    final ms = x.maternalSteps.compareTo(y.maternalSteps);
+    if (ms != 0) return ms;
     final c = (x.dA + x.dB).compareTo(y.dA + y.dB);
     if (c != 0) return c;
-    return x.dB.compareTo(y.dB);
+    return x.dA.compareTo(y.dA);
   });
   return out;
 }
