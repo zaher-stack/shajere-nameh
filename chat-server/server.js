@@ -81,6 +81,11 @@ function sendSmtpEmail(to, subject, text) {
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+const GOOGLE_CLIENT_SECRET = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+const GOOGLE_REDIRECT_URI = String(process.env.GOOGLE_REDIRECT_URI || `${PUBLIC_BASE_URL}/api/admin/auth/google/callback`).trim();
+const adminOAuthStates = new Map();
+const adminSessionTokens = new Map();
 const MEDIA_DIR = process.env.MEDIA_DIR || path.join(__dirname, 'data', 'media');
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'messages.jsonl');
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
