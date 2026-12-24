@@ -9,17 +9,16 @@ shajare.payeshschool.ir {
 	header /canvaskit/* {
 		Cache-Control "public, max-age=31536000, immutable"
 	}
-	header /assets/* {
+	@assets_nocache path /assets/fonts/* /assets/FontManifest.json /assets/AssetManifest.*
+	header @assets_nocache {
+		Cache-Control "no-cache, must-revalidate"
+	}
+	@assets_other {
+		path /assets/*
+		not path /assets/fonts/* /assets/FontManifest.json /assets/AssetManifest.*
+	}
+	header @assets_other {
 		Cache-Control "public, max-age=300, must-revalidate"
-	}
-	header /assets/fonts/* {
-		Cache-Control "no-cache, must-revalidate"
-	}
-	header /assets/FontManifest.json {
-		Cache-Control "no-cache, must-revalidate"
-	}
-	header /assets/AssetManifest.* {
-		Cache-Control "no-cache, must-revalidate"
 	}
 	header /icons/* {
 		Cache-Control "public, max-age=31536000, immutable"
