@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../channels.dart';
 import '../chat_transport.dart';
 import '../funds.dart';
@@ -90,9 +92,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   bool checking = true;
   bool emailVerified = false;
   bool otpSent = false;
+  bool showOtpFallback = false;
+  bool showTokenPaste = false;
+  bool googleEnabled = false;
+  bool otpEnabled = false;
   bool busy = false;
   final emailCtrl = TextEditingController(text: kAdminAllowedEmail);
   final otpCtrl = TextEditingController();
+  final tokenCtrl = TextEditingController();
   final gateCtrl = TextEditingController();
   String message = '';
 
@@ -106,11 +113,107 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   void dispose() {
     emailCtrl.dispose();
     otpCtrl.dispose();
+    tokenCtrl.dispose();
     gateCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _loadAuthConfig() async {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) return;
+    try {
+      final resp = await http
+          .get(Uri.parse('$apiBase/admin/auth/config'))
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200 && mounted) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        setState(() {
+          googleEnabled = j['google_enabled'] == true;
+          otpEnabled = j['otp_enabled'] == true;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _verifyServerToken(String rawToken) async {
+    final token = rawToken.trim();
+    if (token.isEmpty) {
+      setState(() => message = 'کد نشست دریافتی از Google را وارد کنید.');
+      return;
+    }
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$apiBase/admin/auth/verify-token'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'token': token}),
+          )
+          .timeout(const Duration(seconds: 12));
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (resp.statusCode == 200 && j['ok'] == true) {
+        await _grant(
+          emailToken: token,
+          expiresAt: (j['expires_at'] as num?)?.toInt(),
+        );
+      } else {
+        setState(() => message = 'کد نشست معتبر نیست یا منقضی شده است.');
+      }
+    } catch (_) {
+      setState(() => message = 'خطا در بررسی کد نشست روی سرور.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _startGoogleLogin() async {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      return;
+    }
+    final plat = kIsWeb ? 'web' : 'app';
+    final uri = Uri.parse('$apiBase/admin/auth/google/start?platform=$plat');
+    final mode = kIsWeb
+        ? LaunchMode.platformDefault
+        : LaunchMode.inAppBrowserView;
+    try {
+      final ok = await launchUrl(uri, mode: mode);
+      if (!ok) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+      if (!kIsWeb && mounted) {
+        setState(() {
+          showTokenPaste = true;
+          message =
+              'پس از تأیید ایمیل $kAdminAllowedEmail در صفحهٔ Google، کد نمایش‌داده‌شده را کپی و در کادر زیر وارد کنید.';
+        });
+      }
+    } catch (_) {
+      setState(() => message = 'باز کردن صفحهٔ ورود Google ناموفق بود.');
+    }
+  }
+
   Future<void> _checkSession() async {
+    // بررسی بازگشت مستقیم از Google OAuth روی وب (?admin_token=...)
+    if (kIsWeb) {
+      final urlTok = (Uri.base.queryParameters['admin_token'] ?? '').trim();
+      if (urlTok.isNotEmpty) {
+        await _verifyServerToken(urlTok);
+        if (gateOpen) {
+          if (mounted) setState(() => checking = false);
+          return;
+        }
+      }
+    }
     final prefs = await SharedPreferences.getInstance();
     final until = prefs.getInt('admin_until') ?? 0;
     final verifiedEmail =
@@ -123,6 +226,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       gateOpen = ok;
       checking = false;
     });
+    _loadAuthConfig();
   }
 
   Future<void> _grant({String? emailToken, int? expiresAt}) async {
@@ -334,12 +438,71 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: busy ? null : _requestEmailOtp,
-                    icon: const Icon(Icons.send_rounded, size: 18),
-                    label: Text(otpSent ? 'ارسال مجدد کد به جیمیل' : 'ارسال کد تأیید به جیمیل'),
+                  const SizedBox(height: 14),
+                  // دکمهٔ اصلی: ورود مستقیم با حساب Google (مشابه سایت‌های استاندارد)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Brand.navy,
+                      elevation: 1,
+                      side: BorderSide(color: Brand.navy.withOpacity(0.25)),
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                    icon: const Icon(Icons.account_circle_rounded,
+                        size: 24, color: Color(0xFF4285F4)),
+                    label: Text(
+                      googleEnabled
+                          ? 'ورود مستقیم با حساب Google'
+                          : 'ورود مستقیم با حساب Google (نیازمند تنظیم سرور)',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: busy ? null : _startGoogleLogin,
                   ),
+                  if (showTokenPaste) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: tokenCtrl,
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(
+                        labelText: 'کد نشست دریافتی از صفحهٔ Google',
+                        border: OutlineInputBorder(),
+                      ),
+                      onSubmitted: (_) => _verifyServerToken(tokenCtrl.text),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => _verifyServerToken(tokenCtrl.text),
+                      icon: const Icon(Icons.verified_user_rounded),
+                      label: const Text('تأیید ورود Google و فعال‌سازی اثر انگشت'),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    onPressed: () =>
+                        setState(() => showOtpFallback = !showOtpFallback),
+                    icon: Icon(
+                      showOtpFallback
+                          ? Icons.expand_less_rounded
+                          : Icons.email_outlined,
+                      size: 18,
+                    ),
+                    label: Text(otpEnabled
+                        ? 'روش جایگزین: دریافت کد ۶ رقمی روی جیمیل'
+                        : 'روش جایگزین: کد تأیید ایمیل (SMTP)'),
+                  ),
+                  if (showOtpFallback) ...[
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: busy ? null : _requestEmailOtp,
+                      icon: const Icon(Icons.send_rounded, size: 18),
+                      label: Text(otpSent
+                          ? 'ارسال مجدد کد به جیمیل'
+                          : 'ارسال کد تأیید به جیمیل'),
+                    ),
+                  ],
                   if (otpSent) ...[
                     const SizedBox(height: 12),
                     TextField(

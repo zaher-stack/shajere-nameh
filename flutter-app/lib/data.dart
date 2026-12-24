@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'crypto.dart';
+import 'web_blob_store.dart';
 import 'search/search_options.dart';
 
 String _normalizeSearchField(
@@ -273,10 +274,25 @@ class AppData {
     Uint8List? gz;
     try {
       if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
-        final b64 = prefs.getString('data_enc_b64') ?? '';
-        if (b64.isNotEmpty) {
-          gz = await decryptBundle(base64Decode(b64), passphrase);
+        // وب: ابتدا از IndexedDB باینری (بدون محدودیت ~5MB localStorage)
+        final cached = await WebBlobStore.getBytes('data.enc');
+        if (cached != null && cached.isNotEmpty) {
+          gz = await decryptBundle(cached, passphrase);
+        }
+        // مهاجرت خودکار یک‌باره از localStorage قدیمی به IndexedDB + آزادسازی فضا
+        if (gz == null) {
+          final prefs = await SharedPreferences.getInstance();
+          final b64 = prefs.getString('data_enc_b64') ?? '';
+          if (b64.isNotEmpty) {
+            final rawEnc = base64Decode(b64);
+            gz = await decryptBundle(rawEnc, passphrase);
+            if (gz != null) {
+              final stored = await WebBlobStore.putBytes('data.enc', rawEnc);
+              if (stored) {
+                await prefs.remove('data_enc_b64');
+              }
+            }
+          }
         }
       } else {
         final dir = await getApplicationDocumentsDirectory();
@@ -512,11 +528,15 @@ class AppData {
     if (gz == null) return false;
     try {
       if (kIsWeb) {
-        // وب: فایل سیستمی نداریم؛ بستهٔ رمزنگاری‌شده در حافظهٔ مرورگر
-        // نگه داشته می‌شود تا بار بعد بدون دانلود مجدد باز شود.
+        // وب: ذخیرهٔ باینری در IndexedDB (ظرفیت صدها مگابایت، بدون base64 اضافی)
         try {
+          final stored = await WebBlobStore.putBytes('data.enc', encBlob);
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('data_enc_b64', base64Encode(encBlob));
+          if (stored) {
+            await prefs.remove('data_enc_b64');
+          } else {
+            await prefs.setString('data_enc_b64', base64Encode(encBlob));
+          }
         } catch (_) {}
       } else {
         final dir = await getApplicationDocumentsDirectory();
@@ -610,8 +630,13 @@ class AppData {
             : await Isolate.run(pack).timeout(const Duration(seconds: 120));
         final enc = await encryptBundle(gzBytes, pass);
         if (kIsWeb) {
+          final stored = await WebBlobStore.putBytes('data.enc', enc);
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('data_enc_b64', base64Encode(enc));
+          if (stored) {
+            await prefs.remove('data_enc_b64');
+          } else {
+            await prefs.setString('data_enc_b64', base64Encode(enc));
+          }
         } else {
           final dir = await getApplicationDocumentsDirectory();
           await File('${dir.path}/data.enc').writeAsBytes(enc);

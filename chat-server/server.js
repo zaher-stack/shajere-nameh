@@ -1295,6 +1295,109 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ===== پیکربندی ورود مدیر (Google OAuth 2.0 + SMTP OTP) =====
+  if (url.pathname === '/api/admin/auth/config' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      ok: true,
+      allowed_email: ADMIN_ALLOWED_EMAIL,
+      google_enabled: !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
+      otp_enabled: !!(SMTP_HOST && SMTP_USER && SMTP_PASS),
+      redirect_uri: GOOGLE_REDIRECT_URI,
+    });
+  }
+
+  if (url.pathname === '/api/admin/auth/verify-token' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const token = String(b.token || '').trim();
+      const exp = adminSessionTokens.get(token) || 0;
+      if (!token || exp <= Date.now()) {
+        return sendJson(res, 401, { ok: false, error: 'invalid_token' });
+      }
+      return sendJson(res, 200, { ok: true, email: ADMIN_ALLOWED_EMAIL, expires_at: exp });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/auth/google/start' && req.method === 'GET') {
+    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+      res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><body style="font-family:tahoma;padding:32px;text-align:center"><h2>ورود مستقیم Google هنوز فعال نشده است</h2><p>متغیرهای <code>GOOGLE_CLIENT_ID</code> و <code>GOOGLE_CLIENT_SECRET</code> را در فایل <code>.env</code> سرور قرار دهید.</p><p>Redirect URI:<br><code>' + GOOGLE_REDIRECT_URI + '</code></p></body></html>');
+    }
+    const platform = String(url.searchParams.get('platform') || 'web').toLowerCase() === 'app' ? 'app' : 'web';
+    const state = crypto.randomBytes(16).toString('hex');
+    const now = Date.now();
+    for (const [k, v] of adminOAuthStates) {
+      if (v.exp < now) adminOAuthStates.delete(k);
+    }
+    adminOAuthStates.set(state, { platform, exp: now + 10 * 60 * 1000 });
+    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authUrl.searchParams.set('client_id', GOOGLE_CLIENT_ID);
+    authUrl.searchParams.set('redirect_uri', GOOGLE_REDIRECT_URI);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('login_hint', ADMIN_ALLOWED_EMAIL);
+    authUrl.searchParams.set('prompt', 'select_account');
+    authUrl.searchParams.set('state', state);
+    res.writeHead(302, { Location: authUrl.toString() });
+    return res.end();
+  }
+
+  if (url.pathname === '/api/admin/auth/google/callback' && req.method === 'GET') {
+    const htmlPage = (status, title, bodyHtml) => {
+      res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font-family:tahoma,sans-serif;background:#f4f7f6;color:#1d3557;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px"><div style="background:#fff;border-radius:16px;padding:28px;max-width:440px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.08);text-align:center">${bodyHtml}</div></body></html>`);
+    };
+    try {
+      const code = String(url.searchParams.get('code') || '').trim();
+      const state = String(url.searchParams.get('state') || '').trim();
+      const st = adminOAuthStates.get(state);
+      adminOAuthStates.delete(state);
+      if (!code || !st || st.exp < Date.now()) {
+        return htmlPage(400, 'نشست نامعتبر', '<h2>درخواست منقضی یا نامعتبر است</h2><p>لطفاً دوباره از داخل برنامه روی «ورود با Google» بزنید.</p>');
+      }
+      const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: GOOGLE_CLIENT_ID,
+          client_secret: GOOGLE_CLIENT_SECRET,
+          redirect_uri: GOOGLE_REDIRECT_URI,
+          grant_type: 'authorization_code',
+        }).toString(),
+      });
+      const tokJson = await tokenResp.json();
+      if (!tokenResp.ok || !tokJson.id_token) {
+        return htmlPage(401, 'خطای Google', '<h2>دریافت تأییدیه از Google ناموفق بود</h2><p>لطفاً مجدداً تلاش کنید.</p>');
+      }
+      const infoResp = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokJson.id_token)}`);
+      const info = await infoResp.json();
+      const gEmail = String(info.email || '').trim().toLowerCase();
+      const verified = String(info.email_verified || '') === 'true';
+      if (!infoResp.ok || info.aud !== GOOGLE_CLIENT_ID || !verified || gEmail !== ADMIN_ALLOWED_EMAIL) {
+        return htmlPage(403, 'دسترسی غیرمجاز', `<h2>حساب Google مجاز نیست</h2><p>ایمیل <b>${gEmail || 'نامشخص'}</b> اجازهٔ ورود به پنل مدیریت را ندارد.</p><p>فقط <b>${ADMIN_ALLOWED_EMAIL}</b> مجاز است.</p>`);
+      }
+      const token = crypto.randomBytes(24).toString('hex');
+      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+      adminSessionTokens.set(token, expiresAt);
+      if (st.platform === 'web') {
+        res.writeHead(302, { Location: `${PUBLIC_BASE_URL}/?admin_token=${encodeURIComponent(token)}&admin_exp=${expiresAt}` });
+        return res.end();
+      }
+      return htmlPage(200, 'ورود موفق مدیر', `
+        <h2 style="color:#2a9d8f">ورود مدیر با Google تأیید شد ✓</h2>
+        <p>ایمیل تأییدشده: <b>${ADMIN_ALLOWED_EMAIL}</b></p>
+        <p style="font-size:12px;color:#666">این کد نشست را کپی کرده و در برنامهٔ اندروید وارد کنید (پس از یک‌بار تأیید، اثر انگشت فعال می‌شود):</p>
+        <input id="tok" value="${token}" readonly style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;direction:ltr;text-align:center;font-family:monospace">
+        <button onclick="navigator.clipboard.writeText(document.getElementById('tok').value);this.textContent='کپی شد ✓'" style="margin-top:12px;background:#1d3557;color:#fff;border:0;border-radius:10px;padding:10px 22px;font-size:14px;cursor:pointer">کپی کد ورود</button>
+      `);
+    } catch (_) {
+      return htmlPage(500, 'خطای سرور', '<h2>خطا در تأیید ورود با Google</h2><p>لطفاً چند لحظه بعد دوباره تلاش کنید.</p>');
+    }
+  }
+
   // ===== درخت خانوادگی کش‌شده (پشتیبانی از چک نسخه فوق‌سبک + 304) =====
   if (url.pathname === '/api/tree/version' && req.method === 'GET') {
     if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
