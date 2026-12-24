@@ -404,11 +404,19 @@ class AppData {
       return (children[b.id]?.length ?? 0).compareTo(children[a.id]?.length ?? 0);
     });
     final out = <SubClan>[];
+    final usedIds = <int>{};
+    var nextId = 1;
     for (var i = 0; i < sons.length; i++) {
       final s = sons[i];
       final old = existingByAnchor[s.id];
+      var cid = old?.id ?? nextId;
+      while (usedIds.contains(cid)) {
+        cid = nextId++;
+      }
+      usedIds.add(cid);
+      if (cid >= nextId) nextId = cid + 1;
       out.add(SubClan(
-        id: old?.id ?? (i + 1),
+        id: cid,
         name: s.id == kHawareKholId
             ? 'X هواره خول'
             : (s.name.isNotEmpty ? s.name : (old?.name ?? 'شاخه ${i + 1}')),

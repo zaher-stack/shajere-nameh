@@ -286,18 +286,10 @@ void showGenerationStatsSheet(BuildContext context) {
 
 void showBranchStatsSheet(BuildContext context, SubClan c) {
   final data = AppData.instance;
-  Set<String> ids;
-  if (c.anchor.isNotEmpty) {
-    ids = data.subtreeIds(c.anchor);
-  } else {
-    ids = data.persons.values
-        .where((p) => p.subClanId == c.id)
-        .map((p) => p.id)
-        .toSet();
-  }
-  final people = ids
-      .map((id) => data.persons[id])
-      .whereType<Person>()
+  // منبع واحد آمار: دقیقاً همان اعضای خط پدری (subClanId) که در memberCount()
+  // و صفحهٔ شاخه‌ها شمرده می‌شوند تا هیچ مغایرتی بین کارت و جزئیات نباشد.
+  final people = data.persons.values
+      .where((p) => p.subClanId == c.id)
       .toList(growable: false);
   final s = AppData.personStats(people);
 

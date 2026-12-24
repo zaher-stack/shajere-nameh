@@ -139,28 +139,32 @@ class Updater {
   }
 
   static Future<Map<String, dynamic>?> _fetchMeta() async {
-    final urls = [kPrimaryVersionUrl, ...kVersionMirrorUrls];
+    // روی وب هیچ فایل APK نصب نمی‌شود؛ تماس با ۶ آینهٔ گیت‌هاب/jsDelivr
+    // فقط ۲۶ ثانیه بارگذاری اولیه را کند و خطای شبکه ایجاد می‌کرد.
+    final urls = kIsWeb
+        ? const [kPrimaryVersionUrl]
+        : [kPrimaryVersionUrl, ...kVersionMirrorUrls];
+    final maxAttempts = kIsWeb ? 1 : 2;
+    final reqTimeout = Duration(seconds: kIsWeb ? 8 : 10);
     Map<String, dynamic>? best;
     for (final u in urls) {
-      for (var attempt = 0; attempt < 2; attempt++) {
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
         try {
-          // کل هر تلاش — از DNS تا آخرین بایت — حداکثر ۲۰ ثانیه.
-          // بدون این سقف، گیرکردن DNS یا پاسخِ معلقِ یک آینه (VPN/شبکه)
-          // بررسی را برای همیشه روی «در حال بررسی…» نگه می‌داشت.
           final dynamic j = await Future<dynamic>(() async {
             try {
               final uri =
                   Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
-              final resp =
-                  await http.get(uri).timeout(const Duration(seconds: 15));
+              final resp = await http.get(uri).timeout(reqTimeout);
               if (resp.statusCode != 200) return null;
               return jsonDecode(resp.body);
             } catch (_) {
               return null;
             }
-          }).timeout(const Duration(seconds: 20));
+          }).timeout(reqTimeout + const Duration(seconds: 2));
           if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
             if (best == null || _metaNewer(j, best)) best = j;
+            // روی سرور اصلی اگر پاسخ معتبر گرفتیم، دیگر سراغ آینه‌های کند نمی‌رویم
+            if (u == kPrimaryVersionUrl) return best;
             break;
           }
         } catch (_) {}

@@ -2366,60 +2366,27 @@ class _SettingsTabState extends State<_SettingsTab> {
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
-            child: Column(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('تغییر رمز پنل مدیریت',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 10),
-                TextField(
-                    controller: oldCtrl,
-                    obscureText: true,
-                    decoration:
-                        const InputDecoration(labelText: 'رمز فعلی')),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: newCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'رمز جدید')),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: new2Ctrl,
-                    obscureText: true,
-                    decoration:
-                        const InputDecoration(labelText: 'تکرار رمز جدید')),
-                const SizedBox(height: 10),
-                ElevatedButton(
-                  onPressed: () async {
-                    final prefs = await SharedPreferences.getInstance();
-                    final stored = prefs.getString('admin_pass_hash') ?? '';
-                    final oldOk = stored.isEmpty
-                        ? await sha256Hex(oldCtrl.text.trim()) ==
-                            await sha256Hex(kDefaultAdminPass)
-                        : await _verifyAdminPass(oldCtrl.text.trim(), stored);
-                    if (!oldOk) {
-                      setState(() => msg = 'رمز فعلی اشتباه است.');
-                      return;
-                    }
-                    if (newCtrl.text.trim().length < 4 ||
-                        newCtrl.text.trim() != new2Ctrl.text.trim()) {
-                      setState(() => msg = 'رمز جدید معتبر نیست یا تکرار آن متفاوت است.');
-                      return;
-                    }
-                    await _setAdminPass(newCtrl.text.trim());
-                    oldCtrl.clear();
-                    newCtrl.clear();
-                    new2Ctrl.clear();
-                    setState(() => msg = 'رمز پنل تغییر کرد ✓');
-                  },
-                  child: const Text('ذخیره‌ی رمز'),
+              children: const [
+                Icon(Icons.verified_user_rounded, color: Brand.teal, size: 24),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('امنیت ورود پنل مدیریت',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      SizedBox(height: 6),
+                      Text(
+                        'ورود به پنل مدیریت فقط با تأیید کد ۶ رقمی جیمیل '
+                        'reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین تأیید، '
+                        'ورود سریع با اثر انگشت فعال خواهد بود. رمز ثابت قدیمی غیرفعال شده است.',
+                        style: TextStyle(fontSize: 12, height: 1.7, color: Brand.textMuted),
+                      ),
+                    ],
+                  ),
                 ),
-                if (msg.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(msg,
-                      style: const TextStyle(
-                          color: Brand.teal, fontSize: 12)),
-                ],
               ],
             ),
           ),
@@ -3212,50 +3179,23 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               ),
             ),
           ),
-          // ── ۳) رمز پنل مدیریت ──
+          // ── ۳) امنیت ورود مدیر (ایمیل + اثر انگشت) ──
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Column(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('رمز پنل مدیریت',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13.5)),
-                  const SizedBox(height: 4),
-                  const Text(
-                      'با ۵ بار رمز اشتباه، پنل ۱۵ دقیقه قفل می‌شود.',
-                      style: TextStyle(fontSize: 10.5, color: Colors.black54)),
-                  const SizedBox(height: 8),
-                  TextField(
-                      controller: oldCtrl,
-                      obscureText: true,
-                      decoration:
-                          const InputDecoration(labelText: 'رمز فعلی')),
-                  const SizedBox(height: 6),
-                  TextField(
-                      controller: newCtrl,
-                      obscureText: true,
-                      decoration:
-                          const InputDecoration(labelText: 'رمز جدید')),
-                  const SizedBox(height: 6),
-                  TextField(
-                      controller: new2Ctrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                          labelText: 'تکرار رمز جدید')),
-                  const SizedBox(height: 10),
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.key_rounded, size: 16),
-                    label: const Text('تغییر رمز'),
-                    onPressed: _changePass,
+                children: const [
+                  Icon(Icons.verified_user_rounded, color: Brand.teal, size: 22),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'ورود به پنل مدیریت منحصراً با تأیید ایمیل '
+                      'reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین تأیید، '
+                      'اثر انگشت برای ورود سریع فعال می‌ماند.',
+                      style: TextStyle(fontSize: 11.5, height: 1.7, color: Colors.black87),
+                    ),
                   ),
-                  if (passMsg.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(passMsg,
-                        style:
-                            const TextStyle(fontSize: 11.5, color: Brand.teal)),
-                  ],
                 ],
               ),
             ),

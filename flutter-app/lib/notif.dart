@@ -254,6 +254,8 @@ class NotifService {
     } catch (_) {}
   }
 
+  static int _lastDmsPollMs = 0;
+
   static Future<void> pollOnce() async {
     try {
       final me = Session.myId;
@@ -274,33 +276,37 @@ class NotifService {
       } catch (_) {}
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       var changed = false;
-      // کشف چت‌های شخصی تازه از سرور (حتی وقتی اتصال لحظه‌ای برقرار نیست)
-      try {
-        final apiBase = ChatBackendConfig.resolvedApiBase();
-        if (apiBase != null) {
-          final resp = await http
-              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'))
-              .timeout(const Duration(seconds: 10));
-          if (resp.statusCode == 200) {
-            final j = jsonDecode(resp.body) as Map<String, dynamic>;
-            final list = (j['channels'] as List?) ?? const [];
-            final known = await DmStore.list();
-            var disc = false;
-            for (final c in list) {
-              final ch = '$c';
-              final peer = _peerOfDm(ch);
-              if (peer == null || known.contains(peer)) continue;
-              await DmStore.add(peer);
-              known.add(peer);
-              // پایهٔ اعلان صفر → پیام‌های اخیرِ همین چت تازه اعلان شوند
-              if (!_lastNotified.containsKey(ch)) _lastNotified[ch] = 0;
-              WsChatTransport.instance.subscribe(ch);
-              disc = true;
+      // کشف چت‌های شخصی تازه از سرور با محدودیت زمانی (حداکثر هر ۴۵ ثانیه یک‌بار
+      // تا در شروع برنامه ده‌ها درخواست تکراری /api/dms ارسال نشود)
+      if (nowMs - _lastDmsPollMs >= 45 * 1000) {
+        _lastDmsPollMs = nowMs;
+        try {
+          final apiBase = ChatBackendConfig.resolvedApiBase();
+          if (apiBase != null) {
+            final resp = await http
+                .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'))
+                .timeout(const Duration(seconds: 10));
+            if (resp.statusCode == 200) {
+              final j = jsonDecode(resp.body) as Map<String, dynamic>;
+              final list = (j['channels'] as List?) ?? const [];
+              final known = await DmStore.list();
+              var disc = false;
+              for (final c in list) {
+                final ch = '$c';
+                final peer = _peerOfDm(ch);
+                if (peer == null || known.contains(peer)) continue;
+                await DmStore.add(peer);
+                known.add(peer);
+                // پایهٔ اعلان صفر → پیام‌های اخیرِ همین چت تازه اعلان شوند
+                if (!_lastNotified.containsKey(ch)) _lastNotified[ch] = 0;
+                WsChatTransport.instance.subscribe(ch);
+                disc = true;
+              }
+              if (disc) changed = true;
             }
-            if (disc) changed = true;
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
       // نوتیف‌ها: فقط وقتی فعال است — ولی اتصال/کشف/حضور همیشه انجام می‌شود
       if (!enabled) {
         if (changed) await _saveNotified();
