@@ -2,7 +2,7 @@
 /// فقط روی وب لود می‌شود (conditional import با dart.library.html).
 import 'dart:html' as html;
 import 'dart:js_interop';
-import 'dart:js_util' as jsu;
+import 'dart:js_interop_unsafe';
 
 @JS('Notification')
 extension type _BrowserNotification._(JSObject _) implements JSObject {
@@ -14,7 +14,10 @@ extension type _BrowserNotification._(JSObject _) implements JSObject {
 Future<void> showWebNotification(String title, String body) async {
   try {
     if (_BrowserNotification.permission != 'granted') return;
-    final opts = jsu.jsify({'body': body, 'tag': 'chat'}) as JSObject;
+    // ساخت شیء گزینه‌ها بدون dart:js_util (حذف‌شده در SDK جدید)
+    final opts = JSObject();
+    opts['body'] = body.toJS;
+    opts['tag'] = 'chat'.toJS;
     _BrowserNotification(title, opts);
   } catch (_) {}
 }
