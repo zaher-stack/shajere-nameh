@@ -44,6 +44,9 @@ shajare.payeshschool.ir {
 	header /version.json {
 		Cache-Control "no-cache, must-revalidate"
 	}
+	header /index.html {
+		Cache-Control "no-cache, must-revalidate"
+	}
 	header / {
 		Cache-Control "no-cache, must-revalidate"
 	}
