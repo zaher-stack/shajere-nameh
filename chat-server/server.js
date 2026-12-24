@@ -949,12 +949,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ===== صفحه تماس صوتی/تصویری و کنفرانس گروهی (WebRTC) =====
-  if (url.pathname === '/call' && req.method === 'GET') {
+  if (url.pathname === '/call' && (req.method === 'GET' || req.method === 'HEAD')) {
     if (fs.existsSync(CALL_HTML_PATH)) {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-cache, must-revalidate',
       });
+      if (req.method === 'HEAD') return res.end();
       return fs.createReadStream(CALL_HTML_PATH).pipe(res);
     }
     return sendJson(res, 404, { error: 'call_ui_missing' });
