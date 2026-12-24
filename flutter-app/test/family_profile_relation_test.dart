@@ -326,7 +326,7 @@ void main() {
       expect(find.text('نقطه‌ی اشتراک از طرف پدری'), findsOneWidget);
 
       // باز کردن سایر مسیرها (ممکن است زیر صفحه باشد)
-      final othersHeader = find.textContaining('سایر مسیرهای ارتباط');
+      final othersHeader = find.textContaining('مسیر مشترک دیگر');
       await tester.ensureVisible(othersHeader);
       await tester.pump();
       await tester.tap(othersHeader);

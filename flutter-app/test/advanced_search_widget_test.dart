@@ -23,7 +23,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'سقز');
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
     expect(query, 'سقز');
     expect(selected?.names, isTrue);
 

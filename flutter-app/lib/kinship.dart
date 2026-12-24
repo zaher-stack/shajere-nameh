@@ -220,9 +220,23 @@ List<CommonLink> commonLinks(Person a, Person b) {
   }
 
   final out = found.values.toList();
-  // مرتب‌سازی: ۱) خط پدری خالص  ۲) شروع پدری  ۳) ترکیبی  ۴) مادری؛
+  // حذف نقاط مشترکِ ردّی که از خودِ طرفِ دیگر عبور می‌کنند (مثل مادر→پدرِ مادر که مادر را «خاله» می‌کرد!)
+  out.removeWhere((c) {
+    if (c.dA > 0 && c.dB > 0) {
+      if (c.pathA.contains(b.id) || c.pathB.contains(a.id)) return true;
+    }
+    return false;
+  });
+  // مرتب‌سازی: ۰) رابطهٔ مستقیم (پدر/مادر/فرزند/جد/نوه)  ۱) خط پدری خالص  ۲) شروع پدری  ۳) ترکیبی  ۴) مادری؛
   // در هر گروه: کوتاه‌ترین فاصله و کمترین گام مادری
   out.sort((x, y) {
+    final xDirect = (x.dA == 0 || x.dB == 0) ? 0 : 1;
+    final yDirect = (y.dA == 0 || y.dB == 0) ? 0 : 1;
+    if (xDirect != yDirect) return xDirect.compareTo(yDirect);
+    if (xDirect == 0) {
+      final d = (x.dA + x.dB).compareTo(y.dA + y.dB);
+      if (d != 0) return d;
+    }
     final pr = x.priorityRank.compareTo(y.priorityRank);
     if (pr != 0) return pr;
     final ms = x.maternalSteps.compareTo(y.maternalSteps);
