@@ -40,7 +40,7 @@ class ChatService {
         final resp = await http
             .post(
               Uri.parse(
-                  '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages'),
+                  '$apiBase/channels/${Uri.encodeComponent(channel)}/messages'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
                 // شناسهٔ پایدار: k برای پیام، id برای رسید/حضور/تنظیمات — جلوی ردیف تکراری سرور را می‌گیرد
@@ -82,7 +82,7 @@ class ChatService {
       try {
         final resp = await http
             .delete(Uri.parse(
-                '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'))
+                '$apiBase/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'))
             .timeout(const Duration(seconds: 12));
         return resp.statusCode == 200;
       } catch (_) {}
@@ -154,7 +154,7 @@ class ChatService {
       try {
         final resp = await http
             .post(
-              Uri.parse('$apiBase/api/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'),
+              Uri.parse('$apiBase/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'),
               body: bytes,
               headers: {'Content-Type': 'application/octet-stream'},
             )
@@ -213,7 +213,7 @@ class ChatService {
             .millisecondsSinceEpoch;
         final resp = await http
             .get(Uri.parse(
-                '$apiBase/api/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=200'))
+                '$apiBase/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=200'))
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
