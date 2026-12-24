@@ -42,7 +42,16 @@ async function initStore() {
     pool = new Pool({ connectionString: DATABASE_URL, max: 20 });
     const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
     await pool.query(schema);
+    // کش درخت خانوادگی (Family Echo) — فقط سرور از سایت می‌گیرد، هر ۱۵ دقیقه
+    await pool.query(`CREATE TABLE IF NOT EXISTS tree_cache (
+      id         BOOLEAN PRIMARY KEY DEFAULT TRUE,
+      cfg_json   TEXT NOT NULL DEFAULT '{}',
+      v          BIGINT NOT NULL DEFAULT 0,
+      t          TEXT NOT NULL DEFAULT '',
+      fetched_at BIGINT NOT NULL DEFAULT 0
+    )`);
     console.log('[store] PostgreSQL connected & schema verified.');
+    await loadTreeCache();
     return;
   }
   if (fs.existsSync(DATA_FILE)) {
@@ -59,6 +68,97 @@ async function initStore() {
     }
   }
   console.log(`[store] Local JSONL mode active (${localSeq} messages loaded).`);
+  await loadTreeCache();
+}
+
+// ===== درخت خانوادگی از Family Echo (کش سمت سرور) =====
+// فقط سرور به سایت وصل می‌شود (هر ۱۵ دقیقه)؛ برنامه‌های وب و اندروید فقط
+// از سرور خودمان می‌خوانند — هم فشار روی API سایت کم می‌شود، هم اتصال وب
+// (CORS) دیگر لازم نیست و اطلاعات همیشه تازه است.
+const TREE_REFRESH_MS = 15 * 60 * 1000;
+const TREE_MIN_GAP_MS = 60 * 1000; // حداقل فاصلهٔ هر بار دریافت از سایت
+const TREE_SECRET = (process.env.TREE_SECRET || '').trim();
+const TREE_FILE = process.env.TREE_FILE || path.join(__dirname, 'data', 'tree.json');
+let treeCfg = {
+  f: (process.env.FE_F || '').trim(),
+  p: (process.env.FE_P || '').trim(),
+  c: (process.env.FE_C || '').trim(),
+};
+let treeCache = { v: 0, t: '', fetchedAt: 0, lastError: '' };
+let treeFetching = false;
+
+async function loadTreeCache() {
+  try {
+    if (pool) {
+      const res = await pool.query('SELECT cfg_json, v, t, fetched_at FROM tree_cache WHERE id = TRUE');
+      const r = res.rows[0];
+      if (r) {
+        treeCache = { v: Number(r.v) || 0, t: r.t || '', fetchedAt: Number(r.fetched_at) || 0, lastError: '' };
+        try {
+          const cfg = JSON.parse(r.cfg_json || '{}');
+          treeCfg = { f: String(cfg.f || ''), p: String(cfg.p || ''), c: String(cfg.c || '') };
+        } catch (_) {}
+      }
+    } else if (fs.existsSync(TREE_FILE)) {
+      const j = JSON.parse(fs.readFileSync(TREE_FILE, 'utf8'));
+      treeCache = { v: j.v || 0, t: j.t || '', fetchedAt: j.fetchedAt || 0, lastError: '' };
+      if (j.cfg) treeCfg = { f: String(j.cfg.f || ''), p: String(j.cfg.p || ''), c: String(j.cfg.c || '') };
+    }
+    console.log(`[tree] cache loaded (v=${treeCache.v} len=${treeCache.t.length} cfg=${treeCfg.f ? 'yes' : 'no'})`);
+  } catch (e) {
+    console.error('[tree] load failed:', e && e.message);
+  }
+}
+
+async function saveTreeCache() {
+  try {
+    if (pool) {
+      await pool.query(
+        `INSERT INTO tree_cache (id, cfg_json, v, t, fetched_at)
+         VALUES (TRUE, $1, $2, $3, $4)
+         ON CONFLICT (id) DO UPDATE SET
+           cfg_json = EXCLUDED.cfg_json, v = EXCLUDED.v,
+           t = EXCLUDED.t, fetched_at = EXCLUDED.fetched_at`,
+        [JSON.stringify(treeCfg), treeCache.v, treeCache.t, treeCache.fetchedAt]
+      );
+    } else {
+      fs.writeFileSync(TREE_FILE, JSON.stringify({ cfg: treeCfg, ...treeCache }));
+    }
+  } catch (e) {
+    console.error('[tree] save failed:', e && e.message);
+  }
+}
+
+async function refreshTree(reason = 'interval') {
+  if (treeFetching) return;
+  if (!treeCfg.f || !treeCfg.c) {
+    treeCache.lastError = 'no_config';
+    return;
+  }
+  if (reason !== 'boot' && Date.now() - treeCache.fetchedAt < TREE_MIN_GAP_MS) return;
+  treeFetching = true;
+  try {
+    const ts = Date.now();
+    const uri = `https://www.familyecho.com/ap/ap_family_read.php?f=${encodeURIComponent(treeCfg.f)}&i=&p=${encodeURIComponent(treeCfg.p)}&c=${encodeURIComponent(treeCfg.c)}&s=&_=${ts}`;
+    const resp = await fetch(uri, {
+      method: 'POST',
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      signal: AbortSignal.timeout(45000),
+    });
+    if (!resp.ok) throw new Error(`http_${resp.status}`);
+    const j = await resp.json();
+    if (!(j && j.ok === true && typeof j.t === 'string')) throw new Error('bad_payload');
+    const nv = Number(j.v) || 0;
+    const changed = nv !== treeCache.v || j.t !== treeCache.t;
+    treeCache = { v: nv, t: j.t, fetchedAt: Date.now(), lastError: '' };
+    await saveTreeCache();
+    console.log(`[tree] refreshed (${reason}) v=${nv} len=${j.t.length} changed=${changed}`);
+  } catch (e) {
+    treeCache.lastError = String((e && e.message) || e);
+    console.error('[tree] refresh failed:', treeCache.lastError);
+  } finally {
+    treeFetching = false;
+  }
 }
 
 async function saveMessage({ channel_id, msg_id, body_enc, media_url = null, created_ms }) {
@@ -399,6 +499,48 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // درخت خانوادگی کش‌شده — تنها مسیر برنامه‌ها (وب و اندروید) برای خواندن شجره
+  if (url.pathname === '/api/tree' && req.method === 'GET') {
+    if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
+    return sendJson(res, 200, {
+      ok: !!treeCache.t,
+      v: treeCache.v,
+      t: treeCache.t,
+      fetched_at: treeCache.fetchedAt,
+      age_ms: treeCache.fetchedAt ? Date.now() - treeCache.fetchedAt : -1,
+      error: treeCache.lastError || undefined,
+    });
+  }
+
+  // دریافت پیکربندی (f/p/c) از برنامه — سرور خودش هر ۱۵ دقیقه از سایت می‌گیرد
+  if (url.pathname === '/api/tree/config' && req.method === 'POST') {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      try {
+        const b = JSON.parse(raw || '{}');
+        if (!TREE_SECRET || String(b.token || '') !== TREE_SECRET) {
+          return sendJson(res, 403, { error: 'bad_token' });
+        }
+        const f = String(b.f || ''), p = String(b.p || ''), c = String(b.c || '');
+        if (!f || !c) return sendJson(res, 400, { error: 'bad_config' });
+        treeCfg = { f, p, c };
+        await saveTreeCache();
+        refreshTree('config').catch(() => {});
+        return sendJson(res, 200, { ok: true });
+      } catch (_) {
+        return sendJson(res, 500, { error: 'bad_request' });
+      }
+    });
+    return;
+  }
+
+  // دریافت دستی و فوری از سایت (با رعایت حداقل فاصلهٔ ۶۰ ثانیه)
+  if (url.pathname === '/api/tree/refresh' && req.method === 'POST') {
+    refreshTree('manual').catch(() => {});
+    return sendJson(res, 202, { ok: true });
+  }
+
   sendJson(res, 404, { error: 'not_found' });
 });
 
@@ -524,5 +666,8 @@ initStore().then(() => {
   server.listen(PORT, HOST, () => {
     console.log(`[chat-server] Listening on http://${HOST}:${PORT} (WS: /ws)`);
   });
+  // همگام‌سازی درخت خانوادگی: بار اول هنگام روشن شدن + هر ۱۵ دقیقه
+  refreshTree('boot').catch(() => {});
+  setInterval(() => refreshTree('interval').catch(() => {}), TREE_REFRESH_MS);
 });
 

@@ -280,6 +280,9 @@ class Updater {
       final cfg = await FamilyEchoConfig.fromEncrypted(feB64, kAppSecret);
       if (cfg != null) {
         feConfig = cfg;
+        // پیکربندی به سرور خودمان فرستاده شود تا سرور هر ۱۵ دقیقه از سایت
+        // بگیرد و کلاینت‌ها (وب و اندروید) فقط از سرور بخوانند
+        FamilyEchoSync.pushConfig(cfg);
         await _syncFamilyEcho(cfg, prefs, force: forceFeSync);
       } else {
         // بدون پیکربندی، هیچ پیامی داده نمی‌شد و کاربر فکر می‌کرد همه‌چیز

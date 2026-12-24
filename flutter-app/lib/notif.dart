@@ -42,6 +42,13 @@ class MuteStore {
   static bool isMuted(String id) => ids.contains(id);
 }
 
+/// رویداد سراسری تغییر داده‌های چت — هر صفحه‌ای که نشان/فهرست نشان می‌دهد
+/// گوش می‌دهد و به‌روز می‌شود، بدون اینکه لازم باشد وارد آن صفحه شود
+class AppEvents {
+  static final ValueNotifier<int> chatVersion = ValueNotifier(0);
+  static void bump() => chatVersion.value++;
+}
+
 /// نوتیفیکیشن و نشان خوانده‌نشده‌ها
 class NotifService {
   static bool enabled = true;
@@ -161,6 +168,12 @@ class NotifService {
         if (changed) await _saveNotified();
         return;
       }
+      if (ev.type == 'state') {
+        // اتصال (یا اتصال مجدد) لحظه‌ای — همهٔ کانال‌ها و چت‌ها باید از همین
+        // لحظه subscribe شوند تا پیام در هر صفحه‌ای از برنامه بیاید
+        if (ev.data['connected'] == true) await _ensureGlobalSubs();
+        return;
+      }
       if (ev.type == 'delete') {
         // حذف واقعی پیام: از کش محلی هم پاک شود حتی وقتی صفحهٔ چت بسته است
         final id = '${ev.data['id'] ?? ''}';
@@ -174,6 +187,7 @@ class NotifService {
                   .where((e) =>
                       '${e['k']}' != id && '${e['dl'] ?? 0}' != '1')
                   .toList());
+          AppEvents.bump();
         }
         return;
       }
@@ -198,6 +212,7 @@ class NotifService {
         if (ch.isNotEmpty && ch != 'local') {
           try {
             await ChatService.mergeAndSaveLocal('chat_$ch', 'k', [ev.data]);
+            AppEvents.bump();
           } catch (_) {}
         }
         // اعلان نزدیک‌به‌لحظه (با debounce تا پیام‌های پشت‌سرهم یکی شوند)
@@ -219,6 +234,25 @@ class NotifService {
     return null;
   }
 
+  /// اشتراک سراسری: عمومی + همهٔ کانال‌های عضو + همهٔ چت‌های شخصی.
+  /// با هر اتصال (و مجدد) لحظه‌ای اجرا می‌شود تا پیام هر کانالی بدون
+  /// بازکردن صفحهٔ آن کانال هم فوراً برسد.
+  static Future<void> _ensureGlobalSubs() async {
+    try {
+      final me = Session.myId;
+      if (me.isEmpty) return;
+      WsChatTransport.instance.subscribe('public');
+      for (final c in ChannelRegistry.channels) {
+        if (!c.deleted && ChannelRegistry.isMember(c, me)) {
+          WsChatTransport.instance.subscribe(c.id);
+        }
+      }
+      for (final d in await DmStore.list()) {
+        WsChatTransport.instance.subscribe(dmChannelId(me, d));
+      }
+    } catch (_) {}
+  }
+
   static Future<void> pollOnce() async {
     try {
       final me = Session.myId;
@@ -232,6 +266,10 @@ class NotifService {
         if (!WsChatTransport.instance.isConnected) {
           await WsChatTransport.instance.ensureConnected(me);
         }
+      } catch (_) {}
+      // اشتراک سراسری کانال‌ها و چت‌ها — پیام در هر صفحه‌ای برسد
+      try {
+        await _ensureGlobalSubs();
       } catch (_) {}
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       var changed = false;
@@ -279,6 +317,28 @@ class NotifService {
       for (final ch in chans) {
         if (MuteStore.isMuted(ch)) continue;
         final msgs = await ChatService.poll(ch, sinceHours: 6);
+        // ذخیره در کش محلی — پیام‌ها در هر صفحه‌ای از برنامه (حتی بیرون از
+        // چت) بلافاصله دیده و نشان خوانده‌نشده به‌روز می‌شود
+        if (msgs.isNotEmpty) {
+          try {
+            final before = await ChatService.loadLocal('chat_$ch');
+            var newestLocal = 0;
+            for (final m in before) {
+              final bt = ((m['t'] ?? 0) as num).toInt();
+              if (bt > newestLocal) newestLocal = bt;
+            }
+            await ChatService.mergeAndSaveLocal('chat_$ch', 'k', msgs);
+            var hasNew = false;
+            for (final m in msgs) {
+              final mt = ((m['t'] ?? 0) as num).toInt();
+              if (mt > newestLocal) {
+                hasNew = true;
+                break;
+              }
+            }
+            if (hasNew) AppEvents.bump();
+          } catch (_) {}
+        }
         if (!_lastNotified.containsKey(ch)) {
           // اولین دیدنِ کانال: پایه = حالا → پیام‌های قدیمی هرگز اعلان نمی‌شوند
           _lastNotified[ch] = nowMs;
@@ -327,6 +387,8 @@ class NotifService {
   static Future<void> _onResume() async {
     await Future.delayed(const Duration(milliseconds: 600));
     await pollOnce();
+    // نشان‌ها و فهرست‌ها با بازگشت به برنامه تازه شوند
+    AppEvents.bump();
   }
 
   static Future<void> _show(String title, String body) async {

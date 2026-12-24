@@ -9,6 +9,7 @@ import 'profile_photos.dart';
 import 'photo_viewer.dart';
 import 'reminders.dart';
 import 'notif.dart';
+import 'keepalive.dart';
 import 'sessions.dart';
 import 'channels.dart';
 import 'chat_transport.dart';
@@ -52,6 +53,8 @@ void main() {
   // خواندن زودهنگام تنظیمات اعلان تا قبل از اولین رندر اعمال شود
   // (جلوگیری از نمایش/اعمال پیش‌فرض «روشن» با وجود تنظیم کاربر)
   NotifService.loadSettings();
+  // سرویس نگه‌داشتن اتصال در پس‌زمینه (اندروید) — اعلان‌ها همیشه برسند
+  initKeepAlive();
   runApp(const BagzadehApp());
   _startFrameWatchdog();
 }
@@ -188,6 +191,10 @@ class _SplashGateState extends State<SplashGate> {
     Future(() async {
       try {
         await NotifService.start();
+      } catch (_) {}
+      try {
+        // نگه‌داشتن اتصال در پس‌زمینه — دریافت فوری پیام حتی با بسته بودن برنامه
+        await startKeepAlive();
       } catch (_) {}
       try {
         await Sessions.recordLogin(
@@ -465,16 +472,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       BottomNavigationBarItem(
                           icon: Icon(Icons.home_rounded), label: 'خانه'),
                       BottomNavigationBarItem(
-                          icon: FutureBuilder<int>(
-                            future: Unread.total(),
-                            builder: (ctx, snap) {
-                              final n = snap.data ?? 0;
-                              return Badge(
-                                isLabelVisible: n > 0,
-                                label: Text('$n'),
-                                child: const Icon(Icons.forum_rounded),
-                              );
-                            },
+                          icon: ValueListenableBuilder<int>(
+                            // با هر پیام تازه (در هر صفحه‌ای از برنامه) نشان گفتگو تازه می‌شود
+                            valueListenable: AppEvents.chatVersion,
+                            builder: (c, _, __) => FutureBuilder<int>(
+                              future: Unread.total(),
+                              builder: (ctx, snap) {
+                                final n = snap.data ?? 0;
+                                return Badge(
+                                  isLabelVisible: n > 0,
+                                  label: Text('$n'),
+                                  child: const Icon(Icons.forum_rounded),
+                                );
+                              },
+                            ),
                           ),
                           label: 'گفتگو'),
                       BottomNavigationBarItem(

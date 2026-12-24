@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
+import 'app_secret.dart';
+import 'chat_transport.dart';
 import 'data.dart';
 import 'crypto.dart';
 import 'package:http/http.dart' as http;
@@ -45,33 +47,49 @@ class FamilyEchoSync {
 
   static Future<Map<String, dynamic>?> _readFamily(FamilyEchoConfig cfg,
       {int retries = 2}) async {
-    // برخی شبکه‌ها زیردامنهٔ www را مسدود یا کند می‌کنند؛ میزبان جایگزین
-    // (بدون www) امتحان می‌شود تا اتصال به سایت از دست نرود.
-    const hosts = ['www.familyecho.com', 'familyecho.com'];
+    // فقط از طریق سرور خودمان: سرور هر ۱۵ دقیقه از سایت می‌گیرد و کش
+    // می‌کند؛ برنامه (وب و اندروید) دیگر مستقیم به سایت وصل نمی‌شود
+    // (مشکل اتصال وب و بار روی API سایت هم حل می‌شود).
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) return null;
     for (var attempt = 0; attempt <= retries; attempt++) {
       try {
         final ts = DateTime.now().millisecondsSinceEpoch;
-        final host = hosts[attempt % hosts.length];
-        final uri = Uri.parse(
-            'https://$host/ap/ap_family_read.php?f=${cfg.familyId}&i=&p=${cfg.personId}&c=${cfg.key}&s=&_=$ts');
         final resp = await http
-            .post(uri, headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-            })
-            .timeout(const Duration(seconds: 45));
-        if (resp.statusCode != 200) {
-          continue;
+            .get(Uri.parse('$apiBase/tree?_=$ts'))
+            .timeout(const Duration(seconds: 20));
+        if (resp.statusCode == 200) {
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          if (j['ok'] == true && j['t'] is String) return j;
         }
-        final body = resp.body;
-        final j = jsonDecode(body) as Map<String, dynamic>;
-        if (j['ok'] == true && j['t'] is String) return j;
-        return null;
+        // پاسخ نامعتبر/خطای موقت — تلاش دوباره
       } catch (_) {
-        if (attempt == retries) return null;
+        // خطای شبکه — تلاش دوباره
+      }
+      if (attempt < retries) {
         await Future.delayed(const Duration(seconds: 2));
       }
     }
     return null;
+  }
+
+  /// پیکربندی (f/p/c) را به سرور خودمان می‌فرستد تا سرور خودش هر ۱۵ دقیقه
+  /// از سایت بگیرد و کش کند — برنامه دیگر لازم نیست به سایت وصل شود.
+  static Future<void> pushConfig(FamilyEchoConfig cfg) async {
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase == null) return;
+      await http
+          .post(Uri.parse('$apiBase/tree/config'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'f': cfg.familyId,
+                'p': cfg.personId,
+                'c': cfg.key,
+                'token': kAppSecret,
+              }))
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {}
   }
 
   static Future<bool> sync(AppData data, FamilyEchoConfig cfg,
