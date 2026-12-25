@@ -449,6 +449,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         state: state,
         durationSec: dur,
       );
+    } else if (ev.type == 'state' &&
+        WsChatTransport.instance.state.value == RealtimeState.connected &&
+        _automaticUpdateChecksEnabled) {
+      Updater.syncTreeOnEnter();
     } else if (ev.type == 'tree_updated' && _automaticUpdateChecksEnabled) {
       Updater.syncTreeOnEnter(force: true);
     } else if (ev.type == 'security_policy') {
@@ -708,7 +712,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (Updater.feConfig == null) {
       await Updater.checkAll();
     }
-    await Updater.syncFamilyEchoNow();
+    await Updater.syncFamilyEchoNow(manual: true);
     if (!mounted) return;
     setState(() {});
     final s = FamilyEchoSync.status.value;

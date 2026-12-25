@@ -707,7 +707,13 @@ class AppData {
     _applyIndexFromBundle(idxBundle);
     _computeSubClan();
     _computePaternal();
-    if (version != null) feVersion = version;
+    if (version != null && version > 0) {
+      feVersion = version;
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setInt('fe_version', version);
+      } catch (_) {}
+    }
     loaded = true;
     final pass = passphrase ?? _passphrase;
     if (pass != null) {

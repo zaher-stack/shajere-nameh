@@ -7,6 +7,7 @@ import '../funds.dart';
 import '../payment_gateway.dart';
 import 'channel_admin_screen.dart';
 import 'channel_sheet.dart';
+import 'chat_screen.dart';
 import 'telegram_chat_widgets.dart';
 import '../view_scope.dart';
 import 'package:local_auth/local_auth.dart';
@@ -612,6 +613,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 }
 
 final ValueNotifier<int> adminVerifyAlertsCount = ValueNotifier<int>(0);
+final ValueNotifier<int> adminChannelReqCount = ValueNotifier<int>(0);
 
 class _AdminShell extends StatefulWidget {
   const _AdminShell();
@@ -681,6 +683,7 @@ class _AdminShellState extends State<_AdminShell> {
     super.initState();
     adminUnread.addListener(_onBadge);
     adminVerifyAlertsCount.addListener(_onBadge);
+    adminChannelReqCount.addListener(_onBadge);
     _bootstrapPoll();
   }
 
@@ -723,6 +726,13 @@ class _AdminShellState extends State<_AdminShell> {
         }
       }
     } catch (_) {}
+    try {
+      await ChannelRegistry.ensureFresh();
+      await ChannelRequestStore.load();
+      adminChannelReqCount.value = ChannelRequestStore.activeForAdmin()
+          .where((x) => !x.done)
+          .length;
+    } catch (_) {}
   }
 
   @override
@@ -730,6 +740,7 @@ class _AdminShellState extends State<_AdminShell> {
     _pollTimer?.cancel();
     adminUnread.removeListener(_onBadge);
     adminVerifyAlertsCount.removeListener(_onBadge);
+    adminChannelReqCount.removeListener(_onBadge);
     super.dispose();
   }
 
@@ -837,6 +848,7 @@ class _AdminShellState extends State<_AdminShell> {
       const _ChannelsTab(),
       const _GroupsTab(),
       const _EventsTab(),
+      const _ChannelRequestsTab(),
     ];
     return Column(
       children: [
@@ -851,6 +863,11 @@ class _AdminShellState extends State<_AdminShell> {
             (label: 'کانال‌ها', icon: Icons.campaign_rounded, badge: 0),
             (label: 'گروه‌ها', icon: Icons.groups_rounded, badge: 0),
             (label: 'رویدادها', icon: Icons.event_rounded, badge: 0),
+            (
+              label: 'درخواست کانال',
+              icon: Icons.add_alert_rounded,
+              badge: adminChannelReqCount.value,
+            ),
           ],
           commSub,
           (i) => setState(() => commSub = i),
@@ -931,14 +948,16 @@ class _AdminShellState extends State<_AdminShell> {
           ),
           NavigationDestination(
             icon: Badge(
-              isLabelVisible: adminUnread.value > 0,
-              label: Text('${adminUnread.value}'),
+              isLabelVisible:
+                  adminUnread.value + adminChannelReqCount.value > 0,
+              label: Text('${adminUnread.value + adminChannelReqCount.value}'),
               backgroundColor: const Color(0xFFE4572E),
               child: const Icon(Icons.forum_outlined),
             ),
             selectedIcon: Badge(
-              isLabelVisible: adminUnread.value > 0,
-              label: Text('${adminUnread.value}'),
+              isLabelVisible:
+                  adminUnread.value + adminChannelReqCount.value > 0,
+              label: Text('${adminUnread.value + adminChannelReqCount.value}'),
               backgroundColor: const Color(0xFFE4572E),
               child: const Icon(Icons.forum_rounded, color: Brand.navy),
             ),
@@ -1336,6 +1355,41 @@ class _DashboardTab extends StatelessWidget {
           ),
         ],
 
+        // ── هشدار درخواست ساخت کانال طایفه‌ای و تعیین شورا ──
+        if (adminChannelReqCount.value > 0) ...[
+          const SizedBox(height: 10),
+          Material(
+            color: const Color(0xFFFFF4DE),
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => go(2, 5),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    const Icon(Icons.campaign_rounded,
+                        color: Color(0xFFB45309), size: 26),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${adminChannelReqCount.value} درخواست ساخت کانال طایفه‌ای و تعیین شورا در انتظار اقدام شماست.',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.2,
+                          color: Color(0xFF78350F),
+                        ),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_left_rounded,
+                        color: Color(0xFFB45309)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+
         // ── دسته ۱: امنیت و بررسی‌ها ──
         _sectionTitle('🛡️ امنیت و بررسی‌ها'),
         _menuCard([
@@ -1394,6 +1448,14 @@ class _DashboardTab extends StatelessWidget {
             title: 'مدیریت کاربران و دسترسی‌ها',
             subtitle: 'جستجو، نقش‌ها و وضعیت حضور اعضا',
             onTap: () => go(2, 1),
+          ),
+          _menuTile(
+            icon: Icons.add_alert_rounded,
+            color: const Color(0xFFB45309),
+            title: 'درخواست‌های کانال طایفه و شورا',
+            subtitle: 'مشاهده کاربرانی که کانال و شورا ندارند و پیگیری ساخت آن',
+            badge: adminChannelReqCount.value,
+            onTap: () => go(2, 5),
           ),
           _menuTile(
             icon: Icons.campaign_rounded,
@@ -4473,6 +4535,255 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
           const SizedBox(height: 20),
         ],
       ),
+    );
+  }
+}
+
+
+class _ChannelRequestsTab extends StatefulWidget {
+  const _ChannelRequestsTab();
+
+  @override
+  State<_ChannelRequestsTab> createState() => _ChannelRequestsTabState();
+}
+
+class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
+  bool _loading = true;
+  List<ChannelRequestItem> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      await ChannelRegistry.load();
+      await ChannelRequestStore.load();
+      _items = ChannelRequestStore.activeForAdmin();
+      adminChannelReqCount.value = _items.where((x) => !x.done).length;
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shell = context.findAncestorStateOfType<_AdminShellState>();
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _items.isEmpty
+              ? ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: const [
+                    SizedBox(height: 60),
+                    Icon(Icons.verified_rounded,
+                        size: 56, color: Brand.teal),
+                    SizedBox(height: 12),
+                    Text(
+                      'درخواست بازِ ساخت کانال طایفه‌ای وجود ندارد',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: Brand.navy,
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      'هر کاربری که هنوز کانال طایفه‌ای و شورا نداشته باشد و در بخش گفتگو درخواست بفرستد، اینجا نمایش داده می‌شود. پس از ساخت کانال، درخواست به‌صورت خودکار بسته می‌شود.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Brand.textMuted,
+                        height: 1.6,
+                      ),
+                    ),
+                  ],
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+                  itemCount: _items.length,
+                  itemBuilder: (_, idx) {
+                    final item = _items[idx];
+                    final stateColor = item.done
+                        ? const Color(0xFF15803D)
+                        : (item.seen
+                            ? const Color(0xFFD97706)
+                            : const Color(0xFFDC2626));
+                    final stateLabel = item.done
+                        ? 'انجام شد'
+                        : (item.seen ? 'در انتظار اقدام' : 'جدید');
+                    final dt = item.ts > 0
+                        ? ServerClock.tehranDateTime(item.ts)
+                        : null;
+                    final timeStr = dt == null
+                        ? ''
+                        : '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')} '
+                            '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                    final person = AppData.instance.byId(item.uid);
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: stateColor.withOpacity(0.28)),
+                      ),
+                      child: ExpansionTile(
+                        initiallyExpanded: !item.seen && !item.done,
+                        onExpansionChanged: (open) {
+                          if (open && !item.seen) {
+                            ChannelRequestStore.markSeen(item.id).then((_) {
+                              if (mounted) {
+                                setState(() {
+                                  _items = ChannelRequestStore.activeForAdmin();
+                                });
+                              }
+                            });
+                          }
+                        },
+                        leading: CircleAvatar(
+                          backgroundColor: stateColor.withOpacity(0.12),
+                          child: Icon(Icons.campaign_rounded,
+                              color: stateColor, size: 20),
+                        ),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.name.isNotEmpty
+                                    ? item.name
+                                    : (person?.displayName ?? item.uid),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: stateColor.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                stateLabel,
+                                style: TextStyle(
+                                  color: stateColor,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          '${item.branch.isNotEmpty ? 'شاخه: ${item.branch} · ' : ''}'
+                          'کد: ${item.uid}'
+                          '${timeStr.isNotEmpty ? ' · $timeStr' : ''}',
+                          style: const TextStyle(
+                            fontSize: 11.2,
+                            color: Brand.textMuted,
+                          ),
+                        ),
+                        childrenPadding:
+                            const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (item.note.isNotEmpty) ...[
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF4F7F8),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                item.note,
+                                style: const TextStyle(
+                                    fontSize: 12.2, height: 1.6),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if (person != null)
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.person_outline_rounded,
+                                      size: 16),
+                                  label: const Text('مشاهده پروفایل',
+                                      style: TextStyle(fontSize: 11.5)),
+                                  onPressed: () => openView(
+                                    context,
+                                    PersonScreen(personId: item.uid),
+                                  ),
+                                ),
+                              OutlinedButton.icon(
+                                icon: const Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 16),
+                                label: const Text('پیام به کاربر',
+                                    style: TextStyle(fontSize: 11.5)),
+                                onPressed: () => openView(
+                                  context,
+                                  ChatScreen(dmPerson: item.uid),
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.add_circle_outline,
+                                    size: 16),
+                                label: const Text('رفتن به ساخت کانال',
+                                    style: TextStyle(fontSize: 11.5)),
+                                onPressed: () => shell?.openSection(2, 2),
+                              ),
+                              if (!item.done)
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF15803D),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  icon: const Icon(Icons.check_rounded,
+                                      size: 16),
+                                  label: const Text('انجام شد',
+                                      style: TextStyle(fontSize: 11.5)),
+                                  onPressed: () async {
+                                    final ok =
+                                        await ChannelRequestStore.markDone(item);
+                                    if (!mounted) return;
+                                    if (ok) {
+                                      setState(() {
+                                        _items = ChannelRequestStore
+                                            .activeForAdmin();
+                                        adminChannelReqCount.value = _items
+                                            .where((x) => !x.done)
+                                            .length;
+                                      });
+                                    }
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          ok
+                                              ? 'وضعیت درخواست ثبت و به کاربر اطلاع داده شد ✓'
+                                              : 'ثبت وضعیت انجام نشد.',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
     );
   }
 }

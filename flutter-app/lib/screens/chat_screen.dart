@@ -123,6 +123,7 @@ class _ChatScreenState extends State<ChatScreen> {
   int _otherSeen = 0;
   int _otherActive = 0;
   Set<String> _pinnedChats = {'public'};
+  bool _chanReqPending = false;
 
   @override
   void initState() {
@@ -299,6 +300,15 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _loadEntries({bool silent = false}) async {
     _previewFilled.clear();
     await ChannelRegistry.ensureFresh();
+    if (!Session.isAdmin &&
+        Session.myId.isNotEmpty &&
+        !ChannelRegistry.hasFamilyCouncilChannel(Session.myId)) {
+      try {
+        _chanReqPending = await ChannelRequestStore.hasPendingFor(Session.myId);
+      } catch (_) {}
+    } else {
+      _chanReqPending = false;
+    }
     _pinnedChats = await ChatPinStore.pinnedChats();
     final dms = await DmStore.list();
     final list = <_ChatEntry>[];
@@ -1262,6 +1272,203 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   // ===== ساخت رابط کاربری =====
+  Widget _buildNoClanChannelBanner(TelegramPalette p) {
+    if (!ChannelRegistry.loadedOnce ||
+        Session.myId.isEmpty ||
+        Session.isAdmin ||
+        ChannelRegistry.hasFamilyCouncilChannel(Session.myId)) {
+      return const SizedBox.shrink();
+    }
+    final pending = _chanReqPending;
+    final bg = pending
+        ? (p.dark ? const Color(0xFF10302E) : const Color(0xFFE7F6F5))
+        : (p.dark ? const Color(0xFF3A280A) : const Color(0xFFFFF4DE));
+    final border = pending
+        ? const Color(0xFF0E7C7B).withOpacity(0.35)
+        : const Color(0xFFD97706).withOpacity(0.45);
+    final accent = pending ? const Color(0xFF0E7C7B) : const Color(0xFFB45309);
+    final adminId = adminPersonId();
+    final adminPerson =
+        adminId.isNotEmpty ? AppData.instance.byId(adminId) : null;
+    final canDmAdmin = adminPerson != null &&
+        canChatWith(adminPerson, Session.myId, Session.isAdmin).allowed;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border(bottom: BorderSide(color: border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                pending
+                    ? Icons.mark_email_read_rounded
+                    : Icons.campaign_outlined,
+                color: accent,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pending
+                          ? 'درخواست ساخت کانال طایفه‌ای ارسال شده'
+                          : 'کانال طایفه‌ای و شورا ندارید',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                        color: p.textStrong,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      pending
+                          ? 'درخواست شما در پنل مدیریت ثبت شده و پس از بررسی مدیر، کانال و شورا ساخته خواهد شد.'
+                          : 'برای ساخت کانال طایفه‌ای خود و تعیین شورا باید اقدام کرده و با مدیر در ارتباط باشید.',
+                      style: TextStyle(
+                        fontSize: 11.2,
+                        color: p.muted,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: Icon(
+                  pending ? Icons.edit_note_rounded : Icons.send_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  pending ? 'ارسال توضیح بیشتر' : 'درخواست ساخت کانال',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                onPressed: _openChannelRequestDialog,
+              ),
+              if (canDmAdmin)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: accent,
+                    side: BorderSide(color: border),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
+                  label: const Text(
+                    'پیام به مدیر',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatScreen(dmPerson: adminId),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openChannelRequestDialog() async {
+    final me = AppData.instance.byId(Session.myId);
+    final name = me?.displayName ?? Session.myId;
+    final branch = (me?.subClanId != null
+            ? AppData.instance.clanById(me!.subClanId!)?.name
+            : null) ??
+        '';
+    final noteCtrl = TextEditingController();
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('درخواست ساخت کانال طایفه‌ای و شورا'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'درخواست شما همراه با مشخصات ($name${branch.isNotEmpty ? ' · شاخه $branch' : ''}) به پنل مدیریت ارسال می‌شود.',
+                style: const TextStyle(fontSize: 12, height: 1.6),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                maxLines: 4,
+                minLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'توضیحات / نام شورا یا اعضای پیشنهادی (اختیاری)',
+                  hintText:
+                      'مثلاً: لطفاً کانال طایفه ما را بسازید و آقای ... را به‌عنوان شورا تعیین کنید.',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
+          ),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.send_rounded, size: 17),
+            label: const Text('ارسال به مدیر'),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    final note = noteCtrl.text;
+    noteCtrl.dispose();
+    if (send != true) return;
+    final ok = await ChannelRequestStore.submit(
+      uid: Session.myId,
+      name: name,
+      branch: branch,
+      note: note,
+    );
+    if (!mounted) return;
+    if (ok) setState(() => _chanReqPending = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'درخواست ساخت کانال شما برای مدیر ارسال شد ✓'
+              : 'ارسال درخواست انجام نشد. لطفاً دوباره تلاش کنید.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = TelegramPalette(
@@ -1500,6 +1707,8 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
           ),
+
+          _buildNoClanChannelBanner(p),
 
           // فهرست ردیف‌ها
           Expanded(
