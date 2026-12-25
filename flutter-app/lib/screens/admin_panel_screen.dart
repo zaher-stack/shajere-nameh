@@ -611,6 +611,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 }
 
+final ValueNotifier<int> adminVerifyAlertsCount = ValueNotifier<int>(0);
+
 class _AdminShell extends StatefulWidget {
   const _AdminShell();
 
@@ -619,22 +621,70 @@ class _AdminShell extends StatefulWidget {
 }
 
 class _AdminShellState extends State<_AdminShell> {
+  /// 4 تب اصلی و منظم:
+  /// 0 = داشبورد دسته‌بندی‌شده
+  /// 1 = امنیت و بررسی‌ها (هشدارهای تلاش ناموفق ورود · مغایرت‌ها · گزارش‌های شجره‌نامه · نشست‌ها)
+  /// 2 = کاربران و ارتباطات (پیام‌ها · کاربران · کانال‌ها · گروه‌ها · رویدادها)
+  /// 3 = تنظیمات و حریم
   int tab = 0;
+  int securitySub = 0; // 0=alerts, 1=treeReports, 2=familyReports, 3=sessions
+  int commSub = 0; // 0=messages, 1=users, 2=channels, 3=groups, 4=events
   Timer? _pollTimer;
   int _seenTs = 0;
 
   void selectTab(int nextTab) {
-    if (mounted) setState(() => tab = nextTab);
+    if (!mounted) return;
+    setState(() {
+      if (nextTab >= 0 && nextTab <= 3) {
+        tab = nextTab;
+      } else if (nextTab == 1) {
+        tab = 2;
+        commSub = 1;
+      } else if (nextTab == 2) {
+        tab = 2;
+        commSub = 2;
+      } else if (nextTab == 3) {
+        tab = 2;
+        commSub = 3;
+      } else if (nextTab == 4) {
+        tab = 2;
+        commSub = 4;
+      } else if (nextTab == 5) {
+        tab = 2;
+        commSub = 0;
+      } else if (nextTab == 6) {
+        tab = 1;
+        securitySub = 3;
+      } else if (nextTab == 7) {
+        tab = 1;
+        securitySub = 2;
+      } else if (nextTab == 8) {
+        tab = 1;
+        securitySub = 1;
+      } else if (nextTab == 9) {
+        tab = 3;
+      }
+    });
+  }
+
+  void openSection(int mainTab, int subIndex) {
+    if (!mounted) return;
+    setState(() {
+      tab = mainTab;
+      if (mainTab == 1) securitySub = subIndex;
+      if (mainTab == 2) commSub = subIndex;
+    });
   }
 
   @override
   void initState() {
     super.initState();
-    adminUnread.addListener(_onUnread);
+    adminUnread.addListener(_onBadge);
+    adminVerifyAlertsCount.addListener(_onBadge);
     _bootstrapPoll();
   }
 
-  void _onUnread() {
+  void _onBadge() {
     if (mounted) setState(() {});
   }
 
@@ -657,86 +707,532 @@ class _AdminShellState extends State<_AdminShell> {
       }
       adminUnread.value = unseen;
     } catch (_) {}
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase != null) {
+        final prefs = await SharedPreferences.getInstance();
+        final tok = prefs.getString('admin_email_token') ?? '';
+        final resp = await http.get(
+          Uri.parse('$apiBase/admin/verify-alerts'),
+          headers: {'x-admin-token': tok},
+        ).timeout(const Duration(seconds: 8));
+        if (resp.statusCode == 200) {
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          adminVerifyAlertsCount.value =
+              (j['escalated_open'] as num?)?.toInt() ?? 0;
+        }
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
-    adminUnread.removeListener(_onUnread);
+    adminUnread.removeListener(_onBadge);
+    adminVerifyAlertsCount.removeListener(_onBadge);
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final tabs = [
-      const _DashboardTab(),
+  Widget _subBar(List<({String label, IconData icon, int badge})> items,
+      int active, ValueChanged<int> onPick) {
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFFF4F7F8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: ChoiceChip(
+                  selected: active == i,
+                  selectedColor: Brand.navy,
+                  backgroundColor: Colors.white,
+                  checkmarkColor: Colors.white,
+                  side: BorderSide(
+                    color: active == i
+                        ? Brand.navy
+                        : const Color(0xFFDDE4E8),
+                  ),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(items[i].icon,
+                          size: 15,
+                          color: active == i ? Colors.white : Brand.navy),
+                      const SizedBox(width: 5),
+                      Text(
+                        items[i].label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: active == i ? Colors.white : Brand.navy,
+                        ),
+                      ),
+                      if (items[i].badge > 0) ...[
+                        const SizedBox(width: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE4572E),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${items[i].badge}',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  onSelected: (_) => onPick(i),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSecurityTab() {
+    final views = [
+      const _VerifyAlertsTab(),
+      const _TreeReportsTab(),
+      const _FamilyReportsTab(),
+      const _SessionsTab(),
+    ];
+    return Column(
+      children: [
+        _subBar(
+          [
+            (
+              label: 'هشدارهای ورود',
+              icon: Icons.gpp_maybe_rounded,
+              badge: adminVerifyAlertsCount.value,
+            ),
+            (label: 'مغایرت‌ها', icon: Icons.merge_type_rounded, badge: 0),
+            (label: 'گزارش شجره‌نامه', icon: Icons.fact_check_rounded, badge: 0),
+            (label: 'نشست‌ها', icon: Icons.phonelink_lock_rounded, badge: 0),
+          ],
+          securitySub,
+          (i) => setState(() => securitySub = i),
+        ),
+        Expanded(child: views[securitySub]),
+      ],
+    );
+  }
+
+  Widget _buildCommTab() {
+    final views = [
+      const _MessagesTab(),
       const _UsersTab(),
       const _ChannelsTab(),
       const _GroupsTab(),
       const _EventsTab(),
-      const _MessagesTab(),
-      const _SessionsTab(),
-      const _FamilyReportsTab(),
-      const _TreeReportsTab(),
-      const _SettingsTab(),
     ];
+    return Column(
+      children: [
+        _subBar(
+          [
+            (
+              label: 'پیام‌ها',
+              icon: Icons.mark_unread_chat_alt_rounded,
+              badge: adminUnread.value,
+            ),
+            (label: 'کاربران', icon: Icons.people_rounded, badge: 0),
+            (label: 'کانال‌ها', icon: Icons.campaign_rounded, badge: 0),
+            (label: 'گروه‌ها', icon: Icons.groups_rounded, badge: 0),
+            (label: 'رویدادها', icon: Icons.event_rounded, badge: 0),
+          ],
+          commSub,
+          (i) => setState(() => commSub = i),
+        ),
+        Expanded(child: views[commSub]),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final titles = [
+      'پنل مدیریت برنامه',
+      'امنیت و بررسی‌ها',
+      'کاربران و ارتباطات',
+      'تنظیمات و حریم خصوصی',
+    ];
+    final body = switch (tab) {
+      0 => const _DashboardTab(),
+      1 => _buildSecurityTab(),
+      2 => _buildCommTab(),
+      _ => const _SettingsTab(),
+    };
     return Scaffold(
       appBar: AppBar(
-        title: const Text('پنل مدیریت برنامه'),
+        title: Text(titles[tab],
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         actions: [
+          IconButton(
+            tooltip: 'تنظیمات حریم خصوصی و رمز مدیریت',
+            icon: const Icon(Icons.shield_rounded, size: 21),
+            onPressed: () => openView(context, const SecuritySettingsScreen()),
+          ),
           IconButton(
             tooltip: 'خروج از پنل',
             icon: const Icon(Icons.logout_rounded, size: 20),
             onPressed: () async {
               final prefs = await SharedPreferences.getInstance();
               await prefs.setInt('admin_until', 0);
-              // خروج کامل: دفعهٔ بعد دوباره رمز/بیومتریک لازم است
               if (context.mounted) backView(context);
             },
           ),
           TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: Brand.navy),
             icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-            label: const Text('بازگشت به برنامه', style: TextStyle(fontSize: 12)),
+            label: const Text('بازگشت', style: TextStyle(fontSize: 12)),
             onPressed: () => backView(context),
           ),
         ],
       ),
-      body: tabs[tab],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: tab,
-        onTap: (i) => setState(() => tab = i),
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: Brand.navy,
-        unselectedItemColor: Brand.textMuted,
-        items: [
-          BottomNavigationBarItem(
-              icon: const Icon(Icons.dashboard_rounded), label: 'داشبورد'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.people_rounded), label: 'کاربران'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.campaign_rounded), label: 'کانال‌ها'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.groups_rounded), label: 'گروه‌ها'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.event_rounded), label: 'رویدادها'),
-          BottomNavigationBarItem(
+      body: body,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (i) => setState(() => tab = i),
+        backgroundColor: Colors.white,
+        indicatorColor: Brand.teal.withOpacity(0.16),
+        height: 66,
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard_rounded, color: Brand.navy),
+            label: 'داشبورد',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: adminVerifyAlertsCount.value > 0,
+              label: Text('${adminVerifyAlertsCount.value}'),
+              backgroundColor: const Color(0xFFE4572E),
+              child: const Icon(Icons.shield_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: adminVerifyAlertsCount.value > 0,
+              label: Text('${adminVerifyAlertsCount.value}'),
+              backgroundColor: const Color(0xFFE4572E),
+              child: const Icon(Icons.shield_rounded, color: Brand.navy),
+            ),
+            label: 'امنیت و بررسی',
+          ),
+          NavigationDestination(
             icon: Badge(
               isLabelVisible: adminUnread.value > 0,
               label: Text('${adminUnread.value}'),
               backgroundColor: const Color(0xFFE4572E),
-              child: const Icon(Icons.mark_unread_chat_alt_rounded),
+              child: const Icon(Icons.forum_outlined),
             ),
-            label: 'پیام‌ها',
+            selectedIcon: Badge(
+              isLabelVisible: adminUnread.value > 0,
+              label: Text('${adminUnread.value}'),
+              backgroundColor: const Color(0xFFE4572E),
+              child: const Icon(Icons.forum_rounded, color: Brand.navy),
+            ),
+            label: 'ارتباطات',
           ),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.phonelink_lock_rounded), label: 'نشست‌ها'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.fact_check_rounded), label: 'شجره‌نامه'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.merge_type_rounded), label: 'مغایرت‌ها'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.settings_rounded), label: 'تنظیمات'),
+          const NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings_rounded, color: Brand.navy),
+            label: 'تنظیمات',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VerifyAlertsTab extends StatefulWidget {
+  const _VerifyAlertsTab();
+
+  @override
+  State<_VerifyAlertsTab> createState() => _VerifyAlertsTabState();
+}
+
+class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
+  bool loading = true;
+  String err = '';
+  List<Map<String, dynamic>> alerts = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      loading = true;
+      err = '';
+    });
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase == null) throw Exception('no server');
+      final prefs = await SharedPreferences.getInstance();
+      final tok = prefs.getString('admin_email_token') ?? '';
+      final resp = await http.get(
+        Uri.parse('$apiBase/admin/verify-alerts'),
+        headers: {'x-admin-token': tok},
+      ).timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        final raw = (j['alerts'] as List?) ?? const [];
+        alerts = raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        adminVerifyAlertsCount.value =
+            (j['escalated_open'] as num?)?.toInt() ?? 0;
+      } else {
+        err = 'خطا در دریافت هشدارها (کد ${resp.statusCode})';
+      }
+    } catch (_) {
+      err = 'عدم دسترسی به سرور هشدارهای امنیتی.';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _resolve(String id, bool resolved) async {
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      final tok = prefs.getString('admin_email_token') ?? '';
+      await http.post(
+        Uri.parse('$apiBase/admin/verify-alerts/resolve'),
+        headers: {'Content-Type': 'application/json', 'x-admin-token': tok},
+        body: jsonEncode({'id': id, 'resolved': resolved, 'token': tok}),
+      ).timeout(const Duration(seconds: 8));
+      await _load();
+    } catch (_) {}
+  }
+
+  String _fmtTime(dynamic ms) {
+    final v = (ms as num?)?.toInt() ?? 0;
+    if (v <= 0) return '—';
+    final d = DateTime.fromMillisecondsSinceEpoch(v);
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} · ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4F0),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFF3C6B8)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.gpp_maybe_rounded, color: Color(0xFFD64526), size: 26),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'هر گاه شخصی تلاش کند وارد پروفایل دیگری شود و ۳ بار یا بیشتر خطا بزند، مشخصات آن پروفایل اینجا گزارش می‌شود و می‌توانید مستقیم وارد پروفایلش شوید.',
+                    style: TextStyle(fontSize: 11.8, height: 1.7, color: Color(0xFF5A2519)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (err.isNotEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Text(err, style: const TextStyle(color: Brand.coral)),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('تلاش مجدد'),
+                      onPressed: _load,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (alerts.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    Icon(Icons.verified_user_rounded, size: 42, color: Brand.teal),
+                    SizedBox(height: 8),
+                    Text('هیچ تلاش مشکوکی ثبت نشده است',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  ],
+                ),
+              ),
+            )
+          else
+            for (final a in alerts) ...[
+              Builder(builder: (_) {
+                final pid = '${a['person_id'] ?? ''}';
+                final pObj = AppData.instance.byId(pid);
+                final pname = (pObj?.displayName.isNotEmpty == true)
+                    ? pObj!.displayName
+                    : ('${a['person_name'] ?? pid}');
+                final failCount = (a['fail_count'] as num?)?.toInt() ?? 0;
+                final escalated = a['escalated'] == true || failCount >= 3;
+                final resolved = a['resolved'] == true;
+                final dev = '${a['device_id'] ?? ''}';
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                      color: resolved
+                          ? const Color(0xFFDCE4E8)
+                          : (escalated
+                              ? const Color(0xFFE4572E)
+                              : const Color(0xFFEEC9A5)),
+                      width: escalated && !resolved ? 1.4 : 1,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: resolved
+                                    ? Colors.grey.shade200
+                                    : (escalated
+                                        ? const Color(0xFFFFE5DD)
+                                        : const Color(0xFFFFF2E0)),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                resolved
+                                    ? Icons.check_circle_rounded
+                                    : Icons.warning_amber_rounded,
+                                color: resolved
+                                    ? Colors.grey
+                                    : (escalated
+                                        ? const Color(0xFFD64526)
+                                        : const Color(0xFFCB7A12)),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'پروفایل هدف: $pname',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13.5,
+                                      color: Brand.navy,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'شناسه: $pid · آخرین تلاش: ${_fmtTime(a['last_ms'])}',
+                                    style: const TextStyle(
+                                        fontSize: 11, color: Brand.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: escalated
+                                    ? const Color(0xFFD64526)
+                                    : const Color(0xFFCB7A12),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '$failCount خطا',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (dev.isNotEmpty)
+                          Text(
+                            'دستگاه تلاش‌کننده: $dev',
+                            style: const TextStyle(
+                                fontSize: 11,
+                                fontFamily: 'monospace',
+                                color: Colors.black54),
+                          ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                    backgroundColor: Brand.navy),
+                                icon: const Icon(Icons.person_search_rounded,
+                                    size: 17),
+                                label: const Text('مشاهده پروفایل',
+                                    style: TextStyle(fontSize: 12)),
+                                onPressed: pObj == null
+                                    ? null
+                                    : () => openView(
+                                        context, PersonScreen(personId: pid)),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              icon: Icon(
+                                resolved
+                                    ? Icons.undo_rounded
+                                    : Icons.done_all_rounded,
+                                size: 17,
+                              ),
+                              label: Text(
+                                resolved ? 'بازگشایی' : 'بررسی شد',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              onPressed: () =>
+                                  _resolve('${a['id'] ?? ''}', !resolved),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
         ],
       ),
     );
@@ -749,89 +1245,315 @@ class _DashboardTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
+    final shell = context.findAncestorStateOfType<_AdminShellState>();
+    void go(int mainTab, int sub) => shell?.openSection(mainTab, sub);
+
     return ListView(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
+        // ── هدر وضعیت کلی ──
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             gradient: Brand.gradient,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Brand.navy.withOpacity(0.18),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('خلاصه‌ی وضعیت',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
+              const Text(
+                'مرکز فرماندهی مدیریت',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'همهٔ ابزارهای امنیتی، بررسی‌ها، ارتباطات و تنظیمات به شکل منظم دسته‌بندی شده‌اند.',
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.86),
+                  fontSize: 11.5,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 14),
               Row(
                 children: [
-                  _stat('${data.persons.length}', 'نفر در شجره'),
-                  _stat('${data.clans.length}', 'گروه/شاخه'),
-                  _stat(Updater.currentAppVersion, 'نسخه‌ی برنامه'),
+                  _heroStat('افراد شجره‌نامه', '${data.persons.length}'),
+                  const SizedBox(width: 8),
+                  _heroStat('پیام جدید', '${adminUnread.value}',
+                      highlight: adminUnread.value > 0),
+                  const SizedBox(width: 8),
+                  _heroStat('هشدار ورود', '${adminVerifyAlertsCount.value}',
+                      highlight: adminVerifyAlertsCount.value > 0),
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        _tile(context, Icons.people_rounded, 'مدیریت کاربران',
-            'جستجوی اعضا، مشاهده‌ی اطلاعات، ساخت کد دعوت و گزارش مشکل', 1),
-        _tile(context, Icons.groups_rounded, 'مدیریت گروه‌ها',
-            'شاخه‌ها، زیرشاخه‌ها و انتخاب شورا', 2),
-        _tile(context, Icons.mark_unread_chat_alt_rounded, 'پیام‌های اعضا',
-            'دریافت پیام‌ها و پاسخ به کاربران', 3),
-        _tile(context, Icons.bug_report_rounded, 'گزارش مشکلات',
-            'مشکلات گزارش‌شده‌ی کاربران برای اصلاح در Family Echo', 4),
-        _tile(context, Icons.lock_rounded, 'امنیت و حریم خصوصی',
-            'محدودیت دیدن اطلاعات، شماره‌ها، دستگاه‌ها و رمز پنل', 9),
-        _tile(context, Icons.settings_rounded, 'تنظیمات',
-            'رمز مدیر، همگام‌سازی Family Echo، به‌روزرسانی‌ها', 4),
+
+        // ── هشدار فوری در صورت وجود تلاش ناموفق ≥ ۳ ──
+        if (adminVerifyAlertsCount.value > 0) ...[
+          const SizedBox(height: 12),
+          Material(
+            color: const Color(0xFFFFEFEA),
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => go(1, 0),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    const Icon(Icons.gpp_maybe_rounded,
+                        color: Color(0xFFD64526), size: 28),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${adminVerifyAlertsCount.value} هشدار تلاش مشکوک برای ورود به پروفایل‌ها نیاز به بررسی شما دارد.',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.2,
+                          color: Color(0xFF7D2411),
+                        ),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_left_rounded,
+                        color: Color(0xFFD64526)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+
+        // ── دسته ۱: امنیت و بررسی‌ها ──
+        _sectionTitle('🛡️ امنیت و بررسی‌ها'),
+        _menuCard([
+          _menuTile(
+            icon: Icons.gpp_maybe_rounded,
+            color: const Color(0xFFD64526),
+            title: 'هشدارهای تلاش ناموفق ورود',
+            subtitle: 'گزارش ۳ بار یا بیشتر خطا روی پروفایل افراد + ورود مستقیم به پروفایل',
+            badge: adminVerifyAlertsCount.value,
+            onTap: () => go(1, 0),
+          ),
+          _menuTile(
+            icon: Icons.privacy_tip_rounded,
+            color: Brand.teal,
+            title: 'تنظیمات حریم خصوصی و چت محارم',
+            subtitle: 'بانوان نسل ۱۲ به بالا، محدودیت درجه ۳، چت محارم و صدور دعوت',
+            onTap: () => openView(context, const SecuritySettingsScreen()),
+          ),
+          _menuTile(
+            icon: Icons.merge_type_rounded,
+            color: const Color(0xFF6B5B95),
+            title: 'بررسی مغایرت‌های شجره‌نامه',
+            subtitle: 'پیوندهای تکراری، خطاهای والد/فرزند و اصلاحات ساختاری',
+            onTap: () => go(1, 1),
+          ),
+          _menuTile(
+            icon: Icons.fact_check_rounded,
+            color: const Color(0xFF2D7DD2),
+            title: 'گزارش‌ها و اصلاحات شجره‌نامه',
+            subtitle: 'درخواست‌های افزودن همسر، فرزند یا ویرایش اطلاعات توسط اعضا',
+            onTap: () => go(1, 2),
+          ),
+          _menuTile(
+            icon: Icons.phonelink_lock_rounded,
+            color: const Color(0xFF3E5C76),
+            title: 'نشست‌ها و دستگاه‌های مسدودشده',
+            subtitle: 'مشاهدهٔ ورودها و مسدودسازی/آزادسازی دستگاه‌ها',
+            onTap: () => go(1, 3),
+          ),
+        ]),
+
+        // ── دسته ۲: کاربران و ارتباطات ──
+        _sectionTitle('👥 کاربران و ارتباطات'),
+        _menuCard([
+          _menuTile(
+            icon: Icons.mark_unread_chat_alt_rounded,
+            color: const Color(0xFFE07A2E),
+            title: 'پیام‌ها و گزارش‌های کاربران',
+            subtitle: 'پاسخ‌گویی به پیام‌های ارسالی به مدیریت',
+            badge: adminUnread.value,
+            onTap: () => go(2, 0),
+          ),
+          _menuTile(
+            icon: Icons.people_rounded,
+            color: Brand.navy,
+            title: 'مدیریت کاربران و دسترسی‌ها',
+            subtitle: 'جستجو، نقش‌ها و وضعیت حضور اعضا',
+            onTap: () => go(2, 1),
+          ),
+          _menuTile(
+            icon: Icons.campaign_rounded,
+            color: const Color(0xFF0E7C7B),
+            title: 'کانال‌های اطلاع‌رسانی',
+            subtitle: 'مدیریت کانال عمومی و پیام‌های رسمی',
+            onTap: () => go(2, 2),
+          ),
+          _menuTile(
+            icon: Icons.groups_rounded,
+            color: const Color(0xFF457B9D),
+            title: 'گروه‌های خانوادگی',
+            subtitle: 'مدیریت گروه‌ها و اعضای آن‌ها',
+            onTap: () => go(2, 3),
+          ),
+        ]),
+
+        // ── دسته ۳: رویدادها و سیستم ──
+        _sectionTitle('🌳 رویدادها و سیستم'),
+        _menuCard([
+          _menuTile(
+            icon: Icons.event_rounded,
+            color: const Color(0xFF9B5DE5),
+            title: 'رویدادها و مناسبت‌ها',
+            subtitle: 'ثبت و مدیریت مراسم‌ها و اطلاعیه‌های طایفه',
+            onTap: () => go(2, 4),
+          ),
+          _menuTile(
+            icon: Icons.settings_rounded,
+            color: const Color(0xFF495057),
+            title: 'تنظیمات عمومی، ورود و رمز مدیریت',
+            subtitle: 'تغییر رمز پنل، وضعیت سرور و همگام‌سازی داده',
+            onTap: () => go(3, 0),
+          ),
+        ]),
       ],
     );
   }
 
-  Widget _stat(String v, String label) {
+  Widget _heroStat(String label, String value, {bool highlight = false}) {
     return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        decoration: BoxDecoration(
+          color: highlight
+              ? const Color(0xFFE4572E).withOpacity(0.92)
+              : Colors.white.withOpacity(0.16),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.9),
+                fontSize: 10.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.bold,
+            color: Brand.navy,
+          ),
+        ),
+      );
+
+  Widget _menuCard(List<Widget> tiles) {
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE3E9EC)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          Text(v,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold)),
-          const SizedBox(height: 2),
-          Text(label,
-              style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+          for (var i = 0; i < tiles.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 58),
+            tiles[i],
+          ],
         ],
       ),
     );
   }
 
-  Widget _tile(BuildContext context, IconData icon, String title,
-      String subtitle, int tab) {
-    return Card(
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: Brand.navy.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(icon, color: Brand.navy),
+  Widget _menuTile({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    int badge = 0,
+  }) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(11),
         ),
-        title: Text(title,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
-        trailing: const Icon(Icons.chevron_left_rounded),
-        onTap: () {
-          final shell = context.findAncestorStateOfType<_AdminShellState>();
-          shell?.selectTab(tab);
-        },
+        child: Icon(icon, color: color, size: 22),
       ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: Brand.navy,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(fontSize: 10.8, color: Brand.textMuted, height: 1.45),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (badge > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              margin: const EdgeInsets.only(left: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE4572E),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$badge',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold),
+              ),
+            ),
+          const Icon(Icons.chevron_left_rounded, color: Brand.textMuted),
+        ],
+      ),
+      onTap: onTap,
     );
   }
 }

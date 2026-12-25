@@ -345,6 +345,20 @@ async function ensureAdminTables() {
         email TEXT NOT NULL,
         expires_ms BIGINT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS verify_alerts (
+        id TEXT PRIMARY KEY,
+        person_id TEXT NOT NULL,
+        person_name TEXT NOT NULL DEFAULT '',
+        device_id TEXT NOT NULL DEFAULT '',
+        fail_count INT NOT NULL DEFAULT 1,
+        wrong_count INT NOT NULL DEFAULT 0,
+        asked_count INT NOT NULL DEFAULT 0,
+        phase TEXT NOT NULL DEFAULT 'questions',
+        escalated BOOLEAN NOT NULL DEFAULT FALSE,
+        resolved BOOLEAN NOT NULL DEFAULT FALSE,
+        first_ms BIGINT NOT NULL DEFAULT 0,
+        last_ms BIGINT NOT NULL DEFAULT 0
+      );
     `);
   }
 }
@@ -2199,6 +2213,126 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/security-policy' && req.method === 'GET') {
     return sendJson(res, 200, { ok: true, policy: securityPolicy });
+  }
+
+  // ===== هشدارهای تلاش ناموفق برای ورود به پروفایل افراد (بعد از ۳ بار خطا به مدیر اعلام می‌شود) =====
+  if (url.pathname === '/api/security/verify-fail' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const personId = String(b.person_id || '').trim().slice(0, 64);
+      if (!personId) return sendJson(res, 400, { ok: false, error: 'missing_person_id' });
+      const personName = String(b.person_name || '').trim().slice(0, 120);
+      const deviceId = String(b.device_id || '').trim().slice(0, 96);
+      const wrongCount = Math.max(0, Number(b.wrong_count) || 0);
+      const askedCount = Math.max(0, Number(b.asked_count) || 0);
+      const phase = String(b.phase || 'questions').trim().slice(0, 32);
+      const inc = Math.max(1, Math.min(5, Number(b.fail_delta) || 1));
+      const now = Date.now();
+      const alertId = `va:${personId}:${deviceId || 'anon'}`;
+
+      let record = null;
+      if (pool) {
+        await ensureAdminTables();
+        const r = await pool.query(
+          `INSERT INTO verify_alerts (id, person_id, person_name, device_id, fail_count, wrong_count, asked_count, phase, escalated, resolved, first_ms, last_ms)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE,$10,$10)
+           ON CONFLICT (id) DO UPDATE SET
+             person_name = CASE WHEN EXCLUDED.person_name <> '' THEN EXCLUDED.person_name ELSE verify_alerts.person_name END,
+             fail_count = verify_alerts.fail_count + EXCLUDED.fail_count,
+             wrong_count = EXCLUDED.wrong_count,
+             asked_count = EXCLUDED.asked_count,
+             phase = EXCLUDED.phase,
+             escalated = (verify_alerts.fail_count + EXCLUDED.fail_count) >= 3,
+             resolved = FALSE,
+             last_ms = EXCLUDED.last_ms
+           RETURNING *`,
+          [alertId, personId, personName, deviceId, inc, wrongCount, askedCount, phase, inc >= 3, now]
+        );
+        record = r.rows[0];
+      } else {
+        global.__verifyAlerts = global.__verifyAlerts || new Map();
+        const prev = global.__verifyAlerts.get(alertId);
+        const fc = (prev ? prev.fail_count : 0) + inc;
+        record = {
+          id: alertId, person_id: personId, person_name: personName || (prev && prev.person_name) || '',
+          device_id: deviceId, fail_count: fc, wrong_count: wrongCount, asked_count: askedCount,
+          phase, escalated: fc >= 3, resolved: false, first_ms: prev ? prev.first_ms : now, last_ms: now,
+        };
+        global.__verifyAlerts.set(alertId, record);
+      }
+
+      if (record && record.escalated) {
+        console.warn(`[SECURITY ALERT] ${record.fail_count} failed attempts on profile ${record.person_id} (${record.person_name}) from device ${record.device_id}`);
+        if (typeof broadcastGlobal === 'function') {
+          broadcastGlobal({ op: 'verify_alert', alert: record });
+        }
+        // Also persist into admin_notify stream once per escalation step so unread badge increments
+        try {
+          if (typeof appendMessage === 'function') {
+            await appendMessage('admin_notify', {
+              id: `va-msg-${record.person_id}-${record.fail_count}-${now}`,
+              ty: 'verify_alert',
+              p: record.person_id,
+              name: record.person_name,
+              dev: record.device_id,
+              cnt: record.fail_count,
+              t: now,
+              txt: `هشدار امنیتی: ${record.fail_count} تلاش ناموفق برای ورود به پروفایل «${record.person_name || record.person_id}» ثبت شد.`,
+            });
+          }
+        } catch (_) {}
+      }
+      return sendJson(res, 200, { ok: true, alert: record });
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, error: 'alert_error' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/verify-alerts' && req.method === 'GET') {
+    const tok = extractAdminToken(req);
+    if (!authorized(req) && !isValidAdminSession(tok)) {
+      return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    }
+    try {
+      let rows = [];
+      if (pool) {
+        await ensureAdminTables();
+        const r = await pool.query(
+          `SELECT * FROM verify_alerts ORDER BY resolved ASC, escalated DESC, last_ms DESC LIMIT 200`
+        );
+        rows = r.rows;
+      } else {
+        rows = Array.from((global.__verifyAlerts || new Map()).values())
+          .sort((a, b) => (a.resolved - b.resolved) || (b.escalated - a.escalated) || (b.last_ms - a.last_ms))
+          .slice(0, 200);
+      }
+      const escalatedOpen = rows.filter((x) => x.escalated && !x.resolved).length;
+      return sendJson(res, 200, { ok: true, alerts: rows, escalated_open: escalatedOpen });
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, error: 'load_alerts_failed' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/verify-alerts/resolve' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const tok = extractAdminToken(req, b.token);
+      if (!authorized(req) && !isValidAdminSession(tok)) {
+        return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      }
+      const id = String(b.id || '').trim();
+      const resolved = b.resolved !== false;
+      if (!id) return sendJson(res, 400, { ok: false, error: 'missing_id' });
+      if (pool) {
+        await ensureAdminTables();
+        await pool.query(`UPDATE verify_alerts SET resolved = $2 WHERE id = $1`, [id, resolved]);
+      } else if (global.__verifyAlerts && global.__verifyAlerts.has(id)) {
+        global.__verifyAlerts.get(id).resolved = resolved;
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, error: 'resolve_failed' });
+    }
   }
 
   if (url.pathname === '/api/admin/security-policy' && req.method === 'POST') {

@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../privacy.dart';
 import '../engine.dart';
+import '../chat_transport.dart';
 import '../questions.dart';
 import '../session.dart';
 import '../sessions.dart';
@@ -161,12 +164,15 @@ class _IdentityScreenState extends State<IdentityScreen> {
       setState(() {
         busy = false;
         attempts++;
-        message = attempts >= 3
-            ? 'متأسفانه هویت شما یافت نشد. از کد دعوت استفاده کنید یا با مدیر برنامه تماس بگیرید.'
-            : 'موردی با این مشخصات دقیق یافت نشد. املای نام را بررسی کنید (تلاش باقی‌مانده: ${3 - attempts}).';
+        message = attempts >= 2
+            ? 'شما ۲ بار خطا داشته‌اید و باید احراز هویت را از اول شروع کنید.'
+            : 'موردی با این مشخصات دقیق یافت نشد. املای نام را بررسی کنید (۱ فرصت دیگر باقی است).';
       });
-      if (attempts >= 3 && mounted) {
-        await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (attempts >= 2 && mounted) {
+        if (candidates.length == 1) {
+          _reportVerifyFail(candidates.first, phase: 'lookup', wrongCount: 1, askedCount: stepIndex + 1);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
         if (mounted) Navigator.pop(context);
       }
       return;
@@ -342,6 +348,32 @@ class _IdentityScreenState extends State<IdentityScreen> {
     questionsPhase = true;
   }
 
+  Future<void> _reportVerifyFail(Person p,
+      {required String phase,
+      required int wrongCount,
+      required int askedCount}) async {
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase == null) return;
+      final devId = await Sessions.deviceId();
+      await http
+          .post(
+            Uri.parse('$apiBase/security/verify-fail'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'person_id': p.id,
+              'person_name': p.displayName,
+              'device_id': devId,
+              'phase': phase,
+              'wrong_count': wrongCount,
+              'asked_count': askedCount,
+              'fail_delta': 1,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
+  }
+
   Future<void> _submitAnswers() async {
     if (busy || target == null) return;
     setState(() {
@@ -357,22 +389,32 @@ class _IdentityScreenState extends State<IdentityScreen> {
       });
       return;
     }
-    var allOk = true;
+    var wrongCount = 0;
     for (var i = 0; i < questions.length; i++) {
-      if (!matchAnswerStrict(qInputs[i].text, questions[i].accepted)) {
-        allOk = false;
-      }
+      final q = questions[i];
+      final ans = qInputs[i].text;
+      final ok = q.difficulty == 'qP'
+          ? q.accepted.any((acc) => matchPhoneOrLast4(ans, acc))
+          : q.difficulty == 'qN'
+              ? q.accepted.any((acc) => normalizeDigitsOnly(ans) == acc)
+              : matchAnswerStrict(ans, q.accepted);
+      if (!ok) wrongCount++;
     }
-    if (!allOk) {
+    if (wrongCount > 0) {
+      // ثبت تلاش ناموفق روی سرور؛ پس از ۳ بار تلاش ناموفق روی همین پروفایل به مدیر هشدار داده می‌شود
+      _reportVerifyFail(target!,
+          phase: 'questions',
+          wrongCount: wrongCount,
+          askedCount: questions.length);
       setState(() {
         busy = false;
         attempts++;
-        message = attempts >= 3
-            ? 'متأسفانه هویت شما تأیید نشد. با مدیر برنامه تماس بگیرید.'
-            : 'برخی پاسخ‌ها دقیقاً صحیح نبود. دوباره بررسی کنید (تلاش باقی‌مانده: ${3 - attempts}).';
+        message = attempts >= 2
+            ? 'شما ۲ بار خطا داشته‌اید و باید احراز هویت را از اول شروع کنید.'
+            : 'برخی پاسخ‌ها دقیقاً صحیح نبود. دوباره بررسی کنید (۱ فرصت دیگر باقی است).';
       });
-      if (attempts >= 3 && mounted) {
-        await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (attempts >= 2 && mounted) {
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
         if (mounted) Navigator.pop(context);
       }
       return;

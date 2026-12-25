@@ -283,6 +283,27 @@ void main() {
       expect(proseW2, contains('۱ پسر به نام فرزند مشترک دارد.'));
     });
 
+    test('چندهمسری: ابتدا نام همه همسران، سپس فرزندان هر همسر جداگانه نوشته می‌شود', () async {
+      await data.replacePersons(<String, Person>{
+        'H': _p('H', name: 'محمد سلیم'),
+        'W1': _p('W1', gender: 'Female', name: 'خاتون', partnerId: 'H', deceased: true),
+        'W2': _p('W2', gender: 'Female', name: 'گلچین', partnerId: 'H', deceased: true),
+        'K1': _p('K1', fatherId: 'H', motherId: 'W1', name: 'سعید'),
+        'K2': _p('K2', fatherId: 'H', motherId: 'W1', gender: 'Female', name: 'رعنا', deceased: true),
+        'K3': _p('K3', fatherId: 'H', motherId: 'W2', gender: 'Female', name: 'کافیه', deceased: true),
+      });
+      final prose = buildFamilyProse(data.byId('H')!, myId: 'H');
+      final iSpouses = prose.indexOf('همسران شما خاتون و گلچین هستند.');
+      final iW1 = prose.indexOf('از خاتون:');
+      final iW2 = prose.indexOf('از گلچین:');
+      expect(iSpouses, greaterThanOrEqualTo(0));
+      expect(iW1, greaterThan(iSpouses));
+      expect(iW2, greaterThan(iW1));
+      expect(prose.substring(iW1, iW2), contains('سعید'));
+      expect(prose.substring(iW1, iW2), contains('رعنا'));
+      expect(prose.substring(iW2), contains('کافیه'));
+    });
+
     test('bloodDescCount تعداد نوه‌های خونی جدّ را می‌دهد', () async {
       await data.replacePersons(<String, Person>{
         'START': _p('START', name: 'جد'),

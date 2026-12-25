@@ -753,11 +753,11 @@ List<ProsePart> buildFamilyProseParts(Person p,
         : ' همسرش در شجره‌نامه ثبت نشده است.');
   }
 
-  // فرزندان (پسران و دختران) با رعایت کامل حریم بانوان زنده نسل جدید
-  final sons = visibleKids.where((k) => k.gender != 'Female').map(nameOf).toList();
-  final daughters =
-      visibleKids.where((k) => k.gender == 'Female').map(nameOf).toList();
-  if (sons.isNotEmpty || daughters.isNotEmpty) {
+  // کمکی: تبدیل لیست فرزندان یک گروه به عبارات «X پسر به نام‌های ... و Y دختر به نام‌های ...»
+  List<List<ProsePart>> kidsClauses(List<Person> list) {
+    final sons = list.where((k) => k.gender != 'Female').map(nameOf).toList();
+    final daughters =
+        list.where((k) => k.gender == 'Female').map(nameOf).toList();
     final kidParts = <List<ProsePart>>[];
     if (sons.isNotEmpty) {
       final segs = <ProsePart>[
@@ -789,14 +789,49 @@ List<ProsePart> buildFamilyProseParts(Person p,
       }
       kidParts.add(segs);
     }
-    add(' ');
-    if (isMe) {
-      add('شما ');
-      joinClauses(kidParts);
-      add(' دارید.');
-    } else {
-      joinClauses(kidParts);
-      add(' دارد.');
+    return kidParts;
+  }
+
+  // فرزندان: در چندهمسری، ابتدا نام همهٔ همسران ذکر شده و سپس فرزندان هر همسر جداگانه نوشته می‌شوند
+  if (visibleSpouses.length > 1 && visibleKids.isNotEmpty) {
+    final matchedKidIds = <String>{};
+    for (final sp in visibleSpouses) {
+      final spKids = visibleKids.where((k) {
+        final otherParent = p.gender == 'Female' ? k.fatherId : k.motherId;
+        return otherParent == sp.id;
+      }).toList();
+      if (spKids.isEmpty) continue;
+      for (final k in spKids) matchedKidIds.add(k.id);
+      final clauses = kidsClauses(spKids);
+      if (clauses.isEmpty) continue;
+      add(' از ');
+      add(nameOf(sp), bold: true);
+      add(': ');
+      joinClauses(clauses);
+      add(isMe ? ' دارید.' : ' دارد.');
+    }
+    final unassigned =
+        visibleKids.where((k) => !matchedKidIds.contains(k.id)).toList();
+    if (unassigned.isNotEmpty) {
+      final clauses = kidsClauses(unassigned);
+      if (clauses.isNotEmpty) {
+        add(' سایر فرزندان: ');
+        joinClauses(clauses);
+        add(isMe ? ' دارید.' : ' دارد.');
+      }
+    }
+  } else if (visibleKids.isNotEmpty) {
+    final clauses = kidsClauses(visibleKids);
+    if (clauses.isNotEmpty) {
+      add(' ');
+      if (isMe) {
+        add('شما ');
+        joinClauses(clauses);
+        add(' دارید.');
+      } else {
+        joinClauses(clauses);
+        add(' دارد.');
+      }
     }
   }
 
