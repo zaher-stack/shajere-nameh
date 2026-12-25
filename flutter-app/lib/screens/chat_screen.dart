@@ -1064,7 +1064,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         leading: TelegramAvatar(
                             seed: e.id,
                             label: e.title,
-                            personId: e.peer,
+                            personId: e.dmPeerId,
                             size: 38),
                         title: Text(e.title, style: TextStyle(color: p.text, fontSize: 13.5)),
                         onTap: () => Navigator.pop(ctx, e),
@@ -1803,7 +1803,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               TelegramAvatar(
                                 seed: e.id,
                                 label: e.title,
-                                personId: e.peer,
+                                personId: e.dmPeerId,
                                 size: 48,
                                 online: e.online,
                                 borderColor: isActive ? p.activeTile : p.surface,
