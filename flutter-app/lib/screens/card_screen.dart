@@ -93,7 +93,7 @@ class _CardScreenState extends State<CardScreen> {
                         ),
                         child: Column(
                           children: const [
-                            Text('🪪 شناسنامه‌ی خانوادگی',
+                            Text('شناسنامه‌ی خانوادگی',
                                 style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 18,

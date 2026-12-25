@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'package:http/http.dart' as http;
@@ -80,7 +79,7 @@ class Gateway {
             'amount': amountToman,
             'currency': 'IRT',
             'description': desc,
-            'callback_url': 'https://bagzadeh.local/callback',
+            'callback_url': 'https://shajare.payeshschool.ir/callback',
           });
           final r = await _post(
               'https://api.zarinpal.com/pg/v4/payment/request.json', body, {});
@@ -111,7 +110,7 @@ class Gateway {
           final body = jsonEncode({
             'merchant': config.merchantId,
             'amount': amountToman * 10,
-            'callbackUrl': 'https://bagzadeh.local/callback',
+            'callbackUrl': 'https://shajare.payeshschool.ir/callback',
             'description': desc,
           });
           final r = await _post('https://gateway.zibal.ir/v1/request', body, {});

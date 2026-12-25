@@ -30,17 +30,17 @@ class HomeQuickActions extends StatelessWidget {
         crossAxisSpacing: 10,
         childAspectRatio: 1.9,
         children: [
-          _tile('🔍', 'جستجوی خانواده', const Color(0xFF2A9D8F),
+          _tile(Icons.search_rounded, 'جستجوی خانواده', const Color(0xFF2A9D8F),
               familySearchAction(onSelectTab)),
-          _tile('🔗', 'نسبت دو نفر', const Color(0xFFE76F51), onRelation),
-          _tile('🪪', 'شناسنامه‌ی من', const Color(0xFF6D597A), onCard),
-          _tile('📖', 'کتاب شجره', const Color(0xFFB07D62), onBook),
+          _tile(Icons.hub_rounded, 'نسبت دو نفر', const Color(0xFFE76F51), onRelation),
+          _tile(Icons.badge_rounded, 'شناسنامه‌ی من', const Color(0xFF6D597A), onCard),
+          _tile(Icons.menu_book_rounded, 'کتاب شجره', const Color(0xFFB07D62), onBook),
         ],
       ),
     );
   }
 
-  Widget _tile(String emoji, String title, Color color, VoidCallback onTap) {
+  Widget _tile(IconData icon, String title, Color color, VoidCallback onTap) {
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(18),
@@ -59,7 +59,7 @@ class HomeQuickActions extends StatelessWidget {
                   color: color.withOpacity(0.14),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text(emoji, style: const TextStyle(fontSize: 20)),
+                child: Icon(icon, size: 22, color: color),
               ),
               const SizedBox(width: 10),
               Expanded(

@@ -1,3 +1,10 @@
+## نسخه 1.16.76 — ۱۴۰۵/۱۰/۰۴
+
+- رفع آسیب‌پذیری‌های امنیتی سرور: مسدودسازی کامل دسترسی ناشناس به DM و اشتراک WebSocket، احراز هویت مدیر روی `/api/admin/storage`، `/api/admin/settings`، `/api/admin/compress`، `/api/admin/alerts/*/ack` و `/api/tree/refresh`، محافظت `/api/dms` و `/api/read-state` و محدودیت نرخ درخواست روی `/api/security/verify-fail`
+- افزودن `x-admin-token` به `admin_storage_screen.dart` و هدر `X-User-Id` به درخواست‌های `/api/dms` در `notif.dart` و `keepalive_io.dart`
+- رفع خطای `Platform.operatingSystem` در `sessions.dart` برای نسخه وب و گروه‌بندی هشدار چنددستگاهی بر اساس شناسه یکتای دستگاه (`du`)
+- جایگزینی ایموجی `🪪` (خالی در اندروید) با آیکون‌های برداری واضح، اصلاح نشانی callback درگاه پرداخت، بررسی `mounted` در `funds_screen.dart` و فونت `Vazirmatn` دکمه‌های صفحه ورود وب
+
 ## نسخه 1.16.75 — ۱۴۰۵/۱۰/۰۴
 
 - رفع ریشه‌ای عکس پروفایل در اندروید و وب (کراپ بدون dart:io، نمایش آنی، همگام‌سازی واقعی سرور و حذف در تمام دستگاه‌ها، دایره‌ای تمیز با fallback، رفع کش ماندگار null)

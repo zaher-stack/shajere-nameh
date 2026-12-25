@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../chat_transport.dart';
 import '../server_clock.dart';
 import '../session.dart';
@@ -51,11 +52,16 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
 
   static const String _chatApiKey = String.fromEnvironment('CHAT_API_KEY');
 
-  Map<String, String> _headers() => {
-        'Content-Type': 'application/json',
-        'X-User-Id': Session.myId,
-        if (_chatApiKey.isNotEmpty) 'Authorization': 'Bearer $_chatApiKey',
-      };
+  Future<Map<String, String>> _headers() async {
+    final prefs = await SharedPreferences.getInstance();
+    final tok = (prefs.getString('admin_email_token') ?? '').trim();
+    return {
+      'Content-Type': 'application/json',
+      'X-User-Id': Session.myId,
+      if (tok.isNotEmpty) 'x-admin-token': tok,
+      if (_chatApiKey.isNotEmpty) 'Authorization': 'Bearer $_chatApiKey',
+    };
+  }
 
   Future<void> _load() async {
     setState(() {
@@ -64,7 +70,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
     });
     try {
       final res = await http
-          .get(Uri.parse('${_apiBase()}/admin/storage'), headers: _headers())
+          .get(Uri.parse('${_apiBase()}/admin/storage'), headers: await _headers())
           .timeout(const Duration(seconds: 12));
       if (res.statusCode != 200) throw Exception('http_${res.statusCode}');
       final j = jsonDecode(res.body) as Map<String, dynamic>;
@@ -108,7 +114,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
       };
       final res = await http
           .post(Uri.parse('${_apiBase()}/admin/settings'),
-              headers: _headers(), body: jsonEncode(body))
+              headers: await _headers(), body: jsonEncode(body))
           .timeout(const Duration(seconds: 12));
       if (res.statusCode != 200) throw Exception('http_${res.statusCode}');
       if (mounted) {
@@ -132,7 +138,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
     setState(() => _busy = true);
     try {
       final res = await http
-          .post(Uri.parse('${_apiBase()}/admin/compress'), headers: _headers())
+          .post(Uri.parse('${_apiBase()}/admin/compress'), headers: await _headers())
           .timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) throw Exception('http_${res.statusCode}');
       final j = jsonDecode(res.body) as Map<String, dynamic>;
@@ -159,7 +165,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
 
   Future<void> _ackAlert(String id) async {
     try {
-      await http.post(Uri.parse('${_apiBase()}/admin/alerts/$id/ack'), headers: _headers());
+      await http.post(Uri.parse('${_apiBase()}/admin/alerts/$id/ack'), headers: await _headers());
       await _load();
     } catch (_) {}
   }

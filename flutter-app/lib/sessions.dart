@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -67,6 +68,7 @@ class Sessions {
   static String? currentId;
 
   static String deviceLabel() {
+    if (kIsWeb) return 'Web';
     try {
       return '${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
     } catch (_) {
@@ -109,7 +111,8 @@ class Sessions {
   static Future<bool> deviceBlocked() async {
     try {
       await Blocklist.load();
-      if (Blocklist.isBlocked(deviceLabel())) return true;
+      final dl = deviceLabel();
+      if (!kIsWeb && dl != 'نامشخص' && Blocklist.isBlocked(dl)) return true;
       final du = await deviceId();
       return Blocklist.isBlocked(du);
     } catch (_) {
@@ -181,7 +184,7 @@ class Sessions {
           DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
       final recent = list.where((s) => s.t > weekAgo).toList();
       // اسم دستگاه = هویت دستگاه (ردیف‌های قدیمی و جدیدِ یک گوشی یکی شمرده شوند)
-      final devices = recent.map((s) => s.device).toSet();
+      final devices = recent.map((s) => s.du.isNotEmpty ? s.du : s.device).toSet();
       if (devices.length <= 1) return;
       final prefs = await SharedPreferences.getInstance();
       final key = 'md_alert_${uid}_${DateTime.now().day}';

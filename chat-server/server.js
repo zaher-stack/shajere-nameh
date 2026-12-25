@@ -460,6 +460,26 @@ function extractAdminToken(req, bodyToken = '') {
   return '';
 }
 
+function isAdminAuthorized(req, bodyToken = '') {
+  const tok = extractAdminToken(req, bodyToken);
+  if (isValidAdminSession(tok)) return true;
+  return Boolean(API_KEY) && authorized(req);
+}
+
+const verifyFailRateMap = new Map(); // ip -> { count, winStart }
+function checkVerifyFailRate(req) {
+  const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '').split(',')[0].trim() || 'unknown';
+  const now = Date.now();
+  if (verifyFailRateMap.size > 5000) verifyFailRateMap.clear();
+  const rec = verifyFailRateMap.get(ip);
+  if (!rec || now - rec.winStart > 60000) {
+    verifyFailRateMap.set(ip, { count: 1, winStart: now });
+    return true;
+  }
+  rec.count += 1;
+  return rec.count <= 20;
+}
+
 // ===== بررسی محرمیت و محدودیت گفتگوی مستقیم روی سرور =====
 function getTreeAncestors(pid, maxDepth = 12) {
   const anc = new Set();
@@ -641,7 +661,7 @@ function parseDmPeers(channelId) {
 function canAccessChannel(uid, channelId) {
   const peers = parseDmPeers(channelId);
   if (!peers) return true; // کانال‌های عمومی/گروهی/شورا با کلید E2EE محافظت می‌شوند
-  if (!uid) return true; // سازگاری با درخواست‌های قدیمی بدون هدر uid (فقط تا مهاجرت کامل کلاینت‌ها)
+  if (!uid) return false; // مسدودسازی کامل دسترسی ناشناس به پیام‌های خصوصی DM
   if (ADMIN_IDS.has(uid)) return true;
   return peers[0] === uid || peers[1] === uid;
 }
@@ -1559,7 +1579,7 @@ function sendJson(res, status, obj) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Admin-Token',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   });
   res.end(JSON.stringify(obj));
@@ -1720,9 +1740,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/admin/settings' && req.method === 'POST') {
-    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     try {
       const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { error: 'unauthorized' });
       const saved = await saveSettings(b);
       return sendJson(res, 200, { ok: true, settings: saved });
     } catch (_) {
@@ -1731,7 +1751,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/admin/storage' && req.method === 'GET') {
-    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    if (!isAdminAuthorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const [disk, media, db, alerts] = await Promise.all([
       getDiskStats(MEDIA_DIR),
       getMediaStats(),
@@ -1745,7 +1765,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/admin/compress' && req.method === 'POST') {
-    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    if (!isAdminAuthorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const resComp = await compressOldMessages(2000);
     if (resComp.compressed > 0) {
       const disk = getDiskStats(MEDIA_DIR);
@@ -1762,7 +1782,7 @@ const server = http.createServer(async (req, res) => {
 
   const mAckAlert = url.pathname.match(/^\/api\/admin\/alerts\/([^/]+)\/ack$/);
   if (mAckAlert && req.method === 'POST') {
-    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    if (!isAdminAuthorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const id = decodeURIComponent(mAckAlert[1]);
     if (pool) {
       await pool.query(`UPDATE storage_alerts SET acked = TRUE WHERE id = $1`, [id]).catch(() => {});
@@ -1807,8 +1827,12 @@ const server = http.createServer(async (req, res) => {
   // ===== همگام‌سازی لحظه‌ای وضعیت خوانده‌شدن بین تمام دستگاه‌های یک اکانت =====
   if (url.pathname === '/api/read-state' && req.method === 'GET') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
-    const uid = reqUserId(req, url);
+    const uid = String(url.searchParams.get('uid') || reqUserId(req, url) || '').trim();
     if (!uid) return sendJson(res, 400, { ok: false, error: 'missing_uid' });
+    const hdrUid = String(req.headers['x-user-id'] || '').trim();
+    if (!isAdminAuthorized(req) && hdrUid !== uid && !ADMIN_IDS.has(hdrUid)) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden' });
+    }
     const cursors = await getReadCursors(uid);
     return sendJson(res, 200, { ok: true, cursors, server_ms: Date.now() });
   }
@@ -2052,6 +2076,10 @@ const server = http.createServer(async (req, res) => {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const uid = (url.searchParams.get('uid') || '').trim();
     if (!uid) return sendJson(res, 400, { error: 'no_uid' });
+    const hdrUid = String(req.headers['x-user-id'] || '').trim();
+    if (!isAdminAuthorized(req) && hdrUid !== uid && !ADMIN_IDS.has(hdrUid)) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden' });
+    }
     const channels = await listDmChannels(uid);
     return sendJson(res, 200, { uid, channels });
   }
@@ -2163,8 +2191,9 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/auth/password-login' && req.method === 'POST') {
     try {
-      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim() || 'unknown';
+      const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '').split(',')[0].trim() || 'unknown';
       const now = Date.now();
+      if (adminLoginFails.size > 5000) adminLoginFails.clear();
       const rec = adminLoginFails.get(ip) || { count: 0, lockUntil: 0 };
       if (rec.lockUntil > now) {
         const waitSec = Math.ceil((rec.lockUntil - now) / 1000);
@@ -2217,6 +2246,9 @@ const server = http.createServer(async (req, res) => {
 
   // ===== هشدارهای تلاش ناموفق برای ورود به پروفایل افراد (بعد از ۳ بار خطا به مدیر اعلام می‌شود) =====
   if (url.pathname === '/api/security/verify-fail' && req.method === 'POST') {
+    if (!checkVerifyFailRate(req)) {
+      return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    }
     try {
       const b = await readJsonBody(req);
       const personId = String(b.person_id || '').trim().slice(0, 64);
@@ -2266,21 +2298,7 @@ const server = http.createServer(async (req, res) => {
         if (typeof broadcastGlobal === 'function') {
           broadcastGlobal({ op: 'verify_alert', alert: record });
         }
-        // Also persist into admin_notify stream once per escalation step so unread badge increments
-        try {
-          if (typeof appendMessage === 'function') {
-            await appendMessage('admin_notify', {
-              id: `va-msg-${record.person_id}-${record.fail_count}-${now}`,
-              ty: 'verify_alert',
-              p: record.person_id,
-              name: record.person_name,
-              dev: record.device_id,
-              cnt: record.fail_count,
-              t: now,
-              txt: `هشدار امنیتی: ${record.fail_count} تلاش ناموفق برای ورود به پروفایل «${record.person_name || record.person_id}» ثبت شد.`,
-            });
-          }
-        } catch (_) {}
+        // Alerts are persisted in verify_alerts and broadcast live via verify_alert WS event
       }
       return sendJson(res, 200, { ok: true, alert: record });
     } catch (e) {
@@ -2566,6 +2584,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/tree/refresh' && req.method === 'POST') {
+    const hdrSecret = String(req.headers['x-tree-secret'] || '').trim();
+    if (!isAdminAuthorized(req) && !(TREE_SECRET && hdrSecret === TREE_SECRET)) {
+      return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    }
     refreshTree('manual').catch(() => {});
     return sendJson(res, 202, { ok: true });
   }
@@ -2614,7 +2636,11 @@ wss.on('connection', (ws, req) => {
       return ws.send(JSON.stringify({ op: 'pong', t: ti.utc_ms, tz: ti.tz, offset_min: ti.offset_min }));
     }
     if (op === 'sub' && Array.isArray(j.channels)) {
-      for (const ch of j.channels.slice(0, 120)) subscribe(ws, String(ch));
+      for (const rawCh of j.channels.slice(0, 120)) {
+        const ch = String(rawCh || '');
+        if (!ch || !canAccessChannel(ws._uid, ch)) continue;
+        subscribe(ws, ch);
+      }
       return;
     }
     if (op === 'unsub' && Array.isArray(j.channels)) {

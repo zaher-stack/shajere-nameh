@@ -507,6 +507,7 @@ class _FundsScreenState extends State<FundsScreen> {
     final res = await Gateway.request(
         amountToman: amount, orderId: orderId, desc: r.title);
     if (res == null) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('درگاه پرداخت در دسترس نیست')));
       return;

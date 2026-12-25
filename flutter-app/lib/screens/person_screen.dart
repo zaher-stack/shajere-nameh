@@ -1481,7 +1481,7 @@ class _ActionBar extends StatelessWidget {
               }),
               _sep(),
               if (full) ...[
-                _action(context, '🪪', 'شناسنامه', Brand.plum, () {
+                _action(context, '🆔', 'شناسنامه', Brand.plum, () {
                   openView(context, CardScreen(personId: person.id));
                 }),
                 _sep(),

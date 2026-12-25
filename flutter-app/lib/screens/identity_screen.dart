@@ -465,7 +465,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
                           onPressed: () => Navigator.pop(context),
                         ),
                         const Expanded(
-                          child: Text('🪪 احراز هویت پله‌به‌پله',
+                          child: Text('احراز هویت پله‌به‌پله',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                   color: Colors.white,
