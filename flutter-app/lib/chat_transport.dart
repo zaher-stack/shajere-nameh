@@ -108,8 +108,9 @@ class WsChatTransport {
   String _userId = '';
   int _lastSeenMs = 0;
   final Map<String, Completer<bool>> _pendingAcks = {};
-  // سقف انتظار تأیید سرور (ack) برای هر پیام؛ بیشتر شود پیام «ارسال‌نشده» حساب و در صف آفلاین می‌ماند
-  static const Duration _ackTimeout = Duration(seconds: 10);
+  String lastSendError = '';
+  // سقف انتظار تأیید سرور (ack) برای هر پیام؛ بیشتر شود به REST پشتیبان یا صف آفلاین می‌رود
+  static const Duration _ackTimeout = Duration(seconds: 6);
   // اگر به این مدت هیچ فریمی (حتی pong) نرسد، سوکت مرده (زنده‌نما) حساب می‌شود و وصل مجدد انجام می‌شود
   static const int _deadAfterMs = 75000;
   final Set<String> _subscriptions = {};
@@ -208,9 +209,9 @@ class WsChatTransport {
     }
   }
 
-  void _completeAck(String id) {
+  void _completeAck(String id, {bool ok = true}) {
     final c = _pendingAcks.remove(id);
-    if (c != null && !c.isCompleted) c.complete(true);
+    if (c != null && !c.isCompleted) c.complete(ok);
   }
 
   void _scheduleReconnect() {
@@ -246,6 +247,7 @@ class WsChatTransport {
   }
 
   Future<bool> sendEncrypted(String channel, Map<String, dynamic> payload, {bool noPush = false}) async {
+    lastSendError = '';
     if (!isConnected) return false;
     try {
       final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
@@ -350,7 +352,16 @@ class WsChatTransport {
       final fid = '${j['id'] ?? ''}';
       if (op == 'ack') {
         ServerClock.applyServerMs(ts);
-        if (fid.isNotEmpty) _completeAck(fid);
+        if (fid.isNotEmpty) _completeAck(fid, ok: true);
+        return;
+      }
+      if (op == 'error') {
+        lastSendError = '${j['code'] ?? 'server_error'}';
+        if (fid.isNotEmpty) {
+          _completeAck(fid, ok: false);
+        } else {
+          _failPendingAcks();
+        }
         return;
       }
       if (op == 'pong') {

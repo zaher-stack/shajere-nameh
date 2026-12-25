@@ -11,6 +11,7 @@ import '../chat_transport.dart';
 import '../data.dart';
 import '../media_download.dart';
 import '../privacy.dart';
+import '../profile_photos.dart';
 import '../session.dart';
 import '../voting.dart';
 
@@ -198,6 +199,7 @@ class TelegramDoodlePainter extends CustomPainter {
 class TelegramAvatar extends StatelessWidget {
   final String seed;
   final String label;
+  final String? personId;
   final double size;
   final bool online;
   final IconData? icon;
@@ -208,6 +210,7 @@ class TelegramAvatar extends StatelessWidget {
     super.key,
     required this.seed,
     required this.label,
+    this.personId,
     this.size = 46,
     this.online = false,
     this.icon,
@@ -215,41 +218,81 @@ class TelegramAvatar extends StatelessWidget {
     this.borderColor,
   });
 
+  Widget _initialCircle(List<Color> g, String init) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            colors: g,
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: icon != null
+            ? Icon(icon, color: Colors.white, size: size * 0.48)
+            : Text(
+                init,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: size * 0.40,
+                ),
+              ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final g = colors ?? TelegramPalette.gradientFor(seed);
     final init = label.trim().isEmpty
         ? '؟'
         : label.trim().characters.take(1).toString();
+    final pid = (personId ?? '').trim();
+
+    Widget circle = _initialCircle(g, init);
+    if (icon == null && pid.isNotEmpty) {
+      circle = ValueListenableBuilder<int>(
+        valueListenable: ProfilePhotos.version,
+        builder: (_, __, ___) {
+          final mem = ProfilePhotos.memBytesFor(pid);
+          if (mem != null && mem.isNotEmpty) {
+            return ClipOval(
+              child: Image.memory(
+                mem,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => _initialCircle(g, init),
+              ),
+            );
+          }
+          final url = ProfilePhotos.urlFor(pid);
+          if (url != null && url.isNotEmpty) {
+            return ClipOval(
+              child: Image.network(
+                url,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => _initialCircle(g, init),
+              ),
+            );
+          }
+          return _initialCircle(g, init);
+        },
+      );
+    }
+
     return SizedBox(
       width: size,
       height: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: g,
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: icon != null
-                ? Icon(icon, color: Colors.white, size: size * 0.48)
-                : Text(
-                    init,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: size * 0.40,
-                    ),
-                  ),
-          ),
+          circle,
           if (online)
             Positioned(
               left: 0,

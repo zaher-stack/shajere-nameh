@@ -1,3 +1,10 @@
+## نسخه 1.16.86 — ۱۴۰۵/۱۰/۰۴
+
+- رفع ریشه‌ای پرش صفحه، بسته‌شدن/کندی کیبورد و لگ کل برنامه: حذف `_startFrameWatchdog()` مخرب از `main.dart` (روی گوشی واقعی `NVCYXCF6YHKNFIJF` در logcat و اسکرین‌شات `poco_kb.png` تأیید شد که `stage2 systemUI` کیبورد را می‌بست و `stage3 rotation` گوشی را به حالت افقی می‌چرخاند!)
+- رفع ارسال‌نشدن پیام با چراغ سبز: ارسال صریح `op: error` در `chat-server/server.js`، مدیریت فوری `op: error` و `lastSendError` در `chat_transport.dart`، fallback خودکار به REST در `chat.dart` در صورت timeout موقت WS، و نمایش دلیل واقعی خطا به‌جای «آفلاین» در `chat_screen.dart`
+- نمایش عکس پروفایل کاربران مثل تلگرام: افزودن پشتیبانی `ProfilePhotos` به `TelegramAvatar` در لیست گفتگوها، هدر چت، پنجرهٔ فوروارد، و فعال‌سازی آواتار کنار حباب پیام‌های دریافتی در **هر دو** گفتگوی شخصی و گروهی
+- حذف debounce مضاعف در `SearchScreen` و افزودن `android/app/proguard-rules.pro` برای حذف هشدار R8 `KtxRegistrar`
+
 ## نسخه 1.16.85 — ۱۴۰۵/۱۰/۰۴
 
 - سرعت چت و تایپ (ریشه‌ای): حذف PBKDF2 تکراری (`100,000` تکرار در `encryptBundle`/`decryptBundle` روی هر پیام!) با salt مشتق‌شدهٔ یکتا و nonce تصادفی ۱۲ بایتی برای هر پیام (`100%` سازگار با پیام‌های قبلی)، حذف `setState(() {})` روی هر حرف تایپ با `ValueNotifier<bool>`، نمایش آنی پیام ارسالی قبل از ذخیرهٔ draft و اجرای موازی `_loadEntries` (`Future.wait`)

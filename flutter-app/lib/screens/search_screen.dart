@@ -33,7 +33,8 @@ class _SearchScreenState extends State<SearchScreen> {
   void _onChanged(String q, SearchOptions options) {
     _searchOptions = options;
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 220), () => _run(q));
+    // AdvancedSearchField خودش 160ms debounce دارد؛ اجرای فوری برای حذف تأخیر دوبرابر
+    _run(q);
   }
 
   void _run(String q) {

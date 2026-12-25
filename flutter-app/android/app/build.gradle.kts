@@ -52,6 +52,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("bagzadeh")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }

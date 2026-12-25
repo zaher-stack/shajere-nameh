@@ -132,6 +132,9 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     ChatScreen._instances.add(this);
     ChatThemeStore.load();
+    if (!ProfilePhotos.loaded) {
+      unawaited(ProfilePhotos.load().catchError((_) {}));
+    }
     ChatThemeStore.darkMode.addListener(_rebuild);
     ChatThemeStore.accent.addListener(_rebuild);
     scroll.addListener(_onScroll);
@@ -772,18 +775,26 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final ok = await ChatService.postOrQueue(cid, Map<String, dynamic>.from(payload)..remove('_pending'));
-    if (dmWith != null) unawaited(DmStore.add(dmWith!));
+    final sendErr = WsChatTransport.instance.lastSendError;
+    if (dmWith != null && sendErr.isEmpty) unawaited(DmStore.add(dmWith!));
     if (!mounted) return;
     setState(() {
       payload.remove('_pending');
-      if (!ok) payload['_queued'] = true;
+      if (!ok && sendErr.isEmpty) payload['_queued'] = true;
+      if (!ok && sendErr.isNotEmpty) payload['_failed'] = true;
     });
     if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('آفلاین: پیام در صف ذخیره شد و با اتصال اینترنت ارسال می‌شود'),
-        ),
-      );
+      final msg = switch (sendErr) {
+        'not_mahram' || 'mahram_only' => 'ارسال پیام مجاز نیست (محدودیت چت محارم)',
+        'female_closed' => 'گفتگوی خصوصی برای این پروفایل بسته است',
+        'forbidden_channel' || 'forbidden_private_dm' => 'دسترسی ارسال در این گفتگو مجاز نیست',
+        'bad_body' => 'قالب پیام نامعتبر است؛ لطفاً دوباره تلاش کنید',
+        '' => WsChatTransport.instance.isConnected
+            ? 'سرور پاسخ نداد؛ پیام در صف ذخیره شد و دوباره ارسال می‌شود'
+            : 'آفلاین: پیام در صف ذخیره شد و با اتصال اینترنت ارسال می‌شود',
+        _ => 'ارسال پیام توسط سرور رد شد ($sendErr)',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
     _loadEntries(silent: true);
   }
@@ -1050,7 +1061,11 @@ class _ChatScreenState extends State<ChatScreen> {
                   children: [
                     for (final e in entries.where((x) => !x.joinable))
                       ListTile(
-                        leading: TelegramAvatar(seed: e.id, label: e.title, size: 38),
+                        leading: TelegramAvatar(
+                            seed: e.id,
+                            label: e.title,
+                            personId: e.peer,
+                            size: 38),
                         title: Text(e.title, style: TextStyle(color: p.text, fontSize: 13.5)),
                         onTap: () => Navigator.pop(ctx, e),
                       ),
@@ -1788,6 +1803,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               TelegramAvatar(
                                 seed: e.id,
                                 label: e.title,
+                                personId: e.peer,
                                 size: 48,
                                 online: e.online,
                                 borderColor: isActive ? p.activeTile : p.surface,
@@ -2120,6 +2136,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             TelegramAvatar(
                               seed: activeChatId ?? 'x',
                               label: title,
+                              personId: dmWith,
                               size: 38,
                               icon: entry?.folder == 'saved'
                                   ? Icons.bookmark_rounded
@@ -2648,7 +2665,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     m: m,
                                     mine: mine,
                                     showSender: isGroup && !mine && !samePrev,
-                                    showAvatar: isGroup && !mine && hasTail,
+                                    showAvatar: !mine && hasTail,
                                     hasTail: hasTail,
                                     samePrev: samePrev,
                                     timeText: timeText,
@@ -2833,9 +2850,11 @@ class _ChatScreenState extends State<ChatScreen> {
     final metaColor = mine ? p.outMeta : p.inMeta;
     final isRead = _otherSeen > 0 && _otherSeen >= ts;
     final isDelivered = _otherActive > 0 && _otherActive >= ts;
-    final statusIcon = m['_pending'] == true || m['_queued'] == true
-        ? Icons.access_time_rounded
-        : (isRead || isDelivered ? Icons.done_all_rounded : Icons.done_rounded);
+    final statusIcon = m['_failed'] == true
+        ? Icons.error_outline_rounded
+        : (m['_pending'] == true || m['_queued'] == true
+            ? Icons.access_time_rounded
+            : (isRead || isDelivered ? Icons.done_all_rounded : Icons.done_rounded));
 
     final metaRow = Row(
       mainAxisSize: MainAxisSize.min,

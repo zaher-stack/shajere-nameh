@@ -3538,19 +3538,25 @@ wss.on('connection', async (ws, req) => {
     // ===== پیام چت =====
     if (op === 'msg') {
       const ch = String(j.ch || '');
-      if (!ch || !canAccessChannel(ws._uid, ch)) return;
+      const msg_id = String(j.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
+      if (!ch || !canAccessChannel(ws._uid, ch)) {
+        try { ws.send(JSON.stringify({ op: 'error', id: msg_id, code: 'forbidden_channel', ch })); } catch (_) {}
+        return;
+      }
       const wsDmPeers = parseDmPeers(ch);
       if (wsDmPeers) {
         const wsPol = isChatAllowedServer(wsDmPeers[0], wsDmPeers[1]);
         if (!wsPol.ok) {
-          try { ws.send(JSON.stringify({ op: 'error', code: wsPol.error, ch })); } catch (_) {}
+          try { ws.send(JSON.stringify({ op: 'error', id: msg_id, code: wsPol.error, ch })); } catch (_) {}
           return;
         }
       }
-      const msg_id = String(j.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
       const body_enc = String(j.body || '');
       const created_ms = Number(j.t || Date.now());
-      if (!body_enc.startsWith('BGB1:')) return;
+      if (!body_enc.startsWith('BGB1:')) {
+        try { ws.send(JSON.stringify({ op: 'error', id: msg_id, code: 'bad_body', ch })); } catch (_) {}
+        return;
+      }
       const saved = await saveMessage({
         channel_id: ch,
         msg_id,

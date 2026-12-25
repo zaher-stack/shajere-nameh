@@ -36,12 +36,15 @@ class ChatService {
       {bool noPush = false}) async {
     final ty = '${payload['ty'] ?? ''}';
     final silent = noPush || (ty.isNotEmpty && _silentTypes.contains(ty));
-    // فقط اتصال مستقیم به سرور خودمان — بدون ntfy و بدون هیچ واسطه‌ای
+    // ۱) اتصال مستقیم WebSocket
     if (WsChatTransport.instance.isConnected) {
-      return WsChatTransport.instance
+      final wsOk = await WsChatTransport.instance
           .sendEncrypted(channel, payload, noPush: silent);
+      if (wsOk) return true;
+      // اگر سرور با خطای مجوز/سیاست رد کرد، به REST یا صف آفلاین نرو
+      if (WsChatTransport.instance.lastSendError.isNotEmpty) return false;
     }
-    // بدون WebSocket (مثلاً صفحهٔ ورود) — مسیر REST خودِ سرور
+    // ۲) مسیر REST پشتیبان (اگر WS وصل نبود یا ack نرسید)
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
@@ -65,6 +68,17 @@ class ChatService {
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200 || resp.statusCode == 201) return true;
+        if (resp.statusCode == 401 || resp.statusCode == 403) {
+          try {
+            final j = jsonDecode(resp.body);
+            WsChatTransport.instance.lastSendError =
+                '${j['error'] ?? 'forbidden_${resp.statusCode}'}';
+          } catch (_) {
+            WsChatTransport.instance.lastSendError =
+                'forbidden_${resp.statusCode}';
+          }
+          return false;
+        }
       } catch (_) {}
     }
     // آفلاین واقعی → در صف Outbox می‌ماند و با اتصال بعدی ارسال می‌شود
@@ -76,7 +90,7 @@ class ChatService {
   static Future<bool> postOrQueue(
       String channel, Map<String, dynamic> payload) async {
     final ok = await post(channel, payload);
-    if (!ok) {
+    if (!ok && WsChatTransport.instance.lastSendError.isEmpty) {
       await OutboxQueue.enqueue(channel, payload);
     }
     return ok;

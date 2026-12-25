@@ -62,65 +62,12 @@ void main() {
   NotifService.loadSettings();
   // سرویس نگه‌داشتن اتصال در پس‌زمینه (اندروید) — اعلان‌ها همیشه برسند
   initKeepAlive();
-  runApp(const BagzadehApp());
-  _startFrameWatchdog();
-}
-
-/// نگهبان فریم: برخی دستگاه‌ها (شیائومی/MIUI با نمایشگر ۱۲۰ هرتز) پس از
-/// بارگذاری سنگین اولیه، تحویل vsync را متوقف می‌کنند و صفحه منجمد می‌شود
-/// (ورودی و منطق سالم‌اند ولی رندر نمی‌آید). این نگهبان اگر در حالت resumed
-/// بیش از ۶ ثانیه فریمی رندر نشد، ابتدا scheduleFrame می‌زند و اگر جواب
-/// نداد، یک چرخش مختصر (بازسازی surface) انجام می‌دهد که vsync دوباره وصل
-/// می‌شود.
-void _startFrameWatchdog() {
-  if (kIsWeb) return;
-  var lastFrame = DateTime.now();
-  var lastKick = DateTime.fromMillisecondsSinceEpoch(0);
-  WidgetsBinding.instance.addTimingsCallback((_) {
-    lastFrame = DateTime.now();
-  });
-  Timer.periodic(const Duration(seconds: 2), (timer) async {
-    final binding = WidgetsBinding.instance;
-    final now = DateTime.now();
-    final stale = now.difference(lastFrame).inSeconds;
-    // ignore: avoid_print
-    print(
-        '[WATCHDOG] life=${binding.lifecycleState} stale=${stale}s kick=${now.difference(lastKick).inSeconds}s');
-    if (binding.lifecycleState != AppLifecycleState.resumed) return;
-    if (now.difference(lastFrame) < const Duration(seconds: 4)) return;
-    if (now.difference(lastKick) < const Duration(seconds: 15)) return;
-    lastKick = DateTime.now();
-    // ignore: avoid_print
-    print('[WATCHDOG] -> stage1 scheduleFrame');
-    // مرحله ۱: درخواست فریم از خودِ SchedulerBinding
-    binding.scheduleFrame();
-    await Future<void>.delayed(const Duration(seconds: 2));
-    if (DateTime.now().difference(lastFrame) < const Duration(seconds: 2)) {
-      return;
-    }
-    // ignore: avoid_print
-    print('[WATCHDOG] -> stage2 systemUI');
-    // مرحله ۲: تکان دادن system UI (بازسازی سطح بدون چرخش)
+  if (!kIsWeb) {
     try {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     } catch (_) {}
-    await Future<void>.delayed(const Duration(seconds: 2));
-    if (DateTime.now().difference(lastFrame) < const Duration(seconds: 2)) {
-      return;
-    }
-    // ignore: avoid_print
-    print('[WATCHDOG] -> stage3 rotation');
-    // مرحله ۳: چرخش کوتاه (بازسازی کامل surface — قطعی)
-    try {
-      await SystemChrome.setPreferredOrientations(
-          const [DeviceOrientation.landscapeRight]);
-      await Future<void>.delayed(const Duration(milliseconds: 800));
-      await SystemChrome.setPreferredOrientations(
-          const [DeviceOrientation.portraitUp]);
-    } catch (_) {}
-  });
+  }
+  runApp(const BagzadehApp());
 }
 
 class _RightScrollbarBehavior extends MaterialScrollBehavior {
