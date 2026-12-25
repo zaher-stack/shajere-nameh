@@ -20,6 +20,7 @@ import '../data.dart';
 import '../family_echo.dart';
 import '../invite_sheet.dart';
 import '../notify_admin.dart';
+import '../person_report.dart' show reportPersonProblem;
 import '../theme.dart';
 import '../server_clock.dart';
 import 'package:http/http.dart' as http;
@@ -35,16 +36,6 @@ import '../security_settings.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:audioplayers/audioplayers.dart';
-
-
-Future<bool> reportPersonProblem(Person p, String note) async {
-  return sendToAdmin(
-    'گزارش مشکل: ${p.displayName} (${p.id})',
-    'شخص مورد نظر: ${p.displayName} — شناسه: ${p.id}\n'
-        'اصلاح مورد نیاز در Family Echo:\n$note',
-    uid: Session.myId,
-  );
-}
 
 
 /// شمارندهٔ پیام‌های خوانده‌نشدهٔ صندوق مدیر — بین تب‌ها مشترک است

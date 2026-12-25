@@ -15,7 +15,7 @@ import '../photo_viewer.dart';
 import '../relation_paths.dart';
 import '../session.dart';
 import '../theme.dart';
-import 'admin_panel_screen.dart' show reportPersonProblem;
+import '../person_report.dart' show reportPersonProblem;
 import 'card_screen.dart';
 import 'relation_screen.dart';
 import 'chat_screen.dart';

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,7 +28,7 @@ import 'session.dart';
 import 'view_scope.dart';
 import 'home_quick_actions.dart';
 import 'home_navigation.dart';
-import 'screens/admin_panel_screen.dart';
+import 'deferred_page.dart';
 import 'theme.dart';
 import 'updater.dart';
 import 'screens/invite_gate_screen.dart';
@@ -70,6 +71,7 @@ void main() {
 /// نداد، یک چرخش مختصر (بازسازی surface) انجام می‌دهد که vsync دوباره وصل
 /// می‌شود.
 void _startFrameWatchdog() {
+  if (kIsWeb) return;
   var lastFrame = DateTime.now();
   var lastKick = DateTime.fromMillisecondsSinceEpoch(0);
   WidgetsBinding.instance.addTimingsCallback((_) {
@@ -177,23 +179,60 @@ class _SplashGateState extends State<SplashGate> {
     final sessionFuture = Session.load();
     final blockedFuture = Sessions.deviceBlocked()
         .timeout(const Duration(seconds: 3), onTimeout: () => false);
-    await dataFuture;
-    await _setStep('در حال آماده‌سازی نشست کاربری…', 0.72);
     final prefs = await prefsFuture;
     await sessionFuture;
     var storedUnlock = prefs.getBool('unlocked') ?? false;
-    final mePerson = AppData.instance.byId(Session.myId);
-    var member = isLineageMember(mePerson);
-    if (storedUnlock && await blockedFuture) {
-      storedUnlock = false;
-      member = false;
-      await prefs.setBool('unlocked', false);
+    final cachedMemberOk = prefs.getBool('cached_member_ok') ?? false;
+    final fastWebResume =
+        kIsWeb && storedUnlock && cachedMemberOk && Session.myId.isNotEmpty;
+    var member = cachedMemberOk;
+    if (fastWebResume) {
+      // وب: برای کاربرانی که قبلاً وارد شده‌اند، صفحه فوراً باز می‌شود
+      // و دادهٔ شجره‌نامه در پس‌زمینه دانلود/رمزگشایی و اعتبارسنجی می‌گردد.
+      AppData.instance.ensureLoaded();
+      dataFuture.then((_) async {
+        Updater.dataVersionNotifier.value++;
+        final checkedMember = isLineageMember(AppData.instance.byId(Session.myId));
+        await prefs.setBool('cached_member_ok', checkedMember);
+        if (!checkedMember && mounted) {
+          await prefs.setBool('unlocked', false);
+          setState(() => unlocked = false);
+        }
+      });
+      blockedFuture.then((blk) async {
+        if (blk && mounted) {
+          await prefs.setBool('unlocked', false);
+          await prefs.setBool('cached_member_ok', false);
+          setState(() => unlocked = false);
+        }
+      });
+      appVersionFuture.then((_) {
+        if (mounted) Updater.dataVersionNotifier.value++;
+      });
+    } else {
+      await dataFuture;
+      await _setStep('در حال آماده‌سازی نشست کاربری…', 0.72);
+      final mePerson = AppData.instance.byId(Session.myId);
+      member = isLineageMember(mePerson);
+      await prefs.setBool('cached_member_ok', member);
+      if (storedUnlock && await blockedFuture) {
+        storedUnlock = false;
+        member = false;
+        await prefs.setBool('unlocked', false);
+        await prefs.setBool('cached_member_ok', false);
+      }
+      if (storedUnlock && !member) {
+        await prefs.setBool('unlocked', false);
+      }
+      if (!kIsWeb) {
+        await appVersionFuture;
+      } else {
+        appVersionFuture.then((_) {
+          if (mounted) Updater.dataVersionNotifier.value++;
+        });
+      }
+      await _setStep('آماده شد ✓', 1.0);
     }
-    if (storedUnlock && !member) {
-      await prefs.setBool('unlocked', false);
-    }
-    await appVersionFuture;
-    await _setStep('آماده شد ✓', 1.0);
     if (!mounted) return;
     setState(() {
       ready = true;
@@ -203,7 +242,7 @@ class _SplashGateState extends State<SplashGate> {
     // شجره‌نامه: از این پس مصاحبهٔ قدم‌به‌قدم در تب خودش؛
     // پرکردن اجباری بار اول حذف شد.
     // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
-    Future(() async {
+    Future.delayed(Duration(milliseconds: kIsWeb ? 900 : 0), () async {
       try {
         await ServerClock.init();
       } catch (_) {}
@@ -536,7 +575,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final content = _stack.isEmpty ? _tabScreen(index) : _stack.last;
-    final fullScreen = _stack.isNotEmpty && content is AdminPanelScreen;
+    final fullScreen = _stack.isNotEmpty && content is DeferredPage && content.fullScreen;
     return PopScope(
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, result) {

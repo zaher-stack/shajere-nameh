@@ -17,11 +17,12 @@ import 'council_screen.dart';
 import 'security_screens.dart';
 import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
-import 'admin_panel_screen.dart';
+import '../deferred_page.dart';
+import 'admin_panel_screen.dart' deferred as admin_panel;
 import '../session.dart';
 import '../funds.dart';
-import '../changelog.dart';
-import '../tree_chart_screen.dart';
+import '../changelog.dart' deferred as changelog_lib;
+import '../tree_chart_screen.dart' deferred as tree_chart;
 import '../tree_store.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -56,7 +57,15 @@ class MoreScreen extends StatelessWidget {
               Icons.admin_panel_settings_rounded,
               'پنل مدیریت',
               const Color(0xFFE76F51),
-              () => openView(context, const AdminPanelScreen())),
+              () => openView(
+                    context,
+                    DeferredPage(
+                      load: admin_panel.loadLibrary,
+                      label: 'در حال باز کردن پنل مدیریت…',
+                      fullScreen: true,
+                      builder: (_) => admin_panel.AdminPanelScreen(),
+                    ),
+                  )),
         _item(
             context,
             Icons.manage_accounts_rounded,
@@ -77,7 +86,14 @@ class MoreScreen extends StatelessWidget {
             Icons.account_tree_rounded,
             'چارت شجره‌نامه',
             const Color(0xFF2A9D8F),
-            () => openView(context, const TreeChartScreen())),
+            () => openView(
+                  context,
+                  DeferredPage(
+                    load: tree_chart.loadLibrary,
+                    label: 'در حال بارگذاری چارت شجره‌نامه…',
+                    builder: (_) => tree_chart.TreeChartScreen(),
+                  ),
+                )),
         _item(
             context,
             Icons.account_tree_rounded,
@@ -137,7 +153,14 @@ class MoreScreen extends StatelessWidget {
             Icons.history_rounded,
             'تغییرات نسخه',
             const Color(0xFF457B9D),
-            () => openView(context, const ChangelogScreen())),
+            () => openView(
+                  context,
+                  DeferredPage(
+                    load: changelog_lib.loadLibrary,
+                    label: 'در حال بارگذاری تغییرات نسخه…',
+                    builder: (_) => changelog_lib.ChangelogScreen(),
+                  ),
+                )),
         _item(context, Icons.info_rounded, 'درباره برنامه و راهنما', Brand.navy,
             () => showAboutSheet(context)),
         const SizedBox(height: 12),

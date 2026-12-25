@@ -11,7 +11,8 @@ import 'tree_match.dart';
 import 'tree_lineage.dart';
 import 'tree_scope.dart';
 import 'tree_store.dart';
-import 'tree_chart_screen.dart';
+import 'deferred_page.dart';
+import 'tree_chart_screen.dart' deferred as tree_chart;
 
 // نگاشت رنگ‌های این صفحه به پالت برند
 const brandBg = Brand.bg;
@@ -151,7 +152,12 @@ class _TreeScreenState extends State<TreeScreen> {
               style: IconButton.styleFrom(
                   backgroundColor: brandGreen, foregroundColor: Colors.white),
               onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TreeChartScreen())),
+                  MaterialPageRoute(
+                      builder: (_) => DeferredPage(
+                            load: tree_chart.loadLibrary,
+                            label: 'در حال بارگذاری چارت شجره‌نامه…',
+                            builder: (_) => tree_chart.TreeChartScreen(),
+                          ))),
               icon: const Icon(Icons.open_in_full_rounded),
             ),
           ],
