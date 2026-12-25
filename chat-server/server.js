@@ -2367,10 +2367,11 @@ const server = http.createServer(async (req, res) => {
     const ch = decodeURIComponent(mHist[1]);
     const uid = reqUserId(req, url);
     const sv = await validateUserSession(extractSessionToken(req, url), uid);
-    if (!isAdminAuthorized(req) && !sv.ok) return sendJson(res, 401, { error: sv.error });
-    if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
+    const isAdm = isAdminAuthorized(req);
+    if (!isAdm && !sv.ok) return sendJson(res, 401, { error: sv.error });
+    if (!isAdm && !canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
     const dmPeers = parseDmPeers(ch);
-    if (dmPeers) {
+    if (dmPeers && !isAdm) {
       const pol = isChatAllowedServer(dmPeers[0], dmPeers[1]);
       if (!pol.ok) return sendJson(res, 403, { error: pol.error });
     }
@@ -3623,6 +3624,4 @@ initStore().then(() => {
   // پایش خودکار فضای دیسک و فشرده‌سازی بدون اتلاف هر ۱۵ دقیقه
   checkStorageAndAutoCompress().catch(() => {});
   setInterval(() => checkStorageAndAutoCompress().catch(() => {}), 15 * 60 * 1000);
-});
-000);
 });
