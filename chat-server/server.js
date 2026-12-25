@@ -2290,7 +2290,7 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/verify-alerts' && req.method === 'GET') {
     const tok = extractAdminToken(req);
-    if (!authorized(req) && !isValidAdminSession(tok)) {
+    if (!isValidAdminSession(tok)) {
       return sendJson(res, 401, { ok: false, error: 'unauthorized' });
     }
     try {
@@ -2317,7 +2317,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const b = await readJsonBody(req);
       const tok = extractAdminToken(req, b.token);
-      if (!authorized(req) && !isValidAdminSession(tok)) {
+      if (!isValidAdminSession(tok)) {
         return sendJson(res, 401, { ok: false, error: 'unauthorized' });
       }
       const id = String(b.id || '').trim();
@@ -2339,7 +2339,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const b = await readJsonBody(req);
       const tok = extractAdminToken(req, b.token);
-      const apiOk = authorized(req);
+      const apiOk = Boolean(API_KEY) && authorized(req);
       if (!apiOk && !isValidAdminSession(tok)) {
         return sendJson(res, 401, { ok: false, error: 'unauthorized' });
       }
