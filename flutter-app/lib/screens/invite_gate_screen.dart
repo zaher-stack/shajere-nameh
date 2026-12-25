@@ -13,8 +13,7 @@ import '../chat.dart';
 import '../support_voice.dart';
 import '../session.dart';
 import '../theme.dart';
-import '../deferred_page.dart';
-import 'admin_panel_screen.dart' deferred as admin_panel;
+import 'admin_panel_screen.dart';
 import 'identity_screen.dart';
 import 'scan_screen.dart';
 
@@ -91,12 +90,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       await Navigator.push(
         context,
         MaterialPageRoute(
-            builder: (_) => DeferredPage(
-                  load: admin_panel.loadLibrary,
-                  label: 'در حال باز کردن پنل مدیریت…',
-                  fullScreen: true,
-                  builder: (_) => admin_panel.AdminPanelScreen(),
-                )),
+            builder: (_) => const AdminPanelScreen()),
       );
       if (mounted) setState(() => busy = false);
       return;

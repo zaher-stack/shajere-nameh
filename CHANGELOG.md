@@ -1,3 +1,9 @@
+## نسخه 1.16.82 — ۱۴۰۵/۱۰/۰۴
+
+- پنل مدیریت / چارت / تاریخچه: حذف `deferred as` (چهار چانک مجموعاً فقط ~103KB zst بودند و علت اصلی خطای `DeferredPage` پس از آپدیت وب بودند) — بازشدن آنی و حذف کامل خطای ناهماهنگی chunk
+- Caddyfile: بازگرداندن `/` و `/index.html` به `no-cache, must-revalidate` تا هیچ‌وقت HTML قدیمی با JS جدید مخلوط نشود
+- `main.dart`: ایمن‌سازی `_RightScrollbarBehavior` (`if (details.controller == null) return child;`)
+
 ## نسخه 1.16.81 — ۱۴۰۵/۱۰/۰۴
 
 - آیفون/Safe-Area: حذف override معیوب `syncViewportHeight()` و اعمال `position: fixed` استاندارد با `env(safe-area-inset-*)` روی `flutter-view` (نوار بالا `#14213D` و پایین `#FFFFFF`) تا دکمهٔ بازگشت و نوار پایین روی همهٔ مدل‌های آیفون و اندروید دقیقاً در قاب صفحه جای بگیرند

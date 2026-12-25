@@ -17,13 +17,12 @@ import 'council_screen.dart';
 import 'security_screens.dart';
 import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
-import '../deferred_page.dart';
-import 'admin_panel_screen.dart' deferred as admin_panel;
+import 'admin_panel_screen.dart';
 import '../invite_code.dart';
 import '../session.dart';
 import '../funds.dart';
-import '../changelog.dart' deferred as changelog_lib;
-import '../tree_chart_screen.dart' deferred as tree_chart;
+import '../changelog.dart';
+import '../tree_chart_screen.dart';
 import '../tree_store.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -60,12 +59,7 @@ class MoreScreen extends StatelessWidget {
               const Color(0xFFE76F51),
               () => openView(
                     context,
-                    DeferredPage(
-                      load: admin_panel.loadLibrary,
-                      label: 'در حال باز کردن پنل مدیریت…',
-                      fullScreen: true,
-                      builder: (_) => admin_panel.AdminPanelScreen(),
-                    ),
+                    const AdminPanelScreen(),
                   )),
         _item(
             context,
@@ -89,11 +83,7 @@ class MoreScreen extends StatelessWidget {
             const Color(0xFF2A9D8F),
             () => openView(
                   context,
-                  DeferredPage(
-                    load: tree_chart.loadLibrary,
-                    label: 'در حال بارگذاری چارت شجره‌نامه…',
-                    builder: (_) => tree_chart.TreeChartScreen(),
-                  ),
+                  const TreeChartScreen(),
                 )),
         _item(
             context,
@@ -156,11 +146,7 @@ class MoreScreen extends StatelessWidget {
             const Color(0xFF457B9D),
             () => openView(
                   context,
-                  DeferredPage(
-                    load: changelog_lib.loadLibrary,
-                    label: 'در حال بارگذاری تغییرات نسخه…',
-                    builder: (_) => changelog_lib.ChangelogScreen(),
-                  ),
+                  const ChangelogScreen(),
                 )),
         _item(context, Icons.info_rounded, 'درباره برنامه و راهنما', Brand.navy,
             () => showAboutSheet(context)),

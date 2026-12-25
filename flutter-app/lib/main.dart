@@ -31,6 +31,7 @@ import 'home_navigation.dart';
 import 'deferred_page.dart';
 import 'theme.dart';
 import 'updater.dart';
+import 'screens/admin_panel_screen.dart';
 import 'screens/invite_gate_screen.dart';
 import 'tree_screen.dart';
 import 'tree_store.dart';
@@ -127,7 +128,8 @@ class _RightScrollbarBehavior extends MaterialScrollBehavior {
   @override
   Widget buildScrollbar(
       BuildContext context, Widget child, ScrollableDetails details) {
-    if (details.direction == AxisDirection.left ||
+    if (details.controller == null ||
+        details.direction == AxisDirection.left ||
         details.direction == AxisDirection.right) {
       return child;
     }
@@ -598,7 +600,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final content = _stack.isEmpty ? _tabScreen(index) : _stack.last;
-    final fullScreen = _stack.isNotEmpty && content is DeferredPage && content.fullScreen;
+    final fullScreen = _stack.isNotEmpty &&
+        (content is AdminPanelScreen ||
+            (content is DeferredPage && content.fullScreen));
     return PopScope(
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, result) {
