@@ -146,9 +146,10 @@ class PersonScreen extends StatelessWidget {
                 Row(
                   children: [
                     IconButton(
-                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints(minWidth: 44, minHeight: 44),
                       icon: const Icon(Icons.arrow_forward_rounded,
-                          color: Colors.white, size: 21),
+                          color: Colors.white, size: 23),
                       onPressed: () => backView(context),
                     ),
                   ],
@@ -1441,11 +1442,12 @@ class _ActionBar extends StatelessWidget {
           child: Row(
             children: [
               if (!hiddenFemale) ...[
-                _action(context, '🎁', 'دعوت', Brand.coral,
+                _action(context, Icons.card_giftcard_rounded, 'دعوت', Brand.coral,
                     () => showInviteSheet(context, person)),
                 _sep(),
               ],
-              _action(context, '⚠️', 'گزارش', const Color(0xFFB07D62), () {
+              _action(context, Icons.warning_amber_rounded, 'گزارش',
+                  const Color(0xFFB07D62), () {
                 final note = TextEditingController();
                 showDialog<void>(
                   context: context,
@@ -1481,12 +1483,14 @@ class _ActionBar extends StatelessWidget {
               }),
               _sep(),
               if (full) ...[
-                _action(context, '🆔', 'شناسنامه', Brand.plum, () {
+                _action(context, Icons.badge_rounded, 'شناسنامه', Brand.plum,
+                    () {
                   openView(context, CardScreen(personId: person.id));
                 }),
                 _sep(),
               ],
-              _action(context, '💬', 'پیام', Brand.teal, () {
+              _action(context, Icons.chat_bubble_rounded, 'پیام', Brand.teal,
+                  () {
                 final perm = canChatWith(person, Session.myId, Session.isAdmin);
                 if (!perm.allowed) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -1497,7 +1501,9 @@ class _ActionBar extends StatelessWidget {
                 openView(context, ChatScreen(dmPerson: person.id));
               }),
               _sep(),
-              _action(context, '🔗', 'نسبت', Brand.teal, () {
+              _action(
+                  context, Icons.compare_arrows_rounded, 'نسبت', Brand.teal,
+                  () {
                 openView(context, RelationScreen(initialA: person.id));
               }),
             ],
@@ -1509,7 +1515,7 @@ class _ActionBar extends StatelessWidget {
   Widget _sep() => Container(
       width: 1, height: 30, color: const Color(0xFFE8E2D9));
 
-  Widget _action(BuildContext context, String emoji, String label, Color color,
+  Widget _action(BuildContext context, IconData icon, String label, Color color,
       VoidCallback onTap) {
     return Expanded(
       child: InkWell(
@@ -1518,7 +1524,7 @@ class _ActionBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 19)),
+            Icon(icon, size: 21, color: color),
             const SizedBox(height: 2),
             Text(label,
                 style: TextStyle(
@@ -1552,9 +1558,9 @@ class _LimitedHeader extends StatelessWidget {
           Row(
             children: [
               IconButton(
-                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 icon: const Icon(Icons.arrow_forward_rounded,
-                    color: Colors.white, size: 21),
+                    color: Colors.white, size: 23),
                 onPressed: () => backView(context),
               ),
             ],
@@ -1562,13 +1568,16 @@ class _LimitedHeader extends StatelessWidget {
           CircleAvatar(
             radius: 23,
             backgroundColor: Colors.white.withOpacity(0.2),
-            child: Text(
-              isFemale ? '👩' : (p.displayName.characters.first),
-              style: TextStyle(
-                  color: Colors.white,
-                  fontSize: isFemale ? 17 : 18,
-                  fontWeight: FontWeight.bold),
-            ),
+            child: isFemale
+                ? const Icon(Icons.person_rounded,
+                    color: Colors.white, size: 24)
+                : Text(
+                    p.displayName.characters.first,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold),
+                  ),
           ),
           const SizedBox(height: 5),
           Text(

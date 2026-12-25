@@ -6,8 +6,8 @@ shajare.payeshschool.ir {
 		X-Content-Type-Options nosniff
 	}
 
-	# فایل‌های کنترلی و تکه‌های deferred همیشه تازه (جلوگیری از خطای ناهماهنگی هش پس از آپدیت)
-	@always_fresh path /version.json /sw.js /flutter_service_worker.js /main.dart.js_*.part.js
+	# همیشه تازه (فقط فایل‌های بسیار کوچک کنترلی)
+	@always_fresh path /version.json /sw.js /flutter_service_worker.js
 	header @always_fresh {
 		Cache-Control "no-cache, must-revalidate"
 	}
@@ -16,6 +16,12 @@ shajare.payeshschool.ir {
 	@html_fast path / /index.html
 	header @html_fast {
 		Cache-Control "public, max-age=0, stale-while-revalidate=86400"
+	}
+
+	# تکه‌های deferred نسخه‌دار یا تازه
+	@part_js path /main.dart.js_*.part.js
+	header @part_js {
+		Cache-Control "no-cache, must-revalidate"
 	}
 
 	# دارایی‌های ثابت همیشگی (فونت‌ها، آیکون‌ها، CanvasKit محلی)

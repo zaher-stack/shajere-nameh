@@ -1,3 +1,9 @@
+## نسخه 1.16.81 — ۱۴۰۵/۱۰/۰۴
+
+- آیفون/Safe-Area: حذف override معیوب `syncViewportHeight()` و اعمال `position: fixed` استاندارد با `env(safe-area-inset-*)` روی `flutter-view` (نوار بالا `#14213D` و پایین `#FFFFFF`) تا دکمهٔ بازگشت و نوار پایین روی همهٔ مدل‌های آیفون و اندروید دقیقاً در قاب صفحه جای بگیرند
+- سرعت بارگذاری وب: فعال‌سازی tree-shake فونت `MaterialIcons-Regular.otf` (`1.6MB` → ~20KB)، preload هوشمند `canvaskit.wasm` به‌تفکیک موتور مرورگر (حذف دانلود دوگانه ~1.8MB روی آیفون Safari)، حذف `serviceWorkerSettings` منسوخ از `flutter_bootstrap.js`، افزودن کش دائمی دارایی‌های ایستا در `sw.js`، بهینه‌سازی `icon.png` و پیش‌فشرده‌سازی `zstd -19` / `gzip -9` فونت‌ها و رفع mount قدیمی `Caddyfile`
+- پروفایل (`person_screen.dart`): جایگزینی ایموجی‌های خام نوار عملیات (`دعوت`، `گزارش`، `شناسنامه`، `پیام`، `نسبت`) با آیکون‌های برداری `Icons.*` و افزایش فضای لمس دکمهٔ بازگشت
+
 ## نسخه 1.16.80 — ۱۴۰۵/۱۰/۰۴
 
 - UI/UX سراسری: انتقال همهٔ اسکرول‌بارها به سمت راست (`ScrollbarOrientation.right` در `MaterialScrollBehavior`) با ضخامت `5.5` و رنگ ملایم‌تر و واضح‌تر (`Brand.navy` با شفافیت `0.30`)
