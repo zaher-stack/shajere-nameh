@@ -123,7 +123,7 @@ class _BgNotifTaskHandler extends TaskHandler {
       if (_tick % 3 == 1) {
         try {
           final resp = await http
-              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: {'X-User-Id': me})
+              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: Session.authHeaders())
               .timeout(const Duration(seconds: 8));
           if (resp.statusCode == 200) {
             final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -142,7 +142,7 @@ class _BgNotifTaskHandler extends TaskHandler {
       try {
         final rs = await http
             .get(Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
-                headers: {'X-User-Id': me})
+                headers: Session.authHeaders())
             .timeout(const Duration(seconds: 6));
         if (rs.statusCode == 200) {
           final rj = jsonDecode(rs.body) as Map<String, dynamic>;

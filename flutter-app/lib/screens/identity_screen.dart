@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
+import '../invite_code.dart';
 import '../privacy.dart';
 import '../engine.dart';
 import '../chat_transport.dart';
@@ -431,6 +432,10 @@ class _IdentityScreenState extends State<IdentityScreen> {
     await prefs.setBool('unlocked', true);
     await prefs.setString('my_id', target!.id);
     await Session.load();
+    try {
+      final du = await Sessions.deviceId();
+      await issueServerSession(target!.id, entryMethod: 'verified_identity', deviceId: du, deviceLabel: Sessions.deviceLabel());
+    } catch (_) {}
     try {
       await Sessions.recordLogin(uid: target!.id, name: target!.displayName);
     } catch (_) {}

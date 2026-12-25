@@ -52,10 +52,7 @@ class ChatService {
             .post(
               Uri.parse(
                   '$apiBase/channels/${Uri.encodeComponent(channel)}/messages'),
-              headers: {
-                'Content-Type': 'application/json',
-                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
-              },
+              headers: Session.authHeaders(jsonContent: true),
               body: jsonEncode({
                 // شناسهٔ پایدار: k برای پیام، id برای رسید/حضور/تنظیمات — جلوی ردیف تکراری سرور را می‌گیرد
                 'id': payload['k'] ?? payload['id'] ?? '',
@@ -101,9 +98,7 @@ class ChatService {
             .delete(
               Uri.parse(
                   '$apiBase/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'),
-              headers: {
-                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
-              },
+              headers: Session.authHeaders(),
             )
             .timeout(const Duration(seconds: 12));
         return resp.statusCode == 200;
@@ -183,7 +178,7 @@ class ChatService {
               body: bytes,
               headers: {
                 'Content-Type': 'application/octet-stream',
-                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
+                ...Session.authHeaders(),
               },
             )
             .timeout(const Duration(seconds: 40));
@@ -245,9 +240,7 @@ class ChatService {
             .get(
               Uri.parse(
                   '$apiBase/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=$limit'),
-              headers: {
-                if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
-              },
+              headers: Session.authHeaders(),
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {

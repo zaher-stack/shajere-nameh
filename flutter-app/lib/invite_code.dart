@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'app_secret.dart';
 import 'chat_transport.dart';
 import 'data.dart';
+import 'session.dart';
 
 const _b32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -91,7 +92,129 @@ Future<String> makeInviteCode(String personId, String creatorId,
       DateTime.now().toUtc().add(Duration(days: inviteValidDays));
   final days = until.millisecondsSinceEpoch ~/ 86400000;
   final suffix = await _mac('invite:$personId.$creator.$days');
-  return '$personId-$creator-${_b32Int(days)}-$suffix';
+  final code = '$personId-$creator-${_b32Int(days)}-$suffix';
+  await registerInviteOnServer(
+    code: code,
+    personId: personId,
+    creatorId: creator,
+    expiresMs: until.millisecondsSinceEpoch,
+  );
+  return code;
+}
+
+/// ثبت کد دعوت در سرور تا یک‌بارمصرف و قابل ابطال از پنل مدیریت باشد.
+Future<bool> registerInviteOnServer({
+  required String code,
+  required String personId,
+  required String creatorId,
+  required int expiresMs,
+}) async {
+  try {
+    final api = ChatBackendConfig.resolvedApiBase();
+    if (api == null) return false;
+    final resp = await http
+        .post(
+          Uri.parse('$api/invites/issue'),
+          headers: Session.authHeaders(jsonContent: true),
+          body: jsonEncode({
+            'code': code,
+            'person_id': personId,
+            'creator_id': creatorId,
+            'expires_ms': expiresMs,
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
+    return resp.statusCode == 200 || resp.statusCode == 201;
+  } catch (_) {
+    return false;
+  }
+}
+
+class InviteRedeemResult {
+  final bool ok;
+  final String token;
+  final String error; // '' | not_found | revoked | already_used | expired | rate_limited | offline
+  const InviteRedeemResult({required this.ok, this.token = '', this.error = ''});
+}
+
+/// مصرف اتمیک کد دعوت روی سرور و دریافت توکن نشست امضاشده.
+Future<InviteRedeemResult> redeemInviteOnServer(
+  String code, {
+  String deviceId = '',
+  String deviceLabel = '',
+}) async {
+  try {
+    final api = ChatBackendConfig.resolvedApiBase();
+    if (api == null) return const InviteRedeemResult(ok: false, error: 'offline');
+    final resp = await http
+        .post(
+          Uri.parse('$api/invites/redeem'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'code': code.trim().toUpperCase(),
+            'device_id': deviceId,
+            'device_label': deviceLabel,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    final j = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode == 200 && j['ok'] == true) {
+      return InviteRedeemResult(ok: true, token: '${j['token'] ?? ''}');
+    }
+    return InviteRedeemResult(ok: false, error: '${j['error'] ?? 'unknown'}');
+  } catch (_) {
+    return const InviteRedeemResult(ok: false, error: 'offline');
+  }
+}
+
+/// صدور توکن نشست سرور برای ورودهای احرازشدهٔ غیر از کد دعوت (هویت پله‌به‌پله).
+Future<String?> issueServerSession(
+  String uid, {
+  String entryMethod = 'verified_identity',
+  String deviceId = '',
+  String deviceLabel = '',
+}) async {
+  try {
+    final api = ChatBackendConfig.resolvedApiBase();
+    if (api == null || uid.isEmpty) return null;
+    final resp = await http
+        .post(
+          Uri.parse('$api/auth/session'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'user_id': uid,
+            'entry_method': entryMethod,
+            'device_id': deviceId,
+            'device_label': deviceLabel,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (resp.statusCode == 200 || resp.statusCode == 201) {
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      final tok = '${j['token'] ?? ''}';
+      if (tok.isNotEmpty) {
+        await Session.setAuthToken(tok);
+        return tok;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+/// ابطال توکن نشست سرور هنگام خروج از حساب.
+Future<void> revokeServerSession() async {
+  try {
+    final tok = Session.authToken;
+    final api = ChatBackendConfig.resolvedApiBase();
+    if (api != null && tok.isNotEmpty) {
+      await http
+          .post(
+            Uri.parse('$api/auth/logout'),
+            headers: Session.authHeaders(jsonContent: true),
+          )
+          .timeout(const Duration(seconds: 5));
+    }
+  } catch (_) {}
 }
 
 class ParsedCode {

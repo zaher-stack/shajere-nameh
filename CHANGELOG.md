@@ -1,3 +1,10 @@
+## نسخه 1.16.77 — ۱۴۰۵/۱۰/۰۴
+
+- افزودن توکن نشست سرور (`user_sessions`) روی REST و WebSocket همراه با ابطال از پنل مدیریت (`/api/admin/sessions/revoke`) و خروج ایمن (`/api/auth/logout`)
+- افزودن کدهای دعوت یک‌بارمصرف و قابل ابطال روی دیتابیس سرور (`invite_codes`: `/api/invites/issue`، `/api/invites/redeem`، `/api/admin/invites/revoke`)
+- انتقال `replyToUser` از کانال `public` به گفتگوی خصوصی DM اختصاصی کاربر و مدیر
+- رفع جعل IP در `X-Forwarded-For` با تابع `getClientIp` (خواندن آخرین IP ثبت‌شده توسط Caddy)
+
 ## نسخه 1.16.76 — ۱۴۰۵/۱۰/۰۴
 
 - رفع آسیب‌پذیری‌های امنیتی سرور: مسدودسازی کامل دسترسی ناشناس به DM و اشتراک WebSocket، احراز هویت مدیر روی `/api/admin/storage`، `/api/admin/settings`، `/api/admin/compress`، `/api/admin/alerts/*/ack` و `/api/tree/refresh`، محافظت `/api/dms` و `/api/read-state` و محدودیت نرخ درخواست روی `/api/security/verify-fail`

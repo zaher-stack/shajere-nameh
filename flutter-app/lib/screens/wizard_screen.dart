@@ -2,6 +2,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
+import '../invite_code.dart';
+import '../sessions.dart';
 import '../privacy.dart';
 import '../engine.dart';
 import '../questions.dart';
@@ -141,6 +143,10 @@ class _WizardScreenState extends State<WizardScreen> {
       prefs.setBool('unlocked', true);
       prefs.setString('my_id', widget.personId);
       await Session.load();
+      try {
+        final du = await Sessions.deviceId();
+        await issueServerSession(widget.personId, entryMethod: 'wizard', deviceId: du, deviceLabel: Sessions.deviceLabel());
+      } catch (_) {}
       if (!mounted) return;
       Navigator.pop(context, true);
     });

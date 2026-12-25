@@ -19,6 +19,7 @@ import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
 import '../deferred_page.dart';
 import 'admin_panel_screen.dart' deferred as admin_panel;
+import '../invite_code.dart';
 import '../session.dart';
 import '../funds.dart';
 import '../changelog.dart' deferred as changelog_lib;
@@ -206,9 +207,11 @@ class MoreScreen extends StatelessWidget {
                   ));
                   return;
                 }
+                await revokeServerSession();
                 final prefs = await SharedPreferences.getInstance();
                 await prefs.remove('unlocked');
                 await prefs.remove('my_id');
+                await prefs.remove('user_session_token');
                 Session.reset();
                 if (!context.mounted) return;
                 Navigator.of(context).pushAndRemoveUntil(

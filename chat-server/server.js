@@ -392,6 +392,7 @@ async function loadAdminState() {
         }
       }
     }
+    await ensureAuthTables();
     console.log(`[admin-auth] loaded hash=${adminPasswordHash ? 'set' : 'unset'} sessions=${adminSessionTokens.size} chatRule=${securityPolicy.chatWomanRule}`);
   } catch (e) {
     console.error('[admin-auth] load failed:', e && e.message);
@@ -466,18 +467,159 @@ function isAdminAuthorized(req, bodyToken = '') {
   return Boolean(API_KEY) && authorized(req);
 }
 
-const verifyFailRateMap = new Map(); // ip -> { count, winStart }
-function checkVerifyFailRate(req) {
-  const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '').split(',')[0].trim() || 'unknown';
+const SESSION_ENFORCE_STRICT = String(process.env.SESSION_ENFORCE_STRICT || '').toLowerCase() === 'true';
+
+function getClientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').trim();
+  if (xff) {
+    const parts = xff.split(',').map((x) => x.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return String(req.headers['x-real-ip'] || (req.socket && req.socket.remoteAddress) || 'unknown').trim();
+}
+
+const ipRateBuckets = new Map();
+function checkIpRate(scope, req, maxPerMin = 20) {
+  const ip = getClientIp(req);
+  const key = `${scope}:${ip}`;
   const now = Date.now();
-  if (verifyFailRateMap.size > 5000) verifyFailRateMap.clear();
-  const rec = verifyFailRateMap.get(ip);
+  if (ipRateBuckets.size > 8000) ipRateBuckets.clear();
+  const rec = ipRateBuckets.get(key);
   if (!rec || now - rec.winStart > 60000) {
-    verifyFailRateMap.set(ip, { count: 1, winStart: now });
+    ipRateBuckets.set(key, { count: 1, winStart: now });
     return true;
   }
   rec.count += 1;
-  return rec.count <= 20;
+  return rec.count <= maxPerMin;
+}
+
+function checkVerifyFailRate(req) {
+  return checkIpRate('verify_fail', req, 20);
+}
+
+function hashToken(raw) {
+  return crypto.createHash('sha256').update(String(raw || '')).digest('hex');
+}
+
+function extractSessionToken(req, url = null) {
+  const hdr = String(req.headers['x-session-token'] || '').trim();
+  if (hdr) return hdr;
+  const auth = String(req.headers['authorization'] || '').trim();
+  if (auth.startsWith('Session ')) return auth.slice(8).trim();
+  if (url) {
+    const qp = String(url.searchParams.get('st') || '').trim();
+    if (qp) return qp;
+  }
+  return '';
+}
+
+const userSessionCache = new Map(); // tokenHash -> { user_id, expires_ms, revoked, cached_at }
+const localUserSessions = new Map();
+const localInviteCodes = new Map();
+
+async function ensureAuthTables() {
+  if (!pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL DEFAULT '',
+      device_label TEXT NOT NULL DEFAULT '',
+      entry_method TEXT NOT NULL DEFAULT '',
+      ip TEXT NOT NULL DEFAULT '',
+      created_ms BIGINT NOT NULL DEFAULT 0,
+      last_seen_ms BIGINT NOT NULL DEFAULT 0,
+      expires_ms BIGINT NOT NULL DEFAULT 0,
+      revoked BOOLEAN NOT NULL DEFAULT FALSE,
+      revoked_ms BIGINT NOT NULL DEFAULT 0,
+      revoked_reason TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_uid ON user_sessions(user_id, revoked);
+    CREATE TABLE IF NOT EXISTS invite_codes (
+      code_hash TEXT PRIMARY KEY,
+      code_prefix TEXT NOT NULL DEFAULT '',
+      person_id TEXT NOT NULL,
+      creator_id TEXT NOT NULL DEFAULT '',
+      created_ms BIGINT NOT NULL DEFAULT 0,
+      expires_ms BIGINT NOT NULL DEFAULT 0,
+      used_by TEXT NOT NULL DEFAULT '',
+      used_device TEXT NOT NULL DEFAULT '',
+      used_ms BIGINT NOT NULL DEFAULT 0,
+      revoked BOOLEAN NOT NULL DEFAULT FALSE,
+      revoked_ms BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_invite_codes_person ON invite_codes(person_id, revoked);
+  `);
+}
+
+async function issueUserSession({ userId, deviceId = '', deviceLabel = '', entryMethod = '', ip = '', ttlDays = 90 }) {
+  const token = `bgbs_${crypto.randomBytes(24).toString('base64url')}`;
+  const tokenHash = hashToken(token);
+  const now = Date.now();
+  const expiresMs = now + ttlDays * 86400000;
+  const row = {
+    token_hash: tokenHash,
+    user_id: String(userId).slice(0, 64),
+    device_id: String(deviceId || '').slice(0, 96),
+    device_label: String(deviceLabel || '').slice(0, 120),
+    entry_method: String(entryMethod || '').slice(0, 64),
+    ip: String(ip || '').slice(0, 64),
+    created_ms: now,
+    last_seen_ms: now,
+    expires_ms: expiresMs,
+    revoked: false,
+    revoked_ms: 0,
+    revoked_reason: '',
+  };
+  if (pool) {
+    await ensureAuthTables();
+    await pool.query(
+      `INSERT INTO user_sessions (token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE)`,
+      [row.token_hash, row.user_id, row.device_id, row.device_label, row.entry_method, row.ip, row.created_ms, row.last_seen_ms, row.expires_ms]
+    );
+  } else {
+    localUserSessions.set(tokenHash, row);
+  }
+  userSessionCache.set(tokenHash, { user_id: row.user_id, expires_ms: row.expires_ms, revoked: false, cached_at: now });
+  return { token, token_hash: tokenHash, expires_ms: expiresMs, user_id: row.user_id };
+}
+
+async function validateUserSession(token, expectedUid = '') {
+  const raw = String(token || '').trim();
+  if (!raw) {
+    return SESSION_ENFORCE_STRICT ? { ok: false, error: 'session_required' } : { ok: true, legacy: true };
+  }
+  const h = hashToken(raw);
+  const now = Date.now();
+  let rec = userSessionCache.get(h);
+  if (!rec || now - rec.cached_at > 15000) {
+    if (pool) {
+      await ensureAuthTables();
+      const r = await pool.query(
+        'SELECT user_id, expires_ms, revoked FROM user_sessions WHERE token_hash = $1 LIMIT 1',
+        [h]
+      );
+      if (!r.rows.length) {
+        return { ok: false, error: 'invalid_session' };
+      }
+      rec = {
+        user_id: String(r.rows[0].user_id),
+        expires_ms: Number(r.rows[0].expires_ms),
+        revoked: Boolean(r.rows[0].revoked),
+        cached_at: now,
+      };
+    } else {
+      const lr = localUserSessions.get(h);
+      if (!lr) return { ok: false, error: 'invalid_session' };
+      rec = { user_id: lr.user_id, expires_ms: lr.expires_ms, revoked: lr.revoked, cached_at: now };
+    }
+    userSessionCache.set(h, rec);
+  }
+  if (rec.revoked) return { ok: false, error: 'session_revoked' };
+  if (rec.expires_ms > 0 && now > rec.expires_ms) return { ok: false, error: 'session_expired' };
+  if (expectedUid && rec.user_id !== expectedUid) return { ok: false, error: 'session_uid_mismatch' };
+  return { ok: true, user_id: rec.user_id, token_hash: h };
 }
 
 // ===== بررسی محرمیت و محدودیت گفتگوی مستقیم روی سرور =====
@@ -1579,7 +1721,7 @@ function sendJson(res, status, obj) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Admin-Token',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Admin-Token, X-Session-Token',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   });
   res.end(JSON.stringify(obj));
@@ -1830,6 +1972,8 @@ const server = http.createServer(async (req, res) => {
     const uid = String(url.searchParams.get('uid') || reqUserId(req, url) || '').trim();
     if (!uid) return sendJson(res, 400, { ok: false, error: 'missing_uid' });
     const hdrUid = String(req.headers['x-user-id'] || '').trim();
+    const sv = await validateUserSession(extractSessionToken(req, url), hdrUid);
+    if (!isAdminAuthorized(req) && !sv.ok) return sendJson(res, 401, { ok: false, error: sv.error });
     if (!isAdminAuthorized(req) && hdrUid !== uid && !ADMIN_IDS.has(hdrUid)) {
       return sendJson(res, 403, { ok: false, error: 'forbidden' });
     }
@@ -1898,6 +2042,8 @@ const server = http.createServer(async (req, res) => {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const ch = decodeURIComponent(mHist[1]);
     const uid = reqUserId(req, url);
+    const sv = await validateUserSession(extractSessionToken(req, url), uid);
+    if (!isAdminAuthorized(req) && !sv.ok) return sendJson(res, 401, { error: sv.error });
     if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
     const rows = await getMessages(ch, {
       sinceMs: url.searchParams.get('since') || 0,
@@ -1912,6 +2058,8 @@ const server = http.createServer(async (req, res) => {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
     const ch = decodeURIComponent(mHist[1]);
     const uid = reqUserId(req, url);
+    const sv = await validateUserSession(extractSessionToken(req, url), uid);
+    if (!isAdminAuthorized(req) && !sv.ok) return sendJson(res, 401, { error: sv.error });
     if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
     const dmPeers = parseDmPeers(ch);
     if (dmPeers) {
@@ -1953,6 +2101,8 @@ const server = http.createServer(async (req, res) => {
     const ch = decodeURIComponent(mDel[1]);
     const id = decodeURIComponent(mDel[2]);
     const uid = reqUserId(req, url);
+    const sv = await validateUserSession(extractSessionToken(req, url), uid);
+    if (!isAdminAuthorized(req) && !sv.ok) return sendJson(res, 401, { error: sv.error });
     if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
     try { await deleteMessage(ch, id); } catch (e) { console.error('[del]', e && e.message); }
     broadcast(ch, { op: 'del', ch, id, t: Date.now() }, null);
@@ -2077,6 +2227,8 @@ const server = http.createServer(async (req, res) => {
     const uid = (url.searchParams.get('uid') || '').trim();
     if (!uid) return sendJson(res, 400, { error: 'no_uid' });
     const hdrUid = String(req.headers['x-user-id'] || '').trim();
+    const sv = await validateUserSession(extractSessionToken(req, url), hdrUid);
+    if (!isAdminAuthorized(req) && !sv.ok) return sendJson(res, 401, { ok: false, error: sv.error });
     if (!isAdminAuthorized(req) && hdrUid !== uid && !ADMIN_IDS.has(hdrUid)) {
       return sendJson(res, 403, { ok: false, error: 'forbidden' });
     }
@@ -2191,7 +2343,7 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/auth/password-login' && req.method === 'POST') {
     try {
-      const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '').split(',')[0].trim() || 'unknown';
+      const ip = getClientIp(req);
       const now = Date.now();
       if (adminLoginFails.size > 5000) adminLoginFails.clear();
       const rec = adminLoginFails.get(ip) || { count: 0, lockUntil: 0 };
@@ -2583,6 +2735,204 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ===== مدیریت سرورمحور کدهای دعوت یک‌بارمصرف و قابل ابطال =====
+  if (url.pathname === '/api/invites/issue' && req.method === 'POST') {
+    if (!checkIpRate('inv_issue', req, 30)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      const personId = String(b.person_id || '').trim().slice(0, 64);
+      const creatorId = String(b.creator_id || reqUserId(req, url) || 'ADMIN').trim().slice(0, 64);
+      if (!personId) return sendJson(res, 400, { ok: false, error: 'missing_person_id' });
+      const rawCode = String(b.code || '').trim().toUpperCase();
+      const code = rawCode || `BGB-${personId}-${creatorId}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const codeHash = hashToken(code);
+      const now = Date.now();
+      const ttlDays = Math.max(1, Math.min(7, Number(b.valid_days) || 2));
+      const expiresMs = Number(b.expires_ms) > now ? Math.min(Number(b.expires_ms), now + 7 * 86400000) : now + ttlDays * 86400000;
+      const prefix = code.split('-').slice(0, 2).join('-').slice(0, 24);
+      if (pool) {
+        await ensureAuthTables();
+        await pool.query(
+          `INSERT INTO invite_codes (code_hash, code_prefix, person_id, creator_id, created_ms, expires_ms, revoked)
+           VALUES ($1,$2,$3,$4,$5,$6,FALSE)
+           ON CONFLICT (code_hash) DO NOTHING`,
+          [codeHash, prefix, personId, creatorId, now, expiresMs]
+        );
+      } else {
+        if (!localInviteCodes.has(codeHash)) {
+          localInviteCodes.set(codeHash, { code_hash: codeHash, code_prefix: prefix, person_id: personId, creator_id: creatorId, created_ms: now, expires_ms: expiresMs, used_by: '', used_device: '', used_ms: 0, revoked: false, revoked_ms: 0 });
+        }
+      }
+      return sendJson(res, 201, { ok: true, code, person_id: personId, creator_id: creatorId, expires_ms: expiresMs });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/invites/redeem' && req.method === 'POST') {
+    if (!checkIpRate('inv_redeem', req, 10)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      const code = String(b.code || '').trim().toUpperCase();
+      const deviceId = String(b.device_id || '').trim().slice(0, 96);
+      const deviceLabel = String(b.device_label || '').trim().slice(0, 120);
+      if (!code) return sendJson(res, 400, { ok: false, error: 'missing_code' });
+      const codeHash = hashToken(code);
+      const now = Date.now();
+      let row = null;
+      if (pool) {
+        await ensureAuthTables();
+        const cur = await pool.query('SELECT * FROM invite_codes WHERE code_hash = $1 LIMIT 1', [codeHash]);
+        if (!cur.rows.length) return sendJson(res, 404, { ok: false, error: 'not_found' });
+        const rec = cur.rows[0];
+        if (rec.revoked) return sendJson(res, 403, { ok: false, error: 'revoked' });
+        if (Number(rec.used_ms) > 0) return sendJson(res, 409, { ok: false, error: 'already_used' });
+        if (Number(rec.expires_ms) > 0 && now > Number(rec.expires_ms)) return sendJson(res, 410, { ok: false, error: 'expired' });
+        const upd = await pool.query(
+          `UPDATE invite_codes SET used_by = person_id, used_device = $2, used_ms = $3
+           WHERE code_hash = $1 AND used_ms = 0 AND revoked = FALSE
+           RETURNING *`,
+          [codeHash, deviceId, now]
+        );
+        if (!upd.rows.length) return sendJson(res, 409, { ok: false, error: 'already_used' });
+        row = upd.rows[0];
+      } else {
+        const rec = localInviteCodes.get(codeHash);
+        if (!rec) return sendJson(res, 404, { ok: false, error: 'not_found' });
+        if (rec.revoked) return sendJson(res, 403, { ok: false, error: 'revoked' });
+        if (rec.used_ms > 0) return sendJson(res, 409, { ok: false, error: 'already_used' });
+        if (rec.expires_ms > 0 && now > rec.expires_ms) return sendJson(res, 410, { ok: false, error: 'expired' });
+        rec.used_by = rec.person_id; rec.used_device = deviceId; rec.used_ms = now;
+        row = rec;
+      }
+      const sess = await issueUserSession({
+        userId: row.person_id,
+        deviceId,
+        deviceLabel,
+        entryMethod: 'invite_code',
+        ip: getClientIp(req),
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        person_id: row.person_id,
+        creator_id: row.creator_id,
+        token: sess.token,
+        expires_ms: sess.expires_ms,
+      });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/auth/session' && req.method === 'POST') {
+    if (!checkIpRate('auth_sess', req, 15)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      const uid = String(b.user_id || reqUserId(req, url) || '').trim().slice(0, 64);
+      if (!uid) return sendJson(res, 400, { ok: false, error: 'missing_uid' });
+      const sess = await issueUserSession({
+        userId: uid,
+        deviceId: String(b.device_id || ''),
+        deviceLabel: String(b.device_label || ''),
+        entryMethod: String(b.entry_method || 'verified_identity'),
+        ip: getClientIp(req),
+      });
+      return sendJson(res, 201, { ok: true, user_id: sess.user_id, token: sess.token, expires_ms: sess.expires_ms });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/auth/session/check' && req.method === 'GET') {
+    const uid = reqUserId(req, url);
+    const tok = extractSessionToken(req, url);
+    if (!tok) return sendJson(res, 401, { ok: false, error: 'missing_token' });
+    const sv = await validateUserSession(tok, uid);
+    if (!sv.ok) return sendJson(res, 401, { ok: false, error: sv.error });
+    return sendJson(res, 200, { ok: true, user_id: sv.user_id });
+  }
+
+  if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
+    const tok = extractSessionToken(req, url);
+    if (tok) {
+      const h = hashToken(tok);
+      const now = Date.now();
+      if (pool) {
+        await ensureAuthTables();
+        await pool.query('UPDATE user_sessions SET revoked = TRUE, revoked_ms = $2, revoked_reason = $3 WHERE token_hash = $1', [h, now, 'user_logout']);
+      } else if (localUserSessions.has(h)) {
+        const lr = localUserSessions.get(h); lr.revoked = true; lr.revoked_ms = now;
+      }
+      userSessionCache.delete(h);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (url.pathname === '/api/admin/invites' && req.method === 'GET') {
+    if (!isAdminAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    if (pool) {
+      await ensureAuthTables();
+      const r = await pool.query('SELECT code_hash, code_prefix, person_id, creator_id, created_ms, expires_ms, used_by, used_device, used_ms, revoked, revoked_ms FROM invite_codes ORDER BY created_ms DESC LIMIT 200');
+      return sendJson(res, 200, { ok: true, invites: r.rows });
+    }
+    return sendJson(res, 200, { ok: true, invites: Array.from(localInviteCodes.values()) });
+  }
+
+  if (url.pathname === '/api/admin/invites/revoke' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const codeHash = String(b.code_hash || (b.code ? hashToken(String(b.code).trim().toUpperCase()) : '')).trim();
+      if (!codeHash) return sendJson(res, 400, { ok: false, error: 'missing_code_hash' });
+      const now = Date.now();
+      if (pool) {
+        await ensureAuthTables();
+        await pool.query('UPDATE invite_codes SET revoked = TRUE, revoked_ms = $2 WHERE code_hash = $1', [codeHash, now]);
+      } else if (localInviteCodes.has(codeHash)) {
+        localInviteCodes.get(codeHash).revoked = true; localInviteCodes.get(codeHash).revoked_ms = now;
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/sessions' && req.method === 'GET') {
+    if (!isAdminAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    if (pool) {
+      await ensureAuthTables();
+      const r = await pool.query('SELECT token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked, revoked_ms, revoked_reason FROM user_sessions ORDER BY created_ms DESC LIMIT 200');
+      return sendJson(res, 200, { ok: true, strict_mode: SESSION_ENFORCE_STRICT, sessions: r.rows });
+    }
+    return sendJson(res, 200, { ok: true, strict_mode: SESSION_ENFORCE_STRICT, sessions: Array.from(localUserSessions.values()) });
+  }
+
+  if (url.pathname === '/api/admin/sessions/revoke' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const tokenHash = String(b.token_hash || '').trim();
+      const uid = String(b.user_id || '').trim();
+      const reason = String(b.reason || 'admin_revoked').slice(0, 80);
+      const now = Date.now();
+      if (!tokenHash && !uid) return sendJson(res, 400, { ok: false, error: 'missing_target' });
+      if (pool) {
+        await ensureAuthTables();
+        if (tokenHash) {
+          await pool.query('UPDATE user_sessions SET revoked = TRUE, revoked_ms = $2, revoked_reason = $3 WHERE token_hash = $1', [tokenHash, now, reason]);
+          userSessionCache.delete(tokenHash);
+        } else {
+          const rs = await pool.query('UPDATE user_sessions SET revoked = TRUE, revoked_ms = $2, revoked_reason = $3 WHERE user_id = $1 RETURNING token_hash', [uid, now, reason]);
+          for (const rr of rs.rows) userSessionCache.delete(rr.token_hash);
+        }
+      }
+      if (uid) sendToUser(uid, { op: 'session_revoked', uid, reason, t: now });
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
   if (url.pathname === '/api/tree/refresh' && req.method === 'POST') {
     const hdrSecret = String(req.headers['x-tree-secret'] || '').trim();
     if (!isAdminAuthorized(req) && !(TREE_SECRET && hdrSecret === TREE_SECRET)) {
@@ -2598,9 +2948,17 @@ const server = http.createServer(async (req, res) => {
 // ===== WebSocket Gateway =====
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 });
 
-wss.on('connection', (ws, req) => {
+wss.on('connection', async (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   ws._uid = String(url.searchParams.get('uid') || '').slice(0, 64);
+  const wsTok = extractSessionToken(req, url);
+  if (wsTok || SESSION_ENFORCE_STRICT) {
+    const sv = await validateUserSession(wsTok, ws._uid);
+    if (!sv.ok) {
+      try { ws.close(4401, sv.error || 'unauthorized'); } catch (_) {}
+      return;
+    }
+  }
   ws._rooms = new Set();
   ws._alive = true;
   ws._rlWin = Date.now();

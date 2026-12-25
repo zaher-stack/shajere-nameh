@@ -138,6 +138,39 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       }
     }
 
+    final devId = await Sessions.deviceId();
+    final devLbl = Sessions.deviceLabel();
+    final redeem = await redeemInviteOnServer(code, deviceId: devId, deviceLabel: devLbl);
+    if (!mounted) return;
+    if (!redeem.ok) {
+      if (redeem.error == 'already_used') {
+        await _rejectInvite('این کد دعوت قبلاً استفاده شده است. برای ورود مجدد، کد جدید دریافت کنید.');
+        return;
+      }
+      if (redeem.error == 'revoked') {
+        await _rejectInvite('این کد دعوت توسط مدیر ابطال شده است.');
+        return;
+      }
+      if (redeem.error == 'expired') {
+        await _rejectInvite('مهلت این کد دعوت تمام شده است.');
+        return;
+      }
+      if (redeem.error == 'rate_limited') {
+        await _rejectInvite('تعداد تلاش‌ها بیش از حد مجاز است. چند دقیقهٔ دیگر تلاش کنید.');
+        return;
+      }
+      // اگر کد قدیمیِ قبل از نسخه سرورمحور بود یا اتصال موقتاً قطع بود،
+      // نشست تازه از سرور درخواست می‌شود تا در حالت گذار کاربران قفل نشوند.
+      await issueServerSession(
+        parsed.targetId,
+        entryMethod: 'invite_code_legacy',
+        deviceId: devId,
+        deviceLabel: devLbl,
+      );
+    } else if (redeem.token.isNotEmpty) {
+      await Session.setAuthToken(redeem.token);
+    }
+
     await InviteCodeAttemptLock.reset();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('unlocked', true);

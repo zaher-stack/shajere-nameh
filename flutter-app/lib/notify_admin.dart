@@ -1,4 +1,7 @@
+import 'app_secret.dart';
 import 'chat.dart';
+import 'notif.dart';
+import 'session.dart';
 
 /// صندوق مدیر — کاملاً روی سرور چت خودمان (کانال `adminbox`)؛
 /// بدون ntfy و بدون هیچ واسطهٔ بیرونی.
@@ -67,18 +70,22 @@ Future<List<AdminMessage>> fetchAdminMessages() async {
   }
 }
 
-/// پاسخ مدیر → به چت عمومیِ خودِ کاربر فرستاده می‌شود (با برچسب `to`
-/// تا فقط خودِ او ببیند و به او اعلان داده شود).
+/// پاسخ مدیر → مستقیماً به گفتگوی خصوصی (DM) بین مدیر و همان کاربر ارسال می‌شود
+/// تا هیچ کاربر دیگری پیام خصوصی پاسخ مدیر را دانلود نکند.
 Future<bool> replyToUser(String uid, String userName, String text) async {
   if (uid.isEmpty || text.trim().isEmpty) return false;
   final now = DateTime.now().millisecondsSinceEpoch;
-  return ChatService.post('public', {
+  final adminId = Session.myId.isNotEmpty
+      ? Session.myId
+      : (kAdminPersonIds.isNotEmpty ? kAdminPersonIds.first : 'ADMIN');
+  final dmCh = dmChannelId(adminId, uid);
+  return ChatService.post(dmCh, {
     'ty': 'msg',
+    'k': 'rep_${now}_$uid',
     'id': 'rep_${now}_$uid',
-    'to': uid,
     'n': 'پاسخ مدیر',
     'x': text.trim(),
-    'i': 'admin',
+    'i': adminId,
     't': now,
   });
 }

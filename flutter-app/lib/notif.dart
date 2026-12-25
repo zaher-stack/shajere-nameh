@@ -331,7 +331,7 @@ class NotifService {
           final apiBase = ChatBackendConfig.resolvedApiBase();
           if (apiBase != null) {
             final resp = await http
-                .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: {'X-User-Id': me})
+                .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: Session.authHeaders())
                 .timeout(const Duration(seconds: 10));
             if (resp.statusCode == 200) {
               final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -627,7 +627,7 @@ class Unread {
       final resp = await http
           .get(
             Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
-            headers: {'X-User-Id': me},
+            headers: Session.authHeaders(),
           )
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode != 200) return;
@@ -679,7 +679,7 @@ class Unread {
           http
               .post(
                 Uri.parse('$apiBase/read-state'),
-                headers: {'Content-Type': 'application/json', 'X-User-Id': me},
+                headers: Session.authHeaders(jsonContent: true),
                 body: jsonEncode({'uid': me, 'ch': chanId, 't': ts}),
               )
               .timeout(const Duration(seconds: 6))

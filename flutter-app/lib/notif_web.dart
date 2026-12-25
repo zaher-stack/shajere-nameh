@@ -7,6 +7,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'chat_transport.dart';
+import 'session.dart';
 
 @JS('Notification')
 extension type _BrowserNotification._(JSObject _) implements JSObject {
@@ -161,7 +162,7 @@ Future<void> ensureWebPushSubscribed(String uid) async {
     final postResp = await http
         .post(
           Uri.parse('$apiBase/push/subscribe'),
-          headers: {'Content-Type': 'application/json', 'X-User-Id': cleanUid},
+          headers: {'Content-Type': 'application/json', 'X-User-Id': cleanUid, if (Session.authToken.isNotEmpty) 'X-Session-Token': Session.authToken},
           body: jsonEncode({'uid': cleanUid, 'subscription': subMap}),
         )
         .timeout(const Duration(seconds: 8));

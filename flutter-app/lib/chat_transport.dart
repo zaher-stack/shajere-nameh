@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'crypto.dart';
 import 'server_clock.dart';
+import 'session.dart';
 
 /// تنظیمات اتصال سرور چت لحظه‌ای (WebSocket).
 /// اگر خالی باشد، فقط اتصال لحظه‌ای غیرفعال می‌شود و برنامه روی
@@ -123,7 +124,10 @@ class WsChatTransport {
     state.value = RealtimeState.connecting;
     try {
       final sep = url.contains('?') ? '&' : '?';
-      final uri = Uri.parse('$url${sep}uid=${Uri.encodeComponent(_userId)}');
+      final tokQ = Session.authToken.isNotEmpty
+          ? '&st=${Uri.encodeComponent(Session.authToken)}'
+          : '';
+      final uri = Uri.parse('$url${sep}uid=${Uri.encodeComponent(_userId)}$tokQ');
       final ws = WebSocketChannel.connect(uri);
       await ws.ready.timeout(const Duration(seconds: 10));
       _ws = ws;
