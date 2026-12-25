@@ -631,40 +631,55 @@ class _AdminShellState extends State<_AdminShell> {
   int tab = 0;
   int securitySub = 0; // 0=alerts, 1=treeReports, 2=familyReports, 3=sessions
   int commSub = 0; // 0=messages, 1=users, 2=channels, 3=groups, 4=events
+  final List<(int, int, int)> _navHistory = [];
   Timer? _pollTimer;
   int _seenTs = 0;
+
+  void _pushNav(int nextTab, int nextSecSub, int nextCommSub) {
+    if (nextTab == tab &&
+        nextSecSub == securitySub &&
+        nextCommSub == commSub) {
+      return;
+    }
+    _navHistory.add((tab, securitySub, commSub));
+    if (_navHistory.length > 24) _navHistory.removeAt(0);
+    tab = nextTab;
+    securitySub = nextSecSub;
+    commSub = nextCommSub;
+  }
+
+  void _handleBack(BuildContext context) {
+    if (_navHistory.isNotEmpty) {
+      final prev = _navHistory.removeLast();
+      setState(() {
+        tab = prev.$1;
+        securitySub = prev.$2;
+        commSub = prev.$3;
+      });
+      return;
+    }
+    if (tab != 0) {
+      setState(() => tab = 0);
+      return;
+    }
+    backView(context);
+  }
 
   void selectTab(int nextTab) {
     if (!mounted) return;
     setState(() {
       if (nextTab >= 0 && nextTab <= 3) {
-        tab = nextTab;
-      } else if (nextTab == 1) {
-        tab = 2;
-        commSub = 1;
-      } else if (nextTab == 2) {
-        tab = 2;
-        commSub = 2;
-      } else if (nextTab == 3) {
-        tab = 2;
-        commSub = 3;
-      } else if (nextTab == 4) {
-        tab = 2;
-        commSub = 4;
+        _pushNav(nextTab, securitySub, commSub);
       } else if (nextTab == 5) {
-        tab = 2;
-        commSub = 0;
+        _pushNav(2, securitySub, 0);
       } else if (nextTab == 6) {
-        tab = 1;
-        securitySub = 3;
+        _pushNav(1, 3, commSub);
       } else if (nextTab == 7) {
-        tab = 1;
-        securitySub = 2;
+        _pushNav(1, 2, commSub);
       } else if (nextTab == 8) {
-        tab = 1;
-        securitySub = 1;
+        _pushNav(1, 1, commSub);
       } else if (nextTab == 9) {
-        tab = 3;
+        _pushNav(3, securitySub, commSub);
       }
     });
   }
@@ -672,9 +687,11 @@ class _AdminShellState extends State<_AdminShell> {
   void openSection(int mainTab, int subIndex) {
     if (!mounted) return;
     setState(() {
-      tab = mainTab;
-      if (mainTab == 1) securitySub = subIndex;
-      if (mainTab == 2) commSub = subIndex;
+      _pushNav(
+        mainTab,
+        mainTab == 1 ? subIndex : securitySub,
+        mainTab == 2 ? subIndex : commSub,
+      );
     });
   }
 
@@ -828,7 +845,7 @@ class _AdminShellState extends State<_AdminShell> {
           [
             (
               label: 'هشدارهای ورود',
-              icon: Icons.gpp_maybe_rounded,
+              icon: Icons.warning_amber_rounded,
               badge: adminVerifyAlertsCount.value,
             ),
             (label: 'مغایرت‌ها', icon: Icons.merge_type_rounded, badge: 0),
@@ -836,7 +853,7 @@ class _AdminShellState extends State<_AdminShell> {
             (label: 'نشست‌ها', icon: Icons.phonelink_lock_rounded, badge: 0),
           ],
           securitySub,
-          (i) => setState(() => securitySub = i),
+          (i) => setState(() => _pushNav(1, i, commSub)),
         ),
         Expanded(child: views[securitySub]),
       ],
@@ -872,7 +889,7 @@ class _AdminShellState extends State<_AdminShell> {
             ),
           ],
           commSub,
-          (i) => setState(() => commSub = i),
+          (i) => setState(() => _pushNav(2, securitySub, i)),
         ),
         Expanded(child: views[commSub]),
       ],
@@ -885,7 +902,7 @@ class _AdminShellState extends State<_AdminShell> {
       'پنل مدیریت برنامه',
       'امنیت و بررسی‌ها',
       'کاربران و ارتباطات',
-      'تنظیمات و حریم خصوصی',
+      'تنظیمات و حریم',
     ];
     final body = switch (tab) {
       0 => const _DashboardTab(),
@@ -893,61 +910,67 @@ class _AdminShellState extends State<_AdminShell> {
       2 => _buildCommTab(),
       _ => const _SettingsTab(),
     };
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(titles[tab],
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        actions: [
-          IconButton(
-            tooltip: 'تنظیمات حریم خصوصی و رمز مدیریت',
-            icon: const Icon(Icons.shield_rounded, size: 21),
-            onPressed: () => openView(context, const SecuritySettingsScreen()),
-          ),
-          IconButton(
-            tooltip: 'خروج از پنل',
-            icon: const Icon(Icons.logout_rounded, size: 20),
-            onPressed: () async {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setInt('admin_until', 0);
-              if (context.mounted) backView(context);
-            },
-          ),
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: Brand.navy),
-            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-            label: const Text('بازگشت', style: TextStyle(fontSize: 12)),
-            onPressed: () => backView(context),
-          ),
-        ],
-      ),
-      body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        backgroundColor: Colors.white,
-        indicatorColor: Brand.teal.withOpacity(0.16),
-        height: 66,
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded, color: Brand.navy),
-            label: 'داشبورد',
-          ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: adminVerifyAlertsCount.value > 0,
-              label: Text('${adminVerifyAlertsCount.value}'),
-              backgroundColor: const Color(0xFFE4572E),
-              child: const Icon(Icons.shield_outlined),
+    return PopScope(
+      canPop: tab == 0 && _navHistory.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack(context);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(titles[tab],
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          actions: [
+            IconButton(
+              tooltip: 'تنظیمات حریم خصوصی و رمز مدیریت',
+              icon: const Icon(Icons.security_rounded, size: 21),
+              onPressed: () => openView(context, const SecuritySettingsScreen()),
             ),
-            selectedIcon: Badge(
-              isLabelVisible: adminVerifyAlertsCount.value > 0,
-              label: Text('${adminVerifyAlertsCount.value}'),
-              backgroundColor: const Color(0xFFE4572E),
-              child: const Icon(Icons.shield_rounded, color: Brand.navy),
+            IconButton(
+              tooltip: 'خروج از پنل',
+              icon: const Icon(Icons.logout_rounded, size: 20),
+              onPressed: () async {
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setInt('admin_until', 0);
+                if (context.mounted) backView(context);
+              },
             ),
-            label: 'امنیت و بررسی',
-          ),
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Brand.navy),
+              icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+              label: const Text('بازگشت', style: TextStyle(fontSize: 12)),
+              onPressed: () => _handleBack(context),
+            ),
+          ],
+        ),
+        body: body,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (i) =>
+              setState(() => _pushNav(i, securitySub, commSub)),
+          backgroundColor: Colors.white,
+          indicatorColor: Brand.teal.withOpacity(0.16),
+          height: 66,
+          destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined),
+              selectedIcon: Icon(Icons.dashboard_rounded, color: Brand.navy),
+              label: 'داشبورد',
+            ),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: adminVerifyAlertsCount.value > 0,
+                label: Text('${adminVerifyAlertsCount.value}'),
+                backgroundColor: const Color(0xFFE4572E),
+                child: const Icon(Icons.admin_panel_settings_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: adminVerifyAlertsCount.value > 0,
+                label: Text('${adminVerifyAlertsCount.value}'),
+                backgroundColor: const Color(0xFFE4572E),
+                child: const Icon(Icons.security_rounded, color: Brand.navy),
+              ),
+              label: 'امنیت و بررسی',
+            ),
           NavigationDestination(
             icon: Badge(
               isLabelVisible:
@@ -965,12 +988,13 @@ class _AdminShellState extends State<_AdminShell> {
             ),
             label: 'ارتباطات',
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings_rounded, color: Brand.navy),
-            label: 'تنظیمات',
-          ),
-        ],
+            const NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings_rounded, color: Brand.navy),
+              label: 'تنظیمات',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1062,7 +1086,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
             ),
             child: const Row(
               children: [
-                Icon(Icons.gpp_maybe_rounded, color: Color(0xFFD64526), size: 26),
+                Icon(Icons.warning_amber_rounded, color: Color(0xFFD64526), size: 26),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -1307,16 +1331,19 @@ class _DashboardTab extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  _heroStat('افراد شجره‌نامه', '${data.persons.length}'),
-                  const SizedBox(width: 8),
-                  _heroStat('پیام جدید', '${adminUnread.value}',
-                      highlight: adminUnread.value > 0),
-                  const SizedBox(width: 8),
-                  _heroStat('هشدار ورود', '${adminVerifyAlertsCount.value}',
-                      highlight: adminVerifyAlertsCount.value > 0),
-                ],
+              ListenableBuilder(
+                listenable: Listenable.merge([adminUnread, adminVerifyAlertsCount]),
+                builder: (_, __) => Row(
+                  children: [
+                    _heroStat('افراد شجره‌نامه', '${data.persons.length}'),
+                    const SizedBox(width: 8),
+                    _heroStat('پیام جدید', '${adminUnread.value}',
+                        highlight: adminUnread.value > 0),
+                    const SizedBox(width: 8),
+                    _heroStat('هشدار ورود', '${adminVerifyAlertsCount.value}',
+                        highlight: adminVerifyAlertsCount.value > 0),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1335,7 +1362,7 @@ class _DashboardTab extends StatelessWidget {
                 padding: const EdgeInsets.all(14),
                 child: Row(
                   children: [
-                    const Icon(Icons.gpp_maybe_rounded,
+                    const Icon(Icons.warning_amber_rounded,
                         color: Color(0xFFD64526), size: 28),
                     const SizedBox(width: 10),
                     Expanded(
@@ -1396,7 +1423,7 @@ class _DashboardTab extends StatelessWidget {
         _sectionTitle('🛡️ امنیت و بررسی‌ها'),
         _menuCard([
           _menuTile(
-            icon: Icons.gpp_maybe_rounded,
+            icon: Icons.warning_amber_rounded,
             color: const Color(0xFFD64526),
             title: 'هشدارهای تلاش ناموفق ورود',
             subtitle: 'گزارش ۳ بار یا بیشتر خطا روی پروفایل افراد + ورود مستقیم به پروفایل',
@@ -1404,7 +1431,7 @@ class _DashboardTab extends StatelessWidget {
             onTap: () => go(1, 0),
           ),
           _menuTile(
-            icon: Icons.privacy_tip_rounded,
+            icon: Icons.lock_rounded,
             color: Brand.teal,
             title: 'تنظیمات حریم خصوصی و چت محارم',
             subtitle: 'بانوان نسل ۱۲ به بالا، محدودیت درجه ۳، چت محارم و صدور دعوت',
@@ -2452,8 +2479,17 @@ class _MessagesTabState extends State<_MessagesTab> {
                     style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
               ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(0, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  textStyle: const TextStyle(
+                    fontFamily: 'Vazirmatn',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 onPressed: busy ? null : _fetch,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: Text(busy ? 'در حال دریافت…' : 'بروزرسانی'),
               ),
             ],
@@ -2471,6 +2507,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                       child: Text('پیامی موجود نیست',
                           style: TextStyle(color: Brand.textMuted)))
                   : ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 16),
                       itemCount: msgs.length,
                       itemBuilder: (ctx, i) {
                         final m = msgs[i];
@@ -2678,8 +2715,8 @@ class _SessionsTabState extends State<_SessionsTab> {
                         size: 18,
                         color: s.t > weekAgo ? Brand.teal : Brand.textMuted),
                     title: Text(
-                        '${s.name.isEmpty ? s.uid : s.name} — ${s.device}',
-                        style: const TextStyle(fontSize: 11)),
+                        '${s.name.trim().isEmpty ? (s.uid.trim().isEmpty ? "کاربر مهمان" : s.uid) : s.name} — ${_prettyDevice(s.device)}',
+                        style: const TextStyle(fontSize: 11.5)),
                     subtitle: Text(
                         '${s.city.isEmpty ? s.ip : '${s.city} (${s.ip})'} · ${_fmt(s.t)}',
                         style: const TextStyle(fontSize: 9.5)),
@@ -2687,6 +2724,24 @@ class _SessionsTabState extends State<_SessionsTab> {
                 ),
             ],
           );
+  }
+
+  String _prettyDevice(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty || s == 'نامشخص' || s.toLowerCase() == 'unknown') {
+      return 'دستگاه نامشخص';
+    }
+    if (s.toLowerCase().contains('android') &&
+        RegExp(r'[A-Z0-9]{4,}\.[0-9]{6}\.[0-9]{3}').hasMatch(s)) {
+      return 'گوشی اندروید';
+    }
+    if (s.toLowerCase().contains('ios') || s.toLowerCase().contains('iphone')) {
+      return 'آیفون (iOS)';
+    }
+    if (s.toLowerCase().contains('web') || s.contains('مرورگر')) {
+      return 'مرورگر وب';
+    }
+    return s;
   }
 
   Widget _blockBox() {
@@ -3410,9 +3465,9 @@ class _SettingsTabState extends State<_SettingsTab> {
                           style: TextStyle(fontWeight: FontWeight.bold)),
                       SizedBox(height: 6),
                       Text(
-                        'ورود به پنل مدیریت فقط با تأیید کد ۶ رقمی جیمیل '
-                        'reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین تأیید، '
-                        'ورود سریع با اثر انگشت فعال خواهد بود. رمز ثابت قدیمی غیرفعال شده است.',
+                        'ورود به پنل مدیریت با رمز مدیریت یا تأیید کد ۶ رقمی جیمیل '
+                        'reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین ورود، '
+                        'ورود سریع با اثر انگشت نیز فعال خواهد بود.',
                         style: TextStyle(fontSize: 12, height: 1.7, color: Brand.textMuted),
                       ),
                     ],

@@ -53,9 +53,13 @@ Future<List<AdminMessage>> fetchAdminMessages() async {
         uid = um.group(1)!;
         msg = msg.substring(um.end);
       }
+      final subj = '${m['n'] ?? ''}'.trim();
       final nl = msg.indexOf('\n');
-      final title = nl == -1 ? msg.trim() : msg.substring(0, nl).trim();
-      final body = nl == -1 ? '' : msg.substring(nl + 1);
+      final firstLine = nl == -1 ? msg.trim() : msg.substring(0, nl).trim();
+      final rest = nl == -1 ? '' : msg.substring(nl + 1).trim();
+      final useSubj = subj.isNotEmpty && subj != 'پیام به مدیر';
+      final title = useSubj ? subj : firstLine;
+      final body = useSubj ? msg.trim() : rest;
       final t = ((m['t'] ?? 0) as num).toInt();
       final ts = DateTime.fromMillisecondsSinceEpoch(t)
           .toString()

@@ -121,6 +121,25 @@ void _startFrameWatchdog() {
   });
 }
 
+class _RightScrollbarBehavior extends MaterialScrollBehavior {
+  const _RightScrollbarBehavior();
+
+  @override
+  Widget buildScrollbar(
+      BuildContext context, Widget child, ScrollableDetails details) {
+    if (details.direction == AxisDirection.left ||
+        details.direction == AxisDirection.right) {
+      return child;
+    }
+    return Scrollbar(
+      controller: details.controller,
+      scrollbarOrientation: ScrollbarOrientation.right,
+      interactive: true,
+      child: child,
+    );
+  }
+}
+
 class BagzadehApp extends StatelessWidget {
   const BagzadehApp({super.key});
 
@@ -130,6 +149,7 @@ class BagzadehApp extends StatelessWidget {
       title: 'بگ‌زاده‌های بانه',
       debugShowCheckedModeBanner: false,
       theme: Brand.theme(),
+      scrollBehavior: const _RightScrollbarBehavior(),
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
         child: child!,
