@@ -53,6 +53,20 @@ class Updater {
 
   static Future<String> _readInstalledAppVersion() async {
     try {
+      if (kIsWeb) {
+        final uri = Uri.base.resolve(
+            'version.json?t=${DateTime.now().millisecondsSinceEpoch}');
+        final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+        if (resp.statusCode == 200) {
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          final v = '${j['version'] ?? ''}'.trim();
+          if (_supportedAppVersion.hasMatch(v)) {
+            _currentAppVersion = v;
+            return _currentAppVersion;
+          }
+        }
+        return _currentAppVersion;
+      }
       const channel = MethodChannel('bagzadeh/install');
       final installed = await channel
           .invokeMethod<String>('getVersionName')
