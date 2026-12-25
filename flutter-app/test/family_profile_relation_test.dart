@@ -260,6 +260,28 @@ void main() {
           isTrue);
     });
 
+    test('همسر یک‌طرفه و همسر از طریق فرزند + فرزندان در شرح خانواده نمایش داده می‌شوند', () async {
+      await data.replacePersons(<String, Person>{
+        'F': _p('F', name: 'پدر خانواده'),
+        // فقط زن به مرد اشاره کرده (یک‌طرفه مثل ۵۵۶۶ رکورد Family Echo)
+        'W': _p('W', gender: 'Female', name: 'همسر یک‌طرفه', partnerId: 'F', deceased: true),
+        'S1': _p('S1', fatherId: 'F', motherId: 'W', name: 'پسر بزرگ'),
+        'D1': _p('D1', fatherId: 'F', motherId: 'W', gender: 'Female', name: 'دختر بزرگ', deceased: true),
+        // زوجی که هیچ‌کدام partnerId ندارند و فقط از طریق فرزند به هم وصل‌اند
+        'H2': _p('H2', name: 'شوهر بدون لینک'),
+        'W2': _p('W2', gender: 'Female', name: 'زن بدون لینک', deceased: true),
+        'K2': _p('K2', fatherId: 'H2', motherId: 'W2', name: 'فرزند مشترک'),
+      });
+      final proseF = buildFamilyProse(data.byId('F')!, myId: 'F');
+      expect(proseF, contains('همسر شما همسر یک‌طرفه است.'));
+      expect(proseF, contains('۱ پسر به نام پسر بزرگ'));
+      expect(proseF, contains('۱ دختر به نام دختر بزرگ'));
+
+      final proseW2 = buildFamilyProse(data.byId('W2')!, myId: 'H2');
+      expect(proseW2, contains('همسرش شوهر بدون لینک است.'));
+      expect(proseW2, contains('۱ پسر به نام فرزند مشترک دارد.'));
+    });
+
     test('bloodDescCount تعداد نوه‌های خونی جدّ را می‌دهد', () async {
       await data.replacePersons(<String, Person>{
         'START': _p('START', name: 'جد'),

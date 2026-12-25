@@ -137,7 +137,7 @@ bool _isUncleOrAuntOf(Person u, Person n) {
 /// پسرعمو ↔ دخترعمو و سایر غیرمحارم مقدار false برمی‌گردانند.
 bool isMahram(Person a, Person b) {
   if (a.id == b.id) return true;
-  if (a.partnerId == b.id || b.partnerId == a.id) return true;
+  if (AppData.instance.arePartners(a.id, b.id)) return true;
   final ancA = ancestorMap(a);
   if (ancA.containsKey(b.id)) return true;
   final ancB = ancestorMap(b);
@@ -298,6 +298,7 @@ Set<String> _detailAccessIdsFor({String? myId, bool isAdmin = false}) {
         person.fatherId,
         person.motherId,
         person.partnerId,
+        ...data.spousesOf(id).map((s) => s.id),
         ...data.childrenIds(id),
       ];
       for (final other in neighbours) {

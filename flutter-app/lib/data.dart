@@ -1403,26 +1403,76 @@ class AppData {
   bool areSiblings(String firstId, String secondId) =>
       sharedParentIds(firstId, secondId).isNotEmpty;
 
-  /// Some older records only store a partner link on one side.
+  Map<String, List<String>>? _reversePartnersCache;
+  Map<String, Person>? _reversePartnersFor;
+
+  Map<String, List<String>> _ensureReversePartners() {
+    if (_reversePartnersCache != null && identical(_reversePartnersFor, persons)) {
+      return _reversePartnersCache!;
+    }
+    final rev = <String, List<String>>{};
+    for (final p in persons.values) {
+      if (p.partnerId.isNotEmpty) {
+        rev.putIfAbsent(p.partnerId, () => []).add(p.id);
+      }
+    }
+    _reversePartnersCache = rev;
+    _reversePartnersFor = persons;
+    return rev;
+  }
+
+  /// همهٔ همسران یک فرد (یک‌طرفه/دوطرفه + والدِ مقابلِ فرزندان) با پیچیدگی O(1).
+  /// در Family Echo بیش از ۸ هزار پیوند همسری فقط یک‌طرفه یا از طریق فرزند ذخیره شده‌اند.
+  List<Person> spousesOf(String personId) {
+    final person = byId(personId);
+    if (person == null) return const [];
+    final seen = <String>{};
+    final out = <Person>[];
+    void addId(String id) {
+      if (id.isEmpty || id == personId || !seen.add(id)) return;
+      final sp = byId(id);
+      if (sp != null) out.add(sp);
+    }
+    addId(person.partnerId);
+    final rev = _ensureReversePartners()[personId];
+    if (rev != null) {
+      for (final rid in rev) addId(rid);
+    }
+    for (final cid in childrenIds(personId)) {
+      final k = byId(cid);
+      if (k == null) continue;
+      if (person.gender == 'Female') {
+        addId(k.fatherId);
+      } else if (person.gender == 'Male') {
+        addId(k.motherId);
+      } else {
+        if (k.fatherId != personId) addId(k.fatherId);
+        if (k.motherId != personId) addId(k.motherId);
+      }
+    }
+    return out;
+  }
+
+  /// Some older records only store a partner link on one side or only via shared children.
   bool arePartners(String firstId, String secondId) {
     if (firstId.isEmpty || secondId.isEmpty || firstId == secondId) {
       return false;
     }
     final first = byId(firstId);
     final second = byId(secondId);
-    return first?.partnerId == secondId || second?.partnerId == firstId;
+    if (first?.partnerId == secondId || second?.partnerId == firstId) return true;
+    for (final cid in childrenIds(firstId)) {
+      final k = byId(cid);
+      if (k != null && (k.fatherId == secondId || k.motherId == secondId)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   String? partnerIdOf(String personId) {
-    final person = byId(personId);
-    if (person == null) return null;
-    if (person.partnerId.isNotEmpty && byId(person.partnerId) != null) {
-      return person.partnerId;
-    }
-    for (final candidate in persons.values) {
-      if (candidate.partnerId == personId) return candidate.id;
-    }
-    return null;
+    final list = spousesOf(personId);
+    return list.isEmpty ? null : list.first.id;
   }
 
   List<String> siblingsIds(String id) {

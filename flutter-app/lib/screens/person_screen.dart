@@ -618,6 +618,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
     {String? myId, bool isAdmin = false}) {
   String nameOf(Person x) => displayNameFor(x,
       myId: myId, isAdmin: isAdmin, comparison: true);
+  bool canSee(Person x) => canSeePerson(x, myId, isAdmin);
   Person? byId(String id) => id.isEmpty ? null : AppData.instance.byId(id);
   String aside(Person? ancestor) {
     if (ancestor == null) return '';
@@ -650,13 +651,29 @@ List<ProsePart> buildFamilyProseParts(Person p,
   final mgf = mother == null ? null : byId(mother.fatherId);
   final mgm = mother == null ? null : byId(mother.motherId);
 
+  // همسران (دوطرفه + یک‌طرفه + والدِ مقابلِ فرزندان) — با رعایت کامل حریم بانوان زنده نسل جدید
+  final rawSpouses = data.spousesOf(p.id);
+  final visibleSpouses = rawSpouses.where(canSee).toList();
+  final hasFallbackPartnerName =
+      rawSpouses.isEmpty && p.partnerName.isNotEmpty && p.partnerId.isEmpty;
+  final rawKids =
+      data.childrenIds(p.id).map(byId).whereType<Person>().toList();
+  final visibleKids = rawKids.where(canSee).toList();
+
   final first = <List<ProsePart>>[];
-  if (father != null) first.add(clause('فرزند ', nameOf(father)));
-  if (pgf != null) {
+  if (father != null && canSee(father)) first.add(clause('فرزند ', nameOf(father)));
+  if (pgf != null && canSee(pgf)) {
     first.add(clause('نوه ', nameOf(pgf), aside(pgf)));
   }
-  if (mother != null) first.add(clause('فرزند ', nameOf(mother)));
-  if (first.isEmpty && mgf == null && mgm == null) return const [];
+  if (mother != null && canSee(mother)) first.add(clause('فرزند ', nameOf(mother)));
+  if (first.isEmpty &&
+      mgf == null &&
+      mgm == null &&
+      visibleSpouses.isEmpty &&
+      !hasFallbackPartnerName &&
+      visibleKids.isEmpty) {
+    return const [];
+  }
 
   if (isMe) {
     add('شما ');
@@ -682,18 +699,16 @@ List<ProsePart> buildFamilyProseParts(Person p,
     add(' $endVerb.');
   }
 
-  // نام همسر هر فرد متأهل + نسبت خونی احتمالیِ زوج (پسرعمو/دخترعمو ...)
-  final partner = byId(p.partnerId);
-  final spouseName = partner != null
-      ? nameOf(partner)
-      : (p.partnerName.isNotEmpty ? p.partnerName : null);
-  if (spouseName != null) {
-    add(isMe ? ' همسر شما ' : ' همسرش ');
-    add(spouseName, bold: true);
-    add(' است.');
-    if (partner != null) {
-      final tA = bloodKinshipTerm(partner, p);
-      final tB = bloodKinshipTerm(p, partner);
+  // نام همسر(ان) — شامل پیوندهای یک‌طرفه، دوطرفه و والدِ مقابلِ فرزندان — با حفظ کامل حریم بانوان
+  if (visibleSpouses.isNotEmpty) {
+    if (visibleSpouses.length == 1) {
+      final sp = visibleSpouses.first;
+      final spName = nameOf(sp);
+      add(isMe ? ' همسر شما ' : ' همسرش ');
+      add(spName, bold: true);
+      add(' است.');
+      final tA = bloodKinshipTerm(sp, p);
+      final tB = bloodKinshipTerm(p, sp);
       if (tA != null && tB != null) {
         add(' ');
         if (isMe) {
@@ -702,9 +717,86 @@ List<ProsePart> buildFamilyProseParts(Person p,
           add(nameOf(p), bold: true);
           add(' و ');
         }
-        add(spouseName, bold: true);
+        add(spName, bold: true);
         add(' علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.');
       }
+    } else {
+      add(isMe ? ' همسران شما ' : ' همسرانش ');
+      for (var i = 0; i < visibleSpouses.length; i++) {
+        if (i == visibleSpouses.length - 1) {
+          add(' و ');
+        } else if (i > 0) {
+          add('، ');
+        }
+        add(nameOf(visibleSpouses[i]), bold: true);
+      }
+      add(' هستند.');
+      for (final sp in visibleSpouses) {
+        final tA = bloodKinshipTerm(sp, p);
+        final tB = bloodKinshipTerm(p, sp);
+        if (tA != null && tB != null) {
+          add(' ');
+          add(isMe ? 'شما و ' : '${nameOf(p)} و ');
+          add(nameOf(sp), bold: true);
+          add(' علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.');
+        }
+      }
+    }
+  } else if (hasFallbackPartnerName) {
+    add(isMe ? ' همسر شما ' : ' همسرش ');
+    add(p.partnerName, bold: true);
+    add(' است.');
+  } else if (rawSpouses.isEmpty) {
+    // تنها وقتی هیچ همسری در کل شجره‌نامه ثبت نشده (نه زمانی که به علت حریم پنهان است)
+    add(isMe
+        ? ' همسر شما در شجره‌نامه ثبت نشده است.'
+        : ' همسرش در شجره‌نامه ثبت نشده است.');
+  }
+
+  // فرزندان (پسران و دختران) با رعایت کامل حریم بانوان زنده نسل جدید
+  final sons = visibleKids.where((k) => k.gender != 'Female').map(nameOf).toList();
+  final daughters =
+      visibleKids.where((k) => k.gender == 'Female').map(nameOf).toList();
+  if (sons.isNotEmpty || daughters.isNotEmpty) {
+    final kidParts = <List<ProsePart>>[];
+    if (sons.isNotEmpty) {
+      final segs = <ProsePart>[
+        (
+          text: sons.length == 1
+              ? '۱ پسر به نام '
+              : '${sons.length} پسر به نام‌های ',
+          bold: false,
+        ),
+      ];
+      for (var i = 0; i < sons.length; i++) {
+        if (i > 0) segs.add((text: '، ', bold: false));
+        segs.add((text: sons[i], bold: true));
+      }
+      kidParts.add(segs);
+    }
+    if (daughters.isNotEmpty) {
+      final segs = <ProsePart>[
+        (
+          text: daughters.length == 1
+              ? '۱ دختر به نام '
+              : '${daughters.length} دختر به نام‌های ',
+          bold: false,
+        ),
+      ];
+      for (var i = 0; i < daughters.length; i++) {
+        if (i > 0) segs.add((text: '، ', bold: false));
+        segs.add((text: daughters[i], bold: true));
+      }
+      kidParts.add(segs);
+    }
+    add(' ');
+    if (isMe) {
+      add('شما ');
+      joinClauses(kidParts);
+      add(' دارید.');
+    } else {
+      joinClauses(kidParts);
+      add(' دارد.');
     }
   }
 
@@ -720,8 +812,12 @@ List<ProsePart> buildFamilyProseParts(Person p,
     }
   }
 
-  final sibs =
-      data.siblingsIds(p.id).map(byId).whereType<Person>().toList();
+  final sibs = data
+      .siblingsIds(p.id)
+      .map(byId)
+      .whereType<Person>()
+      .where(canSee)
+      .toList();
   final bros = sibs.where((s) => s.gender != 'Female').map(nameOf).toList();
   final sis = sibs.where((s) => s.gender == 'Female').map(nameOf).toList();
   if (bros.isNotEmpty || sis.isNotEmpty) {
@@ -861,11 +957,12 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
 
   Widget _personWithKids(Person rel, String sonWord, String daughterWord) {
     final data = AppData.instance;
-    // ترتیب فرزندان: از بزرگ به کوچک (همان ترتیب data.children)
+    // ترتیب فرزندان: از بزرگ به کوچک (همان ترتیب data.children) — با رعایت حریم بانوان
     final kids = data
         .childrenIds(rel.id)
         .map(_byId)
         .whereType<Person>()
+        .where((x) => canSeePerson(x, Session.myId, Session.isAdmin))
         .toList();
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
@@ -943,11 +1040,21 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
 
     final fatherSibs = father == null
         ? <Person>[]
-        : data.siblingsIds(father.id).map(_byId).whereType<Person>().toList()
+        : data
+            .siblingsIds(father.id)
+            .map(_byId)
+            .whereType<Person>()
+            .where((x) => canSeePerson(x, Session.myId, Session.isAdmin))
+            .toList()
           ..sort(byBirth);
     final motherSibs = mother == null
         ? <Person>[]
-        : data.siblingsIds(mother.id).map(_byId).whereType<Person>().toList()
+        : data
+            .siblingsIds(mother.id)
+            .map(_byId)
+            .whereType<Person>()
+            .where((x) => canSeePerson(x, Session.myId, Session.isAdmin))
+            .toList()
           ..sort(byBirth);
 
     final uncles = fatherSibs.where((s) => s.gender != 'Female').toList();
@@ -1135,27 +1242,27 @@ class _FamilyGroupState extends State<_FamilyGroup> {
     final f = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
     final m = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
     final parentRows = <Widget>[
-      if (f != null) row(f, 'پدر', badge: clanBadge(f)),
-      if (m != null) row(m, 'مادر', badge: clanBadge(m)),
+      if (f != null && canSeePerson(f, Session.myId, Session.isAdmin))
+        row(f, 'پدر', badge: clanBadge(f)),
+      if (m != null && canSeePerson(m, Session.myId, Session.isAdmin))
+        row(m, 'مادر', badge: clanBadge(m)),
     ];
 
-    // فرزندان
+    bool canSee(Person x) => canSeePerson(x, Session.myId, Session.isAdmin);
+
+    // فرزندان (فیلترشده با سیاست حریم بانوان زنده نسل جدید)
     final kids = data
         .childrenIds(p.id)
         .map((e) => data.byId(e))
         .whereType<Person>()
+        .where(canSee)
         .toList();
 
-    // همسران: partnerId + والدِ مقابلِ فرزندان
+    // همسران: یک‌طرفه + دوطرفه + والدِ مقابلِ فرزندان (O(1))
+    final rawSpousesList = data.spousesOf(p.id);
     final spouseMap = <String, Person?>{};
-    if (p.partnerId.isNotEmpty) {
-      spouseMap[p.partnerId] = data.byId(p.partnerId);
-    }
-    for (final k in kids) {
-      final oid = p.gender == 'Male' ? k.motherId : k.fatherId;
-      if (oid.isNotEmpty && !spouseMap.containsKey(oid)) {
-        spouseMap[oid] = data.byId(oid);
-      }
+    for (final sp in rawSpousesList) {
+      if (canSee(sp)) spouseMap[sp.id] = sp;
     }
     final spouses = spouseMap.entries.toList();
 
@@ -1210,6 +1317,20 @@ class _FamilyGroupState extends State<_FamilyGroup> {
             Icons.favorite_rounded,
             [row(sp, 'همسر', badge: clanBadge(sp))],
             tint: const Color(0xFFFDFAF4)));
+      } else if (rawSpousesList.isEmpty) {
+        boxes.add(box(
+            'همسر',
+            Icons.favorite_border_rounded,
+            const [
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Text(
+                  'همسری برای این فرد در شجره‌نامه ثبت نشده است. اگر اطلاعات را دارید از دکمهٔ «گزارش» ثبت کنید.',
+                  style: TextStyle(fontSize: 11, color: Brand.textMuted, height: 1.6),
+                ),
+              ),
+            ],
+            tint: const Color(0xFFFDFAF4)));
       }
       final boys = kids
           .where((k) => k.gender != 'Female')
@@ -1230,6 +1351,7 @@ class _FamilyGroupState extends State<_FamilyGroup> {
         .siblingsIds(p.id)
         .map((e) => data.byId(e))
         .whereType<Person>()
+        .where(canSee)
         .toList();
     final bros = sibs.where((s) => s.gender != 'Female').toList();
     final sis = sibs.where((s) => s.gender == 'Female').toList();
