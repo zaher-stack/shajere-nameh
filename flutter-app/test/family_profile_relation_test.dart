@@ -13,7 +13,8 @@ Person _p(String id,
         String motherId = '',
         String gender = 'Male',
         String name = '',
-        String partnerId = ''}) =>
+        String partnerId = '',
+        bool deceased = false}) =>
     Person(
       id: id,
       name: name.isEmpty ? id : name,
@@ -22,7 +23,7 @@ Person _p(String id,
       surnameAtBirth: '',
       nickname: '',
       gender: gender,
-      deceased: false,
+      deceased: deceased,
       fatherId: fatherId,
       motherId: motherId,
       partnerId: partnerId,
