@@ -27,10 +27,19 @@ Future<String> chatTopic(String channel) async {
 class ChatService {
   /// ارسال پیام با اولویت WebSocket بلادرنگ از سرور خودمان؛
   /// در صورت قطعی، در صف آفلاین (Outbox) می‌ماند.
-  static Future<bool> post(String channel, Map<String, dynamic> payload) async {
+  static const Set<String> _silentTypes = {
+    'seen', 'react', 'pvote', 'pin', 'pres', 'del', 'sess',
+    'fund', 'req', 'pay', 'election', 'ch', 'crq', 'contact', 'blk', 'prof',
+  };
+
+  static Future<bool> post(String channel, Map<String, dynamic> payload,
+      {bool noPush = false}) async {
+    final ty = '${payload['ty'] ?? ''}';
+    final silent = noPush || (ty.isNotEmpty && _silentTypes.contains(ty));
     // فقط اتصال مستقیم به سرور خودمان — بدون ntfy و بدون هیچ واسطه‌ای
     if (WsChatTransport.instance.isConnected) {
-      return WsChatTransport.instance.sendEncrypted(channel, payload);
+      return WsChatTransport.instance
+          .sendEncrypted(channel, payload, noPush: silent);
     }
     // بدون WebSocket (مثلاً صفحهٔ ورود) — مسیر REST خودِ سرور
     final apiBase = ChatBackendConfig.resolvedApiBase();
@@ -52,6 +61,7 @@ class ChatService {
                 'id': payload['k'] ?? payload['id'] ?? '',
                 'body': body,
                 't': payload['t'] ?? ServerClock.nowMs(),
+                if (silent) 'no_push': true,
               }),
             )
             .timeout(const Duration(seconds: 12));

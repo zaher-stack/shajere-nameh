@@ -227,6 +227,7 @@ class _ChatScreenState extends State<ChatScreen> {
         final merged = await ChatService.mergeAndSaveLocal(key, 'k', [ev.data]);
         if (ev.channel == activeChatId) {
           _applyRawItems(merged);
+          Unread.markRead(ev.channel);
         }
         _loadEntries(silent: true);
       }
@@ -235,6 +236,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    NotifService.activeChannel = null;
     ChatScreen._instances.remove(this);
     _pollTimer?.cancel();
     _recTimer?.cancel();
@@ -524,6 +526,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _loadConversation(String cid, {bool silent = false}) async {
+    NotifService.activeChannel = cid;
     final key = cid == 'local' ? 'local_notes' : 'chat_$cid';
     Unread.markRead(cid);
     SeenReceipts.post(cid);

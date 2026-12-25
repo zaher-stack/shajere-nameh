@@ -92,9 +92,30 @@ async function deleteWebPushSub(endpoint) {
   }
 }
 
-async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/' }) {
+const NON_PUSH_CHANNELS = new Set([
+  'presence', 'channels', 'channel_requests', 'contacts', 'funds', 'payments',
+  'blocklist', 'profiles', 'family_reports', 'tree_reports', 'events',
+  'famnotify', 'security', 'sessions', 'votes', 'call', 'meta', 'sync',
+  'adminbox', 'local', 'join_requests', 'reports', 'settings',
+]);
+const lastPushByUserChan = new Map();
+const PUSH_COOLDOWN_MS = 30 * 1000;
+
+function isPushChatChannel(ch) {
+  const c = String(ch || '').trim();
+  if (!c) return false;
+  if (NON_PUSH_CHANNELS.has(c)) return false;
+  if (c.endsWith('_cache') || c.endsWith('_req') || c.endsWith('_requests')) return false;
+  return true;
+}
+
+async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0 }) {
   if (!webPush || !vapidKeys) return;
+  const isCall = ch === 'call';
+  if (!isCall && !isPushChatChannel(ch)) return;
   try {
+    const now = Date.now();
+    const effectiveMsgMs = Number(msgMs) > 0 ? Number(msgMs) : now;
     let rows = [];
     let filterUsers = null;
     if (Array.isArray(targetUids) && targetUids.length) {
@@ -129,18 +150,63 @@ async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, tit
       }
     }
     if (!rows.length) return;
+
+    // فیلتر: کاربرانی که این کانال را قبلاً خوانده‌اند یا به‌تازگی اعلان گرفته‌اند (جلوگیری از نوتیف رگباری)
+    const eligibleUsers = new Set();
+    let readMap = new Map();
+    if (!isCall && pool && ch) {
+      try {
+        const uids = Array.from(new Set(rows.map((r) => r.user_id)));
+        const rres = await pool.query(
+          'SELECT user_id, last_ms FROM read_cursors WHERE channel_id = $1 AND user_id = ANY($2::text[])',
+          [String(ch), uids]
+        );
+        for (const rr of rres.rows) readMap.set(String(rr.user_id), Number(rr.last_ms) || 0);
+      } catch (_) {}
+    } else if (!isCall && !pool && ch) {
+      for (const r of rows) {
+        const cur = localReadCursors.get(`${r.user_id}\0${ch}`);
+        if (cur) readMap.set(String(r.user_id), Number(cur.last_ms) || 0);
+      }
+    }
+    for (const r of rows) {
+      const uid = String(r.user_id);
+      if (senderUid && uid === String(senderUid)) continue;
+      if (!isCall) {
+        const readMs = readMap.get(uid) || 0;
+        if (readMs >= effectiveMsgMs) continue;
+        const ck = `${uid}\0${ch}`;
+        const prevPush = lastPushByUserChan.get(ck) || 0;
+        if (now - prevPush < PUSH_COOLDOWN_MS) continue;
+      }
+      eligibleUsers.add(uid);
+    }
+    if (!eligibleUsers.size) return;
+    if (!isCall) {
+      for (const uid of eligibleUsers) lastPushByUserChan.set(`${uid}\0${ch}`, now);
+      if (lastPushByUserChan.size > 5000) {
+        for (const [k, t] of lastPushByUserChan) {
+          if (now - t > PUSH_COOLDOWN_MS * 4) lastPushByUserChan.delete(k);
+        }
+      }
+    }
+    const targetRows = rows.filter((r) => eligibleUsers.has(String(r.user_id)));
+    if (!targetRows.length) return;
+
+    const stableTag = tag || (isCall ? `bgb-call-${now}` : `bgb-${ch || 'msg'}`);
     const payload = JSON.stringify({
       title: String(title || 'بگ‌زاده‌های بانه'),
       body: String(body || 'پیام جدید دارید'),
       icon: '/icons/Icon-192.png',
       badge: '/icons/badge-96.png',
-      tag: String(tag || `bgb-${ch || 'msg'}-${Date.now()}`),
+      tag: String(stableTag),
+      renotify: isCall,
       url: String(url || '/'),
       ch: String(ch || ''),
-      t: Date.now(),
+      t: now,
     });
-    const opts = { TTL: 3600, urgency: ch === 'call' ? 'high' : 'normal' };
-    await Promise.allSettled(rows.map(async (r) => {
+    const opts = { TTL: isCall ? 60 : 3600, urgency: isCall ? 'high' : 'normal' };
+    await Promise.allSettled(targetRows.map(async (r) => {
       try {
         await webPush.sendNotification(
           { endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth } },
@@ -163,6 +229,7 @@ function pushMetaForChannel(ch) {
   if (ch === 'announcements') return { title: 'اطلاعیه جدید', body: 'یک اطلاعیه جدید در برنامه منتشر شد' };
   if (ch === 'public') return { title: 'پیام جدید — عمومی طایفه', body: 'یک پیام جدید در گفتگوی عمومی ارسال شد' };
   if (ch === 'darineh') return { title: 'پیام جدید — دارینه', body: 'یک پیام جدید در کانال دارینه ارسال شد' };
+  if (ch === 'council') return { title: 'پیام جدید — شورای طایفه', body: 'یک پیام جدید در گفتگوی شورا ارسال شد' };
   if (ch && ch.startsWith('dm_')) return { title: 'پیام خصوصی جدید', body: 'یک پیام جدید در گفتگوی شخصی دریافت کردید' };
   return { title: 'پیام جدید در گفتگو', body: 'یک پیام جدید در یکی از کانال‌ها یا گروه‌ها ارسال شد' };
 }
@@ -630,16 +697,56 @@ async function getDelEvents(channel_id, sinceSeq = 0) {
   return localDelEvents.filter((d) => d.ch === channel_id && d.seq > (Number(sinceSeq) || 0));
 }
 
+const localReadCursors = new Map();
+
 async function saveReadCursor(channel_id, user_id, last_ms, last_seq = 0) {
-  if (!pool) return;
+  const ch = String(channel_id || '').trim();
+  const uid = String(user_id || '').trim();
+  const ms = Number(last_ms) || 0;
+  const seq = Number(last_seq) || 0;
+  if (!ch || !uid || ms <= 0) return ms;
+  if (!pool) {
+    const k = `${uid}\0${ch}`;
+    const prev = localReadCursors.get(k);
+    const nextMs = Math.max(prev ? prev.last_ms : 0, ms);
+    const nextSeq = Math.max(prev ? prev.last_seq : 0, seq);
+    localReadCursors.set(k, { last_ms: nextMs, last_seq: nextSeq });
+    return nextMs;
+  }
   await pool.query(
     `INSERT INTO read_cursors (channel_id, user_id, last_ms, last_seq)
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (channel_id, user_id) DO UPDATE
        SET last_ms = GREATEST(read_cursors.last_ms, EXCLUDED.last_ms),
            last_seq = GREATEST(read_cursors.last_seq, EXCLUDED.last_seq)`,
-    [channel_id, user_id, last_ms, Number(last_seq) || 0]
+    [ch, uid, ms, seq]
   ).catch(() => {});
+  return ms;
+}
+
+async function getReadCursors(user_id) {
+  const uid = String(user_id || '').trim();
+  const out = {};
+  if (!uid) return out;
+  if (!pool) {
+    const prefix = `${uid}\0`;
+    for (const [k, v] of localReadCursors) {
+      if (k.startsWith(prefix)) {
+        out[k.slice(prefix.length)] = { t: Number(v.last_ms) || 0, seq: Number(v.last_seq) || 0 };
+      }
+    }
+    return out;
+  }
+  try {
+    const res = await pool.query(
+      'SELECT channel_id, last_ms, last_seq FROM read_cursors WHERE user_id = $1',
+      [uid]
+    );
+    for (const r of res.rows) {
+      out[String(r.channel_id)] = { t: Number(r.last_ms) || 0, seq: Number(r.last_seq) || 0 };
+    }
+  } catch (_) {}
+  return out;
 }
 
 // حذف کامل و واقعی پیام از messages + ثبت tombstone سبک (بدون محتوا) در del_events
@@ -920,11 +1027,11 @@ function broadcastPresence(uid, online, lastSeen) {
   }
 }
 
-function sendToUser(uid, payload) {
+function sendToUser(uid, payload, excludeWs = null) {
   const raw = JSON.stringify(payload);
   let sent = 0;
   for (const c of wss.clients) {
-    if (c._uid === uid && c.readyState === WebSocket.OPEN) {
+    if (c !== excludeWs && c._uid === uid && c.readyState === WebSocket.OPEN) {
       try { c.send(raw); sent++; } catch (_) {}
     }
   }
@@ -1245,6 +1352,33 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ===== همگام‌سازی لحظه‌ای وضعیت خوانده‌شدن بین تمام دستگاه‌های یک اکانت =====
+  if (url.pathname === '/api/read-state' && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const uid = reqUserId(req, url);
+    if (!uid) return sendJson(res, 400, { ok: false, error: 'missing_uid' });
+    const cursors = await getReadCursors(uid);
+    return sendJson(res, 200, { ok: true, cursors, server_ms: Date.now() });
+  }
+
+  if (url.pathname === '/api/read-state' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    try {
+      const b = await readJsonBody(req);
+      const uid = String(b.uid || reqUserId(req, url) || '').trim();
+      const ch = String(b.ch || '').trim();
+      const t = Number(b.t || Date.now());
+      const seq = Number(b.seq || 0);
+      if (!uid || !ch) return sendJson(res, 400, { ok: false, error: 'bad_request' });
+      if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { ok: false, error: 'forbidden' });
+      await saveReadCursor(ch, uid, t, seq);
+      sendToUser(uid, { op: 'read_sync', ch, uid, t, seq });
+      return sendJson(res, 200, { ok: true, ch, t, seq });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
   // ===== ذخیرهٔ push token برای اعلان مطمئن و بدون تکرار =====
   if (url.pathname === '/api/push/register' && req.method === 'POST') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
@@ -1321,9 +1455,9 @@ const server = http.createServer(async (req, res) => {
       };
       broadcast(ch, frame, null);
       deliverDmPeers(ch, frame);
-      {
+      if (!b.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, tag: `bgb-${ch}-${saved.msg_id}`, url: '/' });
+        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms) });
       }
       return sendJson(res, 201, { ok: true, seq: Number(saved.seq), server_ms: Date.now() });
     } catch (_) {
@@ -1837,9 +1971,13 @@ wss.on('connection', (ws, req) => {
     if (op === 'read') {
       const ch = String(j.ch || '');
       const t = Number(j.t || Date.now());
+      const seq = Number(j.seq || 0);
       if (!ch || !canAccessChannel(ws._uid, ch)) return;
-      broadcast(ch, { op: 'read', ch, uid: ws._uid, t, seq: Number(j.seq || 0) }, ws);
-      if (ws._uid) saveReadCursor(ch, ws._uid, t, Number(j.seq || 0));
+      broadcast(ch, { op: 'read', ch, uid: ws._uid, t, seq }, ws);
+      if (ws._uid) {
+        saveReadCursor(ch, ws._uid, t, seq);
+        sendToUser(ws._uid, { op: 'read_sync', ch, uid: ws._uid, t, seq }, ws);
+      }
       return;
     }
     if (op === 'del') {
@@ -1949,9 +2087,9 @@ wss.on('connection', (ws, req) => {
       };
       broadcast(ch, frame, null);
       deliverDmPeers(ch, frame);
-      {
+      if (!j.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, tag: `bgb-${ch}-${saved.msg_id}`, url: '/' });
+        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms) });
       }
       try {
         if (ws.readyState === WebSocket.OPEN) {

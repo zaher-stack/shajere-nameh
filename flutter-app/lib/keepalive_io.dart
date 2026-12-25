@@ -138,7 +138,20 @@ class _BgNotifTaskHandler extends TaskHandler {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final sinceMs = nowMs - const Duration(hours: 2).inMilliseconds;
       var changed = false;
-      var notifSeq = (nowMs ~/ 1000) & 0x7fffffff;
+      final serverRead = <String, int>{};
+      try {
+        final rs = await http
+            .get(Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
+                headers: {'X-User-Id': me})
+            .timeout(const Duration(seconds: 6));
+        if (rs.statusCode == 200) {
+          final rj = jsonDecode(rs.body) as Map<String, dynamic>;
+          final cur = (rj['cursors'] as Map?) ?? const {};
+          cur.forEach((k, v) {
+            if (v is Map) serverRead['$k'] = ((v['t'] ?? 0) as num).toInt();
+          });
+        }
+      } catch (_) {}
 
       for (final ch in chans) {
         if (muted.contains(ch)) continue;
@@ -160,7 +173,10 @@ class _BgNotifTaskHandler extends TaskHandler {
             continue;
           }
           var floor = lastNotified[ch]!;
-          final readAt = prefs.getInt('read_$ch') ?? 0;
+          final localRead = prefs.getInt('read_$ch') ?? 0;
+          final remoteRead = serverRead[ch] ?? 0;
+          final readAt = remoteRead > localRead ? remoteRead : localRead;
+          if (remoteRead > localRead) await prefs.setInt('read_$ch', remoteRead);
           if (readAt > floor) floor = readAt;
           var newest = floor;
 
@@ -194,24 +210,30 @@ class _BgNotifTaskHandler extends TaskHandler {
             final body = text.isNotEmpty
                 ? text
                 : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد');
-            await _plugin.show(
-              notifSeq++,
-              title,
-              body,
-              NotificationDetails(
-                android: AndroidNotificationDetails(
-                  'chat',
-                  'پیام‌ها و اعلان‌ها',
-                  icon: 'ic_stat_notify',
-                  largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
-                  color: const Color(0xFF145DA0),
-                  importance: Importance.high,
-                  priority: Priority.high,
-                  playSound: sound,
-                  enableVibration: true,
+            final lastShownCh = prefs.getInt('bg_shown_$ch') ?? 0;
+            if (nowMs - lastShownCh >= 25 * 1000) {
+              await prefs.setInt('bg_shown_$ch', nowMs);
+              await _plugin.show(
+                10000 + (ch.hashCode & 0x3FFFFFFF),
+                title,
+                body,
+                NotificationDetails(
+                  android: AndroidNotificationDetails(
+                    'chat',
+                    'پیام‌ها و اعلان‌ها',
+                    icon: 'ic_stat_notify',
+                    largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+                    color: const Color(0xFF145DA0),
+                    tag: 'bgb-$ch',
+                    onlyAlertOnce: true,
+                    importance: Importance.high,
+                    priority: Priority.high,
+                    playSound: sound,
+                    enableVibration: true,
+                  ),
                 ),
-              ),
-            );
+              );
+            }
             if (mk.isNotEmpty && notifiedKeys.add(mk)) changed = true;
           }
           if (newest != lastNotified[ch]) {

@@ -59,7 +59,9 @@ class NotifService {
   static final Map<String, int> _lastNotified = {};
   static final Set<String> _notifiedKeys = {}; // شناسه پیام‌های اعلان‌شده — هیچ تکراری نباید برود
   static bool _inited = false;
-  static int _nextNotifId = 10000;
+  static String? activeChannel;
+  static final Map<String, int> _lastShownByChannel = {};
+  static const int _notifCooldownMs = 25 * 1000;
   static final _plugin = FlutterLocalNotificationsPlugin();
 
   static Future<void> loadSettings() async {
@@ -184,10 +186,19 @@ class NotifService {
         if (changed) await _saveNotified();
         return;
       }
+      if (ev.type == 'read_sync') {
+        if (ev.channel.isNotEmpty) {
+          await Unread.applyRemoteRead(ev.channel, ev.ts);
+        }
+        return;
+      }
       if (ev.type == 'state') {
         // اتصال (یا اتصال مجدد) لحظه‌ای — همهٔ کانال‌ها و چت‌ها باید از همین
         // لحظه subscribe شوند تا پیام در هر صفحه‌ای از برنامه بیاید
-        if (ev.data['connected'] == true) await _ensureGlobalSubs();
+        if (ev.data['connected'] == true) {
+          await _ensureGlobalSubs();
+          Unread.syncFromServer(force: true);
+        }
         return;
       }
       if (ev.type == 'delete') {
@@ -295,6 +306,10 @@ class NotifService {
       try {
         await _ensureGlobalSubs();
       } catch (_) {}
+      // همگام‌سازی وضعیت خوانده‌شدن از سرور (اگر از دستگاه دیگری خوانده شده باشد)
+      try {
+        await Unread.syncFromServer();
+      } catch (_) {}
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       var changed = false;
       // کشف چت‌های شخصی تازه از سرور با محدودیت زمانی (حداکثر هر ۴۵ ثانیه یک‌بار
@@ -401,11 +416,16 @@ class NotifService {
           final aud = '${m['aud'] ?? ''}';
           // بدون محتوا → بدون اعلان بی‌دلیل
           if (body.isEmpty && img.isEmpty && aud.isEmpty) continue;
+          if (activeChannel == ch) {
+            if (mk.isNotEmpty && _notifiedKeys.add(mk)) changed = true;
+            continue;
+          }
           await _show(
               '${m['n'] ?? 'پیام جدید'}',
               body.isNotEmpty
                   ? body
-                  : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد'));
+                  : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد'),
+              channel: ch);
           if (mk.isNotEmpty && _notifiedKeys.add(mk)) changed = true;
         }
         if (newest != _lastNotified[ch]) {
@@ -424,17 +444,28 @@ class NotifService {
     AppEvents.bump();
   }
 
-  static Future<void> _show(String title, String body) async {
+  static int _notifIdForChannel(String channel) =>
+      channel.isEmpty ? 10001 : (10000 + (channel.hashCode & 0x3FFFFFFF));
+
+  static Future<void> _show(String title, String body,
+      {String channel = ''}) async {
+    // جلوگیری از رگبار نوتیف: حداکثر یک اعلان در هر ۲۵ ثانیه به‌ازای هر گفتگو
+    if (channel.isNotEmpty && channel != 'call') {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final prev = _lastShownByChannel[channel] ?? 0;
+      if (now - prev < _notifCooldownMs) return;
+      _lastShownByChannel[channel] = now;
+    }
     // وب: نوتیفیکشن مرورگر (PWA) — پلاگین محلی روی وب کار نمی‌کند
     if (kIsWeb) {
       try {
-        await notif_platform.showWebNotification(title, body);
+        await notif_platform.showWebNotification(title, body, channel: channel);
       } catch (_) {}
       return;
     }
     try {
       await _plugin.show(
-        _nextNotifId++,
+        _notifIdForChannel(channel),
         title,
         body,
         NotificationDetails(
@@ -442,6 +473,8 @@ class NotifService {
               icon: 'ic_stat_notify',
               largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
               color: const Color(0xFF145DA0),
+              tag: channel.isNotEmpty ? 'bgb-$channel' : null,
+              onlyAlertOnce: channel != 'call',
               importance: Importance.high,
               priority: Priority.high,
               playSound: sound,
@@ -506,15 +539,92 @@ class Unread {
     return n;
   }
 
+  static int _lastSyncFromServerMs = 0;
+
+  static Future<void> applyRemoteRead(String chanId, int remoteTs) async {
+    if (chanId.isEmpty || chanId == 'local' || remoteTs <= 0) return;
+    final prefs = await SharedPreferences.getInstance();
+    final local = prefs.getInt('read_$chanId') ?? 0;
+    if (remoteTs <= local) return;
+    await prefs.setInt('read_$chanId', remoteTs);
+    if (remoteTs > (NotifService._lastNotified[chanId] ?? 0)) {
+      NotifService._lastNotified[chanId] = remoteTs;
+      await NotifService._saveNotified();
+    }
+    AppEvents.bump();
+  }
+
+  static Future<void> syncFromServer({bool force = false}) async {
+    final me = Session.myId;
+    if (me.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!force && now - _lastSyncFromServerMs < 15 * 1000) return;
+    _lastSyncFromServerMs = now;
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase == null) return;
+      final resp = await http
+          .get(
+            Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
+            headers: {'X-User-Id': me},
+          )
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return;
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      final cursors = (j['cursors'] as Map?) ?? const {};
+      final prefs = await SharedPreferences.getInstance();
+      var anyChanged = false;
+      for (final entry in cursors.entries) {
+        final ch = '${entry.key}';
+        final val = entry.value;
+        final rt = val is Map ? ((val['t'] ?? 0) as num).toInt() : 0;
+        if (ch.isEmpty || rt <= 0) continue;
+        final local = prefs.getInt('read_$ch') ?? 0;
+        if (rt > local) {
+          await prefs.setInt('read_$ch', rt);
+          if (rt > (NotifService._lastNotified[ch] ?? 0)) {
+            NotifService._lastNotified[ch] = rt;
+          }
+          anyChanged = true;
+        }
+      }
+      if (anyChanged) {
+        await NotifService._saveNotified();
+        AppEvents.bump();
+      }
+    } catch (_) {}
+  }
+
   static Future<void> markRead(String chanId) async {
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now().millisecondsSinceEpoch;
-    await prefs.setInt('read_$chanId', now);
+    final prev = prefs.getInt('read_$chanId') ?? 0;
+    final ts = now > prev ? now : prev;
+    await prefs.setInt('read_$chanId', ts);
     // با باز شدن گفتگو، پایهٔ اطلاع‌رسانی هم بالا می‌رود تا پیام‌های
     // دیده‌شده دوباره اعلان نشوند
-    if (now > (NotifService._lastNotified[chanId] ?? 0)) {
-      NotifService._lastNotified[chanId] = now;
+    if (ts > (NotifService._lastNotified[chanId] ?? 0)) {
+      NotifService._lastNotified[chanId] = ts;
       await NotifService._saveNotified();
+    }
+    if (chanId != 'local' && Session.myId.isNotEmpty) {
+      final me = Session.myId;
+      if (WsChatTransport.instance.isConnected) {
+        WsChatTransport.instance.sendRead(chanId, ts);
+      }
+      try {
+        final apiBase = ChatBackendConfig.resolvedApiBase();
+        if (apiBase != null) {
+          http
+              .post(
+                Uri.parse('$apiBase/read-state'),
+                headers: {'Content-Type': 'application/json', 'X-User-Id': me},
+                body: jsonEncode({'uid': me, 'ch': chanId, 't': ts}),
+              )
+              .timeout(const Duration(seconds: 6))
+              .catchError((_) => http.Response('', 500));
+        }
+      } catch (_) {}
     }
   }
 
@@ -591,7 +701,7 @@ class SeenReceipts {
       'id': 'seen_${me}_$chanId',
       'pid': me,
       't': now,
-    });
+    }, noPush: true);
   }
 
   /// آخرین زمان خوانده‌شدن توسط دیگران در این گفتگو

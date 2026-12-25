@@ -227,7 +227,7 @@ class WsChatTransport {
     }
   }
 
-  Future<bool> sendEncrypted(String channel, Map<String, dynamic> payload) async {
+  Future<bool> sendEncrypted(String channel, Map<String, dynamic> payload, {bool noPush = false}) async {
     if (!isConnected) return false;
     try {
       final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
@@ -247,6 +247,7 @@ class WsChatTransport {
         'id': id,
         't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
         'body': body,
+        if (noPush) 'no_push': true,
       });
       if (ack == null) return true;
       final ok = await ack.future.timeout(_ackTimeout, onTimeout: () => false);
@@ -356,6 +357,10 @@ class WsChatTransport {
       }
       if (op == 'read') {
         _events.add(RealtimeEvent(type: 'read', channel: ch, data: j, ts: ts));
+        return;
+      }
+      if (op == 'read_sync') {
+        _events.add(RealtimeEvent(type: 'read_sync', channel: ch, data: j, ts: ts));
         return;
       }
       if (op == 'presence') {

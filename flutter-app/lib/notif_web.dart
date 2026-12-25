@@ -73,14 +73,29 @@ Future<bool> _tryServiceWorkerNotification(String title, JSObject opts) async {
   }
 }
 
-Future<void> showWebNotification(String title, String body) async {
+bool _isTabFocused() {
+  try {
+    final doc = globalContext.getProperty<JSObject?>('document'.toJS);
+    if (doc == null || doc.isUndefinedOrNull) return false;
+    final vis = doc.getProperty<JSString?>('visibilityState'.toJS)?.toDart ?? '';
+    final focused = doc.callMethod<JSBoolean>('hasFocus'.toJS).toDart;
+    return vis == 'visible' && focused;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> showWebNotification(String title, String body, {String channel = ''}) async {
   try {
     if (!_hasNotificationApi()) return;
     if (_BrowserNotification.permission != 'granted') return;
+    // وقتی کاربر الان در حال دیدن همین برنامه است، نوتیف تکراری نمایش نده
+    if (channel != 'call' && _isTabFocused()) return;
     final opts = JSObject();
+    final isCall = channel == 'call';
     opts['body'] = body.toJS;
-    opts['tag'] = 'bgb_${DateTime.now().millisecondsSinceEpoch}'.toJS;
-    opts['renotify'] = true.toJS;
+    opts['tag'] = (channel.isNotEmpty ? 'bgb-$channel' : 'bgb-msg').toJS;
+    opts['renotify'] = isCall.toJS;
     opts['icon'] = '/icons/Icon-192.png'.toJS;
     opts['badge'] = '/icons/badge-96.png'.toJS;
     final shownViaSw = await _tryServiceWorkerNotification(title, opts);
