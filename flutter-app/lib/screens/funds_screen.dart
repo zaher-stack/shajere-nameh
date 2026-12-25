@@ -900,6 +900,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     }
     await showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (ctx) => SafeArea(

@@ -4,6 +4,8 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'data.dart';
 import 'jalali.dart';
+import 'notif_stub.dart'
+    if (dart.library.js_interop) 'notif_web.dart' as notif_platform;
 
 class Reminders {
   static final _plugin = FlutterLocalNotificationsPlugin();
@@ -17,10 +19,27 @@ class Reminders {
     const settings = InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'));
     await _plugin.initialize(settings);
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (android != null) {
+      await android.requestNotificationsPermission();
+      await android.createNotificationChannel(const AndroidNotificationChannel(
+        'alerts',
+        'اعلان‌های برنامه',
+        description: 'اعلان‌های صندوق، اطلاعیه و بخش‌های مختلف برنامه',
+        importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
+      ));
+      await android.createNotificationChannel(const AndroidNotificationChannel(
+        'reminders',
+        'یادآوری‌های رویدادها',
+        description: 'یادآوری رویدادها و گردهمایی‌های طایفه',
+        importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
+      ));
+    }
   }
 
   static DateTime? parseWhen(String s) {
@@ -54,7 +73,10 @@ class Reminders {
 
   static Future<void> notifyNow(
       {required int id, required String title, required String body}) async {
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      await notif_platform.showWebNotification(title, body);
+      return;
+    }
     await init();
     await _plugin.show(
       id,
@@ -62,7 +84,10 @@ class Reminders {
       body,
       const NotificationDetails(
         android: AndroidNotificationDetails('alerts', 'اعلان‌های برنامه',
-            importance: Importance.high, priority: Priority.high),
+            importance: Importance.high,
+            priority: Priority.high,
+            playSound: true,
+            enableVibration: true),
       ),
     );
   }

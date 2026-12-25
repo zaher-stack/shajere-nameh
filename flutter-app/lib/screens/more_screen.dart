@@ -29,9 +29,12 @@ class MoreScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final data = AppData.instance;
-    final topPad = MediaQuery.of(context).padding.top;
-    return ListView(
+    return ValueListenableBuilder<int>(
+      valueListenable: Updater.dataVersionNotifier,
+      builder: (context, _, __) {
+        final data = AppData.instance;
+        final topPad = MediaQuery.of(context).padding.top;
+        return ListView(
       padding: EdgeInsets.zero,
       children: [
         Container(
@@ -202,6 +205,8 @@ class MoreScreen extends StatelessWidget {
         ),
         const SizedBox(height: 24),
       ],
+    );
+      },
     );
   }
 

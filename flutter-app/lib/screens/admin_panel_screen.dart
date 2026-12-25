@@ -794,6 +794,7 @@ class _UsersTabState extends State<_UsersTab> {
   void _actions(Person p) {
     showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(

@@ -11,7 +11,7 @@ import 'chat_transport.dart';
 import 'session.dart';
 import 'funds.dart';
 import 'notif_stub.dart'
-    if (dart.library.html) 'notif_web.dart' as notif_platform;
+    if (dart.library.js_interop) 'notif_web.dart' as notif_platform;
 
 /// سکوت/باصدا برای کانال‌ها، گروه‌ها و اشخاص
 class MuteStore {
@@ -59,6 +59,7 @@ class NotifService {
   static final Map<String, int> _lastNotified = {};
   static final Set<String> _notifiedKeys = {}; // شناسه پیام‌های اعلان‌شده — هیچ تکراری نباید برود
   static bool _inited = false;
+  static int _nextNotifId = 10000;
   static final _plugin = FlutterLocalNotificationsPlugin();
 
   static Future<void> loadSettings() async {
@@ -112,6 +113,20 @@ class NotifService {
         const settings = InitializationSettings(
             android: AndroidInitializationSettings('@mipmap/ic_launcher'));
         await _plugin.initialize(settings);
+        final android = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        if (android != null) {
+          await android.requestNotificationsPermission();
+          await android.createNotificationChannel(const AndroidNotificationChannel(
+            'chat',
+            'پیام‌ها و اعلان‌ها',
+            description: 'اعلان فوری پیام‌ها، اطلاعیه‌ها و چت‌های شخصی',
+            importance: Importance.high,
+            playSound: true,
+            enableVibration: true,
+            showBadge: true,
+          ));
+        }
       } catch (_) {}
       // با هر بازگشت برنامه به پس‌زمینه، بلافاصله پیام‌های جدید بررسی شود
       try {
@@ -321,6 +336,11 @@ class NotifService {
         chans.add(dmChannelId(me, d));
       }
       final prefs = await SharedPreferences.getInstance();
+      if (!kIsWeb) {
+        try {
+          await prefs.setString('notif_bg_chans', jsonEncode(chans));
+        } catch (_) {}
+      }
       for (final ch in chans) {
         if (MuteStore.isMuted(ch)) continue;
         final msgs = await ChatService.poll(ch, sinceHours: 6);
@@ -408,14 +428,16 @@ class NotifService {
     }
     try {
       await _plugin.show(
-        DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        _nextNotifId++,
         title,
         body,
         NotificationDetails(
-          android: AndroidNotificationDetails('chat', 'پیام‌ها',
+          android: AndroidNotificationDetails('chat', 'پیام‌ها و اعلان‌ها',
               importance: Importance.high,
               priority: Priority.high,
-              playSound: sound),
+              playSound: sound,
+              enableVibration: true,
+              channelShowBadge: true),
         ),
       );
     } catch (_) {}

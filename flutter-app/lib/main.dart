@@ -633,7 +633,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _refresh() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (myId != null && myId!.isNotEmpty) {
+        me = AppData.instance.byId(myId!);
+      }
+    });
   }
 
   Future<void> _syncSite(BuildContext ctx) async {

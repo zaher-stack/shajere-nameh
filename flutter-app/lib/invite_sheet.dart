@@ -140,6 +140,7 @@ class InviteSheet extends StatelessWidget {
 void showInviteSheet(BuildContext context, Person person) {
   showModalBottomSheet(
     context: context,
+    useSafeArea: true,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24))),

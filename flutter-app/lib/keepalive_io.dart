@@ -1,8 +1,232 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_secret.dart';
+import 'crypto.dart';
 
 bool get _android => Platform.isAndroid;
+
+@pragma('vm:entry-point')
+void startBgNotifCallback() {
+  FlutterForegroundTask.setTaskHandler(_BgNotifTaskHandler());
+}
+
+/// سرویس پس‌زمینهٔ واقعی اندروید:
+/// حتی وقتی کاربر برنامه را می‌بندد یا صفحه قفل است، هر ۱۵ ثانیه
+/// پیام‌های جدید (عمومی، اعلان‌ها، کانال‌ها و چت‌های شخصی) را دریافت کرده
+/// و اعلان صوتی/لرزشی واقعی روی گوشی نمایش می‌دهد (بدون نیاز به Google Play / FCM).
+class _BgNotifTaskHandler extends TaskHandler {
+  final _plugin = FlutterLocalNotificationsPlugin();
+  bool _inited = false;
+  int _tick = 0;
+
+  Future<void> _ensureNotifInit() async {
+    if (_inited) return;
+    _inited = true;
+    try {
+      const settings = InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      );
+      await _plugin.initialize(settings);
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(const AndroidNotificationChannel(
+        'chat',
+        'پیام‌ها و اعلان‌ها',
+        description: 'اعلان فوری پیام‌ها، اطلاعیه‌ها و چت‌های شخصی',
+        importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
+        showBadge: true,
+      ));
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    await _ensureNotifInit();
+  }
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {
+    _checkNewMessages();
+  }
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+
+  Future<void> _checkNewMessages() async {
+    try {
+      _tick++;
+      await _ensureNotifInit();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final enabled = prefs.getBool('notif_enabled') ?? true;
+      if (!enabled) return;
+      final sound = prefs.getBool('notif_sound') ?? true;
+      final me = (prefs.getString('my_id') ?? '').trim();
+      if (me.isEmpty) return;
+      final apiBase = (prefs.getString('chat_api_url') ?? '').trim().isNotEmpty
+          ? (prefs.getString('chat_api_url') ?? '').trim().replaceAll(RegExp(r'/+$'), '')
+          : 'https://shajare.payeshschool.ir/api';
+
+      Set<String> muted = {};
+      try {
+        muted = Set<String>.from(
+            (jsonDecode(prefs.getString('muted') ?? '[]') as List)
+                .map((e) => '$e'));
+      } catch (_) {}
+
+      final lastNotified = <String, int>{};
+      try {
+        final m = jsonDecode(prefs.getString('notified_map') ?? '{}')
+            as Map<String, dynamic>;
+        m.forEach((k, v) {
+          if (v is num) lastNotified[k] = v.toInt();
+        });
+      } catch (_) {}
+
+      final notifiedKeys = <String>{};
+      try {
+        notifiedKeys.addAll(
+            (jsonDecode(prefs.getString('notified_keys') ?? '[]') as List)
+                .map((e) => '$e'));
+      } catch (_) {}
+
+      final myDms = <String>{};
+      try {
+        myDms.addAll(
+            (jsonDecode(prefs.getString('my_dms') ?? '[]') as List)
+                .map((e) => '$e'));
+      } catch (_) {}
+
+      final chans = <String>{'public', 'announcements', 'darineh'};
+      try {
+        final saved = jsonDecode(prefs.getString('notif_bg_chans') ?? '[]') as List;
+        for (final c in saved) {
+          final id = '$c'.trim();
+          if (id.isNotEmpty) chans.add(id);
+        }
+      } catch (_) {}
+      for (final d in myDms) {
+        if (d.isEmpty) continue;
+        final pair = [me, d]..sort();
+        chans.add('dm_${pair[0]}_${pair[1]}');
+      }
+
+      // هر ~۴۵ ثانیه (هر ۳ تیک) کشف چت‌های شخصی تازه از سرور
+      if (_tick % 3 == 1) {
+        try {
+          final resp = await http
+              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'))
+              .timeout(const Duration(seconds: 8));
+          if (resp.statusCode == 200) {
+            final j = jsonDecode(resp.body) as Map<String, dynamic>;
+            for (final c in (j['channels'] as List?) ?? const []) {
+              final ch = '$c';
+              if (ch.startsWith('dm_')) chans.add(ch);
+            }
+          }
+        } catch (_) {}
+      }
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final sinceMs = nowMs - const Duration(hours: 2).inMilliseconds;
+      var changed = false;
+      var notifSeq = (nowMs ~/ 1000) & 0x7fffffff;
+
+      for (final ch in chans) {
+        if (muted.contains(ch)) continue;
+        try {
+          final resp = await http
+              .get(
+                Uri.parse(
+                    '$apiBase/channels/${Uri.encodeComponent(ch)}/messages?since=$sinceMs&limit=40'),
+                headers: {'X-User-Id': me},
+              )
+              .timeout(const Duration(seconds: 8));
+          if (resp.statusCode != 200) continue;
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          final rows = (j['messages'] as List?) ?? const [];
+
+          if (!lastNotified.containsKey(ch)) {
+            lastNotified[ch] = nowMs;
+            changed = true;
+            continue;
+          }
+          var floor = lastNotified[ch]!;
+          final readAt = prefs.getInt('read_$ch') ?? 0;
+          if (readAt > floor) floor = readAt;
+          var newest = floor;
+
+          for (final row in rows) {
+            if (row is! Map) continue;
+            final enc = '${row['body'] ?? ''}';
+            if (!enc.startsWith('BGB1:')) continue;
+            final clear = await decryptBundle(
+                Uint8List.fromList(base64Decode(enc.substring(5))), kAppSecret);
+            if (clear == null) continue;
+            final m = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+            if ('${m['dl'] ?? 0}' == '1') continue;
+            final ty = '${m['ty'] ?? ''}';
+            if (ty.isNotEmpty && ty != 'msg') continue;
+            final mk = '${m['k'] ?? ''}';
+            if (mk.isNotEmpty && notifiedKeys.contains(mk)) continue;
+            final t = ((m['t'] ?? 0) as num).toInt();
+            if (t > newest) newest = t;
+            if (t <= floor) continue;
+            final sender = '${m['i'] ?? ''}';
+            if (sender == me) continue;
+            final to = '${m['to'] ?? ''}';
+            if (to.isNotEmpty && to != me) continue;
+            final text = '${m['x'] ?? ''}';
+            final img = '${m['img'] ?? ''}';
+            final aud = '${m['aud'] ?? ''}';
+            if (text.isEmpty && img.isEmpty && aud.isEmpty) continue;
+            final title = ch == 'announcements'
+                ? 'اطلاعیه جدید — ${m['n'] ?? 'مدیریت'}'
+                : '${m['n'] ?? 'پیام جدید'}';
+            final body = text.isNotEmpty
+                ? text
+                : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد');
+            await _plugin.show(
+              notifSeq++,
+              title,
+              body,
+              NotificationDetails(
+                android: AndroidNotificationDetails(
+                  'chat',
+                  'پیام‌ها و اعلان‌ها',
+                  importance: Importance.high,
+                  priority: Priority.high,
+                  playSound: sound,
+                  enableVibration: true,
+                ),
+              ),
+            );
+            if (mk.isNotEmpty && notifiedKeys.add(mk)) changed = true;
+          }
+          if (newest != lastNotified[ch]) {
+            lastNotified[ch] = newest;
+            changed = true;
+          }
+        } catch (_) {}
+      }
+
+      if (changed) {
+        await prefs.setString('notified_map', jsonEncode(lastNotified));
+        var keys = notifiedKeys.toList();
+        if (keys.length > 800) keys = keys.sublist(keys.length - 800);
+        await prefs.setString('notified_keys', jsonEncode(keys));
+      }
+    } catch (_) {}
+  }
+}
 
 Future<void> initKeepAlive() async {
   if (!_android) return;
@@ -12,14 +236,15 @@ Future<void> initKeepAlive() async {
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'chat_keepalive',
         channelName: 'اتصال پیام‌ها',
-        channelDescription: 'دریافت فوری پیام‌ها و اعلان‌ها',
+        channelDescription: 'دریافت فوری پیام‌ها و اعلان‌ها حتی هنگام بسته‌بودن برنامه',
         channelImportance: NotificationChannelImportance.LOW,
         priority: NotificationPriority.LOW,
       ),
       iosNotificationOptions: const IOSNotificationOptions(),
       foregroundTaskOptions: ForegroundTaskOptions(
-        eventAction: ForegroundTaskEventAction.nothing(),
+        eventAction: ForegroundTaskEventAction.repeat(15000),
         autoRunOnBoot: true,
+        autoRunOnMyPackageReplaced: true,
         allowWakeLock: true,
         allowWifiLock: true,
       ),
@@ -30,11 +255,19 @@ Future<void> initKeepAlive() async {
 Future<void> startKeepAlive() async {
   if (!_android) return;
   try {
+    final perm = await FlutterForegroundTask.checkNotificationPermission();
+    if (perm != NotificationPermission.granted) {
+      await FlutterForegroundTask.requestNotificationPermission();
+    }
+    if (await FlutterForegroundTask.isRunningService) {
+      await FlutterForegroundTask.restartService();
+      return;
+    }
     final r = await FlutterForegroundTask.startService(
       notificationTitle: 'بگ‌زاده‌های بانه',
-      notificationText: 'دریافت فوری پیام‌ها فعال است',
+      notificationText: 'دریافت فوری پیام‌ها و اعلان‌ها فعال است',
+      callback: startBgNotifCallback,
     );
-    // اگر سرویس از قبل فعال است یا مجوز ندارد، بی‌صدا رد می‌شویم
     if (r is ServiceRequestFailure) return;
   } catch (_) {}
 }
