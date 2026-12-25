@@ -135,8 +135,24 @@ class _ChatScreenState extends State<ChatScreen> {
     input.addListener(_onInputChanged);
 
     if (widget.dmPerson != null && widget.dmPerson!.isNotEmpty) {
-      dmWith = widget.dmPerson;
-      activeChatId = dmChannelId(Session.myId, dmWith!);
+      final peer = AppData.instance.byId(widget.dmPerson!);
+      final perm = peer == null
+          ? const ChatPermission(true)
+          : canChatWith(peer, Session.myId, Session.isAdmin);
+      if (perm.allowed) {
+        dmWith = widget.dmPerson;
+        activeChatId = dmChannelId(Session.myId, dmWith!);
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 5),
+              content: Text(perm.reason),
+            ),
+          );
+        });
+      }
     }
 
     _initRealtime();
@@ -511,6 +527,23 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _openEntry(_ChatEntry e) async {
+    if (e.dmPeerId != null && e.dmPeerId!.isNotEmpty) {
+      final peer = AppData.instance.byId(e.dmPeerId!);
+      if (peer != null) {
+        final perm = canChatWith(peer, Session.myId, Session.isAdmin);
+        if (!perm.allowed) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                duration: const Duration(seconds: 5),
+                content: Text(perm.reason),
+              ),
+            );
+          }
+          return;
+        }
+      }
+    }
     if (activeChatId != null && activeChatId != e.id) {
       await DraftStore.setDraft(activeChatId!, input.text);
       WsChatTransport.instance.unsubscribe(activeChatId!);
@@ -1757,6 +1790,20 @@ class _ChatScreenState extends State<ChatScreen> {
                 Navigator.pop(ctx);
                 final pid = await showPersonPicker(context, title: 'چت شخصی با چه کسی؟');
                 if (pid == null) return;
+                final targetPerson = AppData.instance.byId(pid);
+                if (targetPerson != null) {
+                  final perm = canChatWith(targetPerson, Session.myId, Session.isAdmin);
+                  if (!perm.allowed) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        duration: const Duration(seconds: 5),
+                        content: Text(perm.reason),
+                      ),
+                    );
+                    return;
+                  }
+                }
                 final cid = dmChannelId(Session.myId, pid);
                 await _openEntry(_ChatEntry(
                   id: cid,

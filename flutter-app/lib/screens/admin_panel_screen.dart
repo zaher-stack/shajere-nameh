@@ -58,8 +58,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   bool showTokenPaste = false;
   bool googleEnabled = false;
   bool otpEnabled = false;
+  bool passwordEnabled = true;
+  bool showPass = false;
   bool busy = false;
   final emailCtrl = TextEditingController(text: kAdminAllowedEmail);
+  final passCtrl = TextEditingController();
   final otpCtrl = TextEditingController();
   final tokenCtrl = TextEditingController();
   final gateCtrl = TextEditingController();
@@ -74,6 +77,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   @override
   void dispose() {
     emailCtrl.dispose();
+    passCtrl.dispose();
     otpCtrl.dispose();
     tokenCtrl.dispose();
     gateCtrl.dispose();
@@ -92,6 +96,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         setState(() {
           googleEnabled = j['google_enabled'] == true;
           otpEnabled = j['otp_enabled'] == true;
+          passwordEnabled = j['password_enabled'] != false;
         });
       }
     } catch (_) {}
@@ -136,10 +141,78 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
   }
 
+  Future<void> _loginWithPassword() async {
+    final pw = passCtrl.text;
+    if (pw.isEmpty) {
+      setState(() => message = 'رمز عبور مدیریت را وارد کنید.');
+      return;
+    }
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$apiBase/admin/auth/password-login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'password': pw}),
+          )
+          .timeout(const Duration(seconds: 12));
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (resp.statusCode == 200 && j['ok'] == true && j['token'] is String) {
+        passCtrl.clear();
+        await _grant(
+          emailToken: j['token'] as String,
+          expiresAt: (j['expires_at'] as num?)?.toInt(),
+        );
+      } else if (resp.statusCode == 429) {
+        final w = j['wait_s'] ?? 60;
+        setState(() => message = 'تعداد تلاش ناموفق زیاد بود. $w ثانیه دیگر تلاش کنید.');
+      } else if (resp.statusCode == 401) {
+        setState(() => message = 'رمز عبور مدیریت نادرست است.');
+      } else {
+        setState(() => message = 'ورود با رمز روی سرور فعال نیست.');
+      }
+    } catch (_) {
+      setState(() => message = 'خطا در ارتباط با سرور احراز هویت.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _startGoogleLogin() async {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) {
       setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      return;
+    }
+    if (!googleEnabled) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('تنظیم یک‌بارهٔ Google OAuth'),
+          content: const SelectableText(
+            'برای بازکردن صفحهٔ رسمی انتخاب ایمیل گوگل (و محدودکردن ورود فقط به reza.ahmadi.baneh@gmail.com)، '
+            'متغیرهای GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در سرور ثبت کنید.\n\n'
+            'Redirect URI:\nhttps://shajare.payeshschool.ir/api/admin/auth/google/callback\n\n'
+            'در حال حاضر می‌توانید با «رمز مدیریت» وارد شوید و بعد از نخستین ورود، اثر انگشت فعال می‌شود.',
+            style: TextStyle(fontSize: 12.5, height: 1.7),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('متوجه شدم'),
+            ),
+          ],
+        ),
+      );
       return;
     }
     final plat = kIsWeb ? 'web' : 'app';
@@ -370,8 +443,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 6),
                   Text(
                     emailVerified
-                        ? 'ایمیل تأیید شده است — می‌توانید با اثر انگشت یا کد جیمیل وارد شوید.'
-                        : 'ورود فقط با تأیید ایمیل مدیر ($kAdminAllowedEmail) مجاز است. پس از نخستین تأیید، اثر انگشت فعال می‌شود.',
+                        ? 'هویت مدیر تأیید شده است — می‌توانید با اثر انگشت، رمز یا حساب Google وارد شوید.'
+                        : 'ورود با «رمز مدیریت» یا حساب Google (منحصراً $kAdminAllowedEmail). پس از نخستین ورود، اثر انگشت فعال می‌شود.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Brand.textMuted, fontSize: 12, height: 1.7),
                   ),
@@ -389,47 +462,77 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     const Divider(),
                     const SizedBox(height: 8),
                   ],
-                  TextField(
-                    controller: emailCtrl,
-                    readOnly: true,
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.center,
-                    decoration: const InputDecoration(
-                      labelText: 'ایمیل مجاز مدیر',
-                      prefixIcon: Icon(Icons.mark_email_read_rounded),
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  // روش اصلی: ارسال کد ۶ رقمی یک‌بارمصرف به ایمیل مجاز مدیر
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Brand.navy,
-                      minimumSize: const Size.fromHeight(52),
-                    ),
-                    onPressed: busy ? null : _requestEmailOtp,
-                    icon: const Icon(Icons.mark_email_read_rounded, size: 22),
-                    label: Text(
-                      otpSent
-                          ? 'ارسال مجدد کد ۶ رقمی به جیمیل'
-                          : 'ارسال کد تأیید ۶ رقمی به جیمیل',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  if (googleEnabled) ...[
-                    const SizedBox(height: 10),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: Brand.navy,
-                        elevation: 1,
-                        side: BorderSide(color: Brand.navy.withOpacity(0.25)),
-                        minimumSize: const Size.fromHeight(48),
+                  // روش ۱: ورود با رمز عبور مدیریت (قابل تغییر از داخل پنل)
+                  if (passwordEnabled) ...[
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: !showPass,
+                      textDirection: TextDirection.ltr,
+                      onSubmitted: (_) => _loginWithPassword(),
+                      decoration: InputDecoration(
+                        labelText: 'رمز عبور پنل مدیریت',
+                        prefixIcon: const Icon(Icons.lock_rounded),
+                        suffixIcon: IconButton(
+                          icon: Icon(showPass
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded),
+                          onPressed: () => setState(() => showPass = !showPass),
+                        ),
+                        border: const OutlineInputBorder(),
                       ),
-                      icon: const Icon(Icons.account_circle_rounded,
-                          size: 22, color: Color(0xFF4285F4)),
-                      label: const Text('ورود مستقیم با حساب Google'),
-                      onPressed: busy ? null : _startGoogleLogin,
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Brand.navy,
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      onPressed: busy ? null : _loginWithPassword,
+                      icon: const Icon(Icons.login_rounded, size: 22),
+                      label: const Text('ورود با رمز مدیریت',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                    const SizedBox(height: 14),
+                    const Row(children: [
+                      Expanded(child: Divider()),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10),
+                        child: Text('یا', style: TextStyle(fontSize: 12, color: Brand.textMuted)),
+                      ),
+                      Expanded(child: Divider()),
+                    ]),
+                    const SizedBox(height: 12),
+                  ],
+                  // روش ۲: ورود مستقیم با حساب Google (فقط reza.ahmadi.baneh@gmail.com)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Brand.navy,
+                      elevation: 1,
+                      side: BorderSide(color: Brand.navy.withOpacity(0.28)),
+                      minimumSize: const Size.fromHeight(50),
+                    ),
+                    icon: const Icon(Icons.account_circle_rounded,
+                        size: 24, color: Color(0xFF4285F4)),
+                    label: Text(
+                      googleEnabled
+                          ? 'ورود با حساب Google ($kAdminAllowedEmail)'
+                          : 'ورود با حساب Google (نیاز به تنظیم Client ID)',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                    ),
+                    onPressed: busy ? null : _startGoogleLogin,
+                  ),
+                  if (otpEnabled) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                      onPressed: busy ? null : _requestEmailOtp,
+                      icon: const Icon(Icons.mark_email_read_rounded, size: 20),
+                      label: Text(
+                        otpSent
+                            ? 'ارسال مجدد کد ۶ رقمی به جیمیل'
+                            : 'ارسال کد تأیید ۶ رقمی به جیمیل',
+                      ),
                     ),
                   ],
                   if (showTokenPaste) ...[
@@ -3062,8 +3165,14 @@ class SecuritySettingsScreen extends StatefulWidget {
 class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
   late String mode;
   late int degree;
+  late int womenMinGen;
+  late bool hideProtectedWomen;
   late bool contactOn;
   late int contactDegree;
+  late String chatWomanRule;
+  late bool chatFemaleSameSexOpen;
+  late bool inviteLimitOn;
+  late int inviteDegree;
   bool busy = false;
   String msg = '';
   String syncMsg = '';
@@ -3091,8 +3200,14 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
     final s = SecuritySettings.I;
     mode = s.mode;
     degree = s.degree;
+    womenMinGen = s.womenMinGen;
+    hideProtectedWomen = s.hideProtectedWomen;
     contactOn = s.contactLimitOn;
     contactDegree = s.contactDegree;
+    chatWomanRule = s.chatWomanRule;
+    chatFemaleSameSexOpen = s.chatFemaleSameSexOpen;
+    inviteLimitOn = s.inviteLimitOn;
+    inviteDegree = s.inviteDegree;
   }
 
   @override
@@ -3108,8 +3223,14 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
     final s = SecuritySettings.I;
     s.mode = mode;
     s.degree = degree;
+    s.womenMinGen = womenMinGen;
+    s.hideProtectedWomen = hideProtectedWomen;
     s.contactLimitOn = contactOn;
     s.contactDegree = contactDegree;
+    s.chatWomanRule = chatWomanRule;
+    s.chatFemaleSameSexOpen = chatFemaleSameSexOpen;
+    s.inviteLimitOn = inviteLimitOn;
+    s.inviteDegree = inviteDegree;
     final ok = await SecuritySettings.publish();
     if (!mounted) return;
     setState(() {
@@ -3274,6 +3395,202 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               ),
             ),
           ),
+          // ── ۲.۱) محدودیت بانوان زنده نسل جدید (نسل ۱۲ و ۱۳ به بالا) ──
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('حفاظت بانوان نسل‌های زنده جدید',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'بانوان متوفی و نسل‌های قدیمی‌تر (قبل از نسل انتخابی) در مقایسه نسبت‌ها و جستجو نمایش داده می‌شوند.',
+                    style: TextStyle(fontSize: 11, color: Brand.textMuted, height: 1.6),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 7,
+                    runSpacing: 7,
+                    children: [
+                      for (final g in const [10, 11, 12, 13, 14])
+                        ChoiceChip(
+                          label: Text('از نسل ${_fa(g)} به بالا', style: const TextStyle(fontSize: 12)),
+                          selected: womenMinGen == g,
+                          selectedColor: const Color(0xFFDCEBF7),
+                          onSelected: (_) => setState(() => womenMinGen = g),
+                        ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('مخفی‌سازی کامل برای فراتر از درجه مجاز',
+                        style: TextStyle(fontSize: 12.5)),
+                    subtitle: const Text(
+                        'حتی عنوان «بانوی خانواده» نمایش داده نمی‌شود و باز کردن پروفایل مسدود می‌شود',
+                        style: TextStyle(fontSize: 10.5)),
+                    value: hideProtectedWomen,
+                    onChanged: (v) => setState(() => hideProtectedWomen = v),
+                  ),
+                  const Divider(),
+                  const Text('محدودیت گفتگوی مستقیم (DM) بانوان',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 7,
+                    runSpacing: 7,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('فقط محارم (پسرعمو مسدود)', style: TextStyle(fontSize: 11.5)),
+                        selected: chatWomanRule == 'mahram',
+                        selectedColor: const Color(0xFFD7EFEA),
+                        onSelected: (_) => setState(() => chatWomanRule = 'mahram'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('تا پسرعمو/دخترعمو', style: TextStyle(fontSize: 11.5)),
+                        selected: chatWomanRule == 'cousins',
+                        selectedColor: const Color(0xFFDCEBF7),
+                        onSelected: (_) => setState(() => chatWomanRule = 'cousins'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('آزاد', style: TextStyle(fontSize: 11.5)),
+                        selected: chatWomanRule == 'open',
+                        selectedColor: const Color(0xFFFFE6D6),
+                        onSelected: (_) => setState(() => chatWomanRule = 'open'),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('گفتگوی هم‌جنس (خانم با خانم) آزاد باشد',
+                        style: TextStyle(fontSize: 12)),
+                    value: chatFemaleSameSexOpen,
+                    onChanged: (v) => setState(() => chatFemaleSameSexOpen = v),
+                  ),
+                  const Divider(),
+                  const Text('محدودیت صدور کد دعوت',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('فقط اطرافیان نزدیک بتوانند برای هم کد دعوت بسازند',
+                        style: TextStyle(fontSize: 12)),
+                    value: inviteLimitOn,
+                    onChanged: (v) => setState(() => inviteLimitOn = v),
+                  ),
+                  if (inviteLimitOn)
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [
+                        for (final opt in const [
+                          [2, 'فقط خانواده (درجه ۲)'],
+                          [3, 'تا عمو/عمه/دایی/خاله'],
+                          [4, 'تا عموزاده (پیش‌فرض)'],
+                        ])
+                          ChoiceChip(
+                            label: Text(opt[1] as String, style: const TextStyle(fontSize: 11.5)),
+                            selected: inviteDegree == opt[0],
+                            selectedColor: const Color(0xFFDCEBF7),
+                            onSelected: (_) => setState(() => inviteDegree = opt[0] as int),
+                          ),
+                      ],
+                    ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.publish_rounded, size: 17),
+                      label: const Text('ذخیره و اعمال فوری روی سرور و همهٔ دستگاه‌ها'),
+                      onPressed: busy ? null : _savePrivacy,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // ── ۲.۲) تغییر رمز عبور پنل مدیریت ──
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('تغییر رمز ورود به پنل مدیریت',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: newCtrl,
+                    obscureText: true,
+                    textDirection: TextDirection.ltr,
+                    decoration: const InputDecoration(
+                      labelText: 'رمز جدید (حداقل ۸ کاراکتر)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: new2Ctrl,
+                    obscureText: true,
+                    textDirection: TextDirection.ltr,
+                    decoration: const InputDecoration(
+                      labelText: 'تکرار رمز جدید',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (passMsg.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(passMsg, style: const TextStyle(fontSize: 11.5, color: Brand.teal)),
+                  ],
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.password_rounded, size: 17),
+                      label: const Text('به‌روزرسانی رمز مدیریت روی سرور'),
+                      onPressed: () async {
+                        final p1 = newCtrl.text;
+                        final p2 = new2Ctrl.text;
+                        if (p1.length < 8) {
+                          setState(() => passMsg = 'رمز باید حداقل ۸ کاراکتر باشد.');
+                          return;
+                        }
+                        if (p1 != p2) {
+                          setState(() => passMsg = 'رمز جدید و تکرار آن یکسان نیستند.');
+                          return;
+                        }
+                        final apiBase = ChatBackendConfig.resolvedApiBase();
+                        final prefs = await SharedPreferences.getInstance();
+                        final tok = prefs.getString('admin_email_token') ?? '';
+                        if (apiBase == null || tok.isEmpty) {
+                          setState(() => passMsg = 'ابتدا با نشست معتبر مدیر وارد شوید.');
+                          return;
+                        }
+                        try {
+                          final resp = await http.post(
+                            Uri.parse('$apiBase/admin/auth/change-password'),
+                            headers: {'Content-Type': 'application/json', 'x-admin-token': tok},
+                            body: jsonEncode({'new_password': p1, 'token': tok}),
+                          ).timeout(const Duration(seconds: 12));
+                          if (resp.statusCode == 200) {
+                            newCtrl.clear();
+                            new2Ctrl.clear();
+                            if (mounted) setState(() => passMsg = 'رمز عبور مدیریت با موفقیت تغییر یافت ✓');
+                          } else {
+                            if (mounted) setState(() => passMsg = 'تغییر رمز ناموفق بود (نشست نامعتبر).');
+                          }
+                        } catch (_) {
+                          if (mounted) setState(() => passMsg = 'خطا در ارتباط با سرور.');
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           // ── ۳) امنیت ورود مدیر (ایمیل + اثر انگشت) ──
           Card(
             child: Padding(
@@ -3396,9 +3713,14 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                             setState(() {
                               mode = SecuritySettings.I.mode;
                               degree = SecuritySettings.I.degree;
+                              womenMinGen = SecuritySettings.I.womenMinGen;
+                              hideProtectedWomen = SecuritySettings.I.hideProtectedWomen;
                               contactOn = SecuritySettings.I.contactLimitOn;
-                              contactDegree =
-                                  SecuritySettings.I.contactDegree;
+                              contactDegree = SecuritySettings.I.contactDegree;
+                              chatWomanRule = SecuritySettings.I.chatWomanRule;
+                              chatFemaleSameSexOpen = SecuritySettings.I.chatFemaleSameSexOpen;
+                              inviteLimitOn = SecuritySettings.I.inviteLimitOn;
+                              inviteDegree = SecuritySettings.I.inviteDegree;
                               syncMsg = 'تنظیمات از سرور دریافت شد ✓';
                             });
                           },

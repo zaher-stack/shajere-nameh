@@ -42,7 +42,31 @@ class _CardScreenState extends State<CardScreen> {
         title: const Text('شناسنامه‌ی خانوادگی')),
       body: p == null
           ? const Center(child: Text('شخصی انتخاب نشده است'))
-          : ListView(
+          : (isProtectedWoman(p) && !canViewFull(p, Session.myId, Session.isAdmin))
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.lock_rounded, size: 48, color: Colors.blueGrey),
+                        SizedBox(height: 12),
+                        Text(
+                          'دسترسی به شناسنامه‌ی این عضو محدود است',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          'برای حفظ حریم خصوصی بانوان نسل‌های جدید، فقط بستگان نزدیک تا درجهٔ مجاز امکان مشاهده دارند.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12.5, height: 1.7),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Container(

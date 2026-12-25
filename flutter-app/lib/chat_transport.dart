@@ -367,6 +367,10 @@ class WsChatTransport {
         _events.add(RealtimeEvent(type: 'tree_updated', channel: ch, data: j, ts: ts));
         return;
       }
+      if (op == 'security_policy') {
+        _events.add(RealtimeEvent(type: 'security_policy', channel: ch, data: j, ts: ts));
+        return;
+      }
       if (op == 'presence') {
         _events.add(RealtimeEvent(type: 'presence', channel: ch, data: j, ts: ts));
         return;

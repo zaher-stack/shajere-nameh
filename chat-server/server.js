@@ -298,7 +298,251 @@ const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const GOOGLE_REDIRECT_URI = String(process.env.GOOGLE_REDIRECT_URI || `${PUBLIC_BASE_URL}/api/admin/auth/google/callback`).trim();
 const adminOAuthStates = new Map();
-const adminSessionTokens = new Map();
+const adminSessionTokens = new Map(); // token -> expiresAt (backed by PostgreSQL admin_sessions)
+const adminLoginFails = new Map(); // ip -> { count, lockUntil }
+const ADMIN_AUTH_FILE = process.env.ADMIN_AUTH_FILE || path.join(process.env.DATA_DIR || '/data', 'admin_auth.json');
+let adminPasswordHash = String(process.env.ADMIN_PASSWORD_HASH || '').trim(); // scrypt$<salt>$<hex>
+let securityPolicy = {
+  mode: 'women',
+  degree: 4,
+  womenMinGen: 12,
+  hideProtectedWomen: true,
+  contactLimitOn: true,
+  contactDegree: 4,
+  chatWomanRule: 'mahram', // 'mahram' | 'cousins' | 'open'
+  chatFemaleSameSexOpen: true,
+  inviteLimitOn: true,
+  inviteDegree: 4,
+  updatedMs: 0,
+};
+
+function hashAdminPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const key = crypto.scryptSync(String(password), salt, 32).toString('hex');
+  return `scrypt$${salt}$${key}`;
+}
+
+function verifyAdminPassword(password, stored) {
+  if (!stored || !stored.startsWith('scrypt$')) return false;
+  const parts = stored.split('$');
+  if (parts.length !== 3) return false;
+  const salt = parts[1];
+  const expected = Buffer.from(parts[2], 'hex');
+  const actual = crypto.scryptSync(String(password), salt, expected.length);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+async function ensureAdminTables() {
+  if (pool) {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS admin_kv (
+        k TEXT PRIMARY KEY,
+        v TEXT NOT NULL,
+        updated_ms BIGINT NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        token TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        expires_ms BIGINT NOT NULL
+      );
+    `);
+  }
+}
+
+async function loadAdminState() {
+  try {
+    if (pool) {
+      await ensureAdminTables();
+      const kv = await pool.query('SELECT k, v, updated_ms FROM admin_kv');
+      for (const r of kv.rows) {
+        if (r.k === 'password_hash' && r.v) adminPasswordHash = String(r.v);
+        if (r.k === 'security_policy' && r.v) {
+          try {
+            securityPolicy = { ...securityPolicy, ...JSON.parse(r.v), updatedMs: Number(r.updated_ms || 0) };
+          } catch (_) {}
+        }
+      }
+      await pool.query('DELETE FROM admin_sessions WHERE expires_ms <= $1', [Date.now()]);
+      const sess = await pool.query('SELECT token, expires_ms FROM admin_sessions');
+      for (const r of sess.rows) adminSessionTokens.set(String(r.token), Number(r.expires_ms));
+    } else if (fs.existsSync(ADMIN_AUTH_FILE)) {
+      const j = JSON.parse(fs.readFileSync(ADMIN_AUTH_FILE, 'utf8'));
+      if (j.passwordHash) adminPasswordHash = String(j.passwordHash);
+      if (j.securityPolicy && typeof j.securityPolicy === 'object') {
+        securityPolicy = { ...securityPolicy, ...j.securityPolicy };
+      }
+      if (j.sessions && typeof j.sessions === 'object') {
+        const now = Date.now();
+        for (const [t, exp] of Object.entries(j.sessions)) {
+          if (Number(exp) > now) adminSessionTokens.set(t, Number(exp));
+        }
+      }
+    }
+    console.log(`[admin-auth] loaded hash=${adminPasswordHash ? 'set' : 'unset'} sessions=${adminSessionTokens.size} chatRule=${securityPolicy.chatWomanRule}`);
+  } catch (e) {
+    console.error('[admin-auth] load failed:', e && e.message);
+  }
+}
+
+async function saveAdminKv(k, v, ts = Date.now()) {
+  if (pool) {
+    await ensureAdminTables();
+    await pool.query(
+      `INSERT INTO admin_kv (k, v, updated_ms) VALUES ($1, $2, $3)
+       ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated_ms = EXCLUDED.updated_ms`,
+      [k, String(v), ts]
+    );
+  } else {
+    saveAdminFile();
+  }
+}
+
+function saveAdminFile() {
+  try {
+    fs.mkdirSync(path.dirname(ADMIN_AUTH_FILE), { recursive: true });
+    const sessions = {};
+    const now = Date.now();
+    for (const [t, exp] of adminSessionTokens.entries()) {
+      if (exp > now) sessions[t] = exp;
+    }
+    fs.writeFileSync(ADMIN_AUTH_FILE, JSON.stringify({
+      passwordHash: adminPasswordHash,
+      securityPolicy,
+      sessions,
+    }));
+  } catch (_) {}
+}
+
+async function issueAdminSession(email = ADMIN_ALLOWED_EMAIL) {
+  const token = crypto.randomBytes(24).toString('hex');
+  const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+  adminSessionTokens.set(token, expiresAt);
+  if (pool) {
+    try {
+      await ensureAdminTables();
+      await pool.query(
+        'INSERT INTO admin_sessions (token, email, expires_ms) VALUES ($1, $2, $3)',
+        [token, email, expiresAt]
+      );
+    } catch (_) {}
+  } else {
+    saveAdminFile();
+  }
+  return { token, expiresAt };
+}
+
+function isValidAdminSession(token) {
+  if (!token) return false;
+  const exp = adminSessionTokens.get(String(token).trim()) || 0;
+  return exp > Date.now();
+}
+
+function extractAdminToken(req, bodyToken = '') {
+  const hdr = String(req.headers['x-admin-token'] || '').trim();
+  if (hdr) return hdr;
+  if (bodyToken) return String(bodyToken).trim();
+  const auth = String(req.headers['authorization'] || '').trim();
+  if (auth.startsWith('Admin ')) return auth.slice(6).trim();
+  return '';
+}
+
+// ===== بررسی محرمیت و محدودیت گفتگوی مستقیم روی سرور =====
+function getTreeAncestors(pid, maxDepth = 12) {
+  const anc = new Set();
+  const q = [[pid, 0]];
+  while (q.length > 0) {
+    const [cur, d] = q.shift();
+    if (!cur || d >= maxDepth) continue;
+    const rec = treeParsed.get(cur);
+    if (!rec) continue;
+    for (const par of [rec.f, rec.m]) {
+      if (par && !anc.has(par)) {
+        anc.add(par);
+        q.push([par, d + 1]);
+      }
+    }
+  }
+  return anc;
+}
+
+function areSiblingsServer(aId, bId) {
+  const a = treeParsed.get(aId);
+  const b = treeParsed.get(bId);
+  if (!a || !b) return false;
+  if (a.f && b.f && a.f === b.f) return true;
+  if (a.m && b.m && a.m === b.m) return true;
+  return false;
+}
+
+function isUncleOrAuntOfServer(uId, nId) {
+  const n = treeParsed.get(nId);
+  if (!n) return false;
+  for (const par of [n.f, n.m]) {
+    if (par && areSiblingsServer(uId, par)) return true;
+  }
+  const nAnc = getTreeAncestors(nId, 10);
+  for (const a of nAnc) {
+    if (areSiblingsServer(uId, a)) return true;
+  }
+  return false;
+}
+
+function isMahramServer(aId, bId) {
+  if (!aId || !bId) return false;
+  if (aId === bId) return true;
+  const a = treeParsed.get(aId);
+  const b = treeParsed.get(bId);
+  if (!a || !b) return false;
+  if (a.s === bId || b.s === aId) return true;
+  if (getTreeAncestors(aId).has(bId) || getTreeAncestors(bId).has(aId)) return true;
+  if (areSiblingsServer(aId, bId)) return true;
+  if (isUncleOrAuntOfServer(aId, bId) || isUncleOrAuntOfServer(bId, aId)) return true;
+  return false;
+}
+
+function treeGraphDistance(aId, bId, maxHops = 8) {
+  if (aId === bId) return 0;
+  const dist = new Map([[aId, 0]]);
+  const q = [aId];
+  while (q.length > 0) {
+    const cur = q.shift();
+    const d = dist.get(cur);
+    if (d >= maxHops) continue;
+    const rec = treeParsed.get(cur);
+    if (!rec) continue;
+    const nbrs = [rec.f, rec.m, rec.s];
+    const kids = treeChildrenMap.get(cur);
+    if (kids) for (const k of kids) nbrs.push(k);
+    for (const n of nbrs) {
+      if (!n || dist.has(n)) continue;
+      if (n === bId) return d + 1;
+      dist.set(n, d + 1);
+      q.push(n);
+    }
+  }
+  return 99;
+}
+
+function isChatAllowedServer(peerA, peerB) {
+  if (!peerA || !peerB) return { ok: true };
+  if (ADMIN_IDS.has(peerA) || ADMIN_IDS.has(peerB)) return { ok: true };
+  if (securityPolicy.chatWomanRule === 'open') return { ok: true };
+  if (treeParsed.size === 0) return { ok: true };
+  const a = treeParsed.get(peerA);
+  const b = treeParsed.get(peerB);
+  if (!a || !b) return { ok: true };
+  const aFemale = a.g === 'f';
+  const bFemale = b.g === 'f';
+  if (!aFemale && !bFemale) return { ok: true };
+  if (aFemale && bFemale && securityPolicy.chatFemaleSameSexOpen !== false) return { ok: true };
+  if (securityPolicy.chatWomanRule === 'cousins') {
+    const d = treeGraphDistance(peerA, peerB, 5);
+    return d <= 4 ? { ok: true } : { ok: false, error: 'chat_restricted_degree' };
+  }
+  return isMahramServer(peerA, peerB)
+    ? { ok: true }
+    : { ok: false, error: 'chat_restricted_mahram' };
+}
 // ===== پیکربندی TURN امن (coturn با HMAC موقت ۲ ساعته) =====
 const TURN_HOST = String(process.env.TURN_HOST || '').trim();
 const TURN_PORT = Number(process.env.TURN_PORT || 3478);
@@ -408,6 +652,7 @@ async function initStore() {
     await backfillMediaFiles();
     await loadSettings();
     await loadTreeCache();
+    await loadAdminState();
     console.log('[store] PostgreSQL connected & schema v2 verified.');
     return;
   }
@@ -521,6 +766,19 @@ let treeCfg = {
 let treeCache = { v: 0, t: '', fetchedAt: 0, lastError: '' };
 let treeFetching = false;
 let treeParsed = new Map();
+let treeChildrenMap = new Map();
+function rebuildTreeChildrenMap(map) {
+  const cm = new Map();
+  for (const [pid, rec] of map.entries()) {
+    for (const pk of [rec.f, rec.m]) {
+      if (!pk) continue;
+      let arr = cm.get(pk);
+      if (!arr) { arr = []; cm.set(pk, arr); }
+      arr.push(pid);
+    }
+  }
+  treeChildrenMap = cm;
+}
 let treeDeltas = []; // [{ fromV, toV, ts, upserts: {pid: rec}, deletes: [pid] }]
 
 function parseTreeRecords(text) {
@@ -697,7 +955,7 @@ async function loadTreeCache() {
       if (j.cfg) treeCfg = { f: String(j.cfg.f || ''), p: String(j.cfg.p || ''), c: String(j.cfg.c || '') };
     }
     loadTreeDeltas();
-    if (treeCache.t) treeParsed = parseTreeRecords(treeCache.t);
+    if (treeCache.t) { treeParsed = parseTreeRecords(treeCache.t); rebuildTreeChildrenMap(treeParsed); }
     console.log(`[tree] cache loaded (v=${treeCache.v} len=${treeCache.t.length} persons=${treeParsed.size} deltas=${treeDeltas.length} cfg=${treeCfg.f ? 'yes' : 'no'})`);
   } catch (e) {
     console.error('[tree] load failed:', e && e.message);
@@ -800,7 +1058,7 @@ async function refreshTree(reason = 'interval') {
         treeDeltas.push({ fromV: oldV, toV: nv, ts: Date.now(), upserts: diff.upserts, deletes: diff.deletes });
         saveTreeDeltas();
       }
-      if (nextParsed.size > 0) treeParsed = nextParsed;
+      if (nextParsed.size > 0) { treeParsed = nextParsed; rebuildTreeChildrenMap(nextParsed); }
     }
     treeCache = { v: nv, t: j.t, fetchedAt: Date.now(), lastError: '' };
     await saveTreeCache();
@@ -1617,6 +1875,11 @@ const server = http.createServer(async (req, res) => {
     const ch = decodeURIComponent(mHist[1]);
     const uid = reqUserId(req, url);
     if (!canAccessChannel(uid, ch)) return sendJson(res, 403, { error: 'forbidden_private_dm' });
+    const dmPeers = parseDmPeers(ch);
+    if (dmPeers) {
+      const pol = isChatAllowedServer(dmPeers[0], dmPeers[1]);
+      if (!pol.ok) return sendJson(res, 403, { error: pol.error });
+    }
     try {
       const b = await readJsonBody(req, 512 * 1024);
       const body_enc = String(b.body || '');
@@ -1839,9 +2102,7 @@ const server = http.createServer(async (req, res) => {
       // یک‌بارمصرف: پاک کردن هش بلافاصله پس از تأیید موفق
       adminOtpState.hash = '';
       adminOtpState.expiresAt = 0;
-      const token = crypto.randomBytes(24).toString('hex');
-      const expiresAt = now + 30 * 24 * 60 * 60 * 1000;
-      adminSessionTokens.set(token, expiresAt);
+      const { token, expiresAt } = await issueAdminSession(ADMIN_ALLOWED_EMAIL);
       return sendJson(res, 200, { ok: true, email: ADMIN_ALLOWED_EMAIL, token, expires_at: expiresAt });
     } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });
@@ -1881,8 +2142,93 @@ const server = http.createServer(async (req, res) => {
       allowed_email: ADMIN_ALLOWED_EMAIL,
       google_enabled: !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
       otp_enabled: !!(SMTP_HOST && SMTP_USER && SMTP_PASS),
+      password_enabled: !!adminPasswordHash,
       redirect_uri: GOOGLE_REDIRECT_URI,
     });
+  }
+
+  if (url.pathname === '/api/admin/auth/password-login' && req.method === 'POST') {
+    try {
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim() || 'unknown';
+      const now = Date.now();
+      const rec = adminLoginFails.get(ip) || { count: 0, lockUntil: 0 };
+      if (rec.lockUntil > now) {
+        const waitSec = Math.ceil((rec.lockUntil - now) / 1000);
+        return sendJson(res, 429, { ok: false, error: 'locked', wait_s: waitSec });
+      }
+      if (!adminPasswordHash) {
+        return sendJson(res, 503, { ok: false, error: 'password_not_configured' });
+      }
+      const b = await readJsonBody(req);
+      const pw = String(b.password || '');
+      if (!pw || !verifyAdminPassword(pw, adminPasswordHash)) {
+        rec.count += 1;
+        if (rec.count >= 5) {
+          rec.lockUntil = now + 10 * 60 * 1000;
+          rec.count = 0;
+        }
+        adminLoginFails.set(ip, rec);
+        return sendJson(res, 401, { ok: false, error: 'wrong_password' });
+      }
+      adminLoginFails.delete(ip);
+      const { token, expiresAt } = await issueAdminSession(ADMIN_ALLOWED_EMAIL);
+      return sendJson(res, 200, { ok: true, email: ADMIN_ALLOWED_EMAIL, token, expires_at: expiresAt });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/auth/change-password' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const tok = extractAdminToken(req, b.token);
+      if (!isValidAdminSession(tok)) {
+        return sendJson(res, 401, { ok: false, error: 'invalid_token' });
+      }
+      const newPw = String(b.new_password || '');
+      if (newPw.length < 8) {
+        return sendJson(res, 400, { ok: false, error: 'password_too_short' });
+      }
+      adminPasswordHash = hashAdminPassword(newPw);
+      await saveAdminKv('password_hash', adminPasswordHash, Date.now());
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/security-policy' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, policy: securityPolicy });
+  }
+
+  if (url.pathname === '/api/admin/security-policy' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const tok = extractAdminToken(req, b.token);
+      const apiOk = authorized(req);
+      if (!apiOk && !isValidAdminSession(tok)) {
+        return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      }
+      const next = {
+        mode: b.mode === 'all' ? 'all' : 'women',
+        degree: Number.isFinite(Number(b.degree)) ? Number(b.degree) : securityPolicy.degree,
+        womenMinGen: Number.isFinite(Number(b.womenMinGen)) ? Math.max(1, Number(b.womenMinGen)) : securityPolicy.womenMinGen,
+        hideProtectedWomen: b.hideProtectedWomen !== false,
+        contactLimitOn: b.contactLimitOn !== false,
+        contactDegree: Number.isFinite(Number(b.contactDegree)) ? Number(b.contactDegree) : securityPolicy.contactDegree,
+        chatWomanRule: ['mahram', 'cousins', 'open'].includes(String(b.chatWomanRule)) ? String(b.chatWomanRule) : securityPolicy.chatWomanRule,
+        chatFemaleSameSexOpen: b.chatFemaleSameSexOpen !== false,
+        inviteLimitOn: b.inviteLimitOn !== false,
+        inviteDegree: Number.isFinite(Number(b.inviteDegree)) ? Number(b.inviteDegree) : securityPolicy.inviteDegree,
+        updatedMs: Date.now(),
+      };
+      securityPolicy = next;
+      await saveAdminKv('security_policy', JSON.stringify(securityPolicy), securityPolicy.updatedMs);
+      broadcastGlobal({ op: 'security_policy', policy: securityPolicy });
+      return sendJson(res, 200, { ok: true, policy: securityPolicy });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
   }
 
   if (url.pathname === '/api/admin/auth/verify-token' && req.method === 'POST') {
@@ -1958,17 +2304,17 @@ const server = http.createServer(async (req, res) => {
       if (!infoResp.ok || info.aud !== GOOGLE_CLIENT_ID || !verified || gEmail !== ADMIN_ALLOWED_EMAIL) {
         return htmlPage(403, 'دسترسی غیرمجاز', `<h2>حساب Google مجاز نیست</h2><p>ایمیل <b>${gEmail || 'نامشخص'}</b> اجازهٔ ورود به پنل مدیریت را ندارد.</p><p>فقط <b>${ADMIN_ALLOWED_EMAIL}</b> مجاز است.</p>`);
       }
-      const token = crypto.randomBytes(24).toString('hex');
-      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
-      adminSessionTokens.set(token, expiresAt);
+      const { token, expiresAt } = await issueAdminSession(ADMIN_ALLOWED_EMAIL);
       if (st.platform === 'web') {
         res.writeHead(302, { Location: `${PUBLIC_BASE_URL}/?admin_token=${encodeURIComponent(token)}&admin_exp=${expiresAt}` });
         return res.end();
       }
+      const deepLink = `bagzadeh://admin-auth?token=${encodeURIComponent(token)}&exp=${expiresAt}`;
       return htmlPage(200, 'ورود موفق مدیر', `
         <h2 style="color:#2a9d8f">ورود مدیر با Google تأیید شد ✓</h2>
         <p>ایمیل تأییدشده: <b>${ADMIN_ALLOWED_EMAIL}</b></p>
-        <p style="font-size:12px;color:#666">این کد نشست را کپی کرده و در برنامهٔ اندروید وارد کنید (پس از یک‌بار تأیید، اثر انگشت فعال می‌شود):</p>
+        <a href="${deepLink}" style="display:inline-block;margin:10px 0 14px;background:#0e7c7b;color:#fff;text-decoration:none;border-radius:10px;padding:11px 22px;font-size:14px;font-weight:bold">بازگشت خودکار به برنامه</a>
+        <p style="font-size:12px;color:#666">در صورت بازنگشتن خودکار، این کد نشست را کپی کرده و در برنامه وارد کنید:</p>
         <input id="tok" value="${token}" readonly style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;direction:ltr;text-align:center;font-family:monospace">
         <button onclick="navigator.clipboard.writeText(document.getElementById('tok').value);this.textContent='کپی شد ✓'" style="margin-top:12px;background:#1d3557;color:#fff;border:0;border-radius:10px;padding:10px 22px;font-size:14px;cursor:pointer">کپی کد ورود</button>
       `);
@@ -2266,6 +2612,14 @@ wss.on('connection', (ws, req) => {
     if (op === 'msg') {
       const ch = String(j.ch || '');
       if (!ch || !canAccessChannel(ws._uid, ch)) return;
+      const wsDmPeers = parseDmPeers(ch);
+      if (wsDmPeers) {
+        const wsPol = isChatAllowedServer(wsDmPeers[0], wsDmPeers[1]);
+        if (!wsPol.ok) {
+          try { ws.send(JSON.stringify({ op: 'error', code: wsPol.error, ch })); } catch (_) {}
+          return;
+        }
+      }
       const msg_id = String(j.id || `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
       const body_enc = String(j.body || '');
       const created_ms = Number(j.t || Date.now());

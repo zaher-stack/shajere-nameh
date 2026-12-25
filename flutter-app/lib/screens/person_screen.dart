@@ -52,6 +52,58 @@ class PersonScreen extends StatelessWidget {
       );
     }
     if (!canViewFull(p, Session.myId, Session.isAdmin)) {
+      if (isProtectedWoman(p)) {
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_forward_rounded),
+              onPressed: () => backView(context),
+            ),
+            title: const Text('حریم خصوصی'),
+          ),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Brand.navy.withOpacity(0.08),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.lock_rounded,
+                        size: 46, color: Brand.navy),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'دسترسی به این پروفایل محدود است',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Brand.navy),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'برای حفظ حریم خصوصی بانوان نسل‌های جدید، مشاهدهٔ پروفایل و جزئیات فقط برای بستگان نزدیک تا درجهٔ مجاز (تعیین‌شده توسط مدیر) امکان‌پذیر است.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 12.5, height: 1.8, color: Brand.textMuted),
+                  ),
+                  const SizedBox(height: 20),
+                  OutlinedButton.icon(
+                    onPressed: () => backView(context),
+                    icon: const Icon(Icons.arrow_forward_rounded),
+                    label: const Text('بازگشت'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
       return Scaffold(
         bottomNavigationBar: _ActionBar(person: p),
         body: Column(
@@ -1278,6 +1330,13 @@ class _ActionBar extends StatelessWidget {
                 _sep(),
               ],
               _action(context, '💬', 'پیام', Brand.teal, () {
+                final perm = canChatWith(person, Session.myId, Session.isAdmin);
+                if (!perm.allowed) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(perm.reason)),
+                  );
+                  return;
+                }
                 openView(context, ChatScreen(dmPerson: person.id));
               }),
               _sep(),

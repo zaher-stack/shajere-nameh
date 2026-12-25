@@ -40,12 +40,15 @@ class _SearchScreenState extends State<SearchScreen> {
     final searchPrivacy =
         PersonSearchPrivacy(myId: Session.myId, isAdmin: Session.isAdmin);
     setState(() {
-      results = AppData.instance.searchAdvanced(
-        q,
-        options: _searchOptions,
-        canSearchSensitive: searchPrivacy.canSearchDetails,
-        visibleNameFields: searchPrivacy.publicNameFields,
-      );
+      results = AppData.instance
+          .searchAdvanced(
+            q,
+            options: _searchOptions,
+            canSearchSensitive: searchPrivacy.canSearchDetails,
+            visibleNameFields: searchPrivacy.publicNameFields,
+          )
+          .where(searchPrivacy.isVisible)
+          .toList();
       searched = q.trim().isNotEmpty;
     });
   }

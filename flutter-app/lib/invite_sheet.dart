@@ -14,6 +14,33 @@ class InviteSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isLineageMember(person) &&
+        !canIssueInviteFor(person, Session.myId, Session.isAdmin)) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🔒 محدودیت صدور کد دعوت',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 8),
+            const Text(
+              'برای امنیت بیشتر شبکه، فقط اعضای خانواده، عمو/عمه و عموزاده‌های نزدیک (تا سقف تعیین‌شده توسط مدیر) می‌توانند برای یکدیگر کد دعوت صادر کنند.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, height: 1.8, color: Brand.textMuted),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('متوجه شدم'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     if (!isLineageMember(person)) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),

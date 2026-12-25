@@ -451,6 +451,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       );
     } else if (ev.type == 'tree_updated' && _automaticUpdateChecksEnabled) {
       Updater.syncTreeOnEnter(force: true);
+    } else if (ev.type == 'security_policy') {
+      final pol = ev.data['policy'];
+      if (pol is Map) {
+        SecuritySettings.I.apply(Map<String, dynamic>.from(pol));
+        Updater.dataVersionNotifier.value++;
+        if (mounted) setState(() {});
+      }
     } else if (ev.type == 'storage_alert' && Session.isAdmin) {
       final msg = '${ev.data['message'] ?? 'هشدار حافظه سرور'}';
       final level = '${ev.data['level'] ?? 'warn'}';

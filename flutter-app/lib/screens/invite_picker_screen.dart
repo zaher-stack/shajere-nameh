@@ -31,13 +31,18 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
     setState(() {
       results = q.trim().isEmpty
           ? []
-          : AppData.instance.searchAdvanced(
-              q,
-              options: options,
-              limit: 30,
-              canSearchSensitive: searchPrivacy.canSearchDetails,
-              visibleNameFields: searchPrivacy.publicNameFields,
-            );
+          : AppData.instance
+              .searchAdvanced(
+                q,
+                options: options,
+                limit: 30,
+                canSearchSensitive: searchPrivacy.canSearchDetails,
+                visibleNameFields: searchPrivacy.publicNameFields,
+              )
+              .where((p) =>
+                  searchPrivacy.isVisible(p) &&
+                  canIssueInviteFor(p, Session.myId, Session.isAdmin))
+              .toList();
     });
   }
 

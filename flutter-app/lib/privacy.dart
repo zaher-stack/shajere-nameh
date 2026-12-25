@@ -3,6 +3,12 @@ import 'data.dart';
 import 'engine.dart';
 import 'security_settings.dart';
 
+class ChatPermission {
+  final bool allowed;
+  final String reason;
+  const ChatPermission(this.allowed, [this.reason = '']);
+}
+
 int relationDistance(Person a, Person b) {
   final data = AppData.instance;
   if (a.id == b.id) return 0;
@@ -11,7 +17,6 @@ int relationDistance(Person a, Person b) {
   while (q.isNotEmpty) {
     final cur = q.removeAt(0);
     final d = dist[cur]!;
-    // سقف جست‌وجو با توجه به حداکثر درجهٔ قابل تنظیم مدیر (۱۰) + حاشیه
     if (d >= 15) continue;
     final p = data.byId(cur);
     if (p == null) continue;
@@ -35,37 +40,6 @@ int relationDistance(Person a, Person b) {
   return 99;
 }
 
-bool canViewFull(Person target, String? myId, bool isAdmin) {
-  if (isAdmin) return true;
-  if (myId == null || myId.isEmpty) return false;
-  if (myId == target.id) return true;
-  if (ChannelRegistry.isCouncilOf(myId, target.id)) return true;
-  final s = SecuritySettings.I;
-  final limit = s.degreeLimit;
-  if (limit >= 999) return true; // بدون محدودیت
-  // حالت «فقط خانم‌ها»: پروفایل و اطلاعات مردان برای همه قابل مشاهده است؛
-  // محدودیت درجه فقط روی اطلاعات خانم‌ها اعمال می‌شود.
-  if (s.mode == 'women' && target.gender != 'Female') return true;
-  final me = AppData.instance.byId(myId);
-  if (me == null) return false;
-  final d = relationDistance(me, target);
-  return d <= limit;
-}
-
-/// شماره تلفن و نشانی — قانون جداگانه و قابل تنظیم مدیر
-/// (پیش‌فرض مانند قبل: فقط تا درجهٔ مشخص؛ «خاموش» یا «بدون محدودیت» = آزاد)
-bool canViewContact(Person target, String? myId, bool isAdmin) {
-  if (isAdmin) return true;
-  if (myId == null || myId.isEmpty) return false;
-  if (myId == target.id) return true;
-  final s = SecuritySettings.I;
-  final limit = s.contactLimit;
-  if (limit >= 999) return true;
-  final me = AppData.instance.byId(myId);
-  if (me == null) return false;
-  return relationDistance(me, target) <= limit;
-}
-
 /// عمق نسل از پایین (تعداد نسل‌های ثبت‌شده زیر این شخص)
 final Map<String, int> _depthCache = {};
 int generationsFromBottom(Person p) {
@@ -83,11 +57,137 @@ int generationsFromBottom(Person p) {
   return best;
 }
 
-/// بانوان «نسل فعلی» (زنده یا تا سه نسل از پایین) = خصوصی
+/// بانوان نسل‌های جدید زنده (پیش‌فرض: نسل ۱۲ و ۱۳ به بالا که در قید حیات هستند).
+/// بانوان متوفی یا نسل‌های قدیمی (قبل از ۱۲) آزادند و در مقایسه نسبت‌ها هم نمایش داده می‌شوند.
 bool isProtectedWoman(Person p) {
   if (p.gender != 'Female') return false;
-  if (!p.deceased) return true;
+  if (p.deceased) return false;
+  final minGen = SecuritySettings.I.womenMinGen;
+  if (p.rootDistance != null) {
+    return p.rootDistance! >= minGen;
+  }
+  // بانوان زنده بدون rootDistance (همسران/خط مادری) با عمق از پایین محافظت می‌شوند
   return generationsFromBottom(p) <= 2;
+}
+
+bool canViewFull(Person target, String? myId, bool isAdmin) {
+  if (isAdmin) return true;
+  if (myId == null || myId.isEmpty) return false;
+  if (myId == target.id) return true;
+  if (ChannelRegistry.isCouncilOf(myId, target.id)) return true;
+  final s = SecuritySettings.I;
+  final limit = s.degreeLimit;
+  if (limit >= 999) return true;
+  if (s.mode == 'women') {
+    // مردان، بانوان متوفی و بانوان نسل‌های قدیمی (< womenMinGen) آزاد هستند
+    if (!isProtectedWoman(target)) return true;
+  }
+  final me = AppData.instance.byId(myId);
+  if (me == null) return false;
+  return relationDistance(me, target) <= limit;
+}
+
+/// آیا این شخص اصلاً در لیست‌ها/جستجو/شجره برای کاربر فعلی دیده شود؟
+/// اگر `hideProtectedWomen` روشن باشد، بانوان زنده نسل ۱۲+ برای افراد فراتر از درجه مجاز
+/// حتی با اسم «بانوی خانواده» هم نمایش داده نمی‌شوند.
+bool canSeePerson(Person target, String? myId, bool isAdmin) {
+  if (isAdmin) return true;
+  if (myId != null && myId == target.id) return true;
+  if (!SecuritySettings.I.hideProtectedWomen) return true;
+  if (!isProtectedWoman(target)) return true;
+  return canViewFull(target, myId, isAdmin);
+}
+
+/// شماره تلفن و نشانی — قانون جداگانه و قابل تنظیم مدیر
+bool canViewContact(Person target, String? myId, bool isAdmin) {
+  if (isAdmin) return true;
+  if (myId == null || myId.isEmpty) return false;
+  if (myId == target.id) return true;
+  final s = SecuritySettings.I;
+  final limit = s.contactLimit;
+  if (limit >= 999) return true;
+  final me = AppData.instance.byId(myId);
+  if (me == null) return false;
+  return relationDistance(me, target) <= limit;
+}
+
+// ===== بررسی محرمیت شرعی/خانوادگی برای گفتگوی مستقیم =====
+bool _areSiblings(Person a, Person b) {
+  if (a.fatherId.isNotEmpty && a.fatherId == b.fatherId) return true;
+  if (a.motherId.isNotEmpty && a.motherId == b.motherId) return true;
+  return false;
+}
+
+bool _isUncleOrAuntOf(Person u, Person n) {
+  final data = AppData.instance;
+  for (final parId in [n.fatherId, n.motherId]) {
+    if (parId.isEmpty) continue;
+    final par = data.byId(parId);
+    if (par != null && _areSiblings(u, par)) return true;
+  }
+  final anc = ancestorMap(n);
+  for (final ancId in anc.keys) {
+    final a = data.byId(ancId);
+    if (a != null && _areSiblings(u, a)) return true;
+  }
+  return false;
+}
+
+/// محارم: خود شخص، همسر، پدر/مادر/اجداد، فرزند/نوه/نوادگان، برادر/خواهر، عمو/عمه/دایی/خاله، برادرزاده/خواهرزاده.
+/// پسرعمو ↔ دخترعمو و سایر غیرمحارم مقدار false برمی‌گردانند.
+bool isMahram(Person a, Person b) {
+  if (a.id == b.id) return true;
+  if (a.partnerId == b.id || b.partnerId == a.id) return true;
+  final ancA = ancestorMap(a);
+  if (ancA.containsKey(b.id)) return true;
+  final ancB = ancestorMap(b);
+  if (ancB.containsKey(a.id)) return true;
+  if (_areSiblings(a, b)) return true;
+  if (_isUncleOrAuntOf(a, b) || _isUncleOrAuntOf(b, a)) return true;
+  return false;
+}
+
+/// بررسی مجاز بودن گفتگوی مستقیم (DM) بین کاربر فعلی و مخاطب
+ChatPermission canChatWith(Person target, String? myId, bool isAdmin) {
+  if (isAdmin) return const ChatPermission(true);
+  if (myId == null || myId.isEmpty) {
+    return const ChatPermission(false, 'ابتدا وارد حساب کاربری خود شوید.');
+  }
+  if (myId == target.id) return const ChatPermission(true);
+  final s = SecuritySettings.I;
+  if (s.chatWomanRule == 'open') return const ChatPermission(true);
+  final me = AppData.instance.byId(myId);
+  if (me == null) return const ChatPermission(false, 'مشخصات حساب یافت نشد.');
+  final meFemale = me.gender == 'Female';
+  final targetFemale = target.gender == 'Female';
+  if (!meFemale && !targetFemale) return const ChatPermission(true);
+  if (meFemale && targetFemale && s.chatFemaleSameSexOpen) {
+    return const ChatPermission(true);
+  }
+  if (s.chatWomanRule == 'cousins') {
+    if (relationDistance(me, target) <= 4) return const ChatPermission(true);
+    return const ChatPermission(
+      false,
+      'بر اساس تنظیمات حریم خصوصی، گفتگوی مستقیم فقط تا بستگان نزدیک (پسرعمو/دخترعمو) مجاز است.',
+    );
+  }
+  if (isMahram(me, target)) return const ChatPermission(true);
+  return const ChatPermission(
+    false,
+    'برای حفظ حریم خصوصی بانوان، گفتگوی مستقیم فقط با محارم (پدر، مادر، برادر، خواهر، عمو، عمه، دایی، خاله، همسر و فرزندان) مجاز است.',
+  );
+}
+
+/// بررسی مجاز بودن صدور کد دعوت برای `target` توسط `myId`
+bool canIssueInviteFor(Person target, String? myId, bool isAdmin) {
+  if (!isLineageMember(target)) return false;
+  if (isAdmin) return true;
+  if (myId == null || myId.isEmpty) return false;
+  final s = SecuritySettings.I;
+  if (!s.inviteLimitOn || s.inviteLimit >= 999) return true;
+  final me = AppData.instance.byId(myId);
+  if (me == null) return false;
+  return relationDistance(me, target) <= s.inviteLimit;
 }
 
 String? commonAncestorName(Person a, Person b) {
@@ -128,7 +228,7 @@ String describeFor(Person p,
 }
 
 /// نام نمایشی؛ comparison=true فقط برای صحنه‌های نسبت/مقایسه
-/// (بانوان نسل‌های قدیمی فقط در آن صحنه‌ها نمایش داده می‌شوند)
+/// (بانوان متوفی و نسل‌های قدیمی قبل از ۱۲ آزادند)
 String displayNameFor(Person p,
     {String? myId,
     bool isAdmin = false,
@@ -137,6 +237,7 @@ String displayNameFor(Person p,
   if (p.gender != 'Female') return p.displayName;
   if (isAdmin) return p.displayName;
   if (myId != null && myId == p.id) return p.displayName;
+  if (!isProtectedWoman(p)) return p.displayName;
   if (fullAccess ?? canViewFull(p, myId, isAdmin)) return p.displayName;
   if (comparison) {
     return isProtectedWoman(p) ? 'بانوی خانواده' : p.displayName;
@@ -144,9 +245,6 @@ String displayNameFor(Person p,
   return 'بانوی خانواده';
 }
 
-/// Precomputes a user's detail visibility once for a full search pass.
-/// Calling [canViewFull] separately for every result would repeat a graph walk
-/// per person, so search screens use this compact visibility snapshot.
 class PersonSearchPrivacy {
   final String? myId;
   final bool isAdmin;
@@ -160,6 +258,13 @@ class PersonSearchPrivacy {
   PersonSearchPrivacy._(this.myId, this.isAdmin, this._detailIds);
 
   bool canSearchDetails(Person person) => _detailIds.contains(person.id);
+
+  bool isVisible(Person person) {
+    if (isAdmin || (myId != null && myId == person.id)) return true;
+    if (!SecuritySettings.I.hideProtectedWomen) return true;
+    if (!isProtectedWoman(person)) return true;
+    return _detailIds.contains(person.id);
+  }
 
   List<String> publicNameFields(Person person) => publicSearchNamesFor(
         person,
@@ -210,10 +315,9 @@ Set<String> _detailAccessIdsFor({String? myId, bool isAdmin = false}) {
     accessible.addAll(data.persons.keys);
   }
 
-  // در حالت «فقط خانم‌ها» اطلاعات مردان بدون محدودیت درجه است
   if (s.mode == 'women') {
     for (final person in data.persons.values) {
-      if (person.gender != 'Female') accessible.add(person.id);
+      if (!isProtectedWoman(person)) accessible.add(person.id);
     }
   }
 
@@ -225,15 +329,18 @@ Set<String> _detailAccessIdsFor({String? myId, bool isAdmin = false}) {
   return accessible;
 }
 
-/// Whether a search screen may search private detail fields for this person.
 bool canSearchDetailsFor(Person person, {String? myId, bool isAdmin = false}) =>
     canViewFull(person, myId, isAdmin);
 
-/// Only strings already safe to display are returned for name-only matching.
-/// This prevents search from revealing a protected person's hidden name or
-/// other private fields through result inclusion or ordering.
 List<String> publicSearchNamesFor(Person person,
     {String? myId, bool isAdmin = false, bool? fullAccess}) {
+  if (SecuritySettings.I.hideProtectedWomen &&
+      !isAdmin &&
+      (myId == null || myId != person.id) &&
+      isProtectedWoman(person) &&
+      !(fullAccess ?? canViewFull(person, myId, isAdmin))) {
+    return const <String>[];
+  }
   return <String>[
     displayNameFor(person,
         myId: myId, isAdmin: isAdmin, fullAccess: fullAccess),

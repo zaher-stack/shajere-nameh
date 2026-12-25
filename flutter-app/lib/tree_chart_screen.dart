@@ -836,7 +836,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           ? person.displayName
           : proposedName.isNotEmpty
               ? proposedName
-              : displayNameFor(person, myId: Session.myId);
+              : displayNameFor(person, myId: Session.myId, isAdmin: Session.isAdmin);
       final item = _ChartNode(
         key: id,
         person: person,

@@ -34,13 +34,16 @@ class _PersonPickerSheetState extends State<_PersonPickerSheet> {
     setState(() {
       results = s.trim().isEmpty
           ? []
-          : AppData.instance.searchAdvanced(
-              s,
-              options: options,
-              limit: 30,
-              canSearchSensitive: searchPrivacy.canSearchDetails,
-              visibleNameFields: searchPrivacy.publicNameFields,
-            );
+          : AppData.instance
+              .searchAdvanced(
+                s,
+                options: options,
+                limit: 30,
+                canSearchSensitive: searchPrivacy.canSearchDetails,
+                visibleNameFields: searchPrivacy.publicNameFields,
+              )
+              .where(searchPrivacy.isVisible)
+              .toList();
     });
   }
 
