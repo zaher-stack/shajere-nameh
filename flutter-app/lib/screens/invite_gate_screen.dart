@@ -223,7 +223,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                               vr.recording ? Brand.coral : Brand.navy,
                           side: BorderSide(
                               color: vr.recording ? Brand.coral : Brand.teal),
-                          textStyle: const TextStyle(fontSize: 12),
+                          textStyle: const TextStyle(
+                              fontFamily: 'Vazirmatn', fontSize: 12),
                         ),
                         icon: Icon(
                           vr.recording ? Icons.stop_rounded : Icons.mic_rounded,
@@ -403,6 +404,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 8),
                               textStyle: const TextStyle(
+                                  fontFamily: 'Vazirmatn',
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600),
                             ),
@@ -436,6 +438,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 10),
                             textStyle: const TextStyle(
+                                fontFamily: 'Vazirmatn',
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.bold),
                           ),
