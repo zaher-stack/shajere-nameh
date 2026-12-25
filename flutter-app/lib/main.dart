@@ -189,6 +189,7 @@ class _SplashGateState extends State<SplashGate> {
   }
 
   Future<void> _boot() async {
+    unawaited(ChatBackendConfig.load());
     final appVersionFuture = Updater.loadAppVersion();
     await _setStep('در حال باز کردن اطلاعات خانواده…', 0.2);
     AppData.instance.setPassphrase(kAppSecret);

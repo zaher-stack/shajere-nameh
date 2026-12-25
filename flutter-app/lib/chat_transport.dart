@@ -23,8 +23,8 @@ class ChatBackendConfig {
   static const String _compiledApi = String.fromEnvironment('CHAT_API_URL',
       defaultValue: 'https://shajare.payeshschool.ir/api');
 
-  static String? _wsUrl;
-  static String? _apiUrl;
+  static String? _wsUrl = _compiledWs;
+  static String? _apiUrl = _compiledApi;
 
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -38,8 +38,12 @@ class ChatBackendConfig {
         : (_compiledApi.isNotEmpty ? _compiledApi : null);
   }
 
-  static String? get wsUrl => (_wsUrl != null && _wsUrl!.isNotEmpty) ? _wsUrl : null;
-  static String? get apiUrl => (_apiUrl != null && _apiUrl!.isNotEmpty) ? _apiUrl : null;
+  static String? get wsUrl => (_wsUrl != null && _wsUrl!.isNotEmpty)
+      ? _wsUrl
+      : (_compiledWs.isNotEmpty ? _compiledWs : null);
+  static String? get apiUrl => (_apiUrl != null && _apiUrl!.isNotEmpty)
+      ? _apiUrl
+      : (_compiledApi.isNotEmpty ? _compiledApi : null);
   static bool get hasRealtimeServer => wsUrl != null;
 
   static Future<void> setEndpoints({String? ws, String? api}) async {
@@ -48,19 +52,29 @@ class ChatBackendConfig {
     final cleanApi = (api ?? '').trim();
     await prefs.setString(_kWsUrlPref, cleanWs);
     await prefs.setString(_kApiUrlPref, cleanApi);
-    _wsUrl = cleanWs.isNotEmpty ? cleanWs : null;
-    _apiUrl = cleanApi.isNotEmpty ? cleanApi : null;
+    _wsUrl = cleanWs.isNotEmpty
+        ? cleanWs
+        : (_compiledWs.isNotEmpty ? _compiledWs : null);
+    _apiUrl = cleanApi.isNotEmpty
+        ? cleanApi
+        : (_compiledApi.isNotEmpty ? _compiledApi : null);
   }
 
   /// استخراج خودکار آدرس REST از روی آدرس WebSocket در صورت خالی بودن apiUrl
   static String? resolvedApiBase() {
-    if (apiUrl != null) return apiUrl!.replaceAll(RegExp(r'/+$'), '');
-    if (wsUrl == null) return null;
-    var u = wsUrl!;
-    if (u.startsWith('wss://')) u = 'https://${u.substring(6)}';
-    if (u.startsWith('ws://')) u = 'http://${u.substring(5)}';
-    u = u.replaceAll(RegExp(r'/ws/?$'), '');
-    return u.replaceAll(RegExp(r'/+$'), '');
+    final a = apiUrl;
+    if (a != null && a.isNotEmpty) return a.replaceAll(RegExp(r'/+$'), '');
+    final w = wsUrl;
+    if (w != null && w.isNotEmpty) {
+      var u = w;
+      if (u.startsWith('wss://')) u = 'https://${u.substring(6)}';
+      if (u.startsWith('ws://')) u = 'http://${u.substring(5)}';
+      u = u.replaceAll(RegExp(r'/ws/?$'), '');
+      return u.replaceAll(RegExp(r'/+$'), '');
+    }
+    return _compiledApi.isNotEmpty
+        ? _compiledApi.replaceAll(RegExp(r'/+$'), '')
+        : null;
   }
 }
 

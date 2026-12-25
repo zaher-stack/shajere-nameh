@@ -86,6 +86,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _loadAuthConfig() async {
+    await ChatBackendConfig.load();
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) return;
     try {
