@@ -30,7 +30,7 @@ class _BgNotifTaskHandler extends TaskHandler {
     _inited = true;
     try {
       const settings = InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('ic_stat_notify'),
       );
       await _plugin.initialize(settings);
       final android = _plugin.resolvePlatformSpecificImplementation<
@@ -202,6 +202,9 @@ class _BgNotifTaskHandler extends TaskHandler {
                 android: AndroidNotificationDetails(
                   'chat',
                   'پیام‌ها و اعلان‌ها',
+                  icon: 'ic_stat_notify',
+                  largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+                  color: const Color(0xFF145DA0),
                   importance: Importance.high,
                   priority: Priority.high,
                   playSound: sound,
@@ -266,6 +269,10 @@ Future<void> startKeepAlive() async {
     final r = await FlutterForegroundTask.startService(
       notificationTitle: 'بگ‌زاده‌های بانه',
       notificationText: 'دریافت فوری پیام‌ها و اعلان‌ها فعال است',
+      notificationIcon: const NotificationIcon(
+        metaDataName: 'com.pravera.flutter_foreground_task.notification_icon',
+        backgroundColor: Color(0xFF145DA0),
+      ),
       callback: startBgNotifCallback,
     );
     if (r is ServiceRequestFailure) return;

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -17,7 +18,7 @@ class Reminders {
     _inited = true;
     tzdata.initializeTimeZones();
     const settings = InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+        android: AndroidInitializationSettings('ic_stat_notify'));
     await _plugin.initialize(settings);
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -84,6 +85,9 @@ class Reminders {
       body,
       const NotificationDetails(
         android: AndroidNotificationDetails('alerts', 'اعلان‌های برنامه',
+            icon: 'ic_stat_notify',
+            largeIcon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+            color: Color(0xFF145DA0),
             importance: Importance.high,
             priority: Priority.high,
             playSound: true,
@@ -134,7 +138,11 @@ class Reminders {
       tz.TZDateTime.from(dt, loc),
       const NotificationDetails(
         android: AndroidNotificationDetails('reminders', 'یادآوری‌های رویدادها',
-            importance: Importance.high, priority: Priority.high),
+            icon: 'ic_stat_notify',
+            largeIcon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+            color: Color(0xFF145DA0),
+            importance: Importance.high,
+            priority: Priority.high),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:

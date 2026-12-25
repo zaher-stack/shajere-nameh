@@ -111,7 +111,7 @@ class NotifService {
       _inited = true;
       try {
         const settings = InitializationSettings(
-            android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+            android: AndroidInitializationSettings('ic_stat_notify'));
         await _plugin.initialize(settings);
         final android = _plugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
@@ -132,10 +132,11 @@ class NotifService {
       try {
         WidgetsBinding.instance.addObserver(_LifecycleWatcher());
       } catch (_) {}
-      // وب: مجوز نمایش نوتیف مرورگر — با اولین لمس کاربر (الزام مرورگر)
+      // وب: مجوز نمایش نوتیف مرورگر + اشتراک VAPID Web Push برای دریافت اعلان حتی با مرورگر بسته
       if (kIsWeb) {
         try {
-          notif_platform.armPermissionOnFirstTap();
+          notif_platform.armPermissionOnFirstTap(Session.myId);
+          notif_platform.ensureWebPushSubscribed(Session.myId);
         } catch (_) {}
       }
       // شنوندهٔ رویدادها باید قبل از اتصال وصل شود — وگرنه رویداد 'dms'
@@ -275,6 +276,11 @@ class NotifService {
     try {
       final me = Session.myId;
       if (me.isEmpty) return;
+      if (kIsWeb) {
+        try {
+          notif_platform.ensureWebPushSubscribed(me);
+        } catch (_) {}
+      }
       // حضور/آخرین بازدید — با throttle داخلی ۳ دقیقه (قبلاً هیچ‌جا صدا زده نمی‌شد)
       try {
         await Presence.heartbeat();
@@ -433,6 +439,9 @@ class NotifService {
         body,
         NotificationDetails(
           android: AndroidNotificationDetails('chat', 'پیام‌ها و اعلان‌ها',
+              icon: 'ic_stat_notify',
+              largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+              color: const Color(0xFF145DA0),
               importance: Importance.high,
               priority: Priority.high,
               playSound: sound,

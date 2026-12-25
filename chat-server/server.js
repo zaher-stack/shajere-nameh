@@ -22,6 +22,150 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const { URL } = require('url');
 const { WebSocketServer, WebSocket } = require('ws');
+let webPush = null;
+try { webPush = require('web-push'); } catch (_) {}
+
+// ===== کلیدهای VAPID رایگان برای Web Push (ذخیره‌سازی ماندگار در دیسک/دیتا) =====
+const VAPID_FILE = path.join(process.env.MEDIA_DIR || '/data/media', '.vapid_keys.json');
+let vapidKeys = null;
+function initVapid() {
+  if (!webPush) {
+    console.warn('[push] web-push package not installed; Web Push disabled.');
+    return;
+  }
+  const subj = String(process.env.VAPID_SUBJECT || 'mailto:admin@payeshschool.ir').trim();
+  const envPub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+  const envPriv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+  if (envPub && envPriv) {
+    vapidKeys = { publicKey: envPub, privateKey: envPriv };
+  } else {
+    try {
+      if (fs.existsSync(VAPID_FILE)) {
+        const j = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8'));
+        if (j && j.publicKey && j.privateKey) vapidKeys = j;
+      }
+    } catch (_) {}
+    if (!vapidKeys) {
+      vapidKeys = webPush.generateVAPIDKeys();
+      try {
+        fs.mkdirSync(path.dirname(VAPID_FILE), { recursive: true });
+        fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys, null, 2), { mode: 0o600 });
+      } catch (e) {
+        console.error('[push] failed to persist VAPID keys:', e && e.message);
+      }
+    }
+  }
+  webPush.setVapidDetails(subj, vapidKeys.publicKey, vapidKeys.privateKey);
+  console.log(`[push] VAPID Web Push ready (pub=${vapidKeys.publicKey.slice(0, 12)}...)`);
+}
+initVapid();
+
+const localWebPushSubs = new Map(); // fallback when pool is null
+
+async function saveWebPushSub(userId, sub, ua = '') {
+  const endpoint = String((sub && sub.endpoint) || '').trim();
+  const p256dh = String((sub && sub.keys && sub.keys.p256dh) || '').trim();
+  const auth = String((sub && sub.keys && sub.keys.auth) || '').trim();
+  if (!endpoint || !p256dh || !auth || !userId) return false;
+  const now = Date.now();
+  if (pool) {
+    await pool.query(
+      `INSERT INTO web_push_subs (endpoint, user_id, p256dh, auth, ua, updated_ms)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (endpoint) DO UPDATE
+         SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
+             ua = EXCLUDED.ua, updated_ms = EXCLUDED.updated_ms`,
+      [endpoint, String(userId).slice(0, 80), p256dh, auth, String(ua || '').slice(0, 200), now]
+    );
+  } else {
+    localWebPushSubs.set(endpoint, { endpoint, user_id: String(userId), p256dh, auth, ua, updated_ms: now });
+  }
+  return true;
+}
+
+async function deleteWebPushSub(endpoint) {
+  if (!endpoint) return;
+  if (pool) {
+    await pool.query('DELETE FROM web_push_subs WHERE endpoint = $1', [String(endpoint)]).catch(() => {});
+  } else {
+    localWebPushSubs.delete(String(endpoint));
+  }
+}
+
+async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/' }) {
+  if (!webPush || !vapidKeys) return;
+  try {
+    let rows = [];
+    let filterUsers = null;
+    if (Array.isArray(targetUids) && targetUids.length) {
+      filterUsers = new Set(targetUids.map(String).filter(Boolean));
+    } else if (ch && ch.startsWith('dm_')) {
+      const peers = parseDmPeers(ch);
+      if (peers) {
+        filterUsers = new Set(peers.filter((p) => p !== senderUid));
+      }
+    }
+    if (pool) {
+      if (filterUsers && filterUsers.size > 0) {
+        const res = await pool.query(
+          'SELECT endpoint, user_id, p256dh, auth FROM web_push_subs WHERE user_id = ANY($1::text[])',
+          [Array.from(filterUsers)]
+        );
+        rows = res.rows;
+      } else if (!filterUsers) {
+        const res = await pool.query(
+          'SELECT endpoint, user_id, p256dh, auth FROM web_push_subs WHERE user_id <> $1',
+          [String(senderUid || '')]
+        );
+        rows = res.rows;
+      }
+    } else {
+      for (const r of localWebPushSubs.values()) {
+        if (filterUsers) {
+          if (filterUsers.has(r.user_id)) rows.push(r);
+        } else if (r.user_id !== senderUid) {
+          rows.push(r);
+        }
+      }
+    }
+    if (!rows.length) return;
+    const payload = JSON.stringify({
+      title: String(title || 'بگ‌زاده‌های بانه'),
+      body: String(body || 'پیام جدید دارید'),
+      icon: '/icons/Icon-192.png',
+      badge: '/icons/Icon-192.png',
+      tag: String(tag || `bgb-${ch || 'msg'}-${Date.now()}`),
+      url: String(url || '/'),
+      ch: String(ch || ''),
+      t: Date.now(),
+    });
+    const opts = { TTL: 3600, urgency: ch === 'call' ? 'high' : 'normal' };
+    await Promise.allSettled(rows.map(async (r) => {
+      try {
+        await webPush.sendNotification(
+          { endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth } },
+          payload,
+          opts
+        );
+      } catch (e) {
+        const code = Number(e && e.statusCode);
+        if (code === 404 || code === 410) {
+          await deleteWebPushSub(r.endpoint);
+        }
+      }
+    }));
+  } catch (e) {
+    console.error('[push] dispatch failed:', e && e.message);
+  }
+}
+
+function pushMetaForChannel(ch) {
+  if (ch === 'announcements') return { title: 'اطلاعیه جدید', body: 'یک اطلاعیه جدید در برنامه منتشر شد' };
+  if (ch === 'public') return { title: 'پیام جدید — عمومی طایفه', body: 'یک پیام جدید در گفتگوی عمومی ارسال شد' };
+  if (ch === 'darineh') return { title: 'پیام جدید — دارینه', body: 'یک پیام جدید در کانال دارینه ارسال شد' };
+  if (ch && ch.startsWith('dm_')) return { title: 'پیام خصوصی جدید', body: 'یک پیام جدید در گفتگوی شخصی دریافت کردید' };
+  return { title: 'پیام جدید در گفتگو', body: 'یک پیام جدید در یکی از کانال‌ها یا گروه‌ها ارسال شد' };
+}
 
 // ===== تنظیمات ورود امن مدیر با کد تأیید ایمیل =====
 const ADMIN_ALLOWED_EMAIL = String(process.env.ADMIN_ALLOWED_EMAIL || 'reza.ahmadi.baneh@gmail.com').trim().toLowerCase();
@@ -1070,6 +1214,37 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true });
   }
 
+  // ===== کلید عمومی VAPID برای اشتراک Web Push مرورگر (صددرصد رایگان) =====
+  if (url.pathname === '/api/push/vapid-public-key' && req.method === 'GET') {
+    if (!vapidKeys) return sendJson(res, 503, { ok: false, error: 'vapid_not_configured' });
+    return sendJson(res, 200, { ok: true, publicKey: vapidKeys.publicKey });
+  }
+
+  // ===== ذخیرهٔ اشتراک Web Push (دریافت اعلان حتی وقتی مرورگر کاملاً بسته است) =====
+  if (url.pathname === '/api/push/subscribe' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    try {
+      const b = await readJsonBody(req);
+      const uid = String(b.uid || reqUserId(req, url) || '').trim();
+      const sub = b.subscription || b;
+      const ok = await saveWebPushSub(uid, sub, req.headers['user-agent'] || '');
+      if (!ok) return sendJson(res, 400, { ok: false, error: 'bad_subscription' });
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/push/unsubscribe' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      await deleteWebPushSub(b.endpoint || '');
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
   // ===== ذخیرهٔ push token برای اعلان مطمئن و بدون تکرار =====
   if (url.pathname === '/api/push/register' && req.method === 'POST') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
@@ -1146,6 +1321,10 @@ const server = http.createServer(async (req, res) => {
       };
       broadcast(ch, frame, null);
       deliverDmPeers(ch, frame);
+      {
+        const pm = pushMetaForChannel(ch);
+        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, tag: `bgb-${ch}-${saved.msg_id}`, url: '/' });
+      }
       return sendJson(res, 201, { ok: true, seq: Number(saved.seq), server_ms: Date.now() });
     } catch (_) {
       return sendJson(res, 500, { error: 'save_failed' });
@@ -1687,6 +1866,18 @@ wss.on('connection', (ws, req) => {
         mode: String(j.mode || 'call'),
         t: Date.now(),
       });
+      if (op === 'call_invite') {
+        const caller = String(j.name || 'یکی از اعضا');
+        dispatchWebPush({
+          ch: 'call',
+          senderUid: ws._uid,
+          targetUids: [to],
+          title: j.video ? `تماس تصویری ورودی` : `تماس صوتی ورودی`,
+          body: `${caller} در حال تماس با شماست`,
+          tag: `bgb-call-${j.room || to}`,
+          url: '/',
+        });
+      }
       return;
     }
 
@@ -1758,6 +1949,10 @@ wss.on('connection', (ws, req) => {
       };
       broadcast(ch, frame, null);
       deliverDmPeers(ch, frame);
+      {
+        const pm = pushMetaForChannel(ch);
+        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, tag: `bgb-${ch}-${saved.msg_id}`, url: '/' });
+      }
       try {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ op: 'ack', id: saved.msg_id, seq: Number(saved.seq), ch, t: Date.now() }));

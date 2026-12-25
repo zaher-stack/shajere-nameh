@@ -125,6 +125,18 @@ CREATE TABLE IF NOT EXISTS push_tokens (
   PRIMARY KEY (user_id, device_id)
 );
 
+CREATE TABLE IF NOT EXISTS web_push_subs (
+  endpoint    TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  ua          TEXT NOT NULL DEFAULT '',
+  updated_ms  BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_web_push_user
+  ON web_push_subs (user_id);
+
 CREATE TABLE IF NOT EXISTS tree_cache (
   id         BOOLEAN PRIMARY KEY DEFAULT TRUE,
   cfg_json   TEXT NOT NULL DEFAULT '{}',

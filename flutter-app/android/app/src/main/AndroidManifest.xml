@@ -38,6 +38,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync|remoteMessaging" />
         <meta-data
+            android:name="com.pravera.flutter_foreground_task.notification_icon"
+            android:resource="@drawable/ic_stat_notify" />
+        <meta-data
+            android:name="com.pravera.flutter_foreground_task.notification_color"
+            android:value="#145DA0" />
+        <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
         <provider

@@ -2,6 +2,8 @@
 /// (flutter_local_notifications خودش کار می‌کند).
 Future<void> showWebNotification(String title, String body) async {}
 
-Future<void> requestWebPermission() async {}
+Future<void> requestWebPermission([String uid = '']) async {}
 
-void armPermissionOnFirstTap() {}
+void armPermissionOnFirstTap([String uid = '']) {}
+
+Future<void> ensureWebPushSubscribed(String uid) async {}
