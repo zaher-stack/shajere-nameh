@@ -11,6 +11,7 @@ import '../chat.dart';
 import '../chat_transport.dart';
 import '../data.dart';
 import '../funds.dart';
+import '../presence_service.dart';
 import '../notif.dart';
 import '../person_pick.dart';
 import '../privacy.dart';
@@ -2145,17 +2146,17 @@ class _ChatScreenState extends State<ChatScreen> {
                                   else if (dmWith != null)
                                     FutureBuilder<int>(
                                       initialData:
-                                          Presence.recordOfSync(dmWith!)?.lastSeen ??
+                                          PresenceService.recordOfSync(dmWith!)?.lastSeen ??
                                               0,
                                       future: Presence.lastSeenOf(dmWith!),
                                       builder: (_, s) {
                                         final onlineNow =
-                                            Presence.isOnlineSync(dmWith!);
+                                            PresenceService.isOnlineSync(dmWith!);
                                         final ms = s.data ?? 0;
                                         final txt = onlineNow
                                             ? 'آنلاین'
                                             : (ms > 0
-                                                ? Presence.formatLastSeenMs(ms)
+                                                ? PresenceService.formatLastSeenMs(ms)
                                                 : 'آخرین بازدید: ${Presence.fmt(0)}');
                                         return Text(
                                           txt,
