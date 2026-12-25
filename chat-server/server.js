@@ -3623,5 +3623,3 @@ initStore().then(() => {
   checkStorageAndAutoCompress().catch(() => {});
   setInterval(() => checkStorageAndAutoCompress().catch(() => {}), 15 * 60 * 1000);
 });
-000);
-});
