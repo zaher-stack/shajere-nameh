@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat_transport.dart';
+import 'incoming_call.dart';
 import 'data.dart';
 import 'session.dart';
 
@@ -9,6 +10,55 @@ import 'session.dart';
 /// استفاده می‌کند تا روی Android و Web PWA به‌صورت کاملاً یکسان، سریع و پایدار کار کند.
 class CallLauncher {
   CallLauncher._();
+
+  static String? _activeRoom;
+  static String? _activePeerId;
+  static String? _activePeerName;
+  static bool _activeVideo = false;
+  static bool _activeIsCaller = false;
+  static int _activeStartedMs = 0;
+  static int _activeAnsweredMs = 0;
+
+  static void markAccepted(String room) {
+    if (_activeRoom == room && _activeAnsweredMs == 0) {
+      _activeAnsweredMs = DateTime.now().millisecondsSinceEpoch;
+    }
+  }
+
+  static void handleRemoteEnded({
+    required String room,
+    required String fromUid,
+    required bool video,
+    required String state,
+    required int durationSec,
+  }) {
+    if (_activeRoom == null || _activeRoom != room) return;
+    final dur = durationSec > 0
+        ? durationSec
+        : (_activeAnsweredMs > 0
+            ? ((DateTime.now().millisecondsSinceEpoch - _activeAnsweredMs) ~/ 1000)
+            : 0);
+    final finalState = state.isNotEmpty
+        ? state
+        : (dur > 0 || _activeAnsweredMs > 0 ? 'answered' : 'missed');
+    final peerId = _activePeerId ?? fromUid;
+    final callerUid = _activeIsCaller ? Session.myId : fromUid;
+    final callerName = _activeIsCaller ? _myName() : (_activePeerName ?? 'کاربر');
+    CallLogHelper.post(
+      peerId: peerId,
+      callerUid: callerUid,
+      callerName: callerName,
+      room: room,
+      video: _activeVideo || video,
+      state: finalState,
+      durationSec: dur,
+    );
+    _activeRoom = null;
+    _activePeerId = null;
+    _activePeerName = null;
+    _activeAnsweredMs = 0;
+    _activeStartedMs = 0;
+  }
 
   static String _serverOrigin() {
     final api = ChatBackendConfig.resolvedApiBase() ?? 'https://shajare.payeshschool.ir/api';
@@ -55,6 +105,13 @@ class CallLauncher {
     required bool video,
   }) async {
     final room = dmRoomId(Session.myId, peerId);
+    _activeRoom = room;
+    _activePeerId = peerId;
+    _activePeerName = peerName;
+    _activeVideo = video;
+    _activeIsCaller = true;
+    _activeStartedMs = DateTime.now().millisecondsSinceEpoch;
+    _activeAnsweredMs = 0;
     // ارسال زنگ زنده روی WebSocket
     WsChatTransport.instance.sendRawSignal({
       'op': 'call_invite',
@@ -97,6 +154,13 @@ class CallLauncher {
     required String fromName,
     required bool video,
   }) async {
+    _activeRoom = room;
+    _activePeerId = fromUid;
+    _activePeerName = fromName;
+    _activeVideo = video;
+    _activeIsCaller = false;
+    _activeStartedMs = DateTime.now().millisecondsSinceEpoch;
+    _activeAnsweredMs = _activeStartedMs;
     WsChatTransport.instance.sendRawSignal({
       'op': 'call_accept',
       'to': fromUid,

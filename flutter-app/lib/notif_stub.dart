@@ -7,3 +7,5 @@ Future<void> requestWebPermission([String uid = '']) async {}
 void armPermissionOnFirstTap([String uid = '']) {}
 
 Future<void> ensureWebPushSubscribed(String uid) async {}
+
+void saveSwConfig(String uid, String secret) {}

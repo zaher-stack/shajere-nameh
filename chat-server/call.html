@@ -215,6 +215,9 @@
   let startedAt = Date.now();
   // Map یکتا بر پایهٔ peerConnId — هیچ‌گاه کارت تکراری یا خالی ساخته نمی‌شود
   const peers = new Map(); // connId -> { pc, tile, name, hasStream, timer }
+  const dmPeer = (qs.get('peer') || '').trim();
+  const isVideoParam = (qs.get('video') || '1') !== '0';
+  let callConnectedAt = 0;
 
   function setStatus(txt) { document.getElementById('statusBar').textContent = txt; }
   window.copyLink = async function () {
@@ -363,6 +366,7 @@
     };
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
+      if (st === 'connected' && !callConnectedAt) callConnectedAt = Date.now();
       if (st === 'connected') {
         if (badgeEl) badgeEl.style.display = 'none';
         setStatus(`ارتباط برقرار است (${peers.size + 1} نفر) ✓`);
@@ -534,6 +538,20 @@
     document.getElementById('camBtn').classList.toggle('off', !camOn);
   };
   window.hangup = function () {
+    try {
+      if (mode === 'dm' && dmPeer) {
+        const dur = callConnectedAt > 0 ? Math.max(0, Math.round((Date.now() - callConnectedAt) / 1000)) : 0;
+        sendWs({
+          op: 'call_end',
+          to: dmPeer,
+          room,
+          video: isVideoParam,
+          dur,
+          state: callConnectedAt > 0 ? 'answered' : 'missed',
+          name: displayName
+        });
+      }
+    } catch (_) {}
     try { sendWs({ op: 'conf_leave', room, uid: connId, name: displayName }); } catch (_) {}
     Array.from(peers.keys()).forEach((pid) => removePeer(pid));
     localStream?.getTracks().forEach(t => t.stop());

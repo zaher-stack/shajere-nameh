@@ -109,7 +109,7 @@ function isPushChatChannel(ch) {
   return true;
 }
 
-async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0 }) {
+async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', actions = null }) {
   if (!webPush || !vapidKeys) return;
   const isCall = ch === 'call';
   if (!isCall && !isPushChatChannel(ch)) return;
@@ -203,6 +203,8 @@ async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, tit
       renotify: isCall,
       url: String(url || '/'),
       ch: String(ch || ''),
+      id: String(msgId || ''),
+      ...(Array.isArray(actions) ? { actions } : {}),
       t: now,
     });
     const opts = { TTL: isCall ? 60 : 3600, urgency: isCall ? 'high' : 'normal' };
@@ -1457,7 +1459,7 @@ const server = http.createServer(async (req, res) => {
       deliverDmPeers(ch, frame);
       if (!b.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms) });
+        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
       }
       return sendJson(res, 201, { ok: true, seq: Number(saved.seq), server_ms: Date.now() });
     } catch (_) {
@@ -2002,18 +2004,27 @@ wss.on('connection', (ws, req) => {
         room: String(j.room || ''),
         video: !!j.video,
         mode: String(j.mode || 'call'),
+        dur: Number(j.dur || 0),
+        state: String(j.state || ''),
         t: Date.now(),
       });
       if (op === 'call_invite') {
         const caller = String(j.name || 'یکی از اعضا');
+        const room = String(j.room || '');
+        const vid = j.video ? '1' : '0';
+        const callUrl = `/call?mode=dm&room=${encodeURIComponent(room)}&uid=${encodeURIComponent(to)}&peer=${encodeURIComponent(ws._uid || '')}&peerName=${encodeURIComponent(caller)}&video=${vid}`;
         dispatchWebPush({
           ch: 'call',
           senderUid: ws._uid,
           targetUids: [to],
           title: j.video ? `تماس تصویری ورودی` : `تماس صوتی ورودی`,
           body: `${caller} در حال تماس با شماست`,
-          tag: `bgb-call-${j.room || to}`,
-          url: '/',
+          tag: `bgb-call-${room || to}`,
+          url: callUrl,
+          actions: [
+            { action: 'accept', title: 'پاسخ' },
+            { action: 'reject', title: 'رد تماس' },
+          ],
         });
       }
       return;
@@ -2089,7 +2100,7 @@ wss.on('connection', (ws, req) => {
       deliverDmPeers(ch, frame);
       if (!j.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms) });
+        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
       }
       try {
         if (ws.readyState === WebSocket.OPEN) {

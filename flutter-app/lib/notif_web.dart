@@ -213,3 +213,29 @@ Future<void> requestWebPermission([String uid = '']) async {
     }
   } catch (_) {}
 }
+
+/// ذخیرهٔ امن کلید و شناسه کاربر در IndexedDB محلی مرورگر تا Service Worker
+/// بتواند پیام‌های رمزنگاری‌شدهٔ BGB1 را کاملاً سمت کلاینت رمزگشایی کند (بدون رمزگشایی در سرور).
+void saveSwConfig(String uid, String secret) {
+  try {
+    if (uid.isEmpty || secret.isEmpty) return;
+    final idb = globalContext.getProperty<JSObject?>('indexedDB'.toJS);
+    if (idb == null || idb.isUndefinedOrNull) return;
+    final req = idb.callMethod<JSObject>('open'.toJS, 'bgb_sw_cfg'.toJS, 1.toJS);
+    req['onupgradeneeded'] = ((JSObject ev) {
+      try {
+        final db = (ev.getProperty<JSObject>('target'.toJS)).getProperty<JSObject>('result'.toJS);
+        db.callMethod<JSAny?>('createObjectStore'.toJS, 'kv'.toJS);
+      } catch (_) {}
+    }).toJS;
+    req['onsuccess'] = ((JSObject ev) {
+      try {
+        final db = (ev.getProperty<JSObject>('target'.toJS)).getProperty<JSObject>('result'.toJS);
+        final tx = db.callMethod<JSObject>('transaction'.toJS, 'kv'.toJS, 'readwrite'.toJS);
+        final st = tx.callMethod<JSObject>('objectStore'.toJS, 'kv'.toJS);
+        st.callMethod<JSAny?>('put'.toJS, uid.toJS, 'uid'.toJS);
+        st.callMethod<JSAny?>('put'.toJS, secret.toJS, 'secret'.toJS);
+      } catch (_) {}
+    }).toJS;
+  } catch (_) {}
+}

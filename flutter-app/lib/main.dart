@@ -16,6 +16,7 @@ import 'chat_transport.dart';
 import 'presence_service.dart';
 import 'server_clock.dart';
 import 'call_launcher.dart';
+import 'incoming_call.dart';
 import 'contacts.dart';
 import 'funds.dart';
 import 'payment_gateway.dart';
@@ -358,49 +359,49 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final room = '${ev.data['room'] ?? ''}';
       final video = ev.data['video'] == true;
       if (fromUid.isEmpty || room.isEmpty || fromUid == Session.myId) return;
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: Row(
-              children: [
-                Icon(video ? Icons.videocam_rounded : Icons.call_rounded, color: Colors.teal),
-                const SizedBox(width: 8),
-                Expanded(child: Text(video ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی')),
-              ],
-            ),
-            content: Text('$fromName در حال تماس با شماست…'),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  WsChatTransport.instance.sendRawSignal({
-                    'op': 'call_reject',
-                    'to': fromUid,
-                    'room': room,
-                  });
-                  Navigator.pop(ctx);
-                },
-                child: const Text('رد تماس', style: TextStyle(color: Colors.red)),
-              ),
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  CallLauncher.acceptIncoming(
-                    context,
-                    room: room,
-                    fromUid: fromUid,
-                    fromName: fromName,
-                    video: video,
-                  );
-                },
-                icon: Icon(video ? Icons.videocam : Icons.call, size: 18),
-                label: const Text('پاسخ'),
-              ),
-            ],
-          ),
-        ),
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.inactive) {
+        NotifService.showIncomingCallNotification(
+          fromName: fromName,
+          video: video,
+          room: room,
+        );
+      }
+      IncomingCallOverlay.show(
+        context,
+        room: room,
+        fromUid: fromUid,
+        fromName: fromName,
+        video: video,
+      );
+    } else if (ev.type == 'call_accept') {
+      final room = '${ev.data['room'] ?? ''}';
+      if (room.isNotEmpty) CallLauncher.markAccepted(room);
+    } else if (ev.type == 'call_reject') {
+      final room = '${ev.data['room'] ?? ''}';
+      final fromUid = '${ev.data['from'] ?? ''}';
+      final video = ev.data['video'] == true;
+      IncomingCallOverlay.dismiss(room: room);
+      CallLauncher.handleRemoteEnded(
+        room: room,
+        fromUid: fromUid,
+        video: video,
+        state: 'rejected',
+        durationSec: 0,
+      );
+    } else if (ev.type == 'call_end') {
+      final room = '${ev.data['room'] ?? ''}';
+      final fromUid = '${ev.data['from'] ?? ''}';
+      final video = ev.data['video'] == true;
+      final dur = ((ev.data['dur'] ?? 0) as num).toInt();
+      final state = '${ev.data['state'] ?? ''}';
+      IncomingCallOverlay.dismiss(room: room);
+      CallLauncher.handleRemoteEnded(
+        room: room,
+        fromUid: fromUid,
+        video: video,
+        state: state,
+        durationSec: dur,
       );
     } else if (ev.type == 'storage_alert' && Session.isAdmin) {
       final msg = '${ev.data['message'] ?? 'هشدار حافظه سرور'}';

@@ -28,7 +28,7 @@ class ChatService {
   /// ارسال پیام با اولویت WebSocket بلادرنگ از سرور خودمان؛
   /// در صورت قطعی، در صف آفلاین (Outbox) می‌ماند.
   static const Set<String> _silentTypes = {
-    'seen', 'react', 'pvote', 'pin', 'pres', 'del', 'sess',
+    'seen', 'call_log', 'react', 'pvote', 'pin', 'pres', 'del', 'sess',
     'fund', 'req', 'pay', 'election', 'ch', 'crq', 'contact', 'blk', 'prof',
   };
 

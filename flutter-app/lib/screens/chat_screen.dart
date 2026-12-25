@@ -26,6 +26,7 @@ import 'funds_screen.dart';
 import 'person_screen.dart';
 import 'announcements_screen.dart';
 import '../call_launcher.dart';
+import '../incoming_call.dart';
 import '../web_voice_recorder.dart';
 import 'telegram_chat_widgets.dart';
 
@@ -263,6 +264,14 @@ class _ChatScreenState extends State<ChatScreen> {
   String _previewOf(Map<String, dynamic>? m) {
     if (m == null) return '';
     if ('${m['dl'] ?? 0}' == '1') return ''; // بدون هیچ اثری از پیام حذف‌شده
+    if ('${m['ty'] ?? ''}' == 'call_log') {
+      final isVid = '${m['callMode'] ?? ''}' == 'video';
+      final st = '${m['callState'] ?? 'answered'}';
+      final dur = ((m['dur'] ?? 0) as num).toInt();
+      if (st == 'missed') return isVid ? 'تماس تصویری بی‌پاسخ' : 'تماس صوتی بی‌پاسخ';
+      if (st == 'rejected') return isVid ? 'تماس تصویری رد شده' : 'تماس صوتی رد شده';
+      return '${isVid ? 'تماس تصویری' : 'تماس صوتی'} (${formatCallDurationFa(dur)})';
+    }
     if ('${m['img'] ?? ''}'.isNotEmpty) return '🖼 تصویر';
     if ('${m['aud'] ?? ''}'.isNotEmpty) return '🎙 پیام صوتی';
     if ('${m['fil'] ?? ''}'.isNotEmpty) return '📎 ${m['filn'] ?? 'فایل'}';
@@ -1950,24 +1959,74 @@ class _ChatScreenState extends State<ChatScreen> {
                         );
                       }
                       if (activeChatId != null && activeChatId != 'local') {
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 2),
-                          child: _HeaderCallButton(
-                            tooltip: 'کنفرانس صوتی / تصویری گروهی',
-                            bg: p.brandSoft,
-                            color: p.brand,
-                            kind: _CallIconKind.group,
-                            onTap: () => CallLauncher.startGroupConference(
-                              context,
-                              room: activeChatId!,
-                              roomTitle: def?.name ?? 'گفتگوی گروهی',
-                              video: true,
+                        final roomTitle = activeChatId == 'public'
+                            ? 'عمومی طایفه'
+                            : (def?.name ?? 'گفتگوی گروهی');
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _HeaderCallButton(
+                              tooltip: 'تماس صوتی گروهی',
+                              bg: p.brandSoft,
+                              color: p.brand,
+                              kind: _CallIconKind.voice,
+                              onTap: () => CallLauncher.startGroupConference(
+                                context,
+                                room: activeChatId!,
+                                roomTitle: roomTitle,
+                                video: false,
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 5),
+                            _HeaderCallButton(
+                              tooltip: 'تماس تصویری گروهی',
+                              bg: p.brandSoft,
+                              color: p.brand,
+                              kind: _CallIconKind.video,
+                              onTap: () => CallLauncher.startGroupConference(
+                                context,
+                                room: activeChatId!,
+                                roomTitle: roomTitle,
+                                video: true,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                          ],
                         );
                       }
                       return const SizedBox.shrink();
                     }),
+                    if (activeChatId != null && activeChatId != 'local')
+                      Builder(builder: (_) {
+                        final isMuted = MuteStore.isMuted(activeChatId!);
+                        return IconButton(
+                          tooltip: isMuted ? 'فعال‌سازی اعلان این گفتگو' : 'بی‌صدا کردن این گفتگو',
+                          icon: Icon(
+                            isMuted
+                                ? Icons.notifications_off_rounded
+                                : Icons.notifications_active_rounded,
+                            color: isMuted ? Colors.amber.shade700 : p.muted,
+                            size: 21,
+                          ),
+                          onPressed: () async {
+                            final cid = activeChatId!;
+                            await MuteStore.toggle(cid);
+                            final nowMuted = MuteStore.isMuted(cid);
+                            if (mounted) {
+                              setState(() {});
+                              _loadEntries(silent: true);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  duration: const Duration(seconds: 2),
+                                  content: Text(nowMuted
+                                      ? 'اعلان این گفتگو بی‌صدا شد'
+                                      : 'اعلان این گفتگو فعال شد'),
+                                ),
+                              );
+                            }
+                          },
+                        );
+                      }),
                     IconButton(
                       icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
                       onPressed: () => setState(() {
@@ -2182,6 +2241,88 @@ class _ChatScreenState extends State<ChatScreen> {
                                 : toFaDigits(
                                     '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}');
 
+                            final isCallLog = '${m['ty'] ?? ''}' == 'call_log';
+                            if (isCallLog) {
+                              final isVid = '${m['callMode'] ?? ''}' == 'video';
+                              final st = '${m['callState'] ?? 'answered'}';
+                              final dur = ((m['dur'] ?? 0) as num).toInt();
+                              final failed = st == 'missed' || st == 'rejected';
+                              final cColor = failed ? const Color(0xFFE53935) : const Color(0xFF2E9F4C);
+                              final label = st == 'missed'
+                                  ? (isVid ? 'تماس تصویری بی‌پاسخ' : 'تماس صوتی بی‌پاسخ')
+                                  : st == 'rejected'
+                                      ? (isVid ? 'تماس تصویری رد شده' : 'تماس صوتی رد شده')
+                                      : '${isVid ? 'تماس تصویری' : 'تماس صوتی'} · ${formatCallDurationFa(dur)}';
+                              return Column(
+                                children: [
+                                  if (showDay && dt != null)
+                                    Container(
+                                      margin: const EdgeInsets.symmetric(vertical: 10),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: p.sysPill,
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                      child: Text(
+                                        _dayLabel(dt),
+                                        style: const TextStyle(color: Colors.white, fontSize: 11.5),
+                                      ),
+                                    ),
+                                  Container(
+                                    margin: const EdgeInsets.symmetric(vertical: 6),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: p.dark ? const Color(0xFF1A2636) : Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: cColor.withValues(alpha: 0.35)),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(alpha: 0.06),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 30,
+                                          height: 30,
+                                          decoration: BoxDecoration(
+                                            color: cColor.withValues(alpha: 0.14),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(
+                                            failed
+                                                ? (isVid ? Icons.missed_video_call_rounded : Icons.call_missed_rounded)
+                                                : (isVid ? Icons.videocam_rounded : Icons.call_rounded),
+                                            color: cColor,
+                                            size: 17,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          label,
+                                          style: TextStyle(
+                                            color: p.text,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (timeText.isNotEmpty) ...[
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            timeText,
+                                            style: TextStyle(color: p.muted, fontSize: 11),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }
                             return Column(
                               children: [
                                 if (showDay && dt != null)

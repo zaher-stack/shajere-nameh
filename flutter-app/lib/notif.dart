@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'channels.dart';
+import 'app_secret.dart';
 import 'chat.dart';
 import 'chat_transport.dart';
 import 'session.dart';
@@ -128,6 +129,15 @@ class NotifService {
             enableVibration: true,
             showBadge: true,
           ));
+          await android.createNotificationChannel(const AndroidNotificationChannel(
+            'calls',
+            'تماس‌های ورودی',
+            description: 'اعلان تمام‌صفحه و زنگ تماس‌های صوتی و تصویری ورودی',
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+            showBadge: true,
+          ));
         }
       } catch (_) {}
       // با هر بازگشت برنامه به پس‌زمینه، بلافاصله پیام‌های جدید بررسی شود
@@ -138,6 +148,7 @@ class NotifService {
       if (kIsWeb) {
         try {
           notif_platform.armPermissionOnFirstTap(Session.myId);
+          notif_platform.saveSwConfig(Session.myId, kAppSecret);
           notif_platform.ensureWebPushSubscribed(Session.myId);
         } catch (_) {}
       }
@@ -482,6 +493,56 @@ class NotifService {
               channelShowBadge: true),
         ),
       );
+    } catch (_) {}
+  }
+
+  static const int _incomingCallNotifId = 19999;
+
+  static Future<void> showIncomingCallNotification({
+    required String fromName,
+    required bool video,
+    required String room,
+  }) async {
+    if (kIsWeb) {
+      await notif_platform.showWebNotification(
+        video ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',
+        '$fromName در حال تماس با شماست',
+        channel: 'call',
+      );
+      return;
+    }
+    try {
+      await _plugin.show(
+        _incomingCallNotifId,
+        video ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',
+        '$fromName در حال تماس با شماست',
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            'calls',
+            'تماس‌های ورودی',
+            icon: 'ic_stat_notify',
+            largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+            color: const Color(0xFF145DA0),
+            tag: 'bgb-call-$room',
+            importance: Importance.max,
+            priority: Priority.max,
+            category: AndroidNotificationCategory.call,
+            fullScreenIntent: true,
+            ongoing: true,
+            autoCancel: false,
+            playSound: true,
+            enableVibration: true,
+            timeoutAfter: 45000,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> cancelIncomingCallNotification() async {
+    if (kIsWeb) return;
+    try {
+      await _plugin.cancel(_incomingCallNotifId);
     } catch (_) {}
   }
 }
