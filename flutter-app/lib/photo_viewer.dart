@@ -1,91 +1,110 @@
 import 'dart:io';
-import 'dart:ui' as ui;
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'media_download.dart';
 
-/// نمایش تمام‌صفحهٔ عکس پروفایل با بزرگ‌نمایی انگشتی
-///
-/// resolve تصویر با listener زنده نگه داشته می‌شود تا هم خطا دیده شود
-/// و هم image بعد از اولین فریم dispose نشود (ریشهٔ صفحهٔ سیاه).
+/// نمایش تمام‌صفحهٔ عکس پروفایل با بزرگ‌نمایی روان (InteractiveViewer)
+/// سازگار با هر دو نسخه اندروید و وب (کش فوری حافظه، شبکه و فایل محلی).
 class PhotoViewerScreen extends StatefulWidget {
   final String path;
+  final Uint8List? bytes;
   final String title;
-  const PhotoViewerScreen(
-      {super.key, required this.path, this.title = 'عکس پروفایل'});
+  const PhotoViewerScreen({
+    super.key,
+    required this.path,
+    this.bytes,
+    this.title = 'عکس پروفایل',
+  });
 
   @override
   State<PhotoViewerScreen> createState() => _PhotoViewerScreenState();
 }
 
 class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
-  double _scale = 1.0;
-  double _baseScale = 1.0;
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
-  ui.Image? _image;
-  bool _failed = false;
+  int _retry = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    try {
-      // بدون ternary (LUB به Object می‌رسد) — هر شاخه جداگانه resolve شود
-      final isNet = kIsWeb ||
-          widget.path.startsWith('http://') ||
-          widget.path.startsWith('https://');
-      if (isNet) {
-        _stream =
-            NetworkImage(widget.path).resolve(const ImageConfiguration());
-      } else {
-        _stream =
-            FileImage(File(widget.path)).resolve(const ImageConfiguration());
-      }
-      _listener = ImageStreamListener(
-        (info, _) {
-          if (mounted) setState(() => _image = info.image);
-        },
-        onError: (_, __) {
-          if (mounted) setState(() => _failed = true);
-        },
-      );
-      _stream!.addListener(_listener!);
-    } catch (_) {
-      _failed = true;
-    }
+  Widget _buildError() {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.broken_image_rounded,
+              color: Colors.white54, size: 48),
+          const SizedBox(height: 12),
+          const Text(
+            'بارگذاری تصویر کامل انجام نشد',
+            style: TextStyle(color: Colors.white70, fontSize: 13.5),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Colors.white54),
+            ),
+            onPressed: () => setState(() => _retry++),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('تلاش دوباره'),
+          ),
+        ],
+      ),
+    );
   }
 
-  @override
-  void dispose() {
-    if (_stream != null && _listener != null) {
-      _stream!.removeListener(_listener!);
+  Widget _buildImage() {
+    if (widget.bytes != null && widget.bytes!.isNotEmpty) {
+      return Image.memory(
+        widget.bytes!,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => _buildError(),
+      );
     }
-    super.dispose();
+    final p = widget.path.trim();
+    if (p.isEmpty) return _buildError();
+    final isNet = kIsWeb ||
+        p.startsWith('http://') ||
+        p.startsWith('https://') ||
+        p.startsWith('blob:') ||
+        p.startsWith('data:');
+    if (isNet) {
+      return Image.network(
+        p,
+        key: ValueKey('net_${p}_$_retry'),
+        fit: BoxFit.contain,
+        loadingBuilder: (ctx, child, progress) {
+          if (progress == null) return child;
+          final total = progress.expectedTotalBytes;
+          final val = total != null && total > 0
+              ? progress.cumulativeBytesLoaded / total
+              : null;
+          return Center(
+            child: CircularProgressIndicator(
+              value: val,
+              color: Colors.white70,
+            ),
+          );
+        },
+        errorBuilder: (_, __, ___) => _buildError(),
+      );
+    }
+    final file = File(p);
+    if (!file.existsSync()) return _buildError();
+    return Image.file(
+      file,
+      key: ValueKey('file_${p}_$_retry'),
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => _buildError(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget content;
-    if (_failed || (_image == null && _stream == null)) {
-      content = const Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('عکس در دسترس نیست',
-            style: TextStyle(color: Colors.white70)),
-      );
-    } else if (_image == null) {
-      content = const CircularProgressIndicator(color: Colors.white54);
-    } else {
-      content = LayoutBuilder(
-        builder: (ctx, c) => RawImage(
-          image: _image,
-          fit: BoxFit.contain,
-          width: c.maxWidth,
-          height: c.maxHeight,
-        ),
-      );
-    }
-
+    final isLocalFile = !kIsWeb &&
+        widget.path.isNotEmpty &&
+        !widget.path.startsWith('http://') &&
+        !widget.path.startsWith('https://');
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -93,21 +112,25 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
         foregroundColor: Colors.white,
         title: Text(widget.title, style: const TextStyle(fontSize: 15)),
         actions: [
-          IconButton(
-            tooltip: 'دانلود تصویر',
-            icon: const Icon(Icons.download_rounded),
-            onPressed: () async {
-              final raw = widget.path.split('/').last.split('?').first;
-              final name = raw.contains('.') ? raw : 'photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
-              final res = await saveMediaFile(pathOrUrl: widget.path, fileName: name);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(res.message)),
-                );
-              }
-            },
-          ),
-          if (!kIsWeb && !widget.path.startsWith('http://') && !widget.path.startsWith('https://'))
+          if (widget.path.isNotEmpty)
+            IconButton(
+              tooltip: 'دانلود تصویر',
+              icon: const Icon(Icons.download_rounded),
+              onPressed: () async {
+                final raw = widget.path.split('/').last.split('?').first;
+                final name = raw.contains('.')
+                    ? raw
+                    : 'photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+                final res = await saveMediaFile(
+                    pathOrUrl: widget.path, fileName: name);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(res.message)),
+                  );
+                }
+              },
+            ),
+          if (isLocalFile)
             IconButton(
               tooltip: 'اشتراک‌گذاری',
               icon: const Icon(Icons.share_rounded),
@@ -119,23 +142,23 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
             ),
         ],
       ),
-      body: Center(
-        child: GestureDetector(
-          onScaleStart: (_) => _baseScale = _scale,
-          onScaleUpdate: (d) {
-            setState(() {
-              _scale = (_baseScale * d.scale).clamp(1.0, 6.0);
-            });
-          },
-          child: Transform.scale(scale: _scale, child: content),
+      body: InteractiveViewer(
+        minScale: 1.0,
+        maxScale: 6.0,
+        panEnabled: true,
+        scaleEnabled: true,
+        child: SizedBox.expand(
+          child: Center(child: _buildImage()),
         ),
       ),
       bottomNavigationBar: const SafeArea(
         child: Padding(
           padding: EdgeInsets.only(bottom: 12),
           child: Center(
-            child: Text('برای بزرگ‌نمایی دو انگشت بگذارید',
-                style: TextStyle(color: Colors.white54, fontSize: 11.5)),
+            child: Text(
+              'برای بزرگ‌نمایی دو انگشت بگذارید',
+              style: TextStyle(color: Colors.white54, fontSize: 11.5),
+            ),
           ),
         ),
       ),

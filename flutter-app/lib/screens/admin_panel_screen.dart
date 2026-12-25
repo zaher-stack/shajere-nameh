@@ -2436,32 +2436,89 @@ class _MessagesTabState extends State<_MessagesTab> {
 
   void _reply(AdminMessage m) {
     final ctrl = TextEditingController();
-    final name = m.title.replaceFirst(RegExp(r'^\S+\s*'), '').trim();
+    final reporter = m.fromName.isNotEmpty
+        ? m.fromName
+        : (m.uid.isNotEmpty
+            ? (AppData.instance.byId(m.uid)?.displayName ?? m.uid)
+            : m.title.replaceFirst(RegExp(r'^\S+\s*'), '').trim());
+    var sending = false;
+    String? errMsg;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('پاسخ به $name'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          decoration: const InputDecoration(hintText: 'متن پاسخ…'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              final ok = await replyToUser(m.uid, name, ctrl.text.trim());
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(ok
-                      ? 'پاسخ برای کاربر ارسال شد ✓'
-                      : 'این پیام شناسهٔ کاربر ندارد — پاسخ ارسال نشد؛ لطفاً خودتان تماس بگیرید.')));
-            },
-            child: const Text('ارسال پاسخ'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('پاسخ به $reporter'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: ctrl,
+                maxLines: 4,
+                minLines: 2,
+                enabled: !sending,
+                decoration: const InputDecoration(hintText: 'متن پاسخ…'),
+              ),
+              if (errMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(errMsg!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ],
+            ],
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: sending ? null : () => Navigator.pop(ctx),
+              child: const Text('انصراف'),
+            ),
+            ElevatedButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final txt = ctrl.text.trim();
+                      if (txt.isEmpty) {
+                        setDlg(() => errMsg = 'متن پاسخ را وارد کنید.');
+                        return;
+                      }
+                      setDlg(() {
+                        sending = true;
+                        errMsg = null;
+                      });
+                      final res =
+                          await replyToUserDetailed(m.uid, reporter, txt);
+                      if (res.ok) {
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('پاسخ برای کاربر ارسال شد ✓')),
+                          );
+                        }
+                      } else {
+                        setDlg(() {
+                          sending = false;
+                          errMsg = switch (res.reason) {
+                            'no_uid' =>
+                              'این پیام شناسهٔ کاربر ندارد — لطفاً از طریق تماس پاسخ دهید.',
+                            'auth_401' || 'auth_403' =>
+                              'نشست مدیریت منقضی شده است؛ یک‌بار خارج و دوباره وارد شوید.',
+                            _ =>
+                              'ارسال پاسخ به سرور ناموفق بود. اتصال اینترنت را بررسی کنید.',
+                          };
+                        });
+                      }
+                    },
+              child: sending
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('ارسال پاسخ'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2574,8 +2631,126 @@ class _MessagesTabState extends State<_MessagesTab> {
                                   ],
                                 ),
                                 const SizedBox(height: 6),
+                                if (m.isReport ||
+                                    m.targetId.isNotEmpty ||
+                                    m.uid.isNotEmpty) ...[
+                                  Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.75),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                          color: const Color(0xFFEBD7B7)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (m.uid.isNotEmpty ||
+                                            m.fromName.isNotEmpty) ...[
+                                          Row(
+                                            children: [
+                                              const Icon(Icons.person_rounded,
+                                                  size: 14, color: Brand.navy),
+                                              const SizedBox(width: 5),
+                                              Expanded(
+                                                child: Text(
+                                                  'گزارش‌دهنده: ${m.fromName.isNotEmpty ? m.fromName : (AppData.instance.byId(m.uid)?.displayName ?? m.uid)}${m.uid.isNotEmpty ? ' (${m.uid})' : ''}',
+                                                  style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: Brand.navy),
+                                                ),
+                                              ),
+                                              if (m.uid.isNotEmpty)
+                                                InkWell(
+                                                  onTap: () => Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          PersonScreen(
+                                                              personId: m.uid),
+                                                    ),
+                                                  ),
+                                                  child: const Padding(
+                                                    padding:
+                                                        EdgeInsets.symmetric(
+                                                            horizontal: 4,
+                                                            vertical: 2),
+                                                    child: Text(
+                                                      'مشاهده پروفایل',
+                                                      style: TextStyle(
+                                                          fontSize: 10.5,
+                                                          color: Brand.teal,
+                                                          fontWeight:
+                                                              FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ],
+                                        if (m.targetId.isNotEmpty ||
+                                            m.targetName.isNotEmpty) ...[
+                                          if (m.uid.isNotEmpty ||
+                                              m.fromName.isNotEmpty)
+                                            const SizedBox(height: 5),
+                                          Row(
+                                            children: [
+                                              const Icon(
+                                                  Icons.person_search_rounded,
+                                                  size: 14,
+                                                  color: Brand.coral),
+                                              const SizedBox(width: 5),
+                                              Expanded(
+                                                child: Text(
+                                                  'پروفایل دارای مغایرت: ${m.targetName.isNotEmpty ? m.targetName : (AppData.instance.byId(m.targetId)?.displayName ?? m.targetId)}${m.targetId.isNotEmpty ? ' (${m.targetId})' : ''}',
+                                                  style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: Color(0xFFB45309)),
+                                                ),
+                                              ),
+                                              if (m.targetId.isNotEmpty)
+                                                InkWell(
+                                                  onTap: () => Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          PersonScreen(
+                                                              personId:
+                                                                  m.targetId),
+                                                    ),
+                                                  ),
+                                                  child: const Padding(
+                                                    padding:
+                                                        EdgeInsets.symmetric(
+                                                            horizontal: 4,
+                                                            vertical: 2),
+                                                    child: Text(
+                                                      'بازکردن شخص',
+                                                      style: TextStyle(
+                                                          fontSize: 10.5,
+                                                          color: Brand.coral,
+                                                          fontWeight:
+                                                              FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
                                 Text(m.body,
-                                    style: const TextStyle(fontSize: 11.5)),
+                                    style: const TextStyle(fontSize: 11.5, height: 1.5)),
                                 const SizedBox(height: 6),
                                 Row(
                                   children: [

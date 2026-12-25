@@ -22,19 +22,33 @@ import 'chat_screen.dart';
 
 /// باز کردن عکس پروفایل به‌صورت تمام‌صفحه با بزرگ‌نمایی
 Future<void> _openProfilePhoto(BuildContext context, Person p) async {
+  final memBytes = ProfilePhotos.memBytesFor(p.id);
   String? path;
   if (Session.myId.isNotEmpty && p.id == Session.myId) {
     path = await ProfilePhoto.path();
-  } else {
-    path = await ProfilePhotos.pathFor(p.id);
   }
-  if (path == null || path.isEmpty || !context.mounted) return;
-  final photoPath = path; // نوع قطعی String برای استفاده داخل closure
+  path ??= ProfilePhotos.urlFor(p.id);
+  path ??= await ProfilePhotos.pathFor(p.id);
+  if ((path == null || path.isEmpty) && (memBytes == null || memBytes.isEmpty)) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تصویر پروفایل برای این شخص ثبت نشده است.')),
+      );
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  final photoPath = path ?? '';
   Navigator.push(
-      context,
-      MaterialPageRoute(
-          builder: (_) =>
-              PhotoViewerScreen(path: photoPath, title: p.displayName)));
+    context,
+    MaterialPageRoute(
+      builder: (_) => PhotoViewerScreen(
+        path: photoPath,
+        bytes: memBytes,
+        title: p.displayName,
+      ),
+    ),
+  );
 }
 
 class PersonScreen extends StatelessWidget {

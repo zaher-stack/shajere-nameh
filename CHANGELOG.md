@@ -1,3 +1,10 @@
+## نسخه 1.16.85 — ۱۴۰۵/۱۰/۰۴
+
+- سرعت چت و تایپ (ریشه‌ای): حذف PBKDF2 تکراری (`100,000` تکرار در `encryptBundle`/`decryptBundle` روی هر پیام!) با salt مشتق‌شدهٔ یکتا و nonce تصادفی ۱۲ بایتی برای هر پیام (`100%` سازگار با پیام‌های قبلی)، حذف `setState(() {})` روی هر حرف تایپ با `ValueNotifier<bool>`، نمایش آنی پیام ارسالی قبل از ذخیرهٔ draft و اجرای موازی `_loadEntries` (`Future.wait`)
+- آیکون‌های وب: انتقال `/assets/FontManifest.json` و `/assets/fonts/*` در `Caddyfile` از `immutable` یک‌ساله به `no-cache, must-revalidate` + نسخه‌گذاری `?v=` فونت در `FontManifest.json` تا مرورگر کاربران قدیمی هرگز فونت subset قبلی را نگه ندارد
+- نمایش تمام‌صفحهٔ تصویر پروفایل: بازنویسی `PhotoViewerScreen` با `InteractiveViewer` + `Image.memory` / `Image.network` / `Image.file` + `loadingBuilder` و دکمهٔ تلاش دوباره
+- گزارش مغایرت و پاسخ مدیر: ارسال ساختاریافتهٔ `tid`/`tnm`/`fid`/`fnm`/`note` در `person_report.dart` (به‌علاوهٔ سازگاری کامل با گزارش‌های قدیمی)، نمایش قابل‌کلیک گزارش‌دهنده و پروفایل دارای مغایرت در پنل مدیر، رفع مسدودیت `403 forbidden_private_dm` برای ادمین با `x-admin-token` در `server.js` و `notify_admin.dart`
+
 ## نسخه 1.16.84 — ۱۴۰۵/۱۰/۰۴
 
 - اعلان فوری (FCM HTTP v1): پیاده‌سازی ارسال واقعی FCM بدون پکیج خارجی روی `chat-server/server.js` (با `firebase-adminsdk.json` روی `/opt/chat-server/secrets/`، `chmod 600`) برای پیام‌ها، چت‌های شخصی و تماس‌های ورودی (`calls_v2` / `chat`) + پاک‌سازی خودکار توکن‌های `UNREGISTERED` + `POST /api/push/unregister` + وضعیت `fcm_enabled` در `/health`

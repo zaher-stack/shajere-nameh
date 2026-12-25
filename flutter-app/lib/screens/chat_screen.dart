@@ -83,6 +83,7 @@ class _ChatEntry {
 
 class _ChatScreenState extends State<ChatScreen> {
   final input = TextEditingController();
+  final _hasText = ValueNotifier<bool>(false);
   final listSearchCtrl = TextEditingController();
   final inChatSearchCtrl = TextEditingController();
   final scroll = ScrollController();
@@ -165,10 +166,12 @@ class _ChatScreenState extends State<ChatScreen> {
         _openEntry(entries.first);
       }
     });
-    _pollTimer = Timer.periodic(const Duration(seconds: 7), (_) {
-      _loadEntries(silent: true);
-      if (activeChatId != null && !WsChatTransport.instance.isConnected) {
-        _loadConversation(activeChatId!, silent: true);
+    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!WsChatTransport.instance.isConnected) {
+        _loadEntries(silent: true);
+        if (activeChatId != null) {
+          _loadConversation(activeChatId!, silent: true);
+        }
       }
     });
   }
@@ -186,11 +189,11 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _onInputChanged() {
-    if (mounted) setState(() {});
+    final nowHas = input.text.trim().isNotEmpty;
+    if (_hasText.value != nowHas) _hasText.value = nowHas;
     final cid = activeChatId;
     if (cid == null || cid == 'local') return;
-    if (input.text.isNotEmpty &&
-        (_typingThrottle == null || !_typingThrottle!.isActive)) {
+    if (nowHas && (_typingThrottle == null || !_typingThrottle!.isActive)) {
       _typingThrottle = Timer(const Duration(seconds: 3), () {});
       final name = AppData.instance.byId(Session.myId)?.displayName ?? 'عضو';
       WsChatTransport.instance.sendTyping(cid, name, recording: recording);
@@ -265,6 +268,7 @@ class _ChatScreenState extends State<ChatScreen> {
     ChatThemeStore.darkMode.removeListener(_rebuild);
     ChatThemeStore.accent.removeListener(_rebuild);
     input.dispose();
+    _hasText.dispose();
     listSearchCtrl.dispose();
     inChatSearchCtrl.dispose();
     scroll.dispose();
@@ -352,65 +356,70 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
 
-    // ۱) عمومی طایفه
-    list.add(await buildEntry(
-      id: 'public',
-      title: 'عمومی طایفه',
-      folder: 'group',
-    ));
+    // اجرای موازی بارگذاری همهٔ گفتگوها به‌جای خواندن ترتیبی از دیسک
+    final specs = <({String id, String title, String folder, String? peer, ChannelDef? def, bool joinable})>[
+      (id: 'public', title: 'عمومی طایفه', folder: 'group', peer: null, def: null, joinable: false),
+    ];
 
-    // ۲) کانال شوراها (قانون قبلی حفظ شده)
     if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin)) {
-      list.add(await buildEntry(
+      specs.add((
         id: ChannelRegistry.councilChannelId,
         title: 'شوراها',
         folder: 'channel',
+        peer: null,
         def: ChannelRegistry.councilChannel(),
+        joinable: false,
       ));
     }
 
-    // ۳) کانال‌ها و گروه‌های قابل مشاهده
     final addedIds = <String>{'public', ChannelRegistry.councilChannelId};
     for (final c in ChannelRegistry.visibleFor(Session.myId, Session.isAdmin)) {
       if (!addedIds.add(c.id)) continue;
-      list.add(await buildEntry(
+      specs.add((
         id: c.id,
         title: c.name,
         folder: c.kind == 'channel' ? 'channel' : 'group',
+        peer: null,
         def: c,
+        joinable: false,
       ));
     }
 
-    // ۴) کانال‌های بازِ قابل عضویت (قانون قبلی حفظ شده)
     for (final c in ChannelRegistry.joinableFor(Session.myId)) {
       if (!addedIds.add(c.id)) continue;
-      list.add(await buildEntry(
+      specs.add((
         id: c.id,
         title: c.name,
         folder: c.kind == 'channel' ? 'channel' : 'group',
+        peer: null,
         def: c,
         joinable: true,
       ));
     }
 
-    // ۵) چت‌های شخصی
     for (final pid in dms) {
       final cid = dmChannelId(Session.myId, pid);
       if (!addedIds.add(cid)) continue;
-      list.add(await buildEntry(
+      specs.add((
         id: cid,
         title: _personName(pid),
         folder: 'dm',
         peer: pid,
+        def: null,
+        joinable: false,
       ));
     }
 
-    // ۶) پیام‌های ذخیره‌شده (یادداشت‌های شخصی محلی)
-    list.add(await buildEntry(
-      id: 'local',
-      title: 'پیام‌های ذخیره‌شده',
-      folder: 'saved',
-    ));
+    specs.add((id: 'local', title: 'پیام‌های ذخیره‌شده', folder: 'saved', peer: null, def: null, joinable: false));
+
+    list.addAll(await Future.wait(specs.map((s) => buildEntry(
+          id: s.id,
+          title: s.title,
+          folder: s.folder,
+          peer: s.peer,
+          def: s.def,
+          joinable: s.joinable,
+        ))));
 
     list.sort((a, b) {
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
@@ -749,21 +758,21 @@ class _ChatScreenState extends State<ChatScreen> {
     };
 
     input.clear();
-    await DraftStore.setDraft(cid, '');
+    _hasText.value = false;
     setState(() {
       replyTarget = null;
       items = [payload, ...items];
     });
+    unawaited(DraftStore.setDraft(cid, ''));
 
     if (cid == 'local') {
       payload.remove('_pending');
-      await ChatService.saveLocal('local_notes', items);
-      _loadEntries(silent: true);
+      unawaited(ChatService.saveLocal('local_notes', items));
       return;
     }
 
     final ok = await ChatService.postOrQueue(cid, Map<String, dynamic>.from(payload)..remove('_pending'));
-    if (dmWith != null) await DmStore.add(dmWith!);
+    if (dmWith != null) unawaited(DmStore.add(dmWith!));
     if (!mounted) return;
     setState(() {
       payload.remove('_pending');
@@ -3069,7 +3078,6 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildComposer(TelegramPalette p) {
-    final hasText = input.text.trim().isNotEmpty || editingId != null;
     return SafeArea(
       top: false,
       child: Padding(
@@ -3214,42 +3222,48 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () {
-                if (recording) {
-                  _toggleRecord();
-                } else if (hasText) {
-                  _sendText();
-                } else {
-                  _toggleRecord();
-                }
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: recording ? p.danger : p.brand,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: (recording ? p.danger : p.brand).withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
+            ValueListenableBuilder<bool>(
+              valueListenable: _hasText,
+              builder: (_, hasTextNow, __) {
+                final showSend = hasTextNow || editingId != null || recording;
+                return GestureDetector(
+                  onTap: () {
+                    if (recording) {
+                      _toggleRecord();
+                    } else if (hasTextNow || editingId != null) {
+                      _sendText();
+                    } else {
+                      _toggleRecord();
+                    }
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: recording ? p.danger : p.brand,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: (recording ? p.danger : p.brand).withValues(alpha: 0.35),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                child: sending
-                    ? const Padding(
-                        padding: EdgeInsets.all(13),
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : Icon(
-                        hasText || recording ? Icons.send_rounded : Icons.mic_rounded,
-                        color: Colors.white,
-                        size: 22,
-                      ),
-              ),
+                    child: sending
+                        ? const Padding(
+                            padding: EdgeInsets.all(13),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : Icon(
+                            showSend ? Icons.send_rounded : Icons.mic_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                  ),
+                );
+              },
             ),
           ],
         ),

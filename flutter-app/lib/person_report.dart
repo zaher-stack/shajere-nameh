@@ -5,10 +5,24 @@ import 'session.dart';
 /// ارسال گزارش اصلاح مشخصات یک فرد به صندوق مدیر (جدا از فایل حجیم پنل مدیریت
 /// تا `person_screen.dart` در باندل اولیه باعث بارگذاری `admin_panel_screen.dart` نشود).
 Future<bool> reportPersonProblem(Person p, String note) async {
+  final reporterId = Session.myId;
+  final reporterName = reporterId.isNotEmpty
+      ? (AppData.instance.byId(reporterId)?.displayName ?? reporterId)
+      : 'کاربر';
+  final cleanNote = note.trim();
   return sendToAdmin(
-    'گزارش مشکل: ${p.displayName} (${p.id})',
-    'شخص مورد نظر: ${p.displayName} — شناسه: ${p.id}\n'
-        'اصلاح مورد نیاز در Family Echo:\n$note',
-    uid: Session.myId,
+    'گزارش مغایرت: ${p.displayName}',
+    'گزارش‌دهنده: $reporterName ($reporterId)\n'
+        'پروفایل دارای مغایرت: ${p.displayName} — شناسه: ${p.id}\n'
+        'توضیحات:\n$cleanNote',
+    uid: reporterId,
+    extra: {
+      'kind': 'report',
+      'tid': p.id,
+      'tnm': p.displayName,
+      'fid': reporterId,
+      'fnm': reporterName,
+      'note': cleanNote,
+    },
   );
 }
