@@ -1,3 +1,8 @@
+## نسخه 1.16.84 — ۱۴۰۵/۱۰/۰۴
+
+- اعلان فوری (FCM HTTP v1): پیاده‌سازی ارسال واقعی FCM بدون پکیج خارجی روی `chat-server/server.js` (با `firebase-adminsdk.json` روی `/opt/chat-server/secrets/`، `chmod 600`) برای پیام‌ها، چت‌های شخصی و تماس‌های ورودی (`calls_v2` / `chat`) + پاک‌سازی خودکار توکن‌های `UNREGISTERED` + `POST /api/push/unregister` + وضعیت `fcm_enabled` در `/health`
+- اندروید: افزودن `firebase_core` و `firebase_messaging`، `google-services.json` (`ir.bagzadeh.bagzadeh_baneh`)، `FcmService` با هندلر پس‌زمینه برای اعلان پیام و تماس ورودی حتی در حالت کاملاً بسته و استاب سبک بدون تغییر حجم برای وب
+
 ## نسخه 1.16.83 — ۱۴۰۵/۱۰/۰۴
 
 - رفع ریشه‌ای خطای واقعی «سرور احراز هویت در دسترس نیست.» هنگام ورود به پنل مدیریت با رمز (و `apiBase == null` در کد دعوت، چت و نشست‌ها روی نصب/بازدید تازه): مقداردهی اولیهٔ `ChatBackendConfig._wsUrl` / `_apiUrl` به پیش‌فرض‌های کامپایل‌شده + fallback در getterها و `resolvedApiBase()` + `ChatBackendConfig.load()` در `main._boot()` و `admin_panel_screen._loadAuthConfig()`

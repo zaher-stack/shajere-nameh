@@ -14,6 +14,7 @@ import 'keepalive.dart';
 import 'sessions.dart';
 import 'channels.dart';
 import 'chat_transport.dart';
+import 'fcm_service.dart';
 import 'presence_service.dart';
 import 'server_clock.dart';
 import 'call_launcher.dart';
@@ -273,6 +274,7 @@ class _SplashGateState extends State<SplashGate> {
           .then((_) => VotingRegistry.autoCloseDue())
           .catchError((_) {}));
       unawaited(NotifService.start().catchError((_) {}));
+      unawaited(FcmService.init().catchError((_) {}));
       unawaited(PresenceService.start(isAppOpen: true).catchError((_) {}));
       unawaited(startKeepAlive().catchError((_) {}));
       unawaited(Sessions.recordLogin(
@@ -366,6 +368,7 @@ class _SplashGateState extends State<SplashGate> {
             setState(() {
               unlocked = true;
             });
+            unawaited(FcmService.syncToken().catchError((_) {}));
           }
         },
       );

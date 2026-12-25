@@ -60,6 +60,218 @@ function initVapid() {
 }
 initVapid();
 
+// ===== Firebase Cloud Messaging (FCM HTTP v1) — بدون نیاز به پکیج خارجی =====
+const FCM_KEY_FILE = String(process.env.FCM_SERVICE_ACCOUNT_PATH || '/data/secrets/firebase-adminsdk.json').trim();
+let fcmCreds = null;
+let fcmTokenCache = { token: '', expMs: 0 };
+
+function initFcm() {
+  try {
+    if (!FCM_KEY_FILE || !fs.existsSync(FCM_KEY_FILE)) {
+      console.warn(`[fcm] service account file not found at ${FCM_KEY_FILE}; FCM disabled.`);
+      return;
+    }
+    const raw = JSON.parse(fs.readFileSync(FCM_KEY_FILE, 'utf8'));
+    if (!raw || !raw.project_id || !raw.client_email || !raw.private_key) {
+      console.warn('[fcm] invalid service account json; FCM disabled.');
+      return;
+    }
+    fcmCreds = {
+      project_id: String(raw.project_id),
+      client_email: String(raw.client_email),
+      private_key: String(raw.private_key),
+      token_uri: String(raw.token_uri || 'https://oauth2.googleapis.com/token'),
+    };
+    console.log(`[fcm] HTTP v1 ready (project=${fcmCreds.project_id})`);
+  } catch (e) {
+    console.error('[fcm] init error:', e && e.message);
+  }
+}
+initFcm();
+
+function b64url(input) {
+  return Buffer.from(input).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+async function getFcmAccessToken() {
+  if (!fcmCreds) return null;
+  const now = Date.now();
+  if (fcmTokenCache.token && now < fcmTokenCache.expMs - 60 * 1000) return fcmTokenCache.token;
+  const iat = Math.floor(now / 1000);
+  const exp = iat + 3600;
+  const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64url(JSON.stringify({
+    iss: fcmCreds.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: fcmCreds.token_uri,
+    iat,
+    exp,
+  }));
+  const signingInput = `${header}.${claim}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(signingInput);
+  signer.end();
+  const sig = signer.sign(fcmCreds.private_key).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const assertion = `${signingInput}.${sig}`;
+  const resp = await fetch(fcmCreds.token_uri, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }).toString(),
+  });
+  if (!resp.ok) {
+    const txt = await resp.text().catch(() => '');
+    throw new Error(`oauth2 ${resp.status}: ${txt.slice(0, 200)}`);
+  }
+  const j = await resp.json();
+  fcmTokenCache = {
+    token: String(j.access_token || ''),
+    expMs: now + (Number(j.expires_in) || 3500) * 1000,
+  };
+  return fcmTokenCache.token;
+}
+
+const lastFcmByUserChan = new Map();
+
+async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', callData = null }) {
+  if (!fcmCreds || !pool) return;
+  const isCall = ch === 'call';
+  if (!isCall && !isPushChatChannel(ch)) return;
+  try {
+    const now = Date.now();
+    const effectiveMsgMs = Number(msgMs) > 0 ? Number(msgMs) : now;
+    let filterUsers = null;
+    if (Array.isArray(targetUids) && targetUids.length) {
+      filterUsers = new Set(targetUids.map(String).filter(Boolean));
+    } else if (ch && ch.startsWith('dm_')) {
+      const peers = parseDmPeers(ch);
+      if (peers) filterUsers = new Set(peers.filter((p) => p !== senderUid));
+    }
+    let rows = [];
+    if (filterUsers && filterUsers.size > 0) {
+      const res = await pool.query(
+        'SELECT user_id, device_id, fcm_token FROM push_tokens WHERE user_id = ANY($1::text[])',
+        [Array.from(filterUsers)]
+      );
+      rows = res.rows;
+    } else if (!filterUsers) {
+      const res = await pool.query(
+        'SELECT user_id, device_id, fcm_token FROM push_tokens WHERE user_id <> $1',
+        [String(senderUid || '')]
+      );
+      rows = res.rows;
+    }
+    if (!rows.length) return;
+
+    const readMap = new Map();
+    if (!isCall && ch) {
+      try {
+        const uids = Array.from(new Set(rows.map((r) => String(r.user_id))));
+        const rres = await pool.query(
+          'SELECT user_id, last_ms FROM read_cursors WHERE channel_id = $1 AND user_id = ANY($2::text[])',
+          [String(ch), uids]
+        );
+        for (const rr of rres.rows) readMap.set(String(rr.user_id), Number(rr.last_ms) || 0);
+      } catch (_) {}
+    }
+
+    const eligibleUsers = new Set();
+    for (const r of rows) {
+      const uid = String(r.user_id);
+      if (senderUid && uid === String(senderUid)) continue;
+      if (!isCall) {
+        if ((readMap.get(uid) || 0) >= effectiveMsgMs) continue;
+        const ck = `${uid}\0${ch}`;
+        if (now - (lastFcmByUserChan.get(ck) || 0) < PUSH_COOLDOWN_MS) continue;
+      }
+      eligibleUsers.add(uid);
+    }
+    if (!eligibleUsers.size) return;
+    if (!isCall) {
+      for (const uid of eligibleUsers) lastFcmByUserChan.set(`${uid}\0${ch}`, now);
+      if (lastFcmByUserChan.size > 5000) {
+        for (const [k, t] of lastFcmByUserChan) {
+          if (now - t > PUSH_COOLDOWN_MS * 4) lastFcmByUserChan.delete(k);
+        }
+      }
+    }
+
+    const targetRows = rows.filter((r) => eligibleUsers.has(String(r.user_id)) && r.fcm_token);
+    if (!targetRows.length) return;
+
+    const accessToken = await getFcmAccessToken();
+    if (!accessToken) return;
+    const fcmUrl = `https://fcm.googleapis.com/v1/projects/${fcmCreds.project_id}/messages:send`;
+    const stableTag = String(tag || (isCall ? `bgb-call-${now}` : `bgb-${ch || 'msg'}`));
+    const channelId = isCall ? 'calls_v2' : 'chat';
+    const dataPayload = {
+      type: isCall ? 'call' : 'msg',
+      ch: String(ch || ''),
+      tag: stableTag,
+      url: String(url || '/'),
+      msgId: String(msgId || ''),
+      msgMs: String(effectiveMsgMs),
+      title: String(title || 'بگ‌زاده‌های بانه'),
+      body: String(body || (isCall ? 'تماس ورودی' : 'پیام جدید دارید')),
+      ...(isCall && callData ? {
+        room: String(callData.room || ''),
+        peer: String(callData.peer || ''),
+        peerName: String(callData.peerName || ''),
+        video: String(callData.video || '0'),
+      } : {}),
+    };
+
+    await Promise.allSettled(targetRows.map(async (r) => {
+      try {
+        const msgBody = {
+          message: {
+            token: String(r.fcm_token),
+            notification: {
+              title: String(title || 'بگ‌زاده‌های بانه'),
+              body: String(body || (isCall ? 'تماس ورودی' : 'پیام جدید دارید')),
+            },
+            data: dataPayload,
+            android: {
+              priority: 'HIGH',
+              ttl: isCall ? '45s' : '3600s',
+              notification: {
+                channel_id: channelId,
+                tag: stableTag,
+                icon: 'ic_stat_notify',
+                color: '#145DA0',
+                default_vibrate_timings: true,
+                ...(isCall ? { notification_priority: 'PRIORITY_MAX', default_sound: true } : { default_sound: true }),
+              },
+            },
+          },
+        };
+        const resp = await fetch(fcmUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(msgBody),
+        });
+        if (!resp.ok) {
+          const errTxt = await resp.text().catch(() => '');
+          if (resp.status === 404 || errTxt.includes('UNREGISTERED') || errTxt.includes('INVALID_ARGUMENT')) {
+            await pool.query('DELETE FROM push_tokens WHERE fcm_token = $1', [String(r.fcm_token)]).catch(() => {});
+          } else {
+            console.warn('[fcm] send failed:', resp.status, errTxt.slice(0, 180));
+          }
+        }
+      } catch (e) {
+        console.warn('[fcm] send err:', e && e.message);
+      }
+    }));
+  } catch (e) {
+    console.warn('[fcm] dispatch err:', e && e.message);
+  }
+}
+
 const localWebPushSubs = new Map(); // fallback when pool is null
 
 async function saveWebPushSub(userId, sub, ua = '') {
@@ -109,7 +321,8 @@ function isPushChatChannel(ch) {
   return true;
 }
 
-async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', actions = null }) {
+async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', actions = null, callData = null }) {
+  dispatchFcmPush({ ch, senderUid, targetUids, title, body, tag, url, msgMs, msgId, callData });
   if (!webPush || !vapidKeys) return;
   const isCall = ch === 'call';
   if (!isCall && !isPushChatChannel(ch)) return;
@@ -1854,6 +2067,8 @@ const server = http.createServer(async (req, res) => {
       rooms: rooms.size,
       online_users: onlineUsers.size,
       active_conferences: confRooms.size,
+      fcm_enabled: !!fcmCreds,
+      fcm_project: fcmCreds ? fcmCreds.project_id : null,
       uptime_s: Math.round(process.uptime()),
       version: '2.0.0',
     });
@@ -2087,6 +2302,27 @@ const server = http.createServer(async (req, res) => {
              SET fcm_token = EXCLUDED.fcm_token, updated_ms = EXCLUDED.updated_ms`,
           [uid, deviceId, token, Date.now()]
         );
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'bad_request' });
+    }
+  }
+
+  // ===== حذف push token هنگام خروج کاربر =====
+  if (url.pathname === '/api/push/unregister' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    try {
+      const b = await readJsonBody(req);
+      const token = String(b.token || '').trim();
+      const uid = String(b.uid || '').trim();
+      const deviceId = String(b.device_id || '').trim();
+      if (pool) {
+        if (token) {
+          await pool.query('DELETE FROM push_tokens WHERE fcm_token = $1', [token]);
+        } else if (uid && deviceId) {
+          await pool.query('DELETE FROM push_tokens WHERE user_id = $1 AND device_id = $2', [uid, deviceId]);
+        }
       }
       return sendJson(res, 200, { ok: true });
     } catch (_) {
@@ -3244,6 +3480,7 @@ wss.on('connection', async (ws, req) => {
           body: `${caller} در حال تماس با شماست`,
           tag: `bgb-call-${room || to}`,
           url: callUrl,
+          callData: { room, peer: ws._uid || '', peerName: caller, video: vid },
           actions: [
             { action: 'accept', title: 'پاسخ' },
             { action: 'reject', title: 'رد تماس' },

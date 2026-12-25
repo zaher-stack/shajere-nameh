@@ -23,6 +23,7 @@ services:
       MEDIA_DIR: /data/media
     volumes:
       - chat_media:/data/media
+      - ./secrets:/data/secrets:ro
     depends_on:
       postgres:
         condition: service_healthy

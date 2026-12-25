@@ -48,6 +48,15 @@
             android:name="com.pravera.flutter_foreground_task.notification_color"
             android:value="#145DA0" />
         <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="chat" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notify" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:value="#145DA0" />
+        <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
         <provider

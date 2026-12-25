@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "54569829240",
+    "project_id": "bagzadeh-baneh-6a075",
+    "storage_bucket": "bagzadeh-baneh-6a075.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:54569829240:android:368b5263fe925bcda37e8d",
+        "android_client_info": {
+          "package_name": "ir.bagzadeh.bagzadeh_baneh"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBIkXul7qzAJSBtVzv3X-3LrfMWdkWybq0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
