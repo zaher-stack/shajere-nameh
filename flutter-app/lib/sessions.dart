@@ -68,9 +68,16 @@ class Sessions {
   static String? currentId;
 
   static String deviceLabel() {
-    if (kIsWeb) return 'Web';
+    if (kIsWeb) return 'مرورگر وب';
     try {
-      return '${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
+      final os = Platform.operatingSystem.toLowerCase();
+      final raw = Platform.operatingSystemVersion.trim();
+      if (os == 'android') {
+        final clean = raw.replaceAll(RegExp(r'\s*\(.*\)$'), '').trim();
+        return clean.isNotEmpty ? 'گوشی اندروید · $clean' : 'گوشی اندروید';
+      }
+      if (os == 'ios') return 'آیفون (iOS)';
+      return '$os ${raw.split(' ').first}';
     } catch (_) {
       return 'نامشخص';
     }

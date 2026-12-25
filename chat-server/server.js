@@ -1396,11 +1396,12 @@ async function deleteMessage(channel_id, msg_id) {
 }
 
 // ===== حضور زنده و آمار بازدید در PostgreSQL =====
-async function upsertPresence({ uid, online = false, seen = 0, first = 0, opens = 0, device = '', inv = '', em = '', days = null }) {
+async function upsertPresence({ uid, online = false, seen = 0, first = 0, opens = 0, incOpen = false, device = '', inv = '', em = '', days = null }) {
   if (!uid) return;
   const now = Date.now();
   const seenMs = Number(seen) > 0 ? Number(seen) : now;
   const daysJson = Array.isArray(days) ? JSON.stringify(days.slice(-120)) : null;
+  const opensVal = Math.max(Number(opens) || 0, incOpen ? 1 : 0);
   if (pool) {
     await pool.query(
       `INSERT INTO presence (user_id, last_seen, first_seen, online, total_opens, device, inviter_id, entry_method, active_days)
@@ -1409,19 +1410,24 @@ async function upsertPresence({ uid, online = false, seen = 0, first = 0, opens 
          last_seen = GREATEST(presence.last_seen, EXCLUDED.last_seen),
          first_seen = CASE WHEN presence.first_seen = 0 THEN EXCLUDED.first_seen ELSE LEAST(presence.first_seen, NULLIF(EXCLUDED.first_seen, 0)) END,
          online = EXCLUDED.online,
-         total_opens = GREATEST(presence.total_opens, EXCLUDED.total_opens),
+         total_opens = CASE
+           WHEN $10::boolean THEN GREATEST(presence.total_opens + 1, EXCLUDED.total_opens)
+           ELSE GREATEST(presence.total_opens, EXCLUDED.total_opens)
+         END,
          device = CASE WHEN EXCLUDED.device <> '' THEN EXCLUDED.device ELSE presence.device END,
          inviter_id = CASE WHEN EXCLUDED.inviter_id <> '' THEN EXCLUDED.inviter_id ELSE presence.inviter_id END,
          entry_method = CASE WHEN EXCLUDED.entry_method <> '' THEN EXCLUDED.entry_method ELSE presence.entry_method END,
          active_days = CASE WHEN $9 IS NOT NULL THEN $9 ELSE presence.active_days END`,
-      [uid, seenMs, Number(first) || seenMs, !!online, Number(opens) || 0, String(device || ''), String(inv || ''), String(em || ''), daysJson]
+      [uid, seenMs, Number(first) || seenMs, !!online, opensVal, String(device || ''), String(inv || ''), String(em || ''), daysJson, !!incOpen]
     ).catch((e) => console.error('[presence]', e && e.message));
     return;
   }
   const cur = localPresence.get(uid) || { uid, last_seen: 0, first_seen: seenMs, online: false, total_opens: 0, device: '', inv: '', em: '', days: [] };
   cur.last_seen = Math.max(cur.last_seen, seenMs);
   cur.online = !!online;
-  cur.total_opens = Math.max(cur.total_opens, Number(opens) || 0);
+  cur.total_opens = incOpen
+    ? Math.max(cur.total_opens + 1, opensVal)
+    : Math.max(cur.total_opens, opensVal);
   if (device) cur.device = String(device);
   if (inv) cur.inv = String(inv);
   if (em) cur.em = String(em);
@@ -1689,6 +1695,45 @@ function deliverDmPeers(channelId, payload) {
   }
 }
 
+function broadcastCallEnded({ room = '', from = '', to = '', name = '', video = false, dur = 0, state = '' } = {}) {
+  const rId = String(room || '').trim();
+  const t = Date.now();
+  const endRoomFrame = JSON.stringify({
+    op: 'call_ended',
+    room: rId,
+    from: String(from || ''),
+    name: String(name || ''),
+    video: !!video,
+    dur: Number(dur || 0),
+    state: String(state || ''),
+    t,
+  });
+  if (rId) {
+    const rm = confRooms.get(rId);
+    if (rm) {
+      for (const [, peer] of rm) {
+        if (peer.ws && peer.ws.readyState === WebSocket.OPEN) {
+          try { peer.ws.send(endRoomFrame); } catch (_) {}
+        }
+      }
+      if (rId.startsWith('dmcall_')) confRooms.delete(rId);
+    }
+  }
+  if (to) {
+    sendToUser(String(to), {
+      op: 'call_end',
+      from: String(from || ''),
+      name: String(name || ''),
+      room: rId,
+      video: !!video,
+      mode: 'dm',
+      dur: Number(dur || 0),
+      state: String(state || ''),
+      t,
+    });
+  }
+}
+
 function leaveConfRoom(ws) {
   if (!ws._confRoom) return;
   const rId = ws._confRoom;
@@ -1698,12 +1743,15 @@ function leaveConfRoom(ws) {
     const info = rm.get(pId);
     rm.delete(pId);
     const leftFrame = JSON.stringify({ op: 'conf_left', room: rId, uid: pId, name: info ? info.name : '' });
+    const endDmFrame = rId.startsWith('dmcall_')
+      ? JSON.stringify({ op: 'call_ended', room: rId, uid: pId, from: pId, name: info ? info.name : '', t: Date.now() })
+      : null;
     for (const [, peer] of rm) {
       if (peer.ws.readyState === WebSocket.OPEN) {
-        try { peer.ws.send(leftFrame); } catch (_) {}
+        try { peer.ws.send(endDmFrame || leftFrame); } catch (_) {}
       }
     }
-    if (rm.size === 0) confRooms.delete(rId);
+    if (rm.size === 0 || rId.startsWith('dmcall_')) confRooms.delete(rId);
   }
   ws._confRoom = null;
   ws._confPeerId = null;
@@ -1865,12 +1913,35 @@ const server = http.createServer(async (req, res) => {
       const uid = String(b.uid || '').trim();
       if (!uid) return sendJson(res, 400, { error: 'no_uid' });
       const online = b.on === 1 || b.on === true;
+      const opensVal = Number(b.opens || b.oc || 0) || 0;
+      const incOpen = b.incOpen === true || b.event === 'open';
       await upsertPresence({
         uid, online, seen: b.seen || Date.now(), first: b.first || 0,
-        opens: b.opens || 0, device: b.dev || '', inv: b.inv || '', em: b.em || '', days: b.days || null,
+        opens: opensVal, incOpen, device: b.dev || '', inv: b.inv || '', em: b.em || '', days: b.days || null,
       });
       broadcastPresence(uid, online, Number(b.seen || Date.now()));
       return sendJson(res, 200, { ok: true, ...tehranTimeInfo() });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'bad_request' });
+    }
+  }
+
+  // ===== پایان قطعی تماس از طریق sendBeacon / خروج از تب =====
+  if (url.pathname === '/api/call/end' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const room = String(b.room || '').trim();
+      if (!room) return sendJson(res, 400, { error: 'no_room' });
+      broadcastCallEnded({
+        room,
+        from: String(b.from || ''),
+        to: String(b.to || ''),
+        name: String(b.name || ''),
+        video: !!b.video,
+        dur: Number(b.dur || 0),
+        state: String(b.state || ''),
+      });
+      return sendJson(res, 200, { ok: true });
     } catch (_) {
       return sendJson(res, 400, { error: 'bad_request' });
     }
@@ -2897,6 +2968,67 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (url.pathname === '/api/my/sessions' && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    const reqTok = extractSessionToken(req, url);
+    let uid = reqUserId(req, url);
+    if (reqTok) {
+      const sv = await validateUserSession(reqTok, uid);
+      if (!sv.ok) return sendJson(res, 401, { ok: false, error: sv.error || 'invalid_session' });
+      uid = sv.userId;
+    } else if (SESSION_ENFORCE_STRICT) {
+      return sendJson(res, 401, { ok: false, error: 'session_required' });
+    }
+    if (!uid) return sendJson(res, 400, { ok: false, error: 'no_uid' });
+    const curHash = reqTok ? hashToken(reqTok) : '';
+    if (pool) {
+      await ensureAuthTables();
+      const r = await pool.query(
+        'SELECT token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked, revoked_ms, revoked_reason FROM user_sessions WHERE user_id = $1 ORDER BY last_seen_ms DESC LIMIT 50',
+        [uid]
+      );
+      return sendJson(res, 200, { ok: true, current_hash: curHash, sessions: r.rows });
+    }
+    const list = Array.from(localUserSessions.values()).filter((s) => s.user_id === uid);
+    return sendJson(res, 200, { ok: true, current_hash: curHash, sessions: list });
+  }
+
+  if (url.pathname === '/api/my/sessions/revoke' && req.method === 'POST') {
+    if (!authorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    const reqTok = extractSessionToken(req, url);
+    let uid = reqUserId(req, url);
+    if (reqTok) {
+      const sv = await validateUserSession(reqTok, uid);
+      if (!sv.ok) return sendJson(res, 401, { ok: false, error: sv.error || 'invalid_session' });
+      uid = sv.userId;
+    } else if (SESSION_ENFORCE_STRICT) {
+      return sendJson(res, 401, { ok: false, error: 'session_required' });
+    }
+    if (!uid) return sendJson(res, 400, { ok: false, error: 'no_uid' });
+    try {
+      const b = await readJsonBody(req);
+      const tokenHash = String(b.token_hash || '').trim();
+      if (!tokenHash) return sendJson(res, 400, { ok: false, error: 'missing_token_hash' });
+      const now = Date.now();
+      if (pool) {
+        await ensureAuthTables();
+        const rs = await pool.query(
+          'UPDATE user_sessions SET revoked = TRUE, revoked_ms = $3, revoked_reason = $4 WHERE token_hash = $1 AND user_id = $2 RETURNING token_hash',
+          [tokenHash, uid, now, 'user_revoke_device']
+        );
+        if (!rs.rowCount) return sendJson(res, 404, { ok: false, error: 'not_found' });
+      } else if (localUserSessions.has(tokenHash) && localUserSessions.get(tokenHash).user_id === uid) {
+        const lr = localUserSessions.get(tokenHash); lr.revoked = true; lr.revoked_ms = now; lr.revoked_reason = 'user_revoke_device';
+      } else {
+        return sendJson(res, 404, { ok: false, error: 'not_found' });
+      }
+      userSessionCache.delete(tokenHash);
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
   if (url.pathname === '/api/admin/sessions' && req.method === 'GET') {
     if (!isAdminAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
     if (pool) {
@@ -2970,7 +3102,7 @@ wss.on('connection', async (ws, req) => {
     const prev = onlineUsers.get(ws._uid) || 0;
     onlineUsers.set(ws._uid, prev + 1);
     const now = Date.now();
-    upsertPresence({ uid: ws._uid, online: true, seen: now }).catch(() => {});
+    upsertPresence({ uid: ws._uid, online: true, seen: now, incOpen: prev === 0 }).catch(() => {});
     if (prev === 0) broadcastPresence(ws._uid, true, now);
     // ارسال لیست چت‌های شخصی کاربر هنگام اتصال
     listDmChannels(ws._uid).then((chs) => {
@@ -3047,15 +3179,52 @@ wss.on('connection', async (ws, req) => {
       return;
     }
 
-    // ===== سیگنالینگ تماس صوتی/تصویری یک‌به‌یک =====
+    // ===== سیگنالینگ تماس صوتی/تصویری یک‌به‌یک و قطع قطعی دوطرفه =====
+    if (op === 'conf_end') {
+      const rId = String(j.room || ws._confRoom || '').trim();
+      broadcastCallEnded({
+        room: rId,
+        from: String(j.from || ws._confPeerId || ws._uid || ''),
+        to: String(j.to || ''),
+        name: String(j.name || ''),
+        video: !!j.video,
+        dur: Number(j.dur || 0),
+        state: String(j.state || ''),
+      });
+      return;
+    }
     if (op === 'call_invite' || op === 'call_ring' || op === 'call_accept' || op === 'call_reject' || op === 'call_end') {
       const to = String(j.to || '');
+      const room = String(j.room || '');
+      if (op === 'call_end' || op === 'call_reject') {
+        broadcastCallEnded({
+          room,
+          from: String(ws._uid || j.from || ''),
+          to,
+          name: String(j.name || ''),
+          video: !!j.video,
+          dur: Number(j.dur || 0),
+          state: op === 'call_reject' ? 'rejected' : String(j.state || ''),
+        });
+        if (op === 'call_reject' && to) {
+          sendToUser(to, {
+            op: 'call_reject',
+            from: ws._uid,
+            name: String(j.name || ''),
+            room,
+            video: !!j.video,
+            mode: String(j.mode || 'call'),
+            t: Date.now(),
+          });
+        }
+        return;
+      }
       if (!to) return;
       sendToUser(to, {
         op,
         from: ws._uid,
         name: String(j.name || ''),
-        room: String(j.room || ''),
+        room,
         video: !!j.video,
         mode: String(j.mode || 'call'),
         dur: Number(j.dur || 0),

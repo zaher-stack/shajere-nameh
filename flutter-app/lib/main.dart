@@ -1260,25 +1260,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   fontWeight: FontWeight.bold,
                   fontSize: 15)),
           const SizedBox(height: 1),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(label,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label,
                     textAlign: TextAlign.center,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         color: tappable ? Colors.white : Colors.white70,
                         fontSize: 10)),
-              ),
-              if (tappable) ...[
-                const SizedBox(width: 2),
-                const Icon(Icons.chevron_left_rounded,
-                    size: 13, color: Colors.white70),
+                if (tappable) ...[
+                  const SizedBox(width: 1),
+                  const Icon(Icons.chevron_left_rounded,
+                      size: 12, color: Colors.white70),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
@@ -1411,7 +1411,7 @@ class SiteSyncPill extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text(busy ? 'در حال دریافت…' : 'بروزرسانی شجره',
+                Text(busy ? 'در حال دریافت…' : 'به‌روزرسانی شجره',
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 11.5,

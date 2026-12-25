@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'theme.dart';
+import 'web_cache_stub.dart'
+    if (dart.library.html) 'web_cache_web.dart';
 
 /// بارگذار تنبل (Deferred Loading) برای صفحاتی که در شروع اولیه نیاز نیستند.
-/// فایل جاوااسکریپت هر صفحه در وب فقط هنگام بازکردن همان صفحه دانلود می‌شود.
+/// در وب اگر کش قدیمی Service Worker باعث عدم تطابق chunk یا معطلی شود،
+/// پس از تایم‌اوت/خطا گزینه‌ی به‌روزرسانی به آخرین نسخه و رفرش امن را نشان می‌دهد.
 class DeferredPage extends StatefulWidget {
   final Future<void> Function() load;
   final WidgetBuilder builder;
@@ -23,16 +28,49 @@ class DeferredPage extends StatefulWidget {
 
 class _DeferredPageState extends State<DeferredPage> {
   Future<void>? _future;
+  bool _timedOut = false;
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _future = widget.load();
+    _start();
+  }
+
+  void _start() {
+    _timer?.cancel();
+    _timedOut = false;
+    final f = widget.load().timeout(const Duration(seconds: 15));
+    _future = f;
+    f.then((_) {
+      _timer?.cancel();
+    }).catchError((e) {
+      _timer?.cancel();
+      if (kIsWeb && mounted) {
+        final msg = '$e'.toLowerCase();
+        if (msg.contains('loading') ||
+            msg.contains('chunk') ||
+            msg.contains('deferred') ||
+            msg.contains('timeout') ||
+            msg.contains('failed')) {
+          clearWebCachesAndReload(once: true);
+        }
+      }
+    });
+    _timer = Timer(const Duration(seconds: 15), () {
+      if (mounted) setState(() => _timedOut = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   void _retry() {
     setState(() {
-      _future = widget.load();
+      _start();
     });
   }
 
@@ -44,7 +82,7 @@ class _DeferredPageState extends State<DeferredPage> {
         if (snap.connectionState == ConnectionState.done && !snap.hasError) {
           return widget.builder(ctx);
         }
-        if (snap.hasError) {
+        if (snap.hasError || _timedOut) {
           return Scaffold(
             backgroundColor: Brand.bg,
             appBar: AppBar(title: const Text('خطا در بارگذاری')),
@@ -57,15 +95,30 @@ class _DeferredPageState extends State<DeferredPage> {
                     const Icon(Icons.cloud_off_rounded,
                         size: 48, color: Brand.coral),
                     const SizedBox(height: 12),
-                    const Text(
-                      'بارگذاری این بخش انجام نشد. اتصال اینترنت را بررسی کنید.',
+                    Text(
+                      kIsWeb
+                          ? 'بارگذاری این بخش انجام نشد. ممکن است نسخه‌ی قدیمی در کش مرورگر مانده باشد.'
+                          : 'بارگذاری این بخش انجام نشد. اتصال اینترنت را بررسی کنید.',
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: _retry,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('تلاش مجدد'),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _retry,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('تلاش مجدد'),
+                        ),
+                        if (kIsWeb)
+                          OutlinedButton.icon(
+                            onPressed: () => clearWebCachesAndReload(once: false),
+                            icon: const Icon(Icons.system_update_rounded),
+                            label: const Text('به‌روزرسانی به آخرین نسخه'),
+                          ),
+                      ],
                     ),
                   ],
                 ),

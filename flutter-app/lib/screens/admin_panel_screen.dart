@@ -4402,8 +4402,23 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               children: [
                 ListTile(
                   leading:
+                      const Icon(Icons.security_rounded, color: Brand.teal),
+                  title: const Text('نشست‌های فعال سرور (چنددستگاهی)',
+                      style: TextStyle(fontSize: 13)),
+                  subtitle: const Text(
+                      'مشاهده و ابطال ورودهای هم‌زمان از دیتابیس سرور',
+                      style: TextStyle(fontSize: 10.5)),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const ServerAdminSessionsScreen())),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading:
                       const Icon(Icons.phonelink_lock_rounded, color: Brand.navy),
-                  title: const Text('نشست‌های فعال',
+                  title: const Text('نشست‌های فعال (محلی/گزارش)',
                       style: TextStyle(fontSize: 13)),
                   subtitle: const Text('ورودها و دستگاه‌های متصل',
                       style: TextStyle(fontSize: 10.5)),

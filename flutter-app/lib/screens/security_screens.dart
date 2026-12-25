@@ -1,4 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../chat_transport.dart';
+import '../data.dart';
 import '../notif.dart';
 import '../funds.dart';
 import '../privacy.dart';
@@ -133,6 +138,8 @@ class SessionsScreen extends StatefulWidget {
 
 class _SessionsScreenState extends State<SessionsScreen> {
   List<UserSession> mine = [];
+  List<Map<String, dynamic>> serverSessions = [];
+  String currentHash = '';
   bool loading = true;
   String myDu = '';
 
@@ -147,20 +154,64 @@ class _SessionsScreenState extends State<SessionsScreen> {
       await Session.load();
       if (Session.sessionId.isNotEmpty) Sessions.currentId = Session.sessionId;
       myDu = await Sessions.deviceId();
-      // رمزگشایی پیام‌های ریموت (PBKDF2 per-message) می‌تواند طولانی شود؛
-      // اسپینر نباید برای همیشه بماند — بعد از ۳۰ ثانیه حالت خالی نمایش داده می‌شود.
       final l = await Sessions.of(Session.myId)
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 20));
+      List<Map<String, dynamic>> srv = [];
+      String ch = '';
+      try {
+        final apiBase = ChatBackendConfig.resolvedApiBase();
+        if (apiBase != null && Session.myId.isNotEmpty) {
+          final headers = Session.authHeaders();
+          final resp = await http
+              .get(Uri.parse('$apiBase/my/sessions'), headers: headers)
+              .timeout(const Duration(seconds: 8));
+          if (resp.statusCode == 200) {
+            final j = jsonDecode(resp.body) as Map<String, dynamic>;
+            ch = '${j['current_hash'] ?? ''}';
+            srv = ((j['sessions'] as List?) ?? [])
+                .whereType<Map<String, dynamic>>()
+                .where((r) => r['revoked'] != true)
+                .toList();
+          }
+        }
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         mine = l;
+        serverSessions = srv;
+        currentHash = ch;
         loading = false;
       });
     } catch (_) {
-      // خطا در دریافت ریموت نباید اسپینر را برای همیشه نگه دارد
       if (!mounted) return;
       setState(() => loading = false);
     }
+  }
+
+  Future<void> _revokeServerSession(String tokenHash) async {
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase == null) return;
+      final headers = Session.authHeaders(jsonContent: true);
+      final resp = await http
+          .post(
+            Uri.parse('$apiBase/my/sessions/revoke'),
+            headers: headers,
+            body: jsonEncode({'token_hash': tokenHash}),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      if (resp.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('نشست انتخاب‌شده با موفقیت ابطال شد ✓')),
+        );
+        await _load();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ابطال نشست انجام نشد.')),
+        );
+      }
+    } catch (_) {}
   }
 
   /// هر دستگاه = یک ردیف (رکوردهای هم‌شناسه گروه می‌شوند)
@@ -239,6 +290,78 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
+                  if (serverSessions.length >= 2)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF3CD),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFFD166)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded,
+                              color: Color(0xFFB45309)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'هشدار امنیتی: ${serverSessions.length} دستگاه به‌صورت هم‌زمان روی حساب شما فعال است!',
+                              style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF92400E)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (serverSessions.isNotEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 6),
+                      child: Text('نشست‌های فعال ثبت‌شده روی سرور',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Brand.navy)),
+                    ),
+                    for (final s in serverSessions)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: Icon(
+                            s['token_hash'] == currentHash
+                                ? Icons.verified_user_rounded
+                                : Icons.devices_other_rounded,
+                            color: s['token_hash'] == currentHash
+                                ? Brand.teal
+                                : Brand.coral,
+                          ),
+                          title: Text(
+                            '${s['device_label'] ?? ''}'.trim().isNotEmpty
+                                ? '${s['device_label']}'
+                                : 'دستگاه ثبت‌شده',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          subtitle: Text(
+                            'IP: ${s['ip'] ?? '—'} · آخرین فعالیت: ${_fmt(((s['last_seen_ms'] ?? 0) as num).toInt())}',
+                            style: const TextStyle(fontSize: 10.5),
+                          ),
+                          trailing: s['token_hash'] == currentHash
+                              ? const Text('فعلی',
+                                  style: TextStyle(
+                                      fontSize: 10.5, color: Brand.teal))
+                              : TextButton(
+                                  onPressed: () => _revokeServerSession(
+                                      '${s['token_hash'] ?? ''}'),
+                                  child: const Text('ابطال',
+                                      style: TextStyle(
+                                          fontSize: 11, color: Colors.red)),
+                                ),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                  ],
                   for (final g in _groups())
                     Card(
                       margin: const EdgeInsets.only(bottom: 8),
@@ -425,6 +548,270 @@ class DeviceLoginsScreen extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// نمای مدیریتی نشست‌های فعال سرور (PostgreSQL user_sessions) با تشخیص چنددستگاهی و ابطال لحظه‌ای
+class ServerAdminSessionsScreen extends StatefulWidget {
+  const ServerAdminSessionsScreen({super.key});
+
+  @override
+  State<ServerAdminSessionsScreen> createState() =>
+      _ServerAdminSessionsScreenState();
+}
+
+class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
+  bool loading = true;
+  String? error;
+  List<Map<String, dynamic>> sessions = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      final prefs = await SharedPreferences.getInstance();
+      final tok = prefs.getString('admin_email_token') ?? '';
+      if (apiBase == null || tok.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          loading = false;
+          error = 'ابتدا در پنل مدیریت احراز هویت کنید.';
+        });
+        return;
+      }
+      final resp = await http
+          .get(
+            Uri.parse('$apiBase/admin/sessions'),
+            headers: {'x-admin-token': tok},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      if (resp.statusCode == 200) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        final rows = ((j['sessions'] as List?) ?? [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+        setState(() {
+          sessions = rows;
+          loading = false;
+        });
+      } else {
+        setState(() {
+          loading = false;
+          error = 'دریافت نشست‌ها ناموفق بود (کد ${resp.statusCode}).';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error = 'خطای شبکه در ارتباط با سرور.';
+      });
+    }
+  }
+
+  Future<void> _revoke({String? tokenHash, String? userId}) async {
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      final prefs = await SharedPreferences.getInstance();
+      final tok = prefs.getString('admin_email_token') ?? '';
+      if (apiBase == null || tok.isEmpty) return;
+      final resp = await http
+          .post(
+            Uri.parse('$apiBase/admin/sessions/revoke'),
+            headers: {
+              'Content-Type': 'application/json',
+              'x-admin-token': tok,
+            },
+            body: jsonEncode({
+              if (tokenHash != null && tokenHash.isNotEmpty)
+                'token_hash': tokenHash,
+              if (userId != null && userId.isNotEmpty) 'user_id': userId,
+              'reason': 'admin_revoke',
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      if (resp.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('نشست با موفقیت ابطال شد ✓')),
+        );
+        await _load();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ابطال ناموفق (کد ${resp.statusCode})')),
+        );
+      }
+    } catch (_) {}
+  }
+
+  String _fmt(int ms) => ms > 0
+      ? FundRegistry.faJalaliDateTime(DateTime.fromMillisecondsSinceEpoch(ms))
+      : '—';
+
+  @override
+  Widget build(BuildContext context) {
+    final activeByUser = <String, List<Map<String, dynamic>>>{};
+    for (final s in sessions) {
+      if (s['revoked'] == true) continue;
+      final uid = '${s['user_id'] ?? ''}';
+      activeByUser.putIfAbsent(uid, () => []).add(s);
+    }
+    final multiCount =
+        activeByUser.values.where((list) => list.length >= 2).length;
+    final activeTotal =
+        sessions.where((s) => s['revoked'] != true).length;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F1EC),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_forward_rounded),
+          onPressed: () => backView(context),
+        ),
+        title: const Text('🛡 نشست‌های فعال سرور'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _load,
+          ),
+        ],
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(error!, textAlign: TextAlign.center),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: multiCount > 0
+                              ? const Color(0xFFFFF3CD)
+                              : const Color(0xFFEAF4F2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          'نشست‌های فعال: $activeTotal · کاربران چنددستگاهی: $multiCount\n'
+                          '(توجه: کاربرانی که قبل از نسخه‌ی 1.16.77 وارد شده‌اند تا ورود مجدد توکن نشست جدید ندارند.)',
+                          style: const TextStyle(fontSize: 11.5, height: 1.7),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (sessions.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(
+                            child: Text(
+                              'هنوز هیچ توکن نشستی در سرور ثبت نشده است.',
+                              style: TextStyle(color: Brand.textMuted),
+                            ),
+                          ),
+                        ),
+                      for (final e in activeByUser.entries) ...[
+                        Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        AppData.instance.persons[e.key]
+                                                ?.displayName ??
+                                            e.key,
+                                        style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                    if (e.value.length >= 2)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFDC2626),
+                                          borderRadius:
+                                              BorderRadius.circular(99),
+                                        ),
+                                        child: Text(
+                                          '${e.value.length} دستگاه هم‌زمان',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                    if (e.value.length >= 2)
+                                      TextButton(
+                                        onPressed: () =>
+                                            _revoke(userId: e.key),
+                                        child: const Text('ابطال همه',
+                                            style: TextStyle(
+                                                fontSize: 10.5,
+                                                color: Colors.red)),
+                                      ),
+                                  ],
+                                ),
+                                const Divider(height: 12),
+                                for (final s in e.value)
+                                  ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const Icon(
+                                        Icons.phone_android_rounded,
+                                        color: Brand.teal,
+                                        size: 20),
+                                    title: Text(
+                                      '${s['device_label'] ?? ''}'
+                                              .trim()
+                                              .isNotEmpty
+                                          ? '${s['device_label']}'
+                                          : 'دستگاه نامشخص',
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    subtitle: Text(
+                                      'IP: ${s['ip'] ?? '—'} · روش: ${s['entry_method'] ?? '—'}\nآخرین فعالیت: ${_fmt(((s['last_seen_ms'] ?? 0) as num).toInt())}',
+                                      style: const TextStyle(fontSize: 10),
+                                    ),
+                                    trailing: TextButton(
+                                      onPressed: () => _revoke(
+                                          tokenHash:
+                                              '${s['token_hash'] ?? ''}'),
+                                      child: const Text('ابطال',
+                                          style: TextStyle(
+                                              fontSize: 11, color: Colors.red)),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
     );
   }
 }

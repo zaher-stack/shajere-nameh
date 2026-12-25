@@ -83,7 +83,10 @@
     display: grid; place-items: center;
   }
   .btn.off { background: #475569; opacity: 0.85; }
+  .btn.on { background: #0ea5e9; color: #fff; }
   .btn.end { background: #dc2626; width: 62px; }
+  .btn-lbl { font-size: 9.5px; color: #cbd5e1; text-align: center; margin-top: 3px; white-space: nowrap; }
+  .bar-item { display: flex; flex-direction: column; align-items: center; }
   .copy-btn {
     border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
     padding: 7px 12px; border-radius: 99px; font-size: 11.5px; cursor: pointer; font-family: inherit;
@@ -129,9 +132,40 @@
   </div>
 </div>
 <div class="bar">
-  <button class="btn" id="micBtn" title="میکروفون" onclick="toggleMic()">🎤</button>
-  <button class="btn" id="camBtn" title="دوربین" onclick="toggleCam()">📷</button>
-  <button class="btn end" title="قطع تماس" onclick="hangup()">📞</button>
+  <div class="bar-item">
+    <button class="btn" id="micBtn" title="میکروفون" onclick="toggleMic()">🎤</button>
+    <div class="btn-lbl" id="micLbl">میکروفن</div>
+  </div>
+  <div class="bar-item">
+    <button class="btn" id="spkBtn" title="اسپیکر / گوشی" onclick="toggleSpeaker()">🔈</button>
+    <div class="btn-lbl" id="spkLbl">گوشی</div>
+  </div>
+  <div class="bar-item">
+    <button class="btn" id="camBtn" title="دوربین" onclick="toggleCam()">📷</button>
+    <div class="btn-lbl" id="camLbl">دوربین</div>
+  </div>
+  <div class="bar-item">
+    <button class="btn end" title="قطع تماس" onclick="hangup()">📞</button>
+    <div class="btn-lbl">قطع تماس</div>
+  </div>
+</div>
+<div class="sub" id="spkHint" style="text-align:center;padding:0 12px 6px;background:#14212e;color:#94a3b8;font-size:10.5px;"></div>
+
+<div class="modal-bg" id="endedModal">
+  <div class="modal">
+    <h3 id="endedTitle">تماس پایان یافت</h3>
+    <p id="endedDesc">تماس برای هر دو طرف قطع شد.</p>
+    <button onclick="tryClose()">بستن صفحه</button>
+  </div>
+</div>
+
+<div class="modal-bg" id="spkModal">
+  <div class="modal">
+    <h3>خروجی صدا</h3>
+    <p>بین گوشی و اسپیکر (یا هندزفری بلوتوث) انتخاب کنید:</p>
+    <div id="spkList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;"></div>
+    <button style="background:#334155;" onclick="document.getElementById('spkModal').classList.remove('open')">بستن</button>
+  </div>
 </div>
 
 <div class="modal-bg" id="nameModal">
@@ -212,12 +246,83 @@
   let localStream = null;
   let micOn = true;
   let camOn = kind === 'video';
+  let speakerOn = kind === 'video';
+  let selectedSinkId = '';
+  let callEnded = false;
+  let timerInterval = null;
   let startedAt = Date.now();
   // Map یکتا بر پایهٔ peerConnId — هیچ‌گاه کارت تکراری یا خالی ساخته نمی‌شود
   const peers = new Map(); // connId -> { pc, tile, name, hasStream, timer }
   const dmPeer = (qs.get('peer') || '').trim();
   const isVideoParam = (qs.get('video') || '1') !== '0';
   let callConnectedAt = 0;
+
+  function updateSpeakerUI(hintText) {
+    const b = document.getElementById('spkBtn');
+    const l = document.getElementById('spkLbl');
+    const h = document.getElementById('spkHint');
+    if (b) {
+      b.textContent = speakerOn ? '🔊' : '🔈';
+      b.classList.toggle('on', speakerOn);
+    }
+    if (l) l.textContent = speakerOn ? 'اسپیکر' : 'گوشی';
+    if (h && typeof hintText === 'string') h.textContent = hintText;
+  }
+  updateSpeakerUI('');
+
+  async function applySinkToAll(sinkId) {
+    if (!sinkId) return false;
+    let applied = false;
+    for (const [, entry] of peers) {
+      const v = entry.tile && entry.tile.querySelector('video');
+      if (v && typeof v.setSinkId === 'function') {
+        try {
+          await v.setSinkId(sinkId);
+          applied = true;
+        } catch (_) {}
+      }
+    }
+    return applied;
+  }
+
+  window.tryClose = function () {
+    try { window.close(); } catch (_) {}
+    setTimeout(() => { try { history.back(); } catch (_) {} }, 150);
+  };
+
+  function sendBeaconEnd() {
+    try {
+      if (mode !== 'dm' || !room) return;
+      const dur = callConnectedAt > 0 ? Math.max(0, Math.round((Date.now() - callConnectedAt) / 1000)) : 0;
+      const payload = JSON.stringify({
+        room,
+        to: dmPeer,
+        from: baseUid || connId,
+        name: displayName,
+        video: isVideoParam,
+        dur,
+        state: callConnectedAt > 0 ? 'answered' : 'missed',
+      });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/call/end', new Blob([payload], { type: 'application/json' }));
+      }
+    } catch (_) {}
+  }
+
+  function finishCallUI(reasonText) {
+    if (callEnded) return;
+    callEnded = true;
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    Array.from(peers.keys()).forEach((pid) => removePeer(pid));
+    try { localStream?.getTracks().forEach(t => t.stop()); } catch (_) {}
+    localStream = null;
+    try { if (ws && ws.readyState < 2) ws.close(); } catch (_) {}
+    setStatus(reasonText || 'تماس پایان یافت.');
+    const desc = document.getElementById('endedDesc');
+    if (desc) desc.textContent = reasonText || 'تماس برای هر دو طرف قطع شد.';
+    document.getElementById('endedModal')?.classList.add('open');
+    setTimeout(() => window.tryClose(), 800);
+  }
 
   function setStatus(txt) { document.getElementById('statusBar').textContent = txt; }
   window.copyLink = async function () {
@@ -249,7 +354,8 @@
     return peers.size;
   }
 
-  setInterval(() => {
+  timerInterval = setInterval(() => {
+    if (callEnded) return;
     const s = Math.floor((Date.now() - startedAt) / 1000);
     const m = String(Math.floor(s / 60)).padStart(2, '0');
     const ss = String(s % 60).padStart(2, '0');
@@ -348,6 +454,10 @@
       if (videoEl.srcObject !== stream) {
         videoEl.srcObject = stream;
       }
+      videoEl.play().catch(() => {});
+      if (selectedSinkId && typeof videoEl.setSinkId === 'function') {
+        videoEl.setSinkId(selectedSinkId).catch(() => {});
+      }
       const hasVideo = stream.getVideoTracks().length > 0;
       if (hasVideo) {
         videoEl.style.display = 'block';
@@ -432,7 +542,7 @@
     await loadIceServers();
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: kind === 'video' ? { facingMode: 'user', width: { ideal: 640 } } : false
       });
       document.getElementById('localVideo').srcObject = localStream;
@@ -467,8 +577,18 @@
       } else if (j.op === 'conf_joined' && j.room === room && j.uid && j.uid !== connId) {
         setStatus(`${j.name || 'عضو جدید'} وارد جلسه شد`);
         ensurePeerEntry(j.uid, j.name);
+      } else if (j.op === 'call_ended' && (!j.room || j.room === room)) {
+        finishCallUI(`تماس توسط ${j.name || 'طرف مقابل'} قطع شد.`);
+        return;
+      } else if (j.op === 'call_end' && (!j.room || j.room === room)) {
+        finishCallUI(`تماس توسط ${j.name || 'طرف مقابل'} قطع شد.`);
+        return;
       } else if (j.op === 'conf_left' && j.room === room && j.uid) {
         removePeer(j.uid);
+        if (mode === 'dm') {
+          finishCallUI(`تماس توسط ${j.name || 'طرف مقابل'} قطع شد.`);
+          return;
+        }
         setStatus(`${j.name || 'یک عضو'} جلسه را ترک کرد`);
       } else if (j.op === 'conf_signal' && j.room === room && j.to === connId && j.from && j.from !== connId) {
         const d = j.data || {};
@@ -518,7 +638,66 @@
     localStream?.getAudioTracks().forEach(t => t.enabled = micOn);
     document.getElementById('micBtn').classList.toggle('off', !micOn);
     document.getElementById('micBtn').textContent = micOn ? '🎤' : '🔇';
+    const ml = document.getElementById('micLbl');
+    if (ml) ml.textContent = micOn ? 'میکروفن' : 'بی‌صدا';
   };
+
+  window.toggleSpeaker = async function () {
+    speakerOn = !speakerOn;
+    let outs = [];
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        outs = devs.filter(d => d.kind === 'audiooutput');
+      }
+    } catch (_) {}
+
+    const canSink = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+    if (canSink && outs.length >= 2) {
+      // اگر بیش از ۲ خروجی بود (مثلاً بلوتوث + اسپیکر + گوشی)، لیست انتخاب باز شود
+      if (outs.length >= 3) {
+        const listEl = document.getElementById('spkList');
+        if (listEl) {
+          listEl.innerHTML = '';
+          outs.forEach((d, idx) => {
+            const btn = document.createElement('button');
+            btn.style.background = d.deviceId === selectedSinkId ? '#0ea5e9' : '#243647';
+            btn.textContent = d.label || (idx === 0 ? 'گوشی / پیش‌فرض' : `خروجی ${idx + 1}`);
+            btn.onclick = async () => {
+              selectedSinkId = d.deviceId;
+              const ok = await applySinkToAll(selectedSinkId);
+              const lbl = (d.label || '').toLowerCase();
+              speakerOn = lbl.includes('speaker') || lbl.includes('اسپیکر') || idx > 0;
+              updateSpeakerUI(ok ? `خروجی فعال: ${btn.textContent}` : 'مرورگر اجازه‌ی تغییر خروجی نداد.');
+              document.getElementById('spkModal')?.classList.remove('open');
+            };
+            listEl.appendChild(btn);
+          });
+          document.getElementById('spkModal')?.classList.add('open');
+          return;
+        }
+      }
+      const spkDev = outs.find(d => /speaker|loud|handsfree|اسپیکر/i.test(d.label || '')) || outs[outs.length - 1];
+      const earDev = outs.find(d => /ear|receiver|phone|گوشی|default/i.test(d.label || '')) || outs[0];
+      selectedSinkId = (speakerOn ? spkDev : earDev).deviceId;
+      const ok = await applySinkToAll(selectedSinkId);
+      updateSpeakerUI(ok
+        ? (speakerOn ? 'صدا روی اسپیکر تنظیم شد' : 'صدا روی گوشی (مکالمه) تنظیم شد')
+        : 'مرورگر گوشی اجازه تغییر مستقیم خروجی را نداد — از منوی صوتی گوشی تغییر دهید.');
+      return;
+    }
+
+    // Fallback برای مرورگر موبایل که تغییر مستقیم receiver/speaker را محدود می‌کند:
+    // در حالت اسپیکر صدای خروجی ۱۰۰٪ و در حالت گوشی صدای ملایم‌تر + راهنمای شفاف
+    for (const [, entry] of peers) {
+      const v = entry.tile && entry.tile.querySelector('video');
+      if (v) v.volume = speakerOn ? 1.0 : 0.72;
+    }
+    updateSpeakerUI(speakerOn
+      ? 'حالت اسپیکر انتخاب شد (در صورت نیاز از نوار صدای بالای گوشی اسپیکر را فعال کنید)'
+      : 'حالت گوشی انتخاب شد');
+  };
+
   window.toggleCam = async function () {
     if (!localStream) return;
     let vt = localStream.getVideoTracks()[0];
@@ -536,30 +715,54 @@
     document.getElementById('localVideo').style.display = camOn ? 'block' : 'none';
     document.getElementById('localAv').style.display = camOn ? 'none' : 'grid';
     document.getElementById('camBtn').classList.toggle('off', !camOn);
+    const cl = document.getElementById('camLbl');
+    if (cl) cl.textContent = camOn ? 'دوربین' : 'دوربین بسته';
   };
+
   window.hangup = function () {
+    const dur = callConnectedAt > 0 ? Math.max(0, Math.round((Date.now() - callConnectedAt) / 1000)) : 0;
+    const st = callConnectedAt > 0 ? 'answered' : 'missed';
+    try {
+      sendWs({
+        op: 'conf_end',
+        room,
+        to: dmPeer,
+        from: baseUid || connId,
+        video: isVideoParam,
+        dur,
+        state: st,
+        name: displayName
+      });
+    } catch (_) {}
     try {
       if (mode === 'dm' && dmPeer) {
-        const dur = callConnectedAt > 0 ? Math.max(0, Math.round((Date.now() - callConnectedAt) / 1000)) : 0;
         sendWs({
           op: 'call_end',
           to: dmPeer,
           room,
           video: isVideoParam,
           dur,
-          state: callConnectedAt > 0 ? 'answered' : 'missed',
+          state: st,
           name: displayName
         });
       }
     } catch (_) {}
+    sendBeaconEnd();
     try { sendWs({ op: 'conf_leave', room, uid: connId, name: displayName }); } catch (_) {}
-    Array.from(peers.keys()).forEach((pid) => removePeer(pid));
-    localStream?.getTracks().forEach(t => t.stop());
-    try { ws?.close(); } catch (_) {}
-    setStatus('تماس پایان یافت.');
-    setTimeout(() => { try { window.close(); } catch (_) { history.back(); } }, 400);
+    finishCallUI('تماس پایان یافت.');
   };
+  window.addEventListener('pagehide', () => {
+    if (!callEnded && mode === 'dm') {
+      sendBeaconEnd();
+      try { sendWs({ op: 'conf_end', room, to: dmPeer, name: displayName }); } catch (_) {}
+    }
+    try { sendWs({ op: 'conf_leave', room, uid: connId, name: displayName }); } catch (_) {}
+  });
   window.addEventListener('beforeunload', () => {
+    if (!callEnded && mode === 'dm') {
+      sendBeaconEnd();
+      try { sendWs({ op: 'conf_end', room, to: dmPeer, name: displayName }); } catch (_) {}
+    }
     try { sendWs({ op: 'conf_leave', room, uid: connId, name: displayName }); } catch (_) {}
   });
 

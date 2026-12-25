@@ -2144,12 +2144,33 @@ class _ChatScreenState extends State<ChatScreen> {
                                     )
                                   else if (dmWith != null)
                                     FutureBuilder<int>(
+                                      initialData:
+                                          Presence.recordOfSync(dmWith!)?.lastSeen ??
+                                              0,
                                       future: Presence.lastSeenOf(dmWith!),
-                                      builder: (_, s) => Text(
-                                        'آخرین بازدید: ${Presence.fmt(s.data ?? 0)}',
-                                        style: TextStyle(
-                                            fontSize: 11, color: p.muted),
-                                      ),
+                                      builder: (_, s) {
+                                        final onlineNow =
+                                            Presence.isOnlineSync(dmWith!);
+                                        final ms = s.data ?? 0;
+                                        final txt = onlineNow
+                                            ? 'آنلاین'
+                                            : (ms > 0
+                                                ? Presence.formatLastSeenMs(ms)
+                                                : 'آخرین بازدید: ${Presence.fmt(0)}');
+                                        return Text(
+                                          txt,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: onlineNow
+                                                  ? const Color(0xFF16A34A)
+                                                  : p.muted,
+                                              fontWeight: onlineNow
+                                                  ? FontWeight.w600
+                                                  : FontWeight.normal),
+                                        );
+                                      },
                                     )
                                   else if (def != null)
                                     Text(
