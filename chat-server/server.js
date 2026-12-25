@@ -2979,7 +2979,7 @@ const server = http.createServer(async (req, res) => {
     } else if (SESSION_ENFORCE_STRICT) {
       return sendJson(res, 401, { ok: false, error: 'session_required' });
     }
-    if (!uid) return sendJson(res, 400, { ok: false, error: 'no_uid' });
+    if (!uid) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
     const curHash = reqTok ? hashToken(reqTok) : '';
     if (pool) {
       await ensureAuthTables();
@@ -3004,7 +3004,7 @@ const server = http.createServer(async (req, res) => {
     } else if (SESSION_ENFORCE_STRICT) {
       return sendJson(res, 401, { ok: false, error: 'session_required' });
     }
-    if (!uid) return sendJson(res, 400, { ok: false, error: 'no_uid' });
+    if (!uid) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
     try {
       const b = await readJsonBody(req);
       const tokenHash = String(b.token_hash || '').trim();

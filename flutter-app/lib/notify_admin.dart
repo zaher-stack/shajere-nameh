@@ -40,7 +40,7 @@ class AdminMessage {
 
 Future<List<AdminMessage>> fetchAdminMessages() async {
   try {
-    final rows = await ChatService.poll(_kAdminChannel, sinceHours: 24 * 14);
+    final rows = await ChatService.poll(_kAdminChannel, sinceHours: 24 * 90);
     rows.sort((a, b) => ((b['t'] ?? 0) as num).compareTo(((a['t'] ?? 0) as num)));
     final out = <AdminMessage>[];
     for (final m in rows) {

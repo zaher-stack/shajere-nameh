@@ -383,8 +383,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final room = '${ev.data['room'] ?? ''}';
       final video = ev.data['video'] == true;
       if (fromUid.isEmpty || room.isEmpty || fromUid == Session.myId) return;
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.inactive) {
+      final life = WidgetsBinding.instance.lifecycleState;
+      if (life == AppLifecycleState.paused ||
+          life == AppLifecycleState.inactive ||
+          life == AppLifecycleState.hidden ||
+          life == AppLifecycleState.detached) {
         NotifService.showIncomingCallNotification(
           fromName: fromName,
           video: video,

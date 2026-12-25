@@ -703,6 +703,8 @@ class _AdminShellState extends State<_AdminShell> {
 
   Future<void> _pollUnread() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      _seenTs = prefs.getInt('admin_msg_seen') ?? _seenTs;
       final msgs = await fetchAdminMessages();
       var unseen = 0;
       for (final m in msgs) {
@@ -2359,28 +2361,49 @@ class _MessagesTabState extends State<_MessagesTab> {
   List<AdminMessage> msgs = [];
   bool loaded = false;
   bool busy = false;
+  String? err;
   int _seenAt = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
   Future<void> _fetch() async {
-    setState(() => busy = true);
-    final prefs = await SharedPreferences.getInstance();
-    _seenAt = prefs.getInt('admin_msg_seen') ?? 0;
-    final m = await fetchAdminMessages();
-    var maxT = _seenAt;
-    for (final x in m) {
-      if (x.tsMs > maxT) maxT = x.tsMs;
-    }
-    if (maxT > _seenAt) {
-      try {
-        await prefs.setInt('admin_msg_seen', maxT);
-      } catch (_) {}
-    }
-    adminUnread.value = 0;
+    if (!mounted) return;
     setState(() {
-      msgs = m;
-      loaded = true;
-      busy = false;
+      busy = true;
+      err = null;
     });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _seenAt = prefs.getInt('admin_msg_seen') ?? 0;
+      final m = await fetchAdminMessages();
+      var maxT = _seenAt;
+      for (final x in m) {
+        if (x.tsMs > maxT) maxT = x.tsMs;
+      }
+      if (maxT > _seenAt) {
+        try {
+          await prefs.setInt('admin_msg_seen', maxT);
+        } catch (_) {}
+      }
+      adminUnread.value = 0;
+      if (!mounted) return;
+      setState(() {
+        msgs = m;
+        loaded = true;
+        busy = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        err = 'خطا در دریافت پیام‌ها. دوباره تلاش کنید.';
+        loaded = true;
+        busy = false;
+      });
+    }
   }
 
   void _reply(AdminMessage m) {
@@ -2423,24 +2446,27 @@ class _MessagesTabState extends State<_MessagesTab> {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              const Expanded(
-                child: Text('پیام‌های اعضا',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+              Expanded(
+                child: Text(
+                    loaded ? 'پیام‌های اعضا (${msgs.length})' : 'پیام‌های اعضا',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
               ElevatedButton.icon(
                 onPressed: busy ? null : _fetch,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(busy ? 'در حال دریافت…' : 'دریافت پیام‌ها'),
+                label: Text(busy ? 'در حال دریافت…' : 'بروزرسانی'),
               ),
             ],
           ),
         ),
         Expanded(
           child: !loaded
-              ? const Center(
-                  child: Text('برای دریافت پیام‌ها، دکمه را بزنید',
-                      style: TextStyle(color: Brand.textMuted)))
-              : msgs.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : err != null
+                  ? Center(
+                      child: Text(err!,
+                          style: const TextStyle(color: Brand.coral)))
+                  : msgs.isEmpty
                   ? const Center(
                       child: Text('پیامی موجود نیست',
                           style: TextStyle(color: Brand.textMuted)))

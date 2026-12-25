@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'call_launcher.dart';
-import 'call_ring_stub.dart' if (dart.library.js_interop) 'call_ring_web.dart' as ring;
+import 'call_ring_stub.dart'
+    if (dart.library.io) 'call_ring_io.dart'
+    if (dart.library.js_interop) 'call_ring_web.dart' as ring;
 import 'chat.dart';
 import 'chat_transport.dart';
 import 'notif.dart';

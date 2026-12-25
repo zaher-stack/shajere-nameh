@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -129,13 +130,16 @@ class NotifService {
             enableVibration: true,
             showBadge: true,
           ));
-          await android.createNotificationChannel(const AndroidNotificationChannel(
-            'calls',
+          await android.createNotificationChannel(AndroidNotificationChannel(
+            'calls_v2',
             'تماس‌های ورودی',
-            description: 'اعلان تمام‌صفحه و زنگ تماس‌های صوتی و تصویری ورودی',
+            description: 'اعلان تمام‌صفحه و زنگ بلند تماس‌های صوتی و تصویری ورودی',
             importance: Importance.max,
             playSound: true,
+            sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
+            audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
             enableVibration: true,
+            vibrationPattern: Int64List.fromList([0, 800, 1000, 800, 1000]),
             showBadge: true,
           ));
         }
@@ -521,7 +525,7 @@ class NotifService {
         '$fromName در حال تماس با شماست',
         NotificationDetails(
           android: AndroidNotificationDetails(
-            'calls',
+            'calls_v2',
             'تماس‌های ورودی',
             icon: 'ic_stat_notify',
             largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
@@ -534,7 +538,11 @@ class NotifService {
             ongoing: true,
             autoCancel: false,
             playSound: true,
+            sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
+            audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
             enableVibration: true,
+            vibrationPattern: Int64List.fromList([0, 800, 1000, 800, 1000]),
+            additionalFlags: Int32List.fromList([4]), // FLAG_INSISTENT: continuous ring
             timeoutAfter: 45000,
           ),
         ),

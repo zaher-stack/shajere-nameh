@@ -10,6 +10,12 @@ void _beepOnce() {
         globalContext.getProperty<JSAny?>('webkitAudioContext'.toJS);
     if (ctxCtor == null || ctxCtor.isUndefinedOrNull) return;
     final ctx = (ctxCtor as JSFunction).callAsConstructor<JSObject>();
+    try {
+      final state = ctx.getProperty<JSString?>('state'.toJS)?.toDart;
+      if (state == 'suspended') {
+        ctx.callMethod<JSAny?>('resume'.toJS);
+      }
+    } catch (_) {}
     final now = (ctx.getProperty<JSNumber>('currentTime'.toJS)).toDartDouble;
 
     void tone(double freq, double start, double dur) {
@@ -19,7 +25,7 @@ void _beepOnce() {
       final fParam = osc.getProperty<JSObject>('frequency'.toJS);
       fParam['value'] = freq.toJS;
       final gParam = gain.getProperty<JSObject>('gain'.toJS);
-      gParam['value'] = 0.08.toJS;
+      gParam['value'] = 0.22.toJS;
       osc.callMethod<JSAny?>('connect'.toJS, gain);
       final dest = ctx.getProperty<JSObject>('destination'.toJS);
       gain.callMethod<JSAny?>('connect'.toJS, dest);
