@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:crypto/crypto.dart';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,116 +7,160 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'session.dart';
 import 'theme.dart';
-import 'package:http/http.dart' as http;
 
-/// عکس پروفایل کاربران — همگام‌سازی از طریق کانال profiles
-///
-/// قاعدهٔ مالکیت: هر فایل عکس فقط متعلق به همان pid است:
-/// ۱) آدرس دانلود (aurl) باید نام فایل `photo_<pid>.jpg` داشته باشد؛
-/// ۲) هر فایل محلی برچسب `.owner` با pid خودش دارد و هنگام خواندن
-///    برچسب بررسی می‌شود (فایل بدون برچسب = قابل‌اعتماد نیست، پاک و
-///    از نو دانلود می‌شود)؛
-/// ۳) اگر پستی با pid دیگر، دقیقاً همان عکس من را داشته باشد (پست
-///    اشتباهِ قدیمی)، با پیام جایگزین (tombstone) باطل می‌شود تا روی
-///    همهٔ دستگاه‌ها از بین برود.
+/// مدیریت یکپارچه و واکنش‌گرای عکس پروفایل در هر دو نسخه اندروید و وب.
 class ProfilePhotos {
+  /// با هر بار همگام‌سازی/آپلود/حذف افزایش می‌یابد تا تمام آواتارها فوری رفرش شوند.
+  static final ValueNotifier<int> version = ValueNotifier<int>(0);
+
   static final Map<String, String> _urls = {};
   static final Map<String, String> _local = {};
+  static final Map<String, Uint8List> _memBytes = {};
   static final Map<String, Future<String?>> _futures = {};
   static bool loaded = false;
 
-  /// آدرس دانلود فقط اگر نام فایلش دقیقاً متعلق به همین pid باشد
+  static Uint8List? memBytesFor(String pid) => _memBytes[pid];
+  static String? urlFor(String pid) => _urls[pid];
+
+  /// آدرس دانلود باید متعلق به همین pid باشد (جلوگیری از جابه‌جایی عکس افراد)
   static bool _urlBelongsTo(String url, String pid) {
-    final want = 'photo_$pid.jpg';
-    return url.endsWith(want);
+    if (url.isEmpty || pid.isEmpty) return false;
+    final clean = url.split('?').first.split('#').first;
+    final re = RegExp(
+      'photo_${RegExp.escape(pid)}\\.(jpg|jpeg|png|webp)\$',
+      caseSensitive: false,
+    );
+    return re.hasMatch(Uri.decodeComponent(clean));
+  }
+
+  static void _evictPath(String? pathOrUrl) {
+    if (pathOrUrl == null || pathOrUrl.isEmpty) return;
+    try {
+      if (kIsWeb ||
+          pathOrUrl.startsWith('http://') ||
+          pathOrUrl.startsWith('https://')) {
+        PaintingBinding.instance.imageCache
+            .evict(NetworkImage(pathOrUrl));
+      } else {
+        PaintingBinding.instance.imageCache
+            .evict(FileImage(File(pathOrUrl)));
+      }
+    } catch (_) {}
   }
 
   static Future<void> load() async {
     try {
-      final list = await ChatService.syncLatest('profiles', 'profiles_cache', 'id');
+      // ۵ سال تاریخچه و سقف ۵۰۰ تا عکس قدیمی پروفایل‌ها هیچ‌وقت ناپدید نشوند
+      final list = await ChatService.syncLatest(
+        'profiles',
+        'profiles_cache',
+        'id',
+        defaultSinceHours: 24 * 365 * 5,
+        limit: 500,
+      );
+      var changed = false;
+      final seenPids = <String>{};
       for (final m in list) {
         final pid = '${m['pid'] ?? ''}';
+        if (pid.isEmpty) continue;
+        final isDel = '${m['del'] ?? 0}' == '1';
         final aurl = '${m['aurl'] ?? ''}';
-        if (pid.isNotEmpty && aurl.isNotEmpty && _urlBelongsTo(aurl, pid)) {
+        if (isDel || aurl.isEmpty) {
+          if (_urls.remove(pid) != null) changed = true;
+          _memBytes.remove(pid);
+          _futures.remove(pid);
+          if (!kIsWeb) {
+            final oldLocal = _local.remove(pid);
+            _evictPath(oldLocal);
+            try {
+              final lp = await ChatService.mediaPath('photo_$pid.jpg');
+              if (File(lp).existsSync()) File(lp).deleteSync();
+              final ow = File('$lp.owner');
+              if (ow.existsSync()) ow.deleteSync();
+            } catch (_) {}
+          }
+          continue;
+        }
+        if (!_urlBelongsTo(aurl, pid)) continue;
+        seenPids.add(pid);
+        if (_urls[pid] != aurl) {
+          _evictPath(_urls[pid]);
           _urls[pid] = aurl;
+          _futures.remove(pid);
+          changed = true;
         }
       }
+      // هر PID که قبلاً null کش شده بود یا آدرس جدید گرفته باید تازه بررسی شود
+      _futures.clear();
       loaded = true;
-    } catch (_) {}
-    // درمان پست‌های اشتباهِ قدیمی (عکس من زیر pid دیگر) — در پس‌زمینه
-    Future(() async {
-      try {
-        await _healWrongPosts();
-      } catch (_) {}
-    });
-  }
-
-  /// اگر پستی با pid دیگر دقیقاً همان بایت‌های عکس مرا داشته باشد،
-  /// پیام جایگزین (بدون pid و بدون عکس) می‌فرستیم تا همه جا حذف شود.
-  static Future<void> _healWrongPosts() async {
-    final myId = Session.myId;
-    if (myId.isEmpty || _urls.isEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    final myPhoto = prefs.getString('my_photo') ?? '';
-    if (myPhoto.isEmpty || !File(myPhoto).existsSync()) return;
-    final checked =
-        (prefs.getStringList('photo_xchecked') ?? <String>[]).toSet();
-    final targets = _urls.entries
-        .where((e) => e.key != myId && !checked.contains(e.key))
-        .toList();
-    if (targets.isEmpty) return;
-    late final List<int> myHash;
-    try {
-      final bytes = await File(myPhoto).readAsBytes();
-      myHash = sha256.convert(bytes).bytes;
-    } catch (_) {
-      return;
-    }
-    for (final e in targets) {
-      try {
-        final resp = await http
-            .get(Uri.parse(e.value))
-            .timeout(const Duration(seconds: 20));
-        if (resp.statusCode != 200) {
-          continue; // بدون بررسی موفق، دوباره تلاش می‌شود
-        }
-        final h = sha256.convert(resp.bodyBytes).bytes;
-        if (h.length == myHash.length && !_bytesDiffer(h, myHash)) {
-          // پست اشتباه: باطل‌سازی با پیام جدیدتر با همان id
-          await ChatService.post('profiles', {
-            'id': 'photo_${e.key}',
-            't': DateTime.now().millisecondsSinceEpoch,
-          });
-          _urls.remove(e.key);
-          // فایل محلیِ آلوده (محتوای عکس من) هم پاک می‌شود
-          _local.remove(e.key);
-          _futures.remove(e.key);
-          try {
-            final lp = await ChatService.mediaPath('photo_${e.key}.jpg');
-            if (File(lp).existsSync()) File(lp).deleteSync();
-            final ow = File('$lp.owner');
-            if (ow.existsSync()) ow.deleteSync();
-          } catch (_) {}
-        }
-        checked.add(e.key); // بررسی شد — تکرار لازم نیست
-      } catch (_) {}
-    }
-    try {
-      await prefs.setStringList('photo_xchecked', checked.toList());
+      if (changed || seenPids.isNotEmpty) {
+        version.value++;
+      }
     } catch (_) {}
   }
 
-  static bool _bytesDiffer(List<int> a, List<int> b) {
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return true;
+  /// اعمال آنی عکس آپلودشده روی حافظه، دیسک محلی و آدرس سرور
+  static Future<void> applyUploadedPhoto(
+      String pid, Uint8List bytes, String? url) async {
+    if (pid.isEmpty) return;
+    _memBytes[pid] = bytes;
+    if (url != null && url.isNotEmpty && _urlBelongsTo(url, pid)) {
+      _evictPath(_urls[pid]);
+      _urls[pid] = url;
+      _evictPath(url);
     }
-    return false;
+    if (!kIsWeb) {
+      try {
+        final name = 'photo_$pid.jpg';
+        final dest = await ChatService.mediaPath(name);
+        await File(dest).writeAsBytes(bytes, flush: true);
+        await _tagOwner(pid, dest);
+        _evictPath(dest);
+        _local[pid] = dest;
+      } catch (_) {}
+    }
+    _futures.remove(pid);
+    version.value++;
+  }
+
+  /// حذف کامل عکس من از دستگاه و سرور (برای همه‌ی دستگاه‌ها)
+  static Future<void> removeMyPhoto(String pid) async {
+    if (pid.isEmpty) return;
+    final oldUrl = _urls.remove(pid);
+    _evictPath(oldUrl);
+    _memBytes.remove(pid);
+    _futures.remove(pid);
+    if (!kIsWeb) {
+      final oldLocal = _local.remove(pid);
+      _evictPath(oldLocal);
+      try {
+        final lp = await ChatService.mediaPath('photo_$pid.jpg');
+        if (File(lp).existsSync()) File(lp).deleteSync();
+        final ow = File('$lp.owner');
+        if (ow.existsSync()) ow.deleteSync();
+      } catch (_) {}
+    }
+    version.value++;
+    try {
+      await ChatService.post('profiles', {
+        'id': 'photo_$pid',
+        'pid': pid,
+        'aurl': '',
+        'del': 1,
+        't': DateTime.now().millisecondsSinceEpoch,
+      }, noPush: true);
+    } catch (_) {}
   }
 
   static Future<String?> pathFor(String pid, {bool fetch = true}) {
+    if (pid.isEmpty) return Future.value(null);
     final cached = _futures[pid];
     if (cached != null) return cached;
-    final fut = _pathFor(pid, fetch: fetch);
+    final fut = _pathFor(pid, fetch: fetch).then((val) {
+      // نتیجهٔ null را هرگز برای همیشه کش نکن تا پس از اتمام load() نمایش داده شود!
+      if (val == null) _futures.remove(pid);
+      return val;
+    });
     _futures[pid] = fut;
     return fut;
   }
@@ -140,14 +184,14 @@ class ProfilePhotos {
   static Future<String?> _pathFor(String pid, {bool fetch = true}) async {
     if (pid.isEmpty) return null;
     if (kIsWeb) {
-      // وب: فایل محلی نداریم — آدرس مستقیم سرور (کلید = pid، بدون قاطی‌شدن)
       final url = _urls[pid];
       if (url == null || url.isEmpty || !_urlBelongsTo(url, pid)) return null;
       return url;
     }
     if (_local.containsKey(pid)) {
       final p = _local[pid]!;
-      return File(p).existsSync() ? p : null;
+      if (File(p).existsSync()) return p;
+      _local.remove(pid);
     }
     final name = 'photo_$pid.jpg';
     final path = await ChatService.mediaPath(name);
@@ -156,8 +200,7 @@ class ProfilePhotos {
         _local[pid] = path;
         return path;
       }
-      // بدون برچسب: یا از پیش اشتباه نوشته شده یا مال نسخهٔ قدیمی است؛
-      // اگر آدرس معتبر داریم از نو می‌گیریم، وگرنه حذف می‌شود.
+      // بدون برچسب معتبر: اگر آدرس سرور داریم دوباره دانلود کن
       final url = _urls[pid];
       try {
         File(path).deleteSync();
@@ -185,71 +228,103 @@ class ProfilePhotos {
     return got;
   }
 
-  static Future<void> setMyPhoto() async {
+  static Future<bool> setMyPhoto() async {
     final x = await ImagePicker().pickImage(
-        source: ImageSource.gallery, maxWidth: 512, imageQuality: 80);
-    if (x == null) return;
+        source: ImageSource.gallery, maxWidth: 720, imageQuality: 85);
+    if (x == null) return false;
     final bytes = await x.readAsBytes();
     final pid = Session.myId;
-    if (pid.isEmpty) return;
+    if (pid.isEmpty) return false;
+    await applyUploadedPhoto(pid, bytes, null);
     final name = 'photo_$pid.jpg';
-    if (kIsWeb) {
-      // وب: کش فایل سیستمی نداریم؛ عکس مستقیم از سرور نمایش داده می‌شود
-      _futures.remove(pid);
-    } else {
-      final dest = await ChatService.mediaPath(name);
-      await File(dest).writeAsBytes(bytes);
-      await _tagOwner(pid, dest);
-      _local[pid] = dest;
-      _futures.remove(pid);
-    }
     final meta = {
       'id': 'photo_$pid',
       'pid': pid,
       't': DateTime.now().millisecondsSinceEpoch,
     };
-    await ChatService.postWithFile('profiles', meta, bytes, name);
+    final url = await ChatService.postWithFileUrl('profiles', meta, bytes, name);
+    if (url != null) {
+      await applyUploadedPhoto(pid, bytes, url);
+      return true;
+    }
+    return false;
   }
 }
 
-/// آواتار با عکس یا حرف اول
+/// آواتار گرد با عکس یا حرف اول — واکنش‌گرا در اندروید و وب
 class UserAvatar extends StatelessWidget {
   final String pid;
   final String name;
   final double radius;
   final VoidCallback? onTap;
-  const UserAvatar(
-      {super.key,
-      required this.pid,
-      required this.name,
-      this.radius = 14,
-      this.onTap});
+  const UserAvatar({
+    super.key,
+    required this.pid,
+    required this.name,
+    this.radius = 14,
+    this.onTap,
+  });
+
+  Widget _fallback(String letter) => CircleAvatar(
+        radius: radius,
+        backgroundColor: Brand.teal.withOpacity(0.15),
+        child: Text(
+          letter,
+          style: TextStyle(
+            fontSize: radius * 0.8,
+            color: Brand.navy,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final letter = name.trim().isEmpty ? '؟' : name.trim().characters.first;
-    final child = FutureBuilder<String?>(
-      future: ProfilePhotos.pathFor(pid),
-      builder: (ctx, snap) {
-        final String? p = snap.data;
-        if (p != null) {
-          final String path = p;
-          return CircleAvatar(
-            radius: radius,
-            backgroundColor: Brand.teal.withOpacity(0.15),
-            child: kIsWeb
-                ? Image.network(path, fit: BoxFit.cover)
-                : Image.file(File(path), fit: BoxFit.cover),
+    final size = radius * 2;
+    final child = ValueListenableBuilder<int>(
+      valueListenable: ProfilePhotos.version,
+      builder: (_, __, ___) {
+        final mem = ProfilePhotos.memBytesFor(pid);
+        if (mem != null) {
+          return ClipOval(
+            child: Image.memory(
+              mem,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => _fallback(letter),
+            ),
           );
         }
-        return CircleAvatar(
-          radius: radius,
-          backgroundColor: Brand.teal.withOpacity(0.15),
-          child: Text(letter,
-              style: TextStyle(
-                  fontSize: radius * 0.8,
-                  color: Brand.navy,
-                  fontWeight: FontWeight.bold)),
+        return FutureBuilder<String?>(
+          future: ProfilePhotos.pathFor(pid),
+          builder: (ctx, snap) {
+            final p = snap.data;
+            if (p != null && p.isNotEmpty) {
+              final isNet = kIsWeb ||
+                  p.startsWith('http://') ||
+                  p.startsWith('https://');
+              return ClipOval(
+                child: isNet
+                    ? Image.network(
+                        p,
+                        width: size,
+                        height: size,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => _fallback(letter),
+                      )
+                    : Image.file(
+                        File(p),
+                        width: size,
+                        height: size,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => _fallback(letter),
+                      ),
+              );
+            }
+            return _fallback(letter);
+          },
         );
       },
     );

@@ -32,7 +32,10 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
     super.initState();
     try {
       // بدون ternary (LUB به Object می‌رسد) — هر شاخه جداگانه resolve شود
-      if (kIsWeb) {
+      final isNet = kIsWeb ||
+          widget.path.startsWith('http://') ||
+          widget.path.startsWith('https://');
+      if (isNet) {
         _stream =
             NetworkImage(widget.path).resolve(const ImageConfiguration());
       } else {
@@ -104,7 +107,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
               }
             },
           ),
-          if (!kIsWeb)
+          if (!kIsWeb && !widget.path.startsWith('http://') && !widget.path.startsWith('https://'))
             IconButton(
               tooltip: 'اشتراک‌گذاری',
               icon: const Icon(Icons.share_rounded),

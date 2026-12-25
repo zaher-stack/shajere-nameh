@@ -164,7 +164,6 @@ class _SplashGateState extends State<SplashGate> {
       status = s;
       progress = p;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 24));
   }
 
   Future<void> _boot() async {
@@ -183,12 +182,10 @@ class _SplashGateState extends State<SplashGate> {
     await sessionFuture;
     var storedUnlock = prefs.getBool('unlocked') ?? false;
     final cachedMemberOk = prefs.getBool('cached_member_ok') ?? false;
-    final fastWebResume =
-        kIsWeb && storedUnlock && cachedMemberOk && Session.myId.isNotEmpty;
+    // بازشدن آنی برای کاربران واردشده در هر دو نسخه اندروید و وب!
+    final fastResume = storedUnlock && cachedMemberOk && Session.myId.isNotEmpty;
     var member = cachedMemberOk;
-    if (fastWebResume) {
-      // وب: برای کاربرانی که قبلاً وارد شده‌اند، صفحه فوراً باز می‌شود
-      // و دادهٔ شجره‌نامه در پس‌زمینه دانلود/رمزگشایی و اعتبارسنجی می‌گردد.
+    if (fastResume) {
       AppData.instance.ensureLoaded();
       dataFuture.then((_) async {
         Updater.dataVersionNotifier.value++;
@@ -227,14 +224,9 @@ class _SplashGateState extends State<SplashGate> {
       if (storedUnlock && !member) {
         await prefs.setBool('unlocked', false);
       }
-      if (!kIsWeb) {
-        await appVersionFuture;
-      } else {
-        appVersionFuture.then((_) {
-          if (mounted) Updater.dataVersionNotifier.value++;
-        });
-      }
-      await _setStep('آماده شد ✓', 1.0);
+      appVersionFuture.then((_) {
+        if (mounted) Updater.dataVersionNotifier.value++;
+      });
     }
     if (!mounted) return;
     setState(() {
@@ -245,40 +237,26 @@ class _SplashGateState extends State<SplashGate> {
     // شجره‌نامه: از این پس مصاحبهٔ قدم‌به‌قدم در تب خودش؛
     // پرکردن اجباری بار اول حذف شد.
     // بارگذاری‌های شبکه‌ای در پس‌زمینه (بدون کندکردن شروع برنامه)
-    Future.delayed(Duration(milliseconds: kIsWeb ? 900 : 0), () async {
-      try {
-        await ServerClock.init();
-      } catch (_) {}
-      try {
-        await NotifService.start();
-      } catch (_) {}
-      try {
-        await PresenceService.start(isAppOpen: true);
-      } catch (_) {}
-      try {
-        // نگه‌داشتن اتصال در پس‌زمینه — دریافت فوری پیام حتی با بسته بودن برنامه
-        await startKeepAlive();
-      } catch (_) {}
-      try {
-        await Sessions.recordLogin(
-            uid: Session.myId,
-            name: AppData.instance.byId(Session.myId)?.displayName ?? '');
-      } catch (_) {}
-      try {
-        await Reminders.scheduleList(AppData.instance.events);
-      } catch (_) {}
-      try {
-        await ProfilePhotos.load();
-      } catch (_) {}
-      try {
-        await ChannelRegistry.load();
-        await FundRegistry.load();
-        await SecuritySettings.load();
-        await ContactBook.load();
-        await Gateway.load();
-        await VotingRegistry.load();
-        await VotingRegistry.autoCloseDue();
-      } catch (_) {}
+    // اجرای موازی تسک‌های پس‌زمینه تا عکس پروفایل و کانال‌ها فوری بارگذاری شوند
+    Future.delayed(Duration(milliseconds: kIsWeb ? 300 : 0), () {
+      unawaited(ProfilePhotos.load().catchError((_) {}));
+      unawaited(ServerClock.init().catchError((_) {}));
+      unawaited(ChannelRegistry.load().catchError((_) {}));
+      unawaited(SecuritySettings.load().catchError((_) {}));
+      unawaited(FundRegistry.load().catchError((_) {}));
+      unawaited(ContactBook.load().catchError((_) {}));
+      unawaited(Gateway.load().catchError((_) {}));
+      unawaited(VotingRegistry.load()
+          .then((_) => VotingRegistry.autoCloseDue())
+          .catchError((_) {}));
+      unawaited(NotifService.start().catchError((_) {}));
+      unawaited(PresenceService.start(isAppOpen: true).catchError((_) {}));
+      unawaited(startKeepAlive().catchError((_) {}));
+      unawaited(Sessions.recordLogin(
+        uid: Session.myId,
+        name: AppData.instance.byId(Session.myId)?.displayName ?? '',
+      ).catchError((_) {}));
+      unawaited(Reminders.scheduleList(AppData.instance.events).catchError((_) {}));
     });
     final lastRun = prefs.getString('last_run_version') ?? '';
     if (lastRun.isNotEmpty && lastRun != Updater.currentAppVersion) {

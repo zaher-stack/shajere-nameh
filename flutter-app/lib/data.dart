@@ -491,9 +491,12 @@ class AppData {
       });
       return;
     }
-    // بازمحاسبهٔ نسل و ایندکس جستجو — خارج از ترد اصلی (رفع لگ هنگام همگام‌سازی)
-    await _rebuildDerived();
+    // بازمحاسبهٔ سریع فاصله نسل، سپس ساخت غیرمسدودکنندهٔ ایندکس جستجو در پس‌زمینه
+    recomputeLineageDistances();
     loaded = true;
+    Future<void>.delayed(const Duration(milliseconds: 120), () {
+      _rebuildDerived();
+    });
   }
 
   Future<bool> changePassphrase(String newPass) async {

@@ -1,14 +1,12 @@
-import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
-/// صفحهٔ کراپ مربعی عکس پروفایل:
-/// عکس داخل قاب مربعی نمایش داده می‌شود؛ کاربر می‌تواند جابه‌جا و
-/// بزرگ‌نمایی کند و در نهایت همان ناحیهٔ دیده‌شده به‌عنوان عکس ذخیره شود.
+/// صفحهٔ کراپ مربعی عکس پروفایل (سازگار با وب و اندروید بدون dart:io)
 class CropScreen extends StatefulWidget {
-  final String filePath;
-  const CropScreen({super.key, required this.filePath});
+  final Uint8List bytes;
+  const CropScreen({super.key, required this.bytes});
 
   @override
   State<CropScreen> createState() => _CropScreenState();
@@ -17,7 +15,7 @@ class CropScreen extends StatefulWidget {
 class _CropScreenState extends State<CropScreen> {
   final TransformationController _ctrl = TransformationController();
   img.Image? _src;
-  double _vp = 0; // اندازهٔ قاب مربعی (در build محاسبه و ذخیره می‌شود)
+  double _vp = 0;
 
   @override
   void initState() {
@@ -27,8 +25,7 @@ class _CropScreenState extends State<CropScreen> {
 
   Future<void> _load() async {
     try {
-      final bytes = await File(widget.filePath).readAsBytes();
-      final src = img.decodeImage(bytes);
+      final src = img.decodeImage(widget.bytes);
       if (!mounted) return;
       setState(() => _src = src);
     } catch (_) {
@@ -42,7 +39,6 @@ class _CropScreenState extends State<CropScreen> {
     super.dispose();
   }
 
-  /// ناحیهٔ دیده‌شده را از ماتریس InteractiveViewer استخراج و کراپ می‌کند
   Future<void> _confirm() async {
     final src = _src;
     final vp = _vp;
@@ -51,10 +47,8 @@ class _CropScreenState extends State<CropScreen> {
       return;
     }
     try {
-      // ماتریس: مختصات فرزند → مختصات viewport؛ معکوس، ناحیهٔ دید را می‌دهد
       final inv = _ctrl.value.clone()..invert();
       final r = MatrixUtils.transformRect(inv, Rect.fromLTWH(0, 0, vp, vp));
-      // نقشهٔ FittedBox (BoxFit.cover، وسط‌چین) داخل جعبهٔ vp×vp
       final k = math.max(vp / src.width, vp / src.height);
       final offX = (vp - src.width * k) / 2;
       final offY = (vp - src.height * k) / 2;
@@ -69,15 +63,12 @@ class _CropScreenState extends State<CropScreen> {
           y: sy.round(),
           width: math.max(1, ss.round()),
           height: math.max(1, ss.round()));
-      if (out.width > 1024) {
+      if (out.width > 720) {
         out = img.copyResize(out,
-            width: 1024, height: 1024, interpolation: img.Interpolation.linear);
+            width: 720, height: 720, interpolation: img.Interpolation.linear);
       }
-      final jpg = img.encodeJpg(out, quality: 88);
-      final tmp = File(
-          '${Directory.systemTemp.path}/crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await tmp.writeAsBytes(jpg, flush: true);
-      if (mounted) Navigator.pop(context, tmp.path);
+      final jpg = Uint8List.fromList(img.encodeJpg(out, quality: 86));
+      if (mounted) Navigator.pop(context, jpg);
     } catch (_) {
       if (mounted) Navigator.pop(context, null);
     }
@@ -133,8 +124,8 @@ class _CropScreenState extends State<CropScreen> {
                               child: ClipRect(
                                 child: FittedBox(
                                   fit: BoxFit.cover,
-                                  child: Image.file(
-                                    File(widget.filePath),
+                                  child: Image.memory(
+                                    widget.bytes,
                                     width: src.width.toDouble(),
                                     height: src.height.toDouble(),
                                     filterQuality: FilterQuality.medium,
@@ -143,7 +134,6 @@ class _CropScreenState extends State<CropScreen> {
                               ),
                             ),
                           ),
-                          // قاب راهنمای مربعی + خطوط سوم‌ها
                           IgnorePointer(
                             child: CustomPaint(
                               painter: _FramePainter(vp: _vp),

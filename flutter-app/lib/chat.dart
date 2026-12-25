@@ -60,6 +60,8 @@ class ChatService {
                 // شناسهٔ پایدار: k برای پیام، id برای رسید/حضور/تنظیمات — جلوی ردیف تکراری سرور را می‌گیرد
                 'id': payload['k'] ?? payload['id'] ?? '',
                 'body': body,
+                if (payload['aurl'] != null && '${payload['aurl']}'.isNotEmpty)
+                  'aurl': '${payload['aurl']}',
                 't': payload['t'] ?? ServerClock.nowMs(),
                 if (silent) 'no_push': true,
               }),
@@ -166,15 +168,18 @@ class ChatService {
     });
   }
 
-  static Future<bool> postWithFile(String channel, Map<String, dynamic> payload,
-      List<int> bytes, String filename) async {
-    // ۱) اگر سرور اختصاصی فایل فعال باشد، آپلود مستقیم روی سرور خودمان
+  static Future<String?> postWithFileUrl(
+      String channel,
+      Map<String, dynamic> payload,
+      List<int> bytes,
+      String filename) async {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
         final resp = await http
             .post(
-              Uri.parse('$apiBase/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'),
+              Uri.parse(
+                  '$apiBase/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'),
               body: bytes,
               headers: {
                 'Content-Type': 'application/octet-stream',
@@ -187,14 +192,18 @@ class ChatService {
           final url = '${j['url'] ?? ''}';
           if (url.isNotEmpty) {
             payload['aurl'] = url;
-            return await post(channel, payload);
+            final ok = await post(channel, payload);
+            if (ok) return url;
           }
         }
       } catch (_) {}
     }
+    return null;
+  }
 
-    // بدون ntfy — فقط سرور خودمان؛ در صورت شکست در صف آفلاین می‌ماند
-    return false;
+  static Future<bool> postWithFile(String channel, Map<String, dynamic> payload,
+      List<int> bytes, String filename) async {
+    return (await postWithFileUrl(channel, payload, bytes, filename)) != null;
   }
 
   static Future<String> mediaPath(String name) async {
@@ -226,7 +235,7 @@ class ChatService {
   }
 
   static Future<List<Map<String, dynamic>>> poll(String channel,
-      {int sinceHours = 24 * 30}) async {
+      {int sinceHours = 24 * 30, int limit = 200}) async {
     // ۱) در صورت اتصال به سرور اختصاصی، دریافت تاریخچه از API سریع
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
@@ -235,7 +244,7 @@ class ChatService {
         final resp = await http
             .get(
               Uri.parse(
-                  '$apiBase/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=200'),
+                  '$apiBase/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=$limit'),
               headers: {
                 if (Session.myId.isNotEmpty) 'X-User-Id': Session.myId,
               },
@@ -315,9 +324,10 @@ class ChatService {
   }
 
   static Future<List<Map<String, dynamic>>> syncLatest(
-      String channel, String key, String idField) async {
+      String channel, String key, String idField,
+      {int defaultSinceHours = 24 * 30, int limit = 200}) async {
     final local = await loadLocal(key);
-    var sinceHours = 24 * 30;
+    var sinceHours = defaultSinceHours;
     if (local.isNotEmpty) {
       var newest = 0;
       for (final m in local) {
@@ -329,7 +339,7 @@ class ChatService {
       final h = (ageH + 6).ceil();
       if (h >= 1 && h < sinceHours) sinceHours = h;
     }
-    final fresh = await poll(channel, sinceHours: sinceHours);
+    final fresh = await poll(channel, sinceHours: sinceHours, limit: limit);
     return mergeAndSaveLocal(key, idField, fresh);
   }
 

@@ -247,6 +247,8 @@ class WsChatTransport {
         'id': id,
         't': payload['t'] ?? DateTime.now().millisecondsSinceEpoch,
         'body': body,
+        if (payload['aurl'] != null && '${payload['aurl']}'.isNotEmpty)
+          'aurl': '${payload['aurl']}',
         if (noPush) 'no_push': true,
       });
       if (ack == null) return true;
