@@ -308,8 +308,11 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'message
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
 const API_KEY = (process.env.CHAT_API_KEY || '').trim();
 const DEFAULT_MAX_MEDIA_MB = Number(process.env.MAX_MEDIA_MB || 25);
-const TREE_REFRESH_MS = 15 * 60 * 1000;
-const TREE_MIN_GAP_MS = 60 * 1000;
+const TREE_REFRESH_MS = 5 * 60 * 1000;
+const TREE_MIN_GAP_MS = 30 * 1000;
+const TREE_DELTA_FILE = process.env.TREE_DELTA_FILE || path.join(path.dirname(DATA_FILE), 'tree_deltas.json');
+const MAX_TREE_DELTAS = 80;
+const MAX_TREE_DELTA_BYTES = 2 * 1024 * 1024;
 const TREE_SECRET = (process.env.TREE_SECRET || '').trim();
 const TREE_FILE = process.env.TREE_FILE || path.join(__dirname, 'data', 'tree.json');
 const ADMIN_IDS = new Set(
@@ -517,6 +520,164 @@ let treeCfg = {
 };
 let treeCache = { v: 0, t: '', fetchedAt: 0, lastError: '' };
 let treeFetching = false;
+let treeParsed = new Map();
+let treeDeltas = []; // [{ fromV, toV, ts, upserts: {pid: rec}, deletes: [pid] }]
+
+function parseTreeRecords(text) {
+  const map = new Map();
+  if (!text || typeof text !== 'string') return map;
+  const lines = text.split('\n');
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    if (!line || line.charCodeAt(0) !== 0x69) continue; // 'i'
+    const parts = line.split('\t');
+    const pid = parts[0].slice(1);
+    if (!pid) continue;
+    let rec = map.get(pid);
+    if (!rec) { rec = {}; map.set(pid, rec); }
+    for (let i = 1; i < parts.length; i++) {
+      const tok = parts[i];
+      if (!tok) continue;
+      if (tok === 'gm' || tok === 'gf' || tok === 'go') rec.g = tok.slice(1);
+      else if (tok === 'z0' || tok === 'z1') rec.z = tok.slice(1);
+      else if (tok === 'x') rec.x = '';
+      else if (tok[0] === '^' || tok[0] === 'G' || tok[0] === 'O') continue;
+      else rec[tok[0]] = tok.slice(1);
+    }
+  }
+  for (const [pid, rec] of map.entries()) {
+    if (Object.prototype.hasOwnProperty.call(rec, 'x')) map.delete(pid);
+  }
+  return map;
+}
+
+const TREE_FIELDS = ['p', 'l', 'q', 'N', 'g', 'z', 'f', 'm', 's', 'b', 'v', 'o', 'u', 'a', 'j'];
+
+function compactTreeRec(rec) {
+  const out = {};
+  for (let i = 0; i < TREE_FIELDS.length; i++) {
+    const k = TREE_FIELDS[i];
+    const v = rec[k];
+    if (v !== undefined && v !== null && v !== '') out[k] = String(v);
+  }
+  return out;
+}
+
+function treeRecEqual(a, b) {
+  for (let i = 0; i < TREE_FIELDS.length; i++) {
+    const k = TREE_FIELDS[i];
+    if ((a[k] || '') !== (b[k] || '')) return false;
+  }
+  return true;
+}
+
+function computeTreeDelta(prevMap, nextMap) {
+  const upserts = {};
+  const deletes = [];
+  for (const [pid, nrec] of nextMap.entries()) {
+    const prec = prevMap.get(pid);
+    if (!prec || !treeRecEqual(prec, nrec)) {
+      upserts[pid] = compactTreeRec(nrec);
+    }
+  }
+  for (const pid of prevMap.keys()) {
+    if (!nextMap.has(pid)) deletes.push(pid);
+  }
+  return { upserts, deletes };
+}
+
+function loadTreeDeltas() {
+  try {
+    if (fs.existsSync(TREE_DELTA_FILE)) {
+      const arr = JSON.parse(fs.readFileSync(TREE_DELTA_FILE, 'utf8'));
+      if (Array.isArray(arr)) treeDeltas = arr.slice(-MAX_TREE_DELTAS);
+    }
+  } catch (_) {
+    treeDeltas = [];
+  }
+}
+
+function saveTreeDeltas() {
+  try {
+    fs.mkdirSync(path.dirname(TREE_DELTA_FILE), { recursive: true });
+    while (treeDeltas.length > MAX_TREE_DELTAS) treeDeltas.shift();
+    let raw = JSON.stringify(treeDeltas);
+    while (raw.length > MAX_TREE_DELTA_BYTES && treeDeltas.length > 1) {
+      treeDeltas.shift();
+      raw = JSON.stringify(treeDeltas);
+    }
+    fs.writeFileSync(TREE_DELTA_FILE, raw);
+  } catch (e) {
+    console.error('[tree-delta] save failed:', e && e.message);
+  }
+}
+
+function buildDeltaSince(clientV) {
+  const curV = Number(treeCache.v) || 0;
+  if (!treeCache.t || !curV) return { ok: false, error: 'server_cache_empty' };
+  if (clientV > 0 && clientV === curV) {
+    return { ok: true, mode: 'unchanged', v: curV, fetched_at: treeCache.fetchedAt || 0 };
+  }
+  if (!(clientV > 0) || treeDeltas.length === 0) {
+    return { ok: true, mode: 'full_needed', v: curV, fetched_at: treeCache.fetchedAt || 0 };
+  }
+  // Find contiguous delta chain from clientV -> curV
+  const startIdx = treeDeltas.findIndex((d) => Number(d.fromV) === clientV);
+  if (startIdx < 0) {
+    return { ok: true, mode: 'full_needed', v: curV, fetched_at: treeCache.fetchedAt || 0 };
+  }
+  const upserts = {};
+  const delSet = new Set();
+  let expectedFrom = clientV;
+  for (let i = startIdx; i < treeDeltas.length; i++) {
+    const d = treeDeltas[i];
+    if (Number(d.fromV) !== expectedFrom) {
+      return { ok: true, mode: 'full_needed', v: curV, fetched_at: treeCache.fetchedAt || 0 };
+    }
+    if (d.upserts && typeof d.upserts === 'object') {
+      for (const [pid, rec] of Object.entries(d.upserts)) {
+        delSet.delete(pid);
+        upserts[pid] = rec;
+      }
+    }
+    if (Array.isArray(d.deletes)) {
+      for (const pid of d.deletes) {
+        delete upserts[pid];
+        delSet.add(pid);
+      }
+    }
+    expectedFrom = Number(d.toV);
+    if (expectedFrom === curV) break;
+  }
+  if (expectedFrom !== curV) {
+    return { ok: true, mode: 'full_needed', v: curV, fetched_at: treeCache.fetchedAt || 0 };
+  }
+  const deletes = Array.from(delSet);
+  const changes = Object.keys(upserts).length + deletes.length;
+  if (changes === 0) {
+    return { ok: true, mode: 'unchanged', v: curV, fetched_at: treeCache.fetchedAt || 0 };
+  }
+  return {
+    ok: true,
+    mode: 'delta',
+    fromV: clientV,
+    v: curV,
+    changes,
+    upserts,
+    deletes,
+    fetched_at: treeCache.fetchedAt || 0,
+  };
+}
+
+function broadcastGlobal(payload) {
+  if (typeof wss === 'undefined' || !wss || !wss.clients) return;
+  const raw = JSON.stringify(payload);
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) {
+      try { client.send(raw); } catch (_) {}
+    }
+  }
+}
 
 async function loadTreeCache() {
   try {
@@ -535,7 +696,9 @@ async function loadTreeCache() {
       treeCache = { v: j.v || 0, t: j.t || '', fetchedAt: j.fetchedAt || 0, lastError: '' };
       if (j.cfg) treeCfg = { f: String(j.cfg.f || ''), p: String(j.cfg.p || ''), c: String(j.cfg.c || '') };
     }
-    console.log(`[tree] cache loaded (v=${treeCache.v} len=${treeCache.t.length} cfg=${treeCfg.f ? 'yes' : 'no'})`);
+    loadTreeDeltas();
+    if (treeCache.t) treeParsed = parseTreeRecords(treeCache.t);
+    console.log(`[tree] cache loaded (v=${treeCache.v} len=${treeCache.t.length} persons=${treeParsed.size} deltas=${treeDeltas.length} cfg=${treeCfg.f ? 'yes' : 'no'})`);
   } catch (e) {
     console.error('[tree] load failed:', e && e.message);
   }
@@ -626,10 +789,25 @@ async function refreshTree(reason = 'interval') {
     const j = await resp.json();
     if (!(j && j.ok === true && typeof j.t === 'string')) throw new Error('bad_payload');
     const nv = Number(j.v) || 0;
-    const changed = nv !== treeCache.v || j.t !== treeCache.t;
+    const oldV = Number(treeCache.v) || 0;
+    const changed = nv !== oldV || j.t !== treeCache.t;
+    let deltaChanges = 0;
+    if (changed) {
+      const nextParsed = parseTreeRecords(j.t);
+      if (oldV > 0 && treeParsed.size > 0 && nv !== oldV && nextParsed.size >= 1000) {
+        const diff = computeTreeDelta(treeParsed, nextParsed);
+        deltaChanges = Object.keys(diff.upserts).length + diff.deletes.length;
+        treeDeltas.push({ fromV: oldV, toV: nv, ts: Date.now(), upserts: diff.upserts, deletes: diff.deletes });
+        saveTreeDeltas();
+      }
+      if (nextParsed.size > 0) treeParsed = nextParsed;
+    }
     treeCache = { v: nv, t: j.t, fetchedAt: Date.now(), lastError: '' };
     await saveTreeCache();
-    console.log(`[tree] refreshed (${reason}) v=${nv} len=${j.t.length} changed=${changed}`);
+    if (changed) {
+      broadcastGlobal({ op: 'tree_updated', v: nv, changes: deltaChanges, ts: Date.now() });
+    }
+    console.log(`[tree] refreshed (${reason}) v=${nv} len=${j.t.length} changed=${changed} deltaChanges=${deltaChanges}`);
   } catch (e) {
     treeCache.lastError = String((e && e.message) || e);
     console.error('[tree] refresh failed:', treeCache.lastError);
@@ -1834,6 +2012,18 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'public, max-age=60',
       ...(etag ? { ETag: etag } : {}),
+    });
+    return req.method === 'HEAD' ? res.end() : res.end(body);
+  }
+
+  if (url.pathname === '/api/tree/delta' && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (!treeCache.t && !treeFetching) refreshTree('on-demand').catch(() => {});
+    const clientV = Number(url.searchParams.get('since') || url.searchParams.get('v') || 0);
+    const out = buildDeltaSince(clientV);
+    const body = JSON.stringify(out);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
     });
     return req.method === 'HEAD' ? res.end() : res.end(body);
   }

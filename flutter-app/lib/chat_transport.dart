@@ -363,6 +363,10 @@ class WsChatTransport {
         _events.add(RealtimeEvent(type: 'read_sync', channel: ch, data: j, ts: ts));
         return;
       }
+      if (op == 'tree_updated') {
+        _events.add(RealtimeEvent(type: 'tree_updated', channel: ch, data: j, ts: ts));
+        return;
+      }
       if (op == 'presence') {
         _events.add(RealtimeEvent(type: 'presence', channel: ch, data: j, ts: ts));
         return;

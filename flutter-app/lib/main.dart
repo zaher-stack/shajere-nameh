@@ -192,6 +192,9 @@ class _SplashGateState extends State<SplashGate> {
       AppData.instance.ensureLoaded();
       dataFuture.then((_) async {
         Updater.dataVersionNotifier.value++;
+        if (_automaticUpdateChecksEnabled) {
+          unawaited(Updater.syncTreeOnEnter());
+        }
         final checkedMember = isLineageMember(AppData.instance.byId(Session.myId));
         await prefs.setBool('cached_member_ok', checkedMember);
         if (!checkedMember && mounted) {
@@ -288,6 +291,10 @@ class _SplashGateState extends State<SplashGate> {
     }
     await prefs.setString('last_run_version', Updater.currentAppVersion);
     if (_automaticUpdateChecksEnabled) {
+      // بررسی فوری و مستقیم تغییرات شجره‌نامه (فقط دلتا) در هر ورود
+      Future.delayed(const Duration(milliseconds: 250), () {
+        Updater.syncTreeOnEnter();
+      });
       Future.delayed(const Duration(seconds: 5), () {
         Updater.checkAll();
       });
@@ -442,6 +449,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         state: state,
         durationSec: dur,
       );
+    } else if (ev.type == 'tree_updated' && _automaticUpdateChecksEnabled) {
+      Updater.syncTreeOnEnter(force: true);
     } else if (ev.type == 'storage_alert' && Session.isAdmin) {
       final msg = '${ev.data['message'] ?? 'هشدار حافظه سرور'}';
       final level = '${ev.data['level'] ?? 'warn'}';
@@ -475,6 +484,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _maybeCheckUpdate() {
     if (!_automaticUpdateChecksEnabled) return;
+    // هر بار کاربر به برنامه برگردد، بلافاصله فقط تغییرات شجره‌نامه چک می‌شود
+    Updater.syncTreeOnEnter();
     final now = DateTime.now();
     if (now.difference(_lastUpdateCheck).inMinutes < 30) return;
     _lastUpdateCheck = now;

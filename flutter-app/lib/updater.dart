@@ -224,14 +224,12 @@ class Updater {
     await detectInstaller();
     checkState.value = 'checking';
     phase.value = '';
-    final meta = await _fetchMeta();
     final prefs = await SharedPreferences.getInstance();
+    // همگام‌سازی تفاضلی شجره‌نامه مستقیم با سرور خودمان — بدون انتظار برای GitHub/appmeta
+    final treeSyncFuture = syncTreeOnEnter(force: forceFeSync);
+    final meta = await _fetchMeta();
     if (meta == null) {
-      // حتی اگر متادیتای APK در دسترس نباشد، همگام‌سازی شجره‌نامه از سرور
-      // خودمان مستقل است و نباید متوقف شود.
-      if (feConfig != null) {
-        await _syncFamilyEcho(feConfig!, prefs, force: forceFeSync);
-      }
+      await treeSyncFuture;
       phase.value = '';
       checkState.value = 'error';
       return;
@@ -352,52 +350,77 @@ class Updater {
     return false;
   }
 
-  static Future<void> _syncFamilyEcho(
-      FamilyEchoConfig cfg, SharedPreferences prefs,
-      {bool force = false}) async {
+  static Future<void>? _treeSyncRunning;
+  static int _lastTreeDeltaCheckMs = 0;
+
+  /// بررسی فوری و مستقیم تغییرات شجره‌نامه (فقط دلتا، نه کل فایل) در هر ورود/بازگشت.
+  /// بدون نیاز به GitHub یا انتظار ۶ ساعته — فقط محافظ ۱۰ ثانیه‌ای برای جلوگیری از تکرار لحظه‌ای.
+  static Future<void> syncTreeOnEnter({bool force = false}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!force && now - _lastTreeDeltaCheckMs < 10000) return;
+    if (_treeSyncRunning != null) {
+      await _treeSyncRunning;
+      return;
+    }
+    final fut = _syncTreeDeltaImpl(force: force);
+    _treeSyncRunning = fut;
     try {
-      final last = prefs.getInt('fe_sync_time') ?? 0;
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (!force && now - last < 6 * 3600 * 1000) return;
-      final known = prefs.getInt('fe_version') ?? 0;
-      FamilyEchoSync.status.value = 'در حال بررسی Family Echo…';
-      final version = await FamilyEchoSync.fetchVersion(cfg);
-      if (version == null) {
-        final err = FamilyEchoSync.lastError;
-        FamilyEchoSync.status.value = err == 'server_cache_empty'
+      await fut;
+    } finally {
+      if (identical(_treeSyncRunning, fut)) _treeSyncRunning = null;
+    }
+  }
+
+  static Future<void> _syncTreeDeltaImpl({bool force = false}) async {
+    try {
+      if (AppData.instance.persons.isEmpty) {
+        // منتظر بارگذاری داده محلی نمی‌مانیم تا UI کند نشود
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final known = AppData.instance.feVersion > 0
+          ? AppData.instance.feVersion
+          : (prefs.getInt('fe_version') ?? 0);
+      _lastTreeDeltaCheckMs = DateTime.now().millisecondsSinceEpoch;
+      FamilyEchoSync.status.value = 'در حال بررسی تغییرات شجره‌نامه…';
+      final res = await FamilyEchoSync.syncDeltaDirect(
+        AppData.instance,
+        knownVersion: known,
+        passphrase: kAppSecret,
+      );
+      if (!res.ok) {
+        FamilyEchoSync.status.value = res.error == 'server_cache_empty'
             ? 'سرور در حال دریافت اطلاعات از Family Echo است'
-            : 'ارتباط با سرور شجره‌نامه برقرار نشد (اگر فیلترشکن روشن است، خاموش کنید)';
+            : 'ارتباط با سرور شجره‌نامه برقرار نشد';
         return;
       }
-      await prefs.setInt('fe_sync_time', now);
-      if (version == known && !force) {
-        FamilyEchoSync.status.value = 'به‌روز است';
-        return;
+      await prefs.setInt('fe_sync_time', DateTime.now().millisecondsSinceEpoch);
+      if (res.version > 0) {
+        await prefs.setInt('fe_version', res.version);
       }
-      FamilyEchoSync.status.value = 'در حال دریافت تغییرات…';
-      final ok = await FamilyEchoSync.sync(AppData.instance, cfg,
-          passphrase: kAppSecret);
-      if (ok) {
-        await prefs.setInt('fe_version', version);
+      if (res.mode == 'unchanged') {
+        FamilyEchoSync.status.value = 'به‌روز است ✓';
+      } else if (res.mode == 'delta') {
         dataVersionNotifier.value++;
-        FamilyEchoSync.status.value = 'به‌روزرسانی از Family Echo انجام شد ✓';
-      } else {
         FamilyEchoSync.status.value =
-            'دانلود تغییرات کامل نشد (اگر فیلترشکن روشن است، خاموش کنید)';
+            'تغییرات دریافت شد (${res.changes} مورد) ✓';
+      } else if (res.mode == 'full') {
+        dataVersionNotifier.value++;
+        FamilyEchoSync.status.value = 'شجره‌نامه به‌روزرسانی شد ✓';
       }
     } catch (_) {
       FamilyEchoSync.status.value = 'خطا در همگام‌سازی';
     }
   }
 
+  static Future<void> _syncFamilyEcho(
+      FamilyEchoConfig cfg, SharedPreferences prefs,
+      {bool force = false}) async {
+    await syncTreeOnEnter(force: force);
+  }
+
   static Future<void> syncFamilyEchoNow() async {
-    final prefs = await SharedPreferences.getInstance();
-    final cfg = feConfig;
-    if (cfg == null) {
-      FamilyEchoSync.status.value = 'پیکربندی Family Echo در دسترس نیست';
-      return;
-    }
-    await _syncFamilyEcho(cfg, prefs, force: true);
+    await syncTreeOnEnter(force: true);
   }
 
   static bool _isNewer(String remote, String local) {

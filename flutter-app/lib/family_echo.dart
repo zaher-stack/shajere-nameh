@@ -36,6 +36,22 @@ class FamilyEchoConfig {
   }
 }
 
+class TreeSyncResult {
+  final bool ok;
+  final String mode; // unchanged | delta | full | error
+  final int version;
+  final int changes;
+  final String error;
+
+  const TreeSyncResult({
+    required this.ok,
+    required this.mode,
+    required this.version,
+    this.changes = 0,
+    this.error = '',
+  });
+}
+
 class FamilyEchoSync {
   static final ValueNotifier<String> status = ValueNotifier('');
   static String lastError = '';
@@ -73,7 +89,7 @@ class FamilyEchoSync {
     return null;
   }
 
-  static Future<Map<String, dynamic>?> _readFamily(FamilyEchoConfig cfg,
+  static Future<Map<String, dynamic>?> _readFamily(FamilyEchoConfig? cfg,
       {int retries = 2, int? knownVersion}) async {
     // فقط از طریق سرور خودمان: سرور هر ۱۵ دقیقه از سایت می‌گیرد و کش
     // می‌کند؛ برنامه فقط در صورت تغییر نسخه (`?v=...`) دادهٔ جدید می‌گیرد.
@@ -139,18 +155,112 @@ class FamilyEchoSync {
     } catch (_) {}
   }
 
+  /// همگام‌سازی مستقیم و تفاضلی با سرور خودمان (`/api/tree/delta?since=...`).
+  /// اگر نسخه تغییری نکرده باشد فقط ~۶۵ بایت برمی‌گردد؛
+  /// اگر تغییر کرده باشد فقط افراد اضافه‌شده/ویرایش‌شده/حذف‌شده دانلود می‌شوند.
+  static Future<TreeSyncResult> syncDeltaDirect(
+    AppData data, {
+    int? knownVersion,
+    String? passphrase,
+    int retries = 1,
+  }) async {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      lastError = 'no_api_base';
+      return const TreeSyncResult(ok: false, mode: 'error', version: 0, error: 'no_api_base');
+    }
+    final since = knownVersion ?? data.feVersion;
+    Map<String, dynamic>? payload;
+    for (var attempt = 0; attempt <= retries; attempt++) {
+      try {
+        final resp = await http
+            .get(
+              Uri.parse('$apiBase/tree/delta?since=$since'),
+              headers: const {'Cache-Control': 'no-cache'},
+            )
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode == 200) {
+          payload = jsonDecode(resp.body) as Map<String, dynamic>;
+          break;
+        }
+        lastError = 'http_${resp.statusCode}';
+      } catch (_) {
+        lastError = 'network_timeout';
+      }
+      if (attempt < retries) {
+        await Future.delayed(const Duration(milliseconds: 900));
+      }
+    }
+    if (payload == null || payload['ok'] != true) {
+      final err = payload?['error']?.toString() ?? lastError;
+      lastError = err.isEmpty ? 'network_timeout' : err;
+      return TreeSyncResult(ok: false, mode: 'error', version: 0, error: lastError);
+    }
+
+    final mode = payload['mode']?.toString() ?? '';
+    final serverV = payload['v'] is num ? (payload['v'] as num).toInt() : 0;
+
+    if (mode == 'unchanged') {
+      lastError = '';
+      if (serverV > 0) data.feVersion = serverV;
+      return TreeSyncResult(ok: true, mode: 'unchanged', version: serverV);
+    }
+
+    if (mode == 'delta' && data.persons.length >= 1000) {
+      final rawUp = payload['upserts'];
+      final rawDel = payload['deletes'];
+      final upserts = rawUp is Map
+          ? Map<String, dynamic>.from(rawUp)
+          : <String, dynamic>{};
+      final deletes = rawDel is List
+          ? rawDel.map((e) => e.toString()).toList()
+          : <String>[];
+      final ok = await data.applyTreeDelta(
+        upserts: upserts,
+        deletes: deletes,
+        version: serverV,
+        passphrase: passphrase,
+      );
+      if (ok) {
+        lastError = '';
+        return TreeSyncResult(
+          ok: true,
+          mode: 'delta',
+          version: serverV,
+          changes: upserts.length + deletes.length,
+        );
+      }
+    }
+
+    // fallback: فقط اگر اولین بار باشد یا زنجیره دلتا قطع شده باشد
+    final full = await _readFamily(null, knownVersion: since, retries: 1);
+    if (full == null) {
+      return TreeSyncResult(ok: false, mode: 'error', version: serverV, error: lastError);
+    }
+    if (full['unchanged'] == true) {
+      lastError = '';
+      if (serverV > 0) data.feVersion = serverV;
+      return TreeSyncResult(ok: true, mode: 'unchanged', version: serverV);
+    }
+    final fv = (full['v'] as num).toInt();
+    final persons = parseScript(full['t'] as String);
+    if (persons.length < 1000) {
+      lastError = 'invalid_payload';
+      return const TreeSyncResult(ok: false, mode: 'error', version: 0, error: 'invalid_payload');
+    }
+    final ok = await data.replacePersons(persons, version: fv, passphrase: passphrase);
+    if (!ok) {
+      lastError = 'save_failed';
+      return const TreeSyncResult(ok: false, mode: 'error', version: 0, error: 'save_failed');
+    }
+    lastError = '';
+    return TreeSyncResult(ok: true, mode: 'full', version: fv, changes: persons.length);
+  }
+
   static Future<bool> sync(AppData data, FamilyEchoConfig cfg,
       {String? passphrase}) async {
-    // ابتدا نسخهٔ فعلی روی گوشی را به سرور می‌فرستیم؛ فقط در صورت تغییر
-    // واقعی نسخه، بدنهٔ جدید دانلود و جایگزین می‌شود (حداقل فشار روی سرور).
-    final res = await _readFamily(cfg, knownVersion: data.feVersion);
-    if (res == null) return false;
-    if (res['unchanged'] == true) return true;
-    final version = (res['v'] as num).toInt();
-    final persons = parseScript(res['t'] as String);
-    if (persons.length < 1000) return false;
-    final ok = await data.replacePersons(persons, version: version, passphrase: passphrase);
-    return ok;
+    final res = await syncDeltaDirect(data, knownVersion: data.feVersion, passphrase: passphrase);
+    return res.ok;
   }
 
   static Map<String, Person> parseScript(String t) {

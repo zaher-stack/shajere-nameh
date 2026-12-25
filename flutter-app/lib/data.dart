@@ -315,7 +315,12 @@ class AppData {
       throw Exception('decrypt-failed');
     }
     await _populate(gz);
-    debugPrint('[AppData] OK persons=${persons.length}');
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedFeV = prefs.getInt('fe_version') ?? 0;
+      if (savedFeV > 0) feVersion = savedFeV;
+    } catch (_) {}
+    debugPrint('[AppData] OK persons=${persons.length} feV=$feVersion');
   }
 
   Future<Uint8List?> _loadBundled(String passphrase) async {
@@ -563,6 +568,93 @@ class AppData {
     } catch (_) {
       return false;
     }
+  }
+
+  /// اعمال تفاضلی (فقط افراد اضافه‌شده/ویرایش‌شده/حذف‌شده) بدون دانلود کل فایل شجره‌نامه.
+  Future<bool> applyTreeDelta({
+    required Map<String, dynamic> upserts,
+    required List<String> deletes,
+    required int version,
+    String? passphrase,
+  }) async {
+    if (persons.isEmpty) return false;
+    final nextPersons = Map<String, Person>.from(persons);
+    final affected = <String>{};
+    for (final pid in deletes) {
+      if (pid.isEmpty) continue;
+      final old = nextPersons.remove(pid);
+      if (old != null && old.partnerId.isNotEmpty) affected.add(old.partnerId);
+    }
+    for (final entry in upserts.entries) {
+      final pid = entry.key;
+      final raw = entry.value;
+      if (pid.isEmpty || raw is! Map) continue;
+      final r = raw.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
+      final given = r['p'] ?? '';
+      final surnameNow = r['l'] ?? '';
+      final name = ('$given $surnameNow').trim();
+      final b = r['b'] ?? '';
+      final old = nextPersons[pid];
+      final partnerId = r['s'] ?? '';
+      nextPersons[pid] = Person(
+        id: pid,
+        name: name,
+        given: given,
+        surnameNow: surnameNow,
+        surnameAtBirth: r['q'] ?? '',
+        nickname: r['N'] ?? '',
+        gender: {'m': 'Male', 'f': 'Female', 'o': 'Other'}[r['g']] ?? '',
+        deceased: r['z'] == '1',
+        fatherId: r['f'] ?? '',
+        motherId: r['m'] ?? '',
+        partnerId: partnerId,
+        partnerName: '',
+        birthYear: b.length >= 4 ? b.substring(0, 4) : '',
+        birthPlace: r['v'] ?? '',
+        bio: r['o'] ?? '',
+        mobile: r['u'] ?? '',
+        address: r['a'] ?? '',
+        profession: r['j'] ?? '',
+        importRd: old?.importRd,
+      );
+      affected.add(pid);
+      if (partnerId.isNotEmpty) affected.add(partnerId);
+      if (old != null && old.partnerId.isNotEmpty) affected.add(old.partnerId);
+    }
+    for (final pid in affected) {
+      final p = nextPersons[pid];
+      if (p == null) continue;
+      final pname = p.partnerId.isNotEmpty
+          ? (nextPersons[p.partnerId]?.displayName ?? '')
+          : '';
+      if (p.partnerName != pname) {
+        nextPersons[pid] = Person(
+          id: p.id,
+          name: p.name,
+          given: p.given,
+          surnameNow: p.surnameNow,
+          surnameAtBirth: p.surnameAtBirth,
+          nickname: p.nickname,
+          gender: p.gender,
+          deceased: p.deceased,
+          fatherId: p.fatherId,
+          motherId: p.motherId,
+          partnerId: p.partnerId,
+          partnerName: pname,
+          birthYear: p.birthYear,
+          birthPlace: p.birthPlace,
+          bio: p.bio,
+          mobile: p.mobile,
+          address: p.address,
+          profession: p.profession,
+          subClanId: p.subClanId,
+          rootDistance: p.rootDistance,
+          importRd: p.importRd,
+        );
+      }
+    }
+    if (nextPersons.length < 1000) return false;
+    return replacePersons(nextPersons, version: version, passphrase: passphrase);
   }
 
   Future<bool> replacePersons(Map<String, Person> newPersons,
