@@ -82,7 +82,7 @@ Future<void> showWebNotification(String title, String body) async {
     opts['tag'] = 'bgb_${DateTime.now().millisecondsSinceEpoch}'.toJS;
     opts['renotify'] = true.toJS;
     opts['icon'] = '/icons/Icon-192.png'.toJS;
-    opts['badge'] = '/icons/Icon-192.png'.toJS;
+    opts['badge'] = '/icons/badge-96.png'.toJS;
     final shownViaSw = await _tryServiceWorkerNotification(title, opts);
     if (!shownViaSw) {
       _BrowserNotification(title, opts);

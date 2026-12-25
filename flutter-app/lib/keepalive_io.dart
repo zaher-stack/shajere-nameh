@@ -262,17 +262,23 @@ Future<void> startKeepAlive() async {
     if (perm != NotificationPermission.granted) {
       await FlutterForegroundTask.requestNotificationPermission();
     }
+    const iconSpec = NotificationIcon(
+      metaDataName: 'com.pravera.flutter_foreground_task.notification_icon',
+      backgroundColor: Color(0xFF145DA0),
+    );
     if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.restartService();
+      await FlutterForegroundTask.updateService(
+        notificationTitle: 'بگ‌زاده‌های بانه',
+        notificationText: 'دریافت فوری پیام‌ها و اعلان‌ها فعال است',
+        notificationIcon: iconSpec,
+        callback: startBgNotifCallback,
+      );
       return;
     }
     final r = await FlutterForegroundTask.startService(
       notificationTitle: 'بگ‌زاده‌های بانه',
       notificationText: 'دریافت فوری پیام‌ها و اعلان‌ها فعال است',
-      notificationIcon: const NotificationIcon(
-        metaDataName: 'com.pravera.flutter_foreground_task.notification_icon',
-        backgroundColor: Color(0xFF145DA0),
-      ),
+      notificationIcon: iconSpec,
       callback: startBgNotifCallback,
     );
     if (r is ServiceRequestFailure) return;

@@ -133,7 +133,7 @@ async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, tit
       title: String(title || 'بگ‌زاده‌های بانه'),
       body: String(body || 'پیام جدید دارید'),
       icon: '/icons/Icon-192.png',
-      badge: '/icons/Icon-192.png',
+      badge: '/icons/badge-96.png',
       tag: String(tag || `bgb-${ch || 'msg'}-${Date.now()}`),
       url: String(url || '/'),
       ch: String(ch || ''),
