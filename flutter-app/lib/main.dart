@@ -64,7 +64,7 @@ void main() {
   initKeepAlive();
   if (!kIsWeb) {
     try {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     } catch (_) {}
   }
   runApp(const BagzadehApp());
