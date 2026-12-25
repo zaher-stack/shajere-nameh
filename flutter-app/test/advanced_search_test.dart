@@ -483,7 +483,9 @@ void main() {
   test('a hidden name cannot be discovered through public name search', () {
     final privacy = PersonSearchPrivacy(myId: 'root');
     final hidden = data.byId('hidden-woman')!;
-    expect(privacy.publicNameFields(hidden), contains('بانوی خانواده'));
+    // Under strict living-modern-women privacy, hidden women expose NO name (not even masked).
+    expect(privacy.isVisible(hidden), isFalse);
+    expect(privacy.publicNameFields(hidden), isEmpty);
 
     expect(
       data.searchAdvanced(
