@@ -119,11 +119,17 @@ class _BgNotifTaskHandler extends TaskHandler {
         chans.add('dm_${pair[0]}_${pair[1]}');
       }
 
+      final authTok = (prefs.getString('user_session_token') ?? '').trim();
+      final authHdrs = <String, String>{
+        'X-User-Id': me,
+        if (authTok.isNotEmpty) 'X-Session-Token': authTok,
+      };
+
       // هر ~۴۵ ثانیه (هر ۳ تیک) کشف چت‌های شخصی تازه از سرور
       if (_tick % 3 == 1) {
         try {
           final resp = await http
-              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: Session.authHeaders())
+              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: authHdrs)
               .timeout(const Duration(seconds: 8));
           if (resp.statusCode == 200) {
             final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -142,7 +148,7 @@ class _BgNotifTaskHandler extends TaskHandler {
       try {
         final rs = await http
             .get(Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
-                headers: Session.authHeaders())
+                headers: authHdrs)
             .timeout(const Duration(seconds: 6));
         if (rs.statusCode == 200) {
           final rj = jsonDecode(rs.body) as Map<String, dynamic>;
