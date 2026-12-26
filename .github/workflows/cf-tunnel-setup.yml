@@ -22,6 +22,7 @@ on:
           - v6test
           - relaydeploy
           - relaystatus
+          - speedtest
           - teardown
 
 permissions:
@@ -72,6 +73,56 @@ jobs:
             scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no \
               chat-server/relay-agent.js chat-server/Dockerfile.relay chat-server/package-relay.json \
               "${SSH_USER}@${VPS_HOST}:/opt/chat-server/" && echo SCP_OK
+          fi
+          if [ "$ACTION" = "speedtest" ]; then
+            python3 - <<'SPEEDPY'
+          import time, urllib.request, urllib.error, statistics, concurrent.futures
+          H = {'User-Agent': 'speedtest-runner'}
+          def hit(url, timeout=25):
+              t0 = time.time()
+              try:
+                  req = urllib.request.Request(url, headers=H)
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      body = r.read()
+                      return r.status, round((time.time() - t0) * 1000), len(body)
+              except urllib.error.HTTPError as e:
+                  return e.code, round((time.time() - t0) * 1000), 0
+              except Exception as e:
+                  return 'ERR:' + type(e).__name__, round((time.time() - t0) * 1000), 0
+          def bench(label, url, n=10):
+              rows = []
+              codes = {}
+              size = 0
+              for _ in range(n):
+                  c, ms, size = hit(url)
+                  codes[c] = codes.get(c, 0) + 1
+                  if c in (200, 400):
+                      rows.append(ms)
+              if rows:
+                  print(f"RUNNER {label} codes={codes} med={int(statistics.median(rows))}ms avg={int(statistics.mean(rows))}ms min={min(rows)}ms max={max(rows)}ms size={size}", flush=True)
+              else:
+                  print(f"RUNNER {label} codes={codes} ALLFAIL", flush=True)
+          def conc(label, url, n=30, w=10):
+              with concurrent.futures.ThreadPoolExecutor(w) as ex:
+                  res = list(ex.map(lambda _: hit(url), range(n)))
+              codes = {}
+              rows = [ms for c, ms, s in res if c == 200]
+              for c, ms, s in res:
+                  codes[c] = codes.get(c, 0) + 1
+              tail = f"med={int(statistics.median(rows))}ms max={max(rows)}ms" if rows else "ALLFAIL"
+              print(f"RUNNER CONC {label} n={n} codes={codes} {tail}", flush=True)
+          bench('DIRECT health', 'https://shajare.payeshschool.ir/health')
+          bench('RELAY health', 'https://cf.payeshschool.ir/health')
+          bench('PAGES /', 'https://shajare-web.pages.dev/')
+          bench('PAGES version.json', 'https://shajare-web.pages.dev/version.json')
+          bench('PAGES main.dart.js', 'https://shajare-web.pages.dev/main.dart.js?v=1.16.96-164', 3)
+          bench('PAGES canvaskit.wasm', 'https://shajare-web.pages.dev/canvaskit/chromium/canvaskit.wasm', 3)
+          bench('DIRECT / index', 'https://shajare.payeshschool.ir/', 5)
+          conc('DIRECT health', 'https://shajare.payeshschool.ir/health')
+          conc('RELAY health', 'https://cf.payeshschool.ir/health')
+          conc('PAGES /', 'https://shajare-web.pages.dev/', 20)
+          print('SPEEDTEST_RUNNER_DONE', flush=True)
+          SPEEDPY
           fi
           $SSH bash -s -- "$ACTION" <<'REMOTE'
           set -uo pipefail
@@ -371,6 +422,24 @@ jobs:
               docker logs --tail 30 "$CID" 2>&1 | tail -30
               echo "--- health via cf relay ---"
               curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
+              ;;
+            speedtest)
+              echo "--- VPS local origin timing via caddy container ---"
+              docker exec chat-server-caddy-1 sh -c 'for i in 1 2 3 4 5; do S=$(date +%s%3N); wget -qO- http://chat:8080/health >/dev/null 2>&1; E=$(date +%s%3N); echo ORIGIN_LOCAL_MS=$((E-S)); done' 2>&1
+              echo "--- hairpin direct timing from VPS host ---"
+              for i in 1 2 3 4 5; do curl -s -m 15 -o /dev/null -w 'HAIRPIN_DIRECT HTTP=%{http_code} TTFB=%{time_starttransfer}s TOTAL=%{time_total}s\n' https://shajare.payeshschool.ir/health || echo HAIRPIN_FAIL; done
+              echo "--- relay agent connection events (whole container log) ---"
+              RCID=$(docker compose ps -q relay)
+              echo "RELAY_LOG_LINES=$(docker logs "$RCID" 2>&1 | wc -l)"
+              echo "PONG_TIMEOUT_COUNT=$(docker logs "$RCID" 2>&1 | grep -c 'pong timeout' || true)"
+              echo "APP_PONG_TIMEOUT_COUNT=$(docker logs "$RCID" 2>&1 | grep -c 'app pong timeout' || true)"
+              echo "CONNECTED_COUNT=$(docker logs "$RCID" 2>&1 | grep -c '\[relay\] connected' || true)"
+              docker logs "$RCID" 2>&1 | grep -E 'pong timeout|connected|closed' | tail -25
+              echo "--- observing one cycle (75s) ---"
+              sleep 75
+              echo "AFTER75_PONG_TIMEOUT_COUNT=$(docker logs "$RCID" 2>&1 | grep -c 'pong timeout' || true)"
+              docker logs "$RCID" 2>&1 | tail -15
+              docker ps --format '{{.Names}} {{.Status}}'
               ;;
             teardown)
               docker compose stop cloudflared || true
