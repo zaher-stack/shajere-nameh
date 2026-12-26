@@ -1,3 +1,11 @@
+## نسخه 1.16.94 — ۱۴۰۵/۱۰/۰۵
+
+- بازشدن آنی وب‌اپ در استفاده‌های بعدی (حذف انتظارهای شبکه در بارگذاری گرم):
+  - کش `Stale-While-Revalidate` در `sw.js` برای App Shell (`/` و `/index.html`)، `FontManifest.json`، `AssetManifest.bin.json`، `manifest.json` و `icon.png` (تحویل فوری از کش + بررسی نسخهٔ جدید در پس‌زمینه و رفرش خودکار یک‌باره در صورت انتشار نسخهٔ تازه)
+  - کش `Cache-First` در `bgb-bundle-v1` برای `flutter_bootstrap.js?v=...`، `main.dart.js?v=...` و `MaterialIcons-Regular.otf?v=...` (با حذف خودکار نسخه‌های قبلی)
+  - کش دائمی `bgb-engine-v1` برای `canvaskit/*`، `Vazirmatn-*.ttf` و `Roboto-Regular.ttf`
+  - افزودن `<link rel="preload" href="canvaskit/chromium/canvaskit.wasm" as="fetch" crossorigin>` در `index.html` برای شروع دانلود موازی در همان لحظهٔ صفر
+
 ## نسخه 1.16.93 — ۱۴۰۵/۱۰/۰۵
 
 - رفع ریشه‌ای کندی بارگذاری مجدد و پس از آپدیت وب‌اپ (به‌ویژه با فیلترشکن/شبکهٔ کند):

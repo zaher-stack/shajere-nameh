@@ -1,16 +1,38 @@
-/* Service Worker: Push notifications + E2EE preview + immutable engine/asset cache */
+/* Service Worker: Push notifications + E2EE preview + instant SWR app shell + immutable engine cache */
+var SHELL_CACHE = 'bgb-shell-v1';
 var ENGINE_CACHE = 'bgb-engine-v1';
-var JS_CACHE = 'bgb-bundle-v1';
+var BUNDLE_CACHE = 'bgb-bundle-v1';
 
 function isImmutableEngineAsset(pathname) {
   return pathname.indexOf('/canvaskit/') === 0 ||
     pathname.indexOf('/assets/assets/fonts/') === 0 ||
+    pathname.indexOf('/assets/fonts/fallback/') === 0 ||
     pathname.indexOf('/icons/') === 0 ||
     pathname === '/favicon.png';
 }
 
-function isVersionedMainJs(url) {
-  return url.pathname === '/main.dart.js' && url.searchParams.has('v');
+function isVersionedBundle(url) {
+  if (!url.searchParams.has('v')) return false;
+  return url.pathname === '/main.dart.js' ||
+    url.pathname === '/flutter_bootstrap.js' ||
+    url.pathname === '/assets/fonts/MaterialIcons-Regular.otf';
+}
+
+function isSwrMeta(pathname) {
+  return pathname === '/assets/FontManifest.json' ||
+    pathname === '/assets/AssetManifest.bin.json' ||
+    pathname === '/assets/AssetManifest.bin' ||
+    pathname === '/assets/assets/icon.png' ||
+    pathname === '/manifest.json';
+}
+
+function isAppShell(pathname) {
+  return pathname === '/' || pathname === '/index.html';
+}
+
+function extractVer(html) {
+  var m = html && html.match(/main\.dart\.js\?v=([0-9]+\.[0-9]+\.[0-9]+-[0-9]+)/);
+  return m ? m[1] : '';
 }
 
 self.addEventListener('install', function () { self.skipWaiting(); });
@@ -33,8 +55,59 @@ self.addEventListener('fetch', function (e) {
   try { url = new URL(req.url); } catch (_) { return; }
   if (url.origin !== self.location.origin) return;
 
-  // هرگز HTML، کنترل نسخه، API یا WebSocket را کش نکن
-  if (isImmutableEngineAsset(url.pathname)) {
+  // هرگز API، WebSocket، سلامت یا خود SW / version.json را کش نکن
+  var p = url.pathname;
+  if (p.indexOf('/api/') === 0 || p.indexOf('/appmeta/') === 0 ||
+      p === '/ws' || p === '/health' || p === '/sw.js' || p === '/version.json') {
+    return;
+  }
+
+  // ۱) App Shell (/ و /index.html): پاسخ آنی از کش (Stale-While-Revalidate) + آپدیت بی‌صدا در پس‌زمینه
+  if (isAppShell(p)) {
+    e.respondWith(
+      caches.open(SHELL_CACHE).then(function (cache) {
+        var key = new Request('/', { method: 'GET' });
+        return cache.match(key).then(function (hit) {
+          var net = fetch(req, { cache: 'no-store' }).then(function (resp) {
+            if (resp && resp.ok && resp.status === 200) {
+              var cloneForCache = resp.clone();
+              var cloneForCheck = resp.clone();
+              if (hit) {
+                Promise.all([
+                  hit.clone().text().catch(function () { return ''; }),
+                  cloneForCheck.text().catch(function () { return ''; })
+                ]).then(function (pair) {
+                  var oldV = extractVer(pair[0]), newV = extractVer(pair[1]);
+                  cache.put(key, cloneForCache);
+                  if (oldV && newV && oldV !== newV) {
+                    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+                      cs.forEach(function (c) {
+                        try { c.postMessage({ type: 'APP_UPDATED', version: newV }); } catch (_) {}
+                      });
+                    });
+                  }
+                }).catch(function () {
+                  try { cache.put(key, cloneForCache); } catch (_) {}
+                });
+              } else {
+                try { cache.put(key, cloneForCache); } catch (_) {}
+              }
+            }
+            return resp;
+          }).catch(function () { return hit; });
+          if (hit) {
+            e.waitUntil(net);
+            return hit;
+          }
+          return net;
+        });
+      })
+    );
+    return;
+  }
+
+  // ۲) دارایی‌های ثابت موتور گرافیکی و فونت‌های فارسی (Cache-First دائمی)
+  if (isImmutableEngineAsset(p)) {
     e.respondWith(
       caches.open(ENGINE_CACHE).then(function (cache) {
         return cache.match(req).then(function (hit) {
@@ -51,10 +124,10 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // کش هوشمند برای باندل نسخه‌دار main.dart.js?v=... (فقط آخرین نسخه نگه داشته می‌شود)
-  if (isVersionedMainJs(url)) {
+  // ۳) باندل‌های نسخه‌دار (?v=...): Cache-First + حذف خودکار نسخه قبلی همان فایل
+  if (isVersionedBundle(url)) {
     e.respondWith(
-      caches.open(JS_CACHE).then(function (cache) {
+      caches.open(BUNDLE_CACHE).then(function (cache) {
         return cache.match(req).then(function (hit) {
           if (hit) return hit;
           return fetch(req).then(function (resp) {
@@ -62,13 +135,38 @@ self.addEventListener('fetch', function (e) {
               var clone = resp.clone();
               cache.keys().then(function (keys) {
                 keys.forEach(function (k) {
-                  if (k.url !== req.url) cache.delete(k);
+                  try {
+                    var ku = new URL(k.url);
+                    if (ku.pathname === p && k.url !== req.url) cache.delete(k);
+                  } catch (_) {}
                 });
                 cache.put(req, clone);
               }).catch(function () {});
             }
             return resp;
           });
+        });
+      })
+    );
+    return;
+  }
+
+  // ۴) مانیفست فونت‌ها و فایل‌های متادیتای سبک (Stale-While-Revalidate — بدون انتظار شبکه در بارگذاری مجدد)
+  if (isSwrMeta(p)) {
+    e.respondWith(
+      caches.open(SHELL_CACHE).then(function (cache) {
+        return cache.match(req).then(function (hit) {
+          var net = fetch(req).then(function (resp) {
+            if (resp && resp.ok && resp.status === 200) {
+              try { cache.put(req, resp.clone()); } catch (_) {}
+            }
+            return resp;
+          }).catch(function () { return hit; });
+          if (hit) {
+            e.waitUntil(net);
+            return hit;
+          }
+          return net;
         });
       })
     );

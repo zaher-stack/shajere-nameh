@@ -6,6 +6,15 @@ import 'updater.dart';
 /// تا کاربر بداند چه چیزی عوض شده و چه پیشرفتی کرده است.
 const List<Map<String, dynamic>> kChangelog = [
   {
+    'version': '1.16.94',
+    'date': '۱۴۰۵/۱۰/۰۵',
+    'title': 'بازشدن آنی وب‌اپ (SWR App Shell) بدون تأخیر شبکه',
+    'items': [
+      'حذف کامل انتظارهای شبکه در بارگذاری مجدد وب‌اپ با کش `Stale-While-Revalidate` برای صفحهٔ اصلی و مانیفست فونت‌ها و کش `Cache-First` برای `flutter_bootstrap.js`، `main.dart.js`، آیکون‌ها و `MaterialIcons`.',
+      'دانلود موازی و زودهنگام `canvaskit.wasm` از لحظهٔ صفر برای سریع‌تر شدن اولین ورود.',
+    ],
+  },
+  {
     'version': '1.16.93',
     'date': '۱۴۰۵/۱۰/۰۵',
     'title': 'بارگذاری فوق‌سریع وب‌اپ (حتی با فیلترشکن) و کش هوشمند موتور گرافیکی',
