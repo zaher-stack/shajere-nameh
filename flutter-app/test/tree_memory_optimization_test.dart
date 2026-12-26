@@ -65,13 +65,21 @@ void main() {
     expect(stats['postingEntries']!, greaterThan(0));
 
     // Exact multi-word allWords search via Int32List sorted intersection
-    final exact = data.searchAdvanced(
+    final exactSelf = data.searchAdvanced(
+      'احمد بگ',
+      options: const SearchOptions.namesOnly(),
+      includeRelatedNames: false,
+      canSearchSensitive: (_) => true,
+    );
+    expect(exactSelf.map((e) => e.id).toList(), ['A2']);
+
+    // Default includeRelatedNames=true still matches via father's name
+    final withRelatives = data.searchAdvanced(
       'احمد بگ',
       options: const SearchOptions.namesOnly(),
       canSearchSensitive: (_) => true,
     );
-    expect(exact.map((e) => e.id).toList(), contains('A2'));
-    expect(exact.map((e) => e.id).toList(), isNot(contains('W1')));
+    expect(withRelatives.map((e) => e.id).toSet(), containsAll({'A2', 'W1', 'Z1'}));
 
     // anyWord union search across different branches
     final union = data.searchAdvanced(
@@ -98,13 +106,22 @@ void main() {
     );
     expect(masked.map((e) => e.id), contains('W1'));
 
-    // Single boilerplate char combined with specific word in allWords mode
+    // Single boilerplate char combined with specific word in allWords mode (own name only)
     final combo = data.searchAdvanced(
+      'ب ژاله',
+      options: const SearchOptions.namesOnly(),
+      includeRelatedNames: false,
+      canSearchSensitive: (_) => true,
+    );
+    expect(combo.map((e) => e.id), isNot(contains('Z1')));
+
+    // Single boilerplate char combined with specific word via father's name ('احمد بگ')
+    final comboRel = data.searchAdvanced(
       'ب ژاله',
       options: const SearchOptions.namesOnly(),
       canSearchSensitive: (_) => true,
     );
-    expect(combo.map((e) => e.id), isNot(contains('Z1')));
+    expect(comboRel.map((e) => e.id), contains('Z1'));
 
     // Strict case/diacritics read raw fields directly from Person (no redundant map copy)
     final strictHit = data.searchAdvanced(
