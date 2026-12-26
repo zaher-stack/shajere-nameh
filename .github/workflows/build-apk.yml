@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-release
+  cancel-in-progress: false
+
 jobs:
   build:
     # Build-only workflow: emulator/UI job removed; build APK and delta patch.
@@ -62,7 +66,8 @@ jobs:
           if [ -z "$OLD_URL" ]; then
             OLD_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk"
           fi
-          curl --fail --silent --show-error --location --retry 4 --retry-all-errors "$OLD_URL" -o old.apk
+          SEP="?"; case "$OLD_URL" in *\?*) SEP="&";; esac
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors "${OLD_URL}${SEP}_=$(date +%s)" -o old.apk
           printf '%s  old.apk\n' "$PREV_SHA" | sha256sum --check --status || {
             echo "::error::Previous APK asset does not match version.json; refusing to build an unsafe delta patch."
             exit 1
