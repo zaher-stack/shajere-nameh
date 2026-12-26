@@ -277,6 +277,9 @@ class TelegramAvatar extends StatelessWidget {
 
     Widget circle = _initialCircle(g, init);
     if (icon == null && pid.isNotEmpty) {
+      final px = (size * MediaQuery.devicePixelRatioOf(context))
+          .round()
+          .clamp(32, 256);
       circle = ValueListenableBuilder<int>(
         valueListenable: ProfilePhotos.version,
         builder: (_, __, ___) {
@@ -287,6 +290,8 @@ class TelegramAvatar extends StatelessWidget {
                 mem,
                 width: size,
                 height: size,
+                cacheWidth: px,
+                cacheHeight: px,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => _initialCircle(g, init),
@@ -300,6 +305,8 @@ class TelegramAvatar extends StatelessWidget {
                 url,
                 width: size,
                 height: size,
+                cacheWidth: px,
+                cacheHeight: px,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => _initialCircle(g, init),

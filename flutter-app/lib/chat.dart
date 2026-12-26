@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -244,12 +245,13 @@ class ChatService {
   }
 
   static Future<List<Map<String, dynamic>>> poll(String channel,
-      {int sinceHours = 24 * 30, int limit = 200}) async {
+      {int sinceHours = 24 * 30, int limit = 200, int? sinceMsOverride}) async {
     // ۱) در صورت اتصال به سرور اختصاصی، دریافت تاریخچه از API سریع
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final sinceMs = ServerClock.nowMs() - Duration(hours: sinceHours).inMilliseconds;
+        final sinceMs = sinceMsOverride ??
+            (ServerClock.nowMs() - Duration(hours: sinceHours).inMilliseconds);
         final resp = await http
             .get(
               Uri.parse(
@@ -291,23 +293,56 @@ class ChatService {
     return [];
   }
 
+  // کش درون‌حافظه + نوشتن تجمیعی (debounce 250ms) روی SharedPreferences
+  // تا با هر پیام جدید، کل ۶۰۰ پیام بی‌دلیل از دیسک خوانده/jsonDecode/بازنویسی نشود.
+  static final Map<String, List<Map<String, dynamic>>> _localCache = {};
+  static final Map<String, Timer> _flushTimers = {};
+
   static Future<List<Map<String, dynamic>>> loadLocal(String key) async {
+    final cached = _localCache[key];
+    if (cached != null) {
+      return cached.map((e) => Map<String, dynamic>.from(e)).toList();
+    }
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(key);
-    if (raw == null || raw.isEmpty) return [];
+    if (raw == null || raw.isEmpty) {
+      _localCache[key] = const [];
+      return [];
+    }
     try {
-      return (jsonDecode(raw) as List)
+      final list = (jsonDecode(raw) as List)
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      _localCache[key] = list;
+      return list.map((e) => Map<String, dynamic>.from(e)).toList();
     } catch (_) {
       return [];
     }
   }
 
-  static Future<void> saveLocal(
-      String key, List<Map<String, dynamic>> items) async {
+  static Future<void> _persistLocalNow(
+      String key, List<Map<String, dynamic>> snapshot) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, jsonEncode(items));
+    await prefs.setString(key, jsonEncode(snapshot));
+  }
+
+  static Future<void> saveLocal(
+      String key, List<Map<String, dynamic>> items,
+      {bool immediate = false}) async {
+    final snapshot = items.map((e) => Map<String, dynamic>.from(e)).toList();
+    _localCache[key] = snapshot;
+    _flushTimers.remove(key)?.cancel();
+    if (immediate || key == 'local_notes') {
+      await _persistLocalNow(key, snapshot);
+      return;
+    }
+    _flushTimers[key] = Timer(const Duration(milliseconds: 250), () {
+      _flushTimers.remove(key);
+      final latest = _localCache[key];
+      if (latest != null) {
+        unawaited(_persistLocalNow(key, latest));
+      }
+    });
   }
 
   static Future<List<Map<String, dynamic>>> mergeAndSaveLocal(
@@ -334,19 +369,28 @@ class ChatService {
       String channel, String key, String idField,
       {int defaultSinceHours = 24 * 30, int limit = 200}) async {
     final local = await loadLocal(key);
-    var sinceHours = defaultSinceHours;
+    int? sinceMsOverride;
     if (local.isNotEmpty) {
       var newest = 0;
       for (final m in local) {
         final t = ((m['t'] ?? 0) as num).toInt();
         if (t > newest) newest = t;
       }
-      final ageH =
-          (DateTime.now().millisecondsSinceEpoch - newest) / 3600000;
-      final h = (ageH + 6).ceil();
-      if (h >= 1 && h < sinceHours) sinceHours = h;
+      if (newest > 0) {
+        // فقط پیام‌های جدیدتر از آخرین پیام محلی با هم‌پوشانی ۵ دقیقه‌ای (جلوگیری از دانلود تکراری)
+        final candidate = newest - 5 * 60 * 1000;
+        final floor =
+            ServerClock.nowMs() - Duration(hours: defaultSinceHours).inMilliseconds;
+        sinceMsOverride = candidate > floor ? candidate : floor;
+      }
     }
-    final fresh = await poll(channel, sinceHours: sinceHours, limit: limit);
+    final fresh = await poll(
+      channel,
+      sinceHours: defaultSinceHours,
+      limit: limit,
+      sinceMsOverride: sinceMsOverride,
+    );
+    if (fresh.isEmpty && local.isNotEmpty) return local;
     return mergeAndSaveLocal(key, idField, fresh);
   }
 

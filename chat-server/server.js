@@ -696,7 +696,19 @@ function checkIpRate(scope, req, maxPerMin = 20) {
   const ip = getClientIp(req);
   const key = `${scope}:${ip}`;
   const now = Date.now();
-  if (ipRateBuckets.size > 8000) ipRateBuckets.clear();
+  if (ipRateBuckets.size > 8000) {
+    for (const [k, v] of ipRateBuckets) {
+      if (now - v.winStart > 120000) ipRateBuckets.delete(k);
+    }
+    if (ipRateBuckets.size > 12000) {
+      const drop = ipRateBuckets.size - 8000;
+      let i = 0;
+      for (const k of ipRateBuckets.keys()) {
+        ipRateBuckets.delete(k);
+        if (++i >= drop) break;
+      }
+    }
+  }
   const rec = ipRateBuckets.get(key);
   if (!rec || now - rec.winStart > 60000) {
     ipRateBuckets.set(key, { count: 1, winStart: now });
@@ -941,7 +953,7 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'message
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
 const API_KEY = (process.env.CHAT_API_KEY || '').trim();
 const DEFAULT_MAX_MEDIA_MB = Number(process.env.MAX_MEDIA_MB || 25);
-const TREE_REFRESH_MS = 5 * 60 * 1000;
+const TREE_REFRESH_MS = 10 * 60 * 1000;
 const TREE_MIN_GAP_MS = 30 * 1000;
 const TREE_DELTA_FILE = process.env.TREE_DELTA_FILE || path.join(path.dirname(DATA_FILE), 'tree_deltas.json');
 const MAX_TREE_DELTAS = 80;
@@ -1450,8 +1462,8 @@ async function refreshTree(reason = 'interval') {
       if (nextParsed.size > 0) { treeParsed = nextParsed; rebuildTreeChildrenMap(nextParsed); }
     }
     treeCache = { v: nv, t: j.t, fetchedAt: Date.now(), lastError: '' };
-    await saveTreeCache();
     if (changed) {
+      await saveTreeCache();
       broadcastGlobal({ op: 'tree_updated', v: nv, changes: deltaChanges, ts: Date.now() });
     }
     console.log(`[tree] refreshed (${reason}) v=${nv} len=${j.t.length} changed=${changed} deltaChanges=${deltaChanges}`);
@@ -3620,6 +3632,44 @@ setInterval(() => {
   }
 }, 30000);
 
+// پاک‌سازی دوره‌ای Mapهای درون‌حافظه برای جلوگیری از رشد تدریجی RAM
+function pruneServerMaps() {
+  const now = Date.now();
+  for (const [k, v] of ipRateBuckets) {
+    if (!v || now - v.winStart > 120000) ipRateBuckets.delete(k);
+  }
+  for (const [k, v] of adminOAuthStates) {
+    if (!v || v.exp < now) adminOAuthStates.delete(k);
+  }
+  for (const [k, v] of adminLoginFails) {
+    if (!v || (v.lockUntil < now && now - (v.lastAt || v.lockUntil || 0) > 15 * 60 * 1000)) {
+      adminLoginFails.delete(k);
+    }
+  }
+  for (const [k, exp] of adminSessionTokens) {
+    if (Number(exp) <= now) adminSessionTokens.delete(k);
+  }
+  for (const [k, v] of userSessionCache) {
+    if (!v || now - (v.cached_at || 0) > 5 * 60 * 1000 || (v.expires_ms && v.expires_ms <= now)) {
+      userSessionCache.delete(k);
+    }
+  }
+  if (userSessionCache.size > 10000) {
+    const drop = userSessionCache.size - 8000;
+    let i = 0;
+    for (const k of userSessionCache.keys()) {
+      userSessionCache.delete(k);
+      if (++i >= drop) break;
+    }
+  }
+  for (const [k, t] of lastFcmByUserChan) {
+    if (now - t > PUSH_COOLDOWN_MS * 4) lastFcmByUserChan.delete(k);
+  }
+  for (const [k, t] of lastPushByUserChan) {
+    if (now - t > PUSH_COOLDOWN_MS * 4) lastPushByUserChan.delete(k);
+  }
+}
+
 initStore().then(() => {
   server.listen(PORT, HOST, () => {
     console.log(`[chat-server v2] Listening on http://${HOST}:${PORT} (WS: /ws, Call UI: /call)`);
@@ -3627,6 +3677,7 @@ initStore().then(() => {
   refreshTree('boot').catch(() => {});
   refreshAppMeta().catch(() => {});
   setInterval(() => refreshTree('interval').catch(() => {}), TREE_REFRESH_MS);
+  setInterval(() => pruneServerMaps(), 10 * 60 * 1000);
   // پایش خودکار فضای دیسک و فشرده‌سازی بدون اتلاف هر ۱۵ دقیقه
   checkStorageAndAutoCompress().catch(() => {});
   setInterval(() => checkStorageAndAutoCompress().catch(() => {}), 15 * 60 * 1000);

@@ -369,7 +369,8 @@ class Updater {
     bool manual = false,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!force && !manual && now - _lastTreeDeltaCheckMs < 10000) return;
+    // بررسی خودکار شجره‌نامه حداکثر هر ۳ دقیقه (درخواست‌های force/manual فوری اجرا می‌شوند)
+    if (!force && !manual && now - _lastTreeDeltaCheckMs < 180000) return;
     if (_treeSyncRunning != null) {
       await _treeSyncRunning;
       return;

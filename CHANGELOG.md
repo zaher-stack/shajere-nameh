@@ -1,3 +1,11 @@
+## نسخه 1.16.88 — ۱۴۰۵/۱۰/۰۴
+
+- کش درون‌حافظه و ذخیره‌سازی تجمیعی (`debounce 250ms`) در `ChatService` (`chat.dart`) + همگام‌سازی افزایشی دقیق (`sinceMsOverride` با هم‌پوشانی ۵ دقیقه) برای کاهش شدید I/O دیسک و ترافیک باز کردن چت‌ها
+- کاهش ترافیک و درخواست‌های تکراری: افزایش throttle خودکار `Updater.syncTreeOnEnter()` از ۱۰ ثانیه به ۳ دقیقه (حفظ اجرای فوری در `force`/`manual`)، حذف `Presence.heartbeat()` تکراری در `notif.dart` هنگام اتصال WS و افزایش بازهٔ poll پشتیبان `/api/dms` و کانال‌ها در حالت متصل به ۵ دقیقه
+- بهینه‌سازی مصرف حافظهٔ تصاویر پروفایل در `TelegramAvatar` با `cacheWidth`/`cacheHeight` متناسب با اندازهٔ نمایش و `devicePixelRatio`
+- بهینه‌سازی سرور (`chat-server/`): حذف کانتینر بی‌استفادهٔ `redis` از `docker-compose.yml`، افزودن `pruneServerMaps()` دوره‌ای با سقف حافظه برای `ipRateBuckets`/`adminOAuthStates`/`adminLoginFails`/`adminSessionTokens`/`userSessionCache`/push cooldown maps، توقف نوشتن بی‌دلیل `saveTreeCache()` روی دیسک وقتی درخت تغییری نکرده، و افزایش `TREE_REFRESH_MS` به ۱۰ دقیقه
+- افزودن `.github/workflows/deploy-web.yml` برای بیلد و استقرار خودکار نسخهٔ وب PWA از طریق GitHub Actions (مستقل از کامپیوتر شخصی؛ با پشتیبانی از secret `VPS_SSH_KEY`)
+
 ## نسخه 1.16.87 — ۱۴۰۵/۱۰/۰۴
 
 - رفع ریشه‌ای لگ کیبورد و پرش چیدمان در اندروید (به‌ویژه Android 15/16 HyperOS): حذف double-resize بین `HomeShell` و `ChatScreen`، پنهان کردن `BottomNavigationBar` هنگام باز بودن مکالمه (مطابق تلگرام)، جایگزینی تمام `MediaQuery.of`ها در `chat_screen.dart`/`main.dart`/`search_screen.dart` با `sizeOf`/`paddingOf` و ایزوله‌سازی inset کیبورد داخل `_ImeBottomSpacer`

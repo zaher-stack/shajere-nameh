@@ -1,0 +1,117 @@
+name: Deploy Web PWA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Inject app secrets (generated app_secret.dart)
+        env:
+          K_APP_SECRET: ${{ secrets.K_APP_SECRET }}
+          ADMIN_DEFAULT_PASS: ${{ secrets.ADMIN_DEFAULT_PASS }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          if [ -z "${K_APP_SECRET:-}" ]; then
+            echo "::error::K_APP_SECRET secret is not configured."
+            exit 1
+          fi
+          cat > flutter-app/lib/app_secret.dart <<EOF
+          // ساخته‌شده در CI از GitHub Secrets — در گیت ذخیره نمی‌شود.
+          const String kAppSecret = '${K_APP_SECRET}';
+          const String kDefaultAdminPass = '${ADMIN_DEFAULT_PASS}';
+          const Set<String> kAdminPersonIds = {'I9I3B'};
+          const String kNtfyTopic = '${NTFY_TOPIC}';
+          EOF
+          echo "app_secret.dart generated from secrets"
+
+      - name: Build Flutter Web
+        working-directory: flutter-app
+        run: |
+          flutter pub get
+          flutter build web --release --no-wasm-dry-run --no-web-resources-cdn
+
+      - name: Package slim web bundle
+        run: |
+          VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | tr '+' '-')
+          echo "WEB_VER=$VER" >> "$GITHUB_ENV"
+          tar -czf web_slim.tar.gz -C flutter-app/build/web \
+            main.dart.js flutter_bootstrap.js flutter.js version.json \
+            assets/fonts/MaterialIcons-Regular.otf assets/FontManifest.json
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: bagzadeh-web-pwa
+          path: web_slim.tar.gz
+          retention-days: 7
+
+      - name: Deploy to VPS (when VPS_SSH_KEY secret is set)
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          if [ -z "${VPS_SSH_KEY:-}" ] || [ -z "${VPS_HOST:-}" ]; then
+            echo "VPS_SSH_KEY or VPS_HOST secret not set; skipping automatic upload (artifact uploaded)."
+            exit 0
+          fi
+          set -euo pipefail
+          SSH_USER="${VPS_USER:-root}"
+          VER_DASH="${WEB_VER}"
+          VER_SHORT="${VER_DASH%-*}"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          scp web_slim.tar.gz "${SSH_USER}@${VPS_HOST}:/tmp/web_slim.tar.gz"
+          ssh "${SSH_USER}@${VPS_HOST}" "VER='${VER_DASH}' VER_SHORT='${VER_SHORT}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          STAGE="/tmp/web_ci_stage"
+          rm -rf "$STAGE" && mkdir -p "$STAGE"
+          tar -xzf /tmp/web_slim.tar.gz -C "$STAGE"
+          rm -f /tmp/web_slim.tar.gz
+          docker cp chat-server-caddy-1:/srv/pwa/index.html "$STAGE/index.html"
+          docker cp chat-server-caddy-1:/srv/pwa/sw.js "$STAGE/sw.js"
+          sed -i -E "s/1\.[0-9]+\.[0-9]+-[0-9]+/${VER}/g" "$STAGE/index.html" "$STAGE/sw.js"
+          sed -i -E "s/v1\.[0-9]+\.[0-9]+/v${VER_SHORT}/g" "$STAGE/index.html"
+          python3 - "$VER" <<'PYP'
+          import re, sys
+          ver = sys.argv[1]
+          bp = "/tmp/web_ci_stage/flutter_bootstrap.js"
+          s = open(bp, "r", encoding="utf-8").read()
+          s = re.sub(r'main\.dart\.js(\?v=[^"\']*)?', f'main.dart.js?v={ver}', s)
+          s = re.sub(r',?\s*serviceWorkerSettings\s*:\s*\{[^}]*\}', '', s)
+          if 'canvasKitBaseUrl' not in s:
+              s = s.replace('_flutter.loader.load({', '_flutter.loader.load({\n  config: { canvasKitBaseUrl: "/canvaskit/" },', 1)
+          else:
+              s = re.sub(r'canvasKitBaseUrl\s*:\s*["\'][^"\']*["\']', 'canvasKitBaseUrl: "/canvaskit/"', s)
+          open(bp, "w", encoding="utf-8").write(s)
+          fp = "/tmp/web_ci_stage/assets/FontManifest.json"
+          fm = open(fp, "r", encoding="utf-8").read()
+          fm = re.sub(r'fonts/MaterialIcons-Regular\.otf(\?v=[^"\']*)?', f'fonts/MaterialIcons-Regular.otf?v={ver}', fm)
+          open(fp, "w", encoding="utf-8").write(fm)
+          PYP
+          for f in \
+            "$STAGE/index.html" "$STAGE/sw.js" "$STAGE/flutter_bootstrap.js" \
+            "$STAGE/main.dart.js" "$STAGE/flutter.js" \
+            "$STAGE/assets/FontManifest.json" "$STAGE/assets/fonts/MaterialIcons-Regular.otf"; do
+            if [ -f "$f" ]; then
+              gzip -9 -k -f "$f"
+              if command -v zstd >/dev/null 2>&1; then
+                zstd -19 -q -k -f "$f" -o "$f.zst"
+              fi
+            fi
+          done
+          docker exec chat-server-caddy-1 sh -c 'rm -f /srv/pwa/main.dart.js_*.part.js*'
+          docker cp "$STAGE/." chat-server-caddy-1:/srv/pwa/
+          docker exec chat-server-caddy-1 sh -c 'rm -f /srv/pwa/assets/assets/data.enc.gz /srv/pwa/assets/assets/data.enc.zst 2>/dev/null || true; cat /srv/pwa/version.json'
+          rm -rf "$STAGE"
+          REMOTE

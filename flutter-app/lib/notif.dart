@@ -311,13 +311,16 @@ class NotifService {
           notif_platform.ensureWebPushSubscribed(me);
         } catch (_) {}
       }
-      // حضور/آخرین بازدید — با throttle داخلی ۳ دقیقه (قبلاً هیچ‌جا صدا زده نمی‌شد)
-      try {
-        await Presence.heartbeat();
-      } catch (_) {}
+      // حضور/آخرین بازدید قدیمی فقط وقتی WS قطع است (وقتی متصل است PresenceService خودش منتشر می‌کند)
+      final wsUp = WsChatTransport.instance.isConnected;
+      if (!wsUp) {
+        try {
+          await Presence.heartbeat();
+        } catch (_) {}
+      }
       // اتصال لحظه‌ای — اگر start قبل از ورود اجرا شده باشد یا قطع شده باشد
       try {
-        if (!WsChatTransport.instance.isConnected) {
+        if (!wsUp) {
           await WsChatTransport.instance.ensureConnected(me);
         }
       } catch (_) {}
@@ -331,9 +334,10 @@ class NotifService {
       } catch (_) {}
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       var changed = false;
-      // کشف چت‌های شخصی تازه از سرور با محدودیت زمانی (حداکثر هر ۴۵ ثانیه یک‌بار
-      // تا در شروع برنامه ده‌ها درخواست تکراری /api/dms ارسال نشود)
-      if (nowMs - _lastDmsPollMs >= 45 * 1000) {
+      // کشف چت‌های شخصی تازه: وقتی WS متصل است op:'dms' آنی می‌رسد، پس فقط هر ۵ دقیقه پشتیبان؛
+      // وقتی WS قطع است هر ۴۵ ثانیه بررسی می‌شود.
+      final dmsIntervalMs = wsUp ? 300 * 1000 : 45 * 1000;
+      if (nowMs - _lastDmsPollMs >= dmsIntervalMs) {
         _lastDmsPollMs = nowMs;
         try {
           final apiBase = ChatBackendConfig.resolvedApiBase();
@@ -367,10 +371,8 @@ class NotifService {
         if (changed) await _saveNotified();
         return;
       }
-      // وقتی WebSocket متصل است، پیام‌ها لحظه‌ای می‌رسند — پس از polling سنگین HTTP +
-      // رمزگشایی AES-GCM روی ترد اصلی UI هر ۱۲ ثانیه جلوگیری می‌کنیم (فقط هر ۱۲۰ ثانیه پشتیبان)
-      if (WsChatTransport.instance.isConnected &&
-          nowMs - _lastFullHttpPollMs < 120 * 1000) {
+      // وقتی WebSocket متصل است، پیام‌ها لحظه‌ای می‌رسند — sweep کامل HTTP فقط هر ۵ دقیقه پشتیبان است
+      if (wsUp && nowMs - _lastFullHttpPollMs < 300 * 1000) {
         if (changed) await _saveNotified();
         return;
       }
