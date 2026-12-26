@@ -61,8 +61,10 @@ export default {
       if (!timingSafeEq(token, env.RELAY_TOKEN || '')) {
         return new Response('unauthorized', { status: 401 });
       }
-      if (url.pathname === AGENT_PATH &&
-          (request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
+      if (url.pathname !== AGENT_PATH) {
+        return new Response('not found', { status: 404 });
+      }
+      if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
         return new Response('websocket required', { status: 426 });
       }
       return hub.fetch(request);
@@ -85,10 +87,6 @@ export class AgentHub {
     this.seq = 0;
   }
 
-  async diagPut(key, val) {
-    try { await this.ctx.storage.put(key, val); } catch {}
-  }
-
   agentOnline() {
     return !!(this.agentWs && this.agentWs.readyState === 1);
   }
@@ -99,7 +97,6 @@ export class AgentHub {
       this.agentWs.send(JSON.stringify(obj));
       return true;
     } catch (e) {
-      this.diagPut('lastSendError', String(e && e.stack || e) + ' at ' + new Date().toISOString());
       return false;
     }
   }
@@ -107,18 +104,6 @@ export class AgentHub {
   async fetch(request) {
     const url = new URL(request.url);
     const upgrade = (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket';
-
-    if (url.pathname === '/_agent/debug') {
-      const out = { now: Date.now(), pending: this.pending.size, agentOnline: this.agentOnline(), userStreams: this.userWs.size };
-      try {
-        await this.ctx.storage.put('probe', out.now);
-        out.probeGet = await this.ctx.storage.get('probe');
-      } catch (e) { out.storageErr = String(e); }
-      try { out.lastMsg = await this.ctx.storage.get('lastMsg'); } catch {}
-      try { out.lastSendError = await this.ctx.storage.get('lastSendError'); } catch {}
-      try { out.lastJob = await this.ctx.storage.get('lastJob'); } catch {}
-      return Response.json(out);
-    }
 
     if (url.pathname === AGENT_PATH) {
       const [client, server] = Object.values(new WebSocketPair());
@@ -201,7 +186,6 @@ export class AgentHub {
       headers,
       body_b64: b64encode(bodyBuf),
     });
-    this.diagPut('lastJob', { id, path: url.pathname, sent, at: new Date().toISOString() });
     if (!sent) {
       this.pending.delete(id);
       return Response.json({ error: 'relay_agent_down' }, { status: 502 });
@@ -227,13 +211,6 @@ export class AgentHub {
   async onAgentMessage(message) {
     let obj;
     try { obj = JSON.parse(message); } catch { return; }
-    if (obj.type !== 'wsdata') {
-      await this.diagPut('lastMsg', {
-        type: typeof message,
-        preview: String(message).slice(0, 80),
-        at: new Date().toISOString(),
-      });
-    }
     if (obj.type === 'ping') {
       this.sendToAgent({ type: 'pong' });
     } else if (obj.type === 'result') {
