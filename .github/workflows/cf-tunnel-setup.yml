@@ -20,6 +20,8 @@ on:
           - holdtest
           - cycle
           - v6test
+          - relaydeploy
+          - relaystatus
           - teardown
 
 permissions:
@@ -35,6 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Configure SSH
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -52,6 +57,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           CF_TOK: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          RELAY_TOK: ${{ secrets.RELAY_TOKEN }}
           ACTION: ${{ inputs.action }}
         run: |
           SSH_USER="${VPS_USER:-root}"
@@ -59,6 +65,13 @@ jobs:
           if [ "$ACTION" = "setup" ]; then
             test -n "$CF_TOK"
             printf '%s' "$CF_TOK" | $SSH 'cat > /tmp/.cftok && chmod 600 /tmp/.cftok && echo TOKEN_BYTES=$(wc -c < /tmp/.cftok)'
+          fi
+          if [ "$ACTION" = "relaydeploy" ]; then
+            test -n "$RELAY_TOK"
+            printf '%s' "$RELAY_TOK" | $SSH 'cat > /tmp/.rtok && chmod 600 /tmp/.rtok && echo RTOKEN_BYTES=$(wc -c < /tmp/.rtok)'
+            scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no \
+              chat-server/relay-agent.js chat-server/Dockerfile.relay chat-server/package-relay.json \
+              "${SSH_USER}@${VPS_HOST}:/opt/chat-server/" && echo SCP_OK
           fi
           $SSH bash -s -- "$ACTION" <<'REMOTE'
           set -uo pipefail
@@ -319,6 +332,45 @@ jobs:
               echo "curl6 cf:"
               curl -6 -s -m 12 -o /dev/null -w 'HTTP=%{http_code}\n' https://www.cloudflare.com 2>&1 | tail -2
               [ -n "$GW" ] && ip -6 route del default via "$GW" dev eth0 2>/dev/null; echo ROUTE_REMOVED
+              ;;
+            relaydeploy)
+              if [ "$(wc -c < /tmp/.rtok 2>/dev/null)" = "43" ]; then
+                ts=$(date +%s)
+                cp .env ".env.bak.relay$ts" && echo BAK_ENV_OK
+                grep -v '^RELAY_TOKEN=' .env > .env.tmp || true
+                printf 'RELAY_TOKEN=%s\n' "$(cat /tmp/.rtok)" >> .env.tmp
+                mv .env.tmp .env; chmod 600 .env; rm -f /tmp/.rtok
+                echo RELAY_TOKEN_LINES=$(grep -c '^RELAY_TOKEN=' .env)
+                python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('/opt/chat-server/docker-compose.yml')
+          s = p.read_text()
+          if 'relay:' in s:
+              print('ALREADY_HAS_RELAY')
+          else:
+              svc = "\n  relay:\n    build:\n      context: .\n      dockerfile: Dockerfile.relay\n    restart: unless-stopped\n    environment:\n      RELAY_TOKEN: ${RELAY_TOKEN}\n      RELAY_ORIGIN: http://chat:8080\n    depends_on:\n      - chat\n"
+              assert '\nvolumes:' in s, 'NO_VOLUMES_MARKER'
+              s = s.replace('\nvolumes:', svc + '\nvolumes:', 1)
+              p.write_text(s)
+              print('RELAY_INSERTED')
+          PY
+                docker compose up -d --build relay
+                sleep 12
+                docker ps --filter name=relay --format '{{.Names}} {{.Status}}'
+                CID=$(docker compose ps -q relay)
+                docker logs --tail 30 "$CID" 2>&1 | tail -30
+                echo "--- health via cf relay ---"
+                curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
+              else
+                echo RTOKEN_FILE_BAD bytes=$(wc -c < /tmp/.rtok 2>/dev/null || echo MISSING)
+              fi
+              ;;
+            relaystatus)
+              docker ps --filter name=relay --format '{{.Names}} {{.Status}}'
+              CID=$(docker compose ps -q relay)
+              docker logs --tail 30 "$CID" 2>&1 | tail -30
+              echo "--- health via cf relay ---"
+              curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
               ;;
             teardown)
               docker compose stop cloudflared || true

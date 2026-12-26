@@ -1,0 +1,12 @@
+{
+  "name": "shajere-relay-agent",
+  "version": "1.0.0",
+  "private": true,
+  "main": "relay-agent.js",
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,6 @@
+FROM node:20-alpine
+WORKDIR /app
+COPY package-relay.json package.json
+RUN npm install --omit=dev --no-audit --no-fund
+COPY relay-agent.js relay-agent.js
+CMD ["node", "relay-agent.js"]
