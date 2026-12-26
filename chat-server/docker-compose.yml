@@ -51,6 +51,19 @@ services:
       timeout: 3s
       retries: 10
 
+  # رلهٔ Cloudflare: اتصال WSS پایدار به Worker (cf.payeshschool.ir) و
+  # فوروارد HTTP/WS به chat:8080 — جایگزین cloudflared (تونل از این سرور ناپایدار بود).
+  relay:
+    build:
+      context: .
+      dockerfile: Dockerfile.relay
+    restart: unless-stopped
+    environment:
+      RELAY_TOKEN: ${RELAY_TOKEN:-}
+      RELAY_ORIGIN: http://chat:8080
+    depends_on:
+      - chat
+
 volumes:
   pg_data:
   chat_media:

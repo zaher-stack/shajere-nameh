@@ -375,6 +375,33 @@ jobs:
             teardown)
               docker compose stop cloudflared || true
               docker compose rm -f cloudflared || true
+              ts=$(date +%s)
+              cp docker-compose.yml "docker-compose.yml.bak.teardown$ts" && echo BAK_COMPOSE_OK
+              python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('/opt/chat-server/docker-compose.yml')
+          s = p.read_text()
+          if 'cloudflared:' not in s:
+              print('ALREADY_NO_CLOUDFLARED_IN_COMPOSE')
+          else:
+              out = []
+              skipping = False
+              for line in s.splitlines(True):
+                  if line.rstrip() == '  cloudflared:':
+                      skipping = True
+                      continue
+                  if skipping:
+                      if line.startswith('volumes:') or (line.startswith('  ') and not line.startswith('    ') and line.strip()):
+                          skipping = False
+                          out.append(line)
+                      continue
+                  out.append(line)
+              p.write_text(''.join(out))
+              print('CLOUDFLARED_STRIPPED_FROM_COMPOSE')
+          PY
+              docker compose config -q && echo COMPOSE_VALID
+              echo "SERVICES_AFTER_TEARDOWN:"
+              docker compose config --services
               echo TEARDOWN_DONE
               ;;
             *)
