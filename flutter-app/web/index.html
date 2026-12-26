@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <base href="/">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="شبکه خانوادگی بگ‌زاده‌های بانه — چت، شجره‌نامه و اطلاع‌رسانی">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="بگ‌زاده‌های بانه">
+  <meta name="theme-color" content="#14213D">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <title>بگ‌زاده‌های بانه</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="preload" href="flutter_bootstrap.js?v=1.16.88-156" as="script">
+  <link rel="preload" href="main.dart.js?v=1.16.88-156" as="script">
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+      background-color: #14213D;
+    }
+    body {
+      position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+      background: linear-gradient(180deg, #14213D 0%, #14213D 50%, #FFFFFF 50%, #FFFFFF 100%);
+      font-family: Tahoma, "Vazirmatn", system-ui, -apple-system, sans-serif;
+    }
+    flutter-view {
+      position: fixed !important;
+      top: env(safe-area-inset-top, 0px) !important;
+      right: env(safe-area-inset-right, 0px) !important;
+      bottom: env(safe-area-inset-bottom, 0px) !important;
+      left: env(safe-area-inset-left, 0px) !important;
+      width: auto !important; height: auto !important;
+    }
+    flt-glass-pane {
+      position: absolute !important; inset: 0 !important;
+      width: 100% !important; height: 100% !important;
+    }
+    #app-splash {
+      position: fixed; inset: 0; z-index: 99990;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      background: radial-gradient(circle at 50% 28%, #1C4B63 0%, #14213D 68%, #0E182E 100%);
+      color: #fff; direction: rtl; transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+    #app-splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
+    #app-splash .sp-logo {
+      width: 84px; height: 84px; border-radius: 24px;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #0E7C7B 0%, #14213D 100%);
+      border: 1.5px solid rgba(242, 177, 56, 0.45);
+      box-shadow: 0 14px 36px rgba(0,0,0,0.38); margin-bottom: 18px;
+    }
+    #app-splash .sp-title { font-size: 21px; font-weight: 700; margin: 0 0 6px; }
+    #app-splash .sp-sub { font-size: 13px; color: rgba(255,255,255,0.72); margin: 0 0 22px; }
+    #app-splash .sp-bar-wrap { width: min(260px, 72vw); height: 6px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden; }
+    #app-splash .sp-bar { height: 100%; width: 18%; border-radius: 99px; background: linear-gradient(90deg, #0E7C7B, #F2B138); transition: width 0.3s ease; }
+    #app-splash .sp-stage { margin-top: 12px; font-size: 12px; color: rgba(255,255,255,0.68); min-height: 18px; }
+    #app-splash .sp-retry { display: none; margin-top: 18px; background: #F2B138; color: #14213D; border: 0; border-radius: 10px; padding: 9px 18px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+    #app-splash .sp-retry.show { display: inline-block; }
+    #app-splash .sp-ver { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); font-size: 11px; color: rgba(255,255,255,0.45); }
+    #pwa-install-banner {
+      display: none; position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 12px; right: 12px;
+      z-index: 99980; background: #14213D; color: #fff; border-radius: 14px;
+      padding: 10px 12px; align-items: center; gap: 10px;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.32); border: 1px solid rgba(255,255,255,0.12);
+    }
+    #pwa-install-banner .pwa-ico { font-size: 20px; }
+    #pwa-install-banner .pwa-txt { flex: 1; font-size: 12px; line-height: 1.45; }
+    #pwa-install-banner .pwa-go { background: #F2B138; color: #14213D; border: 0; border-radius: 9px; padding: 7px 12px; font-weight: 700; font-size: 12px; cursor: pointer; font-family: inherit; }
+    #pwa-install-banner .pwa-x { background: transparent; color: rgba(255,255,255,0.75); border: 0; font-size: 18px; cursor: pointer; padding: 0 4px; }
+  </style>
+</head>
+<body>
+  <div id="app-splash" role="status" aria-live="polite">
+    <div class="sp-logo" aria-hidden="true">
+      <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+        <path d="M24 6C24 6 12 13.5 12 25.5C12 32.1 17.4 37.5 24 37.5C30.6 37.5 36 32.1 36 25.5C36 13.5 24 6 24 6Z" fill="rgba(255,255,255,0.12)" stroke="#F2B138" stroke-width="2.4"/>
+        <circle cx="24" cy="18" r="3.4" fill="#F2B138"/>
+        <circle cx="17.5" cy="27" r="2.8" fill="#FFFFFF"/>
+        <circle cx="30.5" cy="27" r="2.8" fill="#FFFFFF"/>
+        <path d="M24 21.4V25M24 25L19.5 26.5M24 25L28.5 26.5M24 37.5V42" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <h1 class="sp-title">بگ‌زاده‌های بانه</h1>
+    <p class="sp-sub">شبکه خانوادگی، گفتگو و شجره‌نامه</p>
+    <div class="sp-bar-wrap"><div class="sp-bar" id="sp-bar"></div></div>
+    <div class="sp-stage" id="sp-stage">در حال بارگذاری…</div>
+    <button class="sp-retry" id="sp-retry" onclick="location.reload()">تلاش مجدد</button>
+    <div class="sp-ver">v1.16.88</div>
+  </div>
+  <div id="pwa-install-banner">
+    <div class="pwa-ico">📥</div>
+    <div class="pwa-txt"><b>نصب برنامه روی گوشی</b><br><span id="pwa-install-hint">با نصب، برنامه مثل اپلیکیشن کنار بقیه برنامه‌ها باشد.</span></div>
+    <button class="pwa-go" id="pwa-install-btn">نصب</button>
+    <button class="pwa-x" id="pwa-install-x" aria-label="بستن">✕</button>
+  </div>
+  <script>
+    (function () {
+      var bar = document.getElementById('sp-bar'), stage = document.getElementById('sp-stage'),
+          splash = document.getElementById('app-splash'), retry = document.getElementById('sp-retry'),
+          pct = 18, closed = false;
+      function setProgress(p, t) { if (closed) return; if (p > pct) { pct = p; if (bar) bar.style.width = pct + '%'; } if (t && stage) stage.textContent = t; }
+      function dismiss() {
+        if (closed) return; closed = true;
+        if (bar) bar.style.width = '100%'; if (stage) stage.textContent = 'آماده شد ✓';
+        if (splash) { splash.classList.add('done'); setTimeout(function () { try { splash.remove(); } catch (_) {} }, 300); }
+        clearInterval(tick); clearTimeout(slow);
+      }
+      var st = [[34,'در حال دریافت هسته برنامه…'],[56,'در حال آماده‌سازی رابط کاربری…'],[78,'تقریباً آماده است…']], si = 0;
+      var tick = setInterval(function () {
+        if (si < st.length) { setProgress(st[si][0], st[si][1]); si++; } else if (pct < 92) setProgress(pct + 1, null);
+        if (document.querySelector('flt-glass-pane') || document.querySelector('flutter-view')) dismiss();
+      }, 900);
+      var slow = setTimeout(function () { if (!closed) { if (stage) stage.textContent = 'سرعت شبکه پایین است، لطفاً کمی صبر کنید یا دوباره تلاش کنید…'; if (retry) retry.classList.add('show'); } }, 25000);
+      window.addEventListener('flutter-first-frame', dismiss, { once: true });
+      var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      var dismissed = false; try { dismissed = localStorage.getItem('pwa_banner_dismissed') === '1'; } catch (_) {}
+      var deferred = null, b = document.getElementById('pwa-install-banner'), btn = document.getElementById('pwa-install-btn'), x = document.getElementById('pwa-install-x'), h = document.getElementById('pwa-install-hint');
+      function hide() { b.style.display = 'none'; }
+      function show() { if (!standalone && !dismissed) b.style.display = 'flex'; }
+      x.addEventListener('click', function () { hide(); dismissed = true; try { localStorage.setItem('pwa_banner_dismissed', '1'); } catch (_) {} });
+      window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; show(); });
+      btn.addEventListener('click', function () { if (deferred) { deferred.prompt(); deferred.userChoice.then(function () { deferred = null; hide(); }); } });
+      window.addEventListener('appinstalled', hide);
+      if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream && !standalone) {
+        setTimeout(function () {
+          if (dismissed || deferred) return;
+          h.textContent = 'در سافاری: دکمه اشتراک ⬆ سپس «افزودن به صفحه اصلی».'; btn.textContent = 'بستن';
+          btn.onclick = function () { hide(); dismissed = true; try { localStorage.setItem('pwa_banner_dismissed', '1'); } catch (_) {} };
+          show();
+        }, 2500);
+      }
+    })();
+  </script>
+  <script src="flutter_bootstrap.js?v=1.16.88-156" async></script>
+  <script>if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {}); }); }</script>
+</body>
+</html>
