@@ -230,7 +230,9 @@ export class AgentHub {
     });
     let obj;
     try { obj = JSON.parse(message); } catch { return; }
-    if (obj.type === 'result') {
+    if (obj.type === 'ping') {
+      this.sendToAgent({ type: 'pong' });
+    } else if (obj.type === 'result') {
       const p = this.pending.get(obj.id);
       if (p) { this.pending.delete(obj.id); p.resolve(obj); }
     } else if (obj.type === 'wsdata') {

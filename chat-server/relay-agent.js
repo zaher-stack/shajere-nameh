@@ -24,6 +24,7 @@ let ws = null;
 let backoffMs = 1000;
 let reconnectTimer = null;
 const streams = new Map(); // streamId -> WebSocket to origin /ws
+let lastAppPong = Date.now();
 
 function log(...args) {
   console.log(new Date().toISOString(), '[relay]', ...args);
@@ -63,8 +64,19 @@ function connect() {
     headers: { Authorization: 'Bearer ' + TOKEN },
   });
 
+  const appPingTimer = setInterval(() => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - lastAppPong > 45000) {
+      log('app pong timeout, terminating');
+      try { ws.terminate(); } catch {}
+      return;
+    }
+    send({ type: 'ping' });
+  }, 15000);
+
   ws.on('open', () => {
     backoffMs = 1000;
+    lastAppPong = Date.now();
     log('connected');
     send({ type: 'hello' });
   });
@@ -90,6 +102,7 @@ function connect() {
 
   ws.on('close', (code) => {
     clearInterval(pingTimer);
+    clearInterval(appPingTimer);
     log('relay ws closed code=' + code);
     closeAllStreams();
     scheduleReconnect();
@@ -98,12 +111,14 @@ function connect() {
   ws.on('error', (err) => {
     log('relay ws error', String(err && err.message || err));
     clearInterval(pingTimer);
+    clearInterval(appPingTimer);
     try { ws.terminate(); } catch {}
   });
 }
 
 function handle(m) {
   log('msg', m.type, m.id || m.streamId || '');
+  if (m.type === 'pong') { lastAppPong = Date.now(); return; }
   if (m.type === 'job') doJob(m);
   else if (m.type === 'wsopen') doWsOpen(m);
   else if (m.type === 'wsdata') {
@@ -183,5 +198,5 @@ function doWsOpen(m) {
   s.on('error', done);
 }
 
-log('starting v2, origin=' + ORIGIN);
+log('starting v3, origin=' + ORIGIN);
 connect();
