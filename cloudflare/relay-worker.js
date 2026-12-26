@@ -83,18 +83,25 @@ export class AgentHub {
     const upgrade = (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket';
 
     if (url.pathname === '/_agent/debug') {
-      const diag = {};
-      try { diag.lastSendError = await this.ctx.storage.get('lastSendError'); } catch {}
-      try { diag.lastMsg = await this.ctx.storage.get('lastMsg'); } catch {}
-      try { diag.lastJob = await this.ctx.storage.get('lastJob'); } catch {}
-      let agentCount = -1;
-      try { agentCount = this.ctx.getWebSockets('agent').length; } catch (e) { diag.getErr = String(e); }
-      return Response.json({
-        agentSockets: agentCount,
-        pending: this.pending.size,
-        diag,
-        now: Date.now(),
-      });
+      const out = { now: Date.now(), pending: this.pending.size };
+      try { out.agentSockets = this.ctx.getWebSockets('agent').length; } catch (e) { out.agentErr = String(e); }
+      try {
+        await this.ctx.storage.put('probe', out.now);
+        out.probeGet = await this.ctx.storage.get('probe');
+      } catch (e) { out.storageErr = String(e); }
+      out.sends = [];
+      try {
+        let i = 0;
+        for (const s of this.ctx.getWebSockets('agent')) {
+          try { s.send(JSON.stringify({ type: 'ping', i })); out.sends.push(i + ':OK'); }
+          catch (e) { out.sends.push(i + ':ERR ' + String(e).slice(0, 160)); }
+          i++;
+        }
+      } catch (e) { out.sendsErr = String(e); }
+      try { out.lastMsg = await this.ctx.storage.get('lastMsg'); } catch {}
+      try { out.lastSendError = await this.ctx.storage.get('lastSendError'); } catch {}
+      try { out.lastJob = await this.ctx.storage.get('lastJob'); } catch {}
+      return Response.json(out);
     }
 
     if (url.pathname === AGENT_PATH) {
