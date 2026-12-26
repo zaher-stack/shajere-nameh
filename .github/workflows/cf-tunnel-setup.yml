@@ -249,6 +249,16 @@ jobs:
           if cfwww:
               targets.append((cfwww, "www.cloudflare.com", "www.cloudflare.com", "CFWWW(" + cfwww + ")"))
           targets.append(("1.1.1.1", "cloudflare-dns.com", "cloudflare-dns.com", "CFDNS_1_1_1_1"))
+          def resolve6(h):
+              try:
+                  infos = socket.getaddrinfo(h, 443, socket.AF_INET6, socket.SOCK_STREAM)
+                  return infos[0][4][0] if infos else None
+              except Exception:
+                  return None
+          cf6 = resolve6("www.cloudflare.com")
+          if cf6:
+              targets.append((cf6, "www.cloudflare.com", "www.cloudflare.com", "CFWWW6(" + cf6 + ")"))
+          print('ARGOTUNNEL_AAAA=%s' % (resolve6("region1.v2.argotunnel.com"),), flush=True)
           threads = [threading.Thread(target=hold, args=t) for t in targets]
           print('TARGETS', [t[3] for t in targets], flush=True)
           for t in threads:
