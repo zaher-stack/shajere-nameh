@@ -35,7 +35,27 @@ function extractVer(html) {
   return m ? m[1] : '';
 }
 
-self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('install', function (e) {
+  self.skipWaiting();
+  e.waitUntil(
+    caches.open(SHELL_CACHE).then(function (cache) {
+      return Promise.all([
+        fetch('/', { cache: 'no-store' }).then(function (r) {
+          if (r && r.ok && r.status === 200) return cache.put('/', r);
+        }).catch(function () {}),
+        fetch('/assets/FontManifest.json').then(function (r) {
+          if (r && r.ok && r.status === 200) return cache.put('/assets/FontManifest.json', r);
+        }).catch(function () {}),
+        fetch('/assets/AssetManifest.bin.json').then(function (r) {
+          if (r && r.ok && r.status === 200) return cache.put('/assets/AssetManifest.bin.json', r);
+        }).catch(function () {}),
+        fetch('/manifest.json').then(function (r) {
+          if (r && r.ok && r.status === 200) return cache.put('/manifest.json', r);
+        }).catch(function () {})
+      ]);
+    }).catch(function () {})
+  );
+});
 self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (ks) {
@@ -66,8 +86,7 @@ self.addEventListener('fetch', function (e) {
   if (isAppShell(p)) {
     e.respondWith(
       caches.open(SHELL_CACHE).then(function (cache) {
-        var key = new Request('/', { method: 'GET' });
-        return cache.match(key).then(function (hit) {
+        return cache.match('/').then(function (hit) {
           var net = fetch(req, { cache: 'no-store' }).then(function (resp) {
             if (resp && resp.ok && resp.status === 200) {
               var cloneForCache = resp.clone();
@@ -78,7 +97,7 @@ self.addEventListener('fetch', function (e) {
                   cloneForCheck.text().catch(function () { return ''; })
                 ]).then(function (pair) {
                   var oldV = extractVer(pair[0]), newV = extractVer(pair[1]);
-                  cache.put(key, cloneForCache);
+                  cache.put('/', cloneForCache);
                   if (oldV && newV && oldV !== newV) {
                     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
                       cs.forEach(function (c) {
@@ -87,10 +106,10 @@ self.addEventListener('fetch', function (e) {
                     });
                   }
                 }).catch(function () {
-                  try { cache.put(key, cloneForCache); } catch (_) {}
+                  try { cache.put('/', cloneForCache); } catch (_) {}
                 });
               } else {
-                try { cache.put(key, cloneForCache); } catch (_) {}
+                try { cache.put('/', cloneForCache); } catch (_) {}
               }
             }
             return resp;
@@ -155,10 +174,10 @@ self.addEventListener('fetch', function (e) {
   if (isSwrMeta(p)) {
     e.respondWith(
       caches.open(SHELL_CACHE).then(function (cache) {
-        return cache.match(req).then(function (hit) {
+        return cache.match(p).then(function (hit) {
           var net = fetch(req).then(function (resp) {
             if (resp && resp.ok && resp.status === 200) {
-              try { cache.put(req, resp.clone()); } catch (_) {}
+              try { cache.put(p, resp.clone()); } catch (_) {}
             }
             return resp;
           }).catch(function () { return hit; });

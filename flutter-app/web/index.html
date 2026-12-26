@@ -149,7 +149,7 @@
   </script>
   <script src="flutter_bootstrap.js?v=1.16.94-162" async></script>
   <script>if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {}); });
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
     navigator.serviceWorker.addEventListener('message', function (ev) {
       if (ev && ev.data && ev.data.type === 'APP_UPDATED') {
         try {
