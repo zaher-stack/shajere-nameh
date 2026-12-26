@@ -785,7 +785,8 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     if (!ok) {
       final msg = switch (sendErr) {
-        'not_mahram' || 'mahram_only' => 'ارسال پیام مجاز نیست (محدودیت چت محارم)',
+        'not_mahram' || 'mahram_only' || 'chat_restricted_mahram' => 'ارسال پیام مجاز نیست (محدودیت چت محارم)',
+        'chat_restricted_degree' => 'ارسال پیام مجاز نیست (محدودیت درجه فامیلی)',
         'female_closed' => 'گفتگوی خصوصی برای این پروفایل بسته است',
         'forbidden_channel' || 'forbidden_private_dm' => 'دسترسی ارسال در این گفتگو مجاز نیست',
         'bad_body' => 'قالب پیام نامعتبر است؛ لطفاً دوباره تلاش کنید',
@@ -3080,7 +3081,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: showAvatar
                     ? UserAvatar(
                         pid: '${m['i'] ?? ''}',
-                        name: sender,
+                        name: () {
+                          final pid = '${m['i'] ?? ''}';
+                          final p = pid.isNotEmpty ? AppData.instance.byId(pid) : null;
+                          final full = p?.displayName.trim() ?? '';
+                          return full.isNotEmpty ? full : sender;
+                        }(),
                         radius: 14,
                         onTap: () {
                           final pid = '${m['i'] ?? ''}';
