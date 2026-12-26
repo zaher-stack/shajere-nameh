@@ -105,18 +105,14 @@ export class AgentHub {
     }
 
     if (url.pathname === AGENT_PATH) {
-      const pair = new WebSocketPair();
-      const client = pair[0];
-      const server = pair[1];
+      const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server, ['agent:' + Date.now()]);
       return new Response(null, { status: 101, webSocket: client });
     }
 
     if (upgrade) {
       if (url.pathname !== '/ws') return new Response('not found', { status: 404 });
-      const pair = new WebSocketPair();
-      const client = pair[0];
-      const server = pair[1];
+      const [client, server] = Object.values(new WebSocketPair());
       const streamId = 's' + (++this.seq) + '-' + Date.now().toString(36);
       this.ctx.acceptWebSocket(server, ['user:' + streamId]);
       this.sendToAgent({ type: 'wsopen', streamId, path: url.pathname + url.search });
