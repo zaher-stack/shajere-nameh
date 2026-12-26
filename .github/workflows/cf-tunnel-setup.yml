@@ -148,6 +148,18 @@ jobs:
               curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
               ;;
             probe)
+              python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('/opt/chat-server/docker-compose.yml')
+          s = p.read_text()
+          if '--loglevel debug' not in s:
+              s = s.replace('--protocol http2 run', '--protocol http2 --loglevel debug run')
+              p.write_text(s)
+              print('LOGLEVEL_DEBUG_SET')
+          else:
+              print('LOGLEVEL_ALREADY_DEBUG')
+          PY
+              docker compose up -d cloudflared
               echo "HOST_MTU=$(ip link show eth0 2>/dev/null | grep -o 'mtu [0-9]*' | head -1)"
               docker network inspect chat-server_default --format 'NET_MTU={{.Options.com.docker.network.driver.mtu}} MTUfield={{.EnableIPv6}}' 2>/dev/null || echo NET_INSPECT_FAIL
               docker compose restart cloudflared
@@ -162,8 +174,10 @@ jobs:
               for sz in 1472 1400 1300 1200 1000 800; do
                 ping -c1 -W3 -M do -s $sz 198.41.192.37 >/dev/null 2>&1 && echo "PING_SIZE_$sz OK" || echo "PING_SIZE_$sz FAIL"
               done
+              echo "--- container stats ---"
+              docker stats --no-stream --format '{{.Name}} CPU={{.CPUPerc}} MEM={{.MemUsage}} PIDS={{.PIDs}}' chat-server-cloudflared-1
               echo "--- cloudflared logs since restart ---"
-              docker logs --since 3m "$CID" 2>&1 | tail -25
+              docker logs --since 3m "$CID" 2>&1 | tail -40
               ;;
             teardown)
               docker compose stop cloudflared || true
