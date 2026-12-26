@@ -19,6 +19,7 @@ on:
           - probe
           - holdtest
           - cycle
+          - v6test
           - teardown
 
 permissions:
@@ -303,6 +304,21 @@ jobs:
                 sleep 5
               done
               echo "CYCLE_RESULT OK=$ok TOTAL=$tot"
+              ;;
+            v6test)
+              GW=$(ip -6 neigh show dev eth0 | awk '/router/ {print $1; exit}')
+              echo "GW=$GW"
+              if [ -n "$GW" ]; then
+                ip -6 route add default via "$GW" dev eth0 metric 1024 2>&1 || echo ROUTE_ADD_FAIL
+              fi
+              ip -6 route show default
+              echo "ping6 argotunnel edge:"
+              ping6 -c3 -W3 2606:4700:a0::9 2>&1 | tail -3
+              echo "ping6 cf www:"
+              ping6 -c2 -W3 2606:4700::6810:7b60 2>&1 | tail -3
+              echo "curl6 cf:"
+              curl -6 -s -m 12 -o /dev/null -w 'HTTP=%{http_code}\n' https://www.cloudflare.com 2>&1 | tail -2
+              [ -n "$GW" ] && ip -6 route del default via "$GW" dev eth0 2>/dev/null; echo ROUTE_REMOVED
               ;;
             teardown)
               docker compose stop cloudflared || true
