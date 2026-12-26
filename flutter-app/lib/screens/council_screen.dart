@@ -810,7 +810,7 @@ class FundEditScreenState extends State<FundEditScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.urgent,
-            title: const Text('فوری (اضطراری/تعذیه) — اعلان آنی برای همه',
+            title: const Text('فوری (اضطراری/تعزیه) — اعلان آنی برای همه',
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.urgent = v),
           ),

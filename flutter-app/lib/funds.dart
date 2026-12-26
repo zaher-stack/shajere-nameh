@@ -31,7 +31,7 @@ class FundDef {
   bool allowLate; // پرداخت خارج از مهلت فقط وقتی شورا اجازه داده
   int missLimit; // حذف خودکار پس از N قسط عقب‌افتاده (۰ = بدون حذف)
   bool alwaysOpen; // صندوق همیشه‌باز/اختیاری (خیرات، سرفطره، زکات)
-  bool urgent; // فوری (اضطراری/تعذیه) — اعلان آنی برای همه
+  bool urgent; // فوری (اضطراری/تعزیه) — اعلان آنی برای همه
   bool mandatory; // اضطراری: اجباری (true) یا اختیاری (false) — تصمیم شورا
   List<String> managerIds; // مدیران صندوق که شورا اضافه کرده
   List<String> activeMonths; // ماه‌های فعال به کلید YYYY-MM؛ خالی = هر ماه
@@ -528,7 +528,7 @@ class FundRegistry {
 
   static final Set<String> _seenUrgentIds = {};
 
-  /// اعلان آنی صندوق‌های فوری (اضطراری/تعذیه) در اولین دیدن
+  /// اعلان آنی صندوق‌های فوری (اضطراری/تعزیه) در اولین دیدن
   static Future<void> _notifyUrgent() async {
     for (final f in funds) {
       if (!f.urgent || f.status != 'active') continue;

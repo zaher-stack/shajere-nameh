@@ -190,9 +190,9 @@ class _AdminPresenceAnalyticsPanelState
               Row(
                 children: [
                   _heroMetric(
-                    value: toFaDigits(a.mmkRegisteredCount),
-                    label: 'شاخه میرمحمد خان',
-                    sub: '\u2066${mmkAdoptionPct.toStringAsFixed(1)}%\u2069 عضویت',
+                    value: toFaDigits(a.registeredCount),
+                    label: 'کل نصب‌کرده‌ها',
+                    sub: 'شاخه MMK: ${toFaDigits(a.mmkRegisteredCount)} (\u2066${mmkAdoptionPct.toStringAsFixed(1)}%\u2069)',
                     onTap: () => widget.onPickFilter('registered'),
                   ),
                   _heroMetric(

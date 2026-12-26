@@ -1663,15 +1663,19 @@ async function upsertPresence({ uid, online = false, seen = 0, first = 0, opens 
 async function listPresence() {
   const now = Date.now();
   if (pool) {
-    const res = await pool.query(`SELECT * FROM presence ORDER BY last_seen DESC LIMIT 5000`);
-    return res.rows.map((r) => {
-      const liveSockets = onlineUsers.get(r.user_id) || 0;
+    const res = await pool.query(`SELECT * FROM presence ORDER BY last_seen DESC LIMIT 10000`);
+    const byUid = new Map();
+    for (const r of res.rows) {
+      const uid = String(r.user_id || '').trim();
+      if (!uid) continue;
       const last = Number(r.last_seen) || 0;
-      const isOn = liveSockets > 0 || (r.online && now - last < 90 * 1000);
+      const isFg = hasForegroundSocket(uid);
+      const anySock = hasAnySocket(uid);
+      const isOn = isFg || (r.online && !anySock && now - last < 75 * 1000);
       let days = [];
       try { days = JSON.parse(r.active_days || '[]'); } catch (_) {}
-      return {
-        uid: r.user_id,
+      byUid.set(uid, {
+        uid,
         on: isOn ? 1 : 0,
         seen: last,
         first: Number(r.first_seen) || 0,
@@ -1680,20 +1684,58 @@ async function listPresence() {
         inv: r.inviter_id || '',
         em: r.entry_method || '',
         days,
-      };
-    });
+      });
+    }
+    // ادغام کاربرانی که سشن ثبت‌شده دارند اما در جدول presence ردیف ندارند
+    // تا آمار «نصب‌کرده‌ها» در پنل مدیریت و گروه‌ها/کانال‌ها ۱۰۰٪ دقیق باشد.
+    try {
+      const sres = await pool.query(
+        `SELECT user_id, MIN(created_ms) AS first_ms, MAX(last_seen_ms) AS last_ms, COUNT(*) AS cnt, MAX(device_label) AS dev, MAX(entry_method) AS em
+         FROM user_sessions WHERE user_id <> '' GROUP BY user_id`
+      );
+      for (const s of sres.rows) {
+        const uid = String(s.user_id || '').trim();
+        if (!uid) continue;
+        const firstMs = Number(s.first_ms) || 0;
+        const lastMs = Number(s.last_ms) || firstMs;
+        const existing = byUid.get(uid);
+        if (!existing) {
+          byUid.set(uid, {
+            uid,
+            on: hasForegroundSocket(uid) ? 1 : 0,
+            seen: lastMs,
+            first: firstMs,
+            opens: Math.max(1, Number(s.cnt) || 1),
+            dev: s.dev || '',
+            inv: '',
+            em: s.em || '',
+            days: [],
+          });
+        } else {
+          if (lastMs > existing.seen) existing.seen = lastMs;
+          if (firstMs > 0 && (existing.first === 0 || firstMs < existing.first)) existing.first = firstMs;
+          if (!existing.dev && s.dev) existing.dev = s.dev;
+          if (!existing.em && s.em) existing.em = s.em;
+        }
+      }
+    } catch (_) {}
+    return Array.from(byUid.values()).sort((a, b) => b.seen - a.seen);
   }
-  return Array.from(localPresence.values()).map((r) => ({
-    uid: r.uid,
-    on: (onlineUsers.get(r.uid) || 0) > 0 || (r.online && now - r.last_seen < 90 * 1000) ? 1 : 0,
-    seen: r.last_seen,
-    first: r.first_seen,
-    opens: r.total_opens,
-    dev: r.device,
-    inv: r.inv,
-    em: r.em,
-    days: r.days,
-  }));
+  return Array.from(localPresence.values()).map((r) => {
+    const isFg = hasForegroundSocket(r.uid);
+    const anySock = hasAnySocket(r.uid);
+    return {
+      uid: r.uid,
+      on: isFg || (r.online && !anySock && now - r.last_seen < 75 * 1000) ? 1 : 0,
+      seen: r.last_seen,
+      first: r.first_seen,
+      opens: r.total_opens,
+      dev: r.device,
+      inv: r.inv,
+      em: r.em,
+      days: r.days,
+    };
+  });
 }
 
 // ===== پایش حافظه سرور + فشرده‌سازی خودکار بدون اتلاف پیام‌ها =====
@@ -1861,6 +1903,32 @@ function broadcast(channelId, payload, exceptWs = null) {
       peer.send(raw);
     }
   }
+}
+
+function hasAnySocket(uid) {
+  if (!uid) return false;
+  for (const c of wss.clients) {
+    if (c._uid === uid && c.readyState === WebSocket.OPEN) return true;
+  }
+  return false;
+}
+
+function hasForegroundSocket(uid, excludeWs = null) {
+  if (!uid) return false;
+  for (const c of wss.clients) {
+    if (c !== excludeWs && c._uid === uid && c.readyState === WebSocket.OPEN && c._fg !== false) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function countForegroundUsers() {
+  const s = new Set();
+  for (const c of wss.clients) {
+    if (c._uid && c.readyState === WebSocket.OPEN && c._fg !== false) s.add(c._uid);
+  }
+  return s.size;
 }
 
 function broadcastPresence(uid, online, lastSeen) {
@@ -2077,7 +2145,8 @@ const server = http.createServer(async (req, res) => {
       mode: pool ? 'postgres' : 'local-jsonl',
       clients: clients.size,
       rooms: rooms.size,
-      online_users: onlineUsers.size,
+      online_users: countForegroundUsers(),
+      connected_sockets: clients.size,
       active_conferences: confRooms.size,
       fcm_enabled: !!fcmCreds,
       fcm_project: fcmCreds ? fcmCreds.project_id : null,
@@ -2140,13 +2209,17 @@ const server = http.createServer(async (req, res) => {
       const uid = String(b.uid || '').trim();
       if (!uid) return sendJson(res, 400, { error: 'no_uid' });
       const online = b.on === 1 || b.on === true;
+      const now = Date.now();
+      const rawSeen = Number(b.seen || now);
+      const seenMs = online ? Math.min(rawSeen > 0 ? rawSeen : now, now + 2000) : now;
       const opensVal = Number(b.opens || b.oc || 0) || 0;
       const incOpen = b.incOpen === true || b.event === 'open';
+      const effectiveOnline = online || hasForegroundSocket(uid);
       await upsertPresence({
-        uid, online, seen: b.seen || Date.now(), first: b.first || 0,
+        uid, online: effectiveOnline, seen: seenMs, first: b.first || 0,
         opens: opensVal, incOpen, device: b.dev || '', inv: b.inv || '', em: b.em || '', days: b.days || null,
       });
-      broadcastPresence(uid, online, Number(b.seen || Date.now()));
+      broadcastPresence(uid, effectiveOnline, seenMs);
       return sendJson(res, 200, { ok: true, ...tehranTimeInfo() });
     } catch (_) {
       return sendJson(res, 400, { error: 'bad_request' });
@@ -3344,6 +3417,7 @@ wss.on('connection', async (ws, req) => {
   }
   ws._rooms = new Set();
   ws._alive = true;
+  ws._fg = true;
   ws._rlWin = Date.now();
   ws._rlCount = 0;
   ws._confRoom = null;
@@ -3351,10 +3425,11 @@ wss.on('connection', async (ws, req) => {
   clients.add(ws);
   if (ws._uid) {
     const prev = onlineUsers.get(ws._uid) || 0;
+    const hadFg = hasForegroundSocket(ws._uid, ws);
     onlineUsers.set(ws._uid, prev + 1);
     const now = Date.now();
     upsertPresence({ uid: ws._uid, online: true, seen: now, incOpen: prev === 0 }).catch(() => {});
-    if (prev === 0) broadcastPresence(ws._uid, true, now);
+    if (!hadFg) broadcastPresence(ws._uid, true, now);
     // ارسال لیست چت‌های شخصی کاربر هنگام اتصال
     listDmChannels(ws._uid).then((chs) => {
       if (chs.length && ws.readyState === WebSocket.OPEN) {
@@ -3393,12 +3468,16 @@ wss.on('connection', async (ws, req) => {
       if (!uid) return;
       const now = Date.now();
       const online = j.on === 1 || j.on === true;
+      ws._fg = online;
+      const effectiveOnline = online || hasForegroundSocket(uid, ws);
+      const seenMs = now;
       await upsertPresence({
-        uid, online, seen: Number(j.seen || now), first: Number(j.first || 0),
-        opens: Number(j.opens || 0), device: String(j.dev || ''),
+        uid, online: effectiveOnline, seen: seenMs, first: Number(j.first || 0),
+        opens: Number(j.opens || j.oc || 0), incOpen: j.ev === 'open' || j.incOpen === true,
+        device: String(j.dev || j.dv || ''),
         inv: String(j.inv || ''), em: String(j.em || ''), days: Array.isArray(j.days) ? j.days : null,
       });
-      broadcastPresence(uid, online, Number(j.seen || now));
+      broadcastPresence(uid, effectiveOnline, seenMs);
       return;
     }
     if (op === 'typing') {
@@ -3610,11 +3689,13 @@ wss.on('connection', async (ws, req) => {
       const c = (onlineUsers.get(ws._uid) || 1) - 1;
       if (c <= 0) {
         onlineUsers.delete(ws._uid);
+      } else {
+        onlineUsers.set(ws._uid, c);
+      }
+      if (!hasForegroundSocket(ws._uid)) {
         const now = Date.now();
         upsertPresence({ uid: ws._uid, online: false, seen: now }).catch(() => {});
         broadcastPresence(ws._uid, false, now);
-      } else {
-        onlineUsers.set(ws._uid, c);
       }
     }
   });

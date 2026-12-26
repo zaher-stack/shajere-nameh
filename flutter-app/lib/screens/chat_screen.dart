@@ -1738,7 +1738,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           Divider(height: 1, color: p.borderSubtle),
-          // کانال عمومی اعلان‌ها (اعلان فوت + صندوق تعذیه + اطلاعیه‌های رسمی شورا/مدیر)
+          // کانال عمومی اعلان‌ها (اعلان فوت + صندوق تعزیه + اطلاعیه‌های رسمی شورا/مدیر)
           InkWell(
             onTap: () => Navigator.push(
               context,
@@ -1766,7 +1766,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         Text('اعلان‌ها',
                             style: TextStyle(
                                 fontWeight: FontWeight.w800, fontSize: 13.5, color: p.textStrong)),
-                        Text('اعلان فوت، صندوق تعذیه و اطلاعیه‌های رسمی',
+                        Text('اعلان فوت، صندوق تعزیه و اطلاعیه‌های رسمی',
                             style: TextStyle(fontSize: 11.5, color: p.muted),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
@@ -2257,20 +2257,16 @@ class _ChatScreenState extends State<ChatScreen> {
                                             fontWeight: FontWeight.w600),
                                       )
                                     else if (dmWith != null)
-                                      FutureBuilder<int>(
-                                        initialData:
-                                            PresenceService.recordOfSync(dmWith!)?.lastSeen ??
-                                                0,
-                                        future: Presence.lastSeenOf(dmWith!),
-                                        builder: (_, s) {
-                                          final onlineNow =
-                                              PresenceService.isOnlineSync(dmWith!);
-                                          final ms = s.data ?? 0;
+                                      ValueListenableBuilder<int>(
+                                        valueListenable: PresenceService.version,
+                                        builder: (_, __, ___) {
+                                          final rec = PresenceService.recordOfSync(dmWith!);
+                                          final onlineNow = rec?.isOnlineNow() ?? false;
                                           final txt = onlineNow
                                               ? 'آنلاین'
-                                              : (ms > 0
-                                                  ? PresenceService.formatLastSeenMs(ms)
-                                                  : 'آخرین بازدید: ${Presence.fmt(0)}');
+                                              : (rec != null && rec.hasEverEntered
+                                                  ? PresenceService.formatLastSeenMs(rec.lastSeen)
+                                                  : 'نامشخص');
                                           return Text(
                                             txt,
                                             maxLines: 1,

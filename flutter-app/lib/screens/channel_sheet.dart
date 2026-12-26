@@ -4,6 +4,7 @@ import '../chat_transport.dart';
 import '../data.dart';
 import '../notif.dart';
 import '../person_pick.dart';
+import '../presence_service.dart';
 import '../privacy.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -54,6 +55,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
     VotingRegistry.load().then((_) {
       if (mounted) setState(() {});
     });
+    PresenceService.syncNow(force: false);
   }
 
   @override
@@ -222,17 +224,56 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
       purple: ChatThemeStore.accent.value == 'purple',
     );
     final data = AppData.instance;
-    final allMembers = ChannelRegistry.memberIds(c).toList()
-      ..sort((a, b) => (data.byId(a)?.displayName ?? a)
-          .compareTo(data.byId(b)?.displayName ?? b));
-    final q = _memberSearch.text.trim().toLowerCase();
-    final members = q.isEmpty
-        ? allMembers
-        : allMembers.where((id) {
-            final name = data.byId(id)?.displayName ?? id;
-            return name.toLowerCase().contains(q);
-          }).toList();
     final elections = VotingRegistry.forChannel(c.id);
+
+    return ValueListenableBuilder<int>(
+      valueListenable: PresenceService.version,
+      builder: (context, _, __) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final rawMembers = ChannelRegistry.memberIds(c).toList();
+
+        var installedCount = 0;
+        var onlineCount = 0;
+        final recMap = <String, UserPresenceRecord?>{};
+        final onlineMap = <String, bool>{};
+        for (final id in rawMembers) {
+          final rec = PresenceService.recordOfSync(id);
+          final inst = rec != null && rec.hasEverEntered;
+          final onl = inst && rec.isOnlineNow(nowMs);
+          recMap[id] = rec;
+          onlineMap[id] = onl;
+          if (inst) installedCount++;
+          if (onl) onlineCount++;
+        }
+
+        // مرتب‌سازی دقیق: ۱) آنلاین‌ها اول، ۲) نصب‌کرده‌های آفلاین بر اساس جدیدترین آخرین بازدید، ۳) نصب‌نشده‌ها آخر (الفبایی)
+        rawMembers.sort((a, b) {
+          final aOn = onlineMap[a] ?? false;
+          final bOn = onlineMap[b] ?? false;
+          if (aOn != bOn) return aOn ? -1 : 1;
+
+          final aRec = recMap[a];
+          final bRec = recMap[b];
+          final aInst = aRec != null && aRec.hasEverEntered;
+          final bInst = bRec != null && bRec.hasEverEntered;
+          if (aInst != bInst) return aInst ? -1 : 1;
+
+          if (aInst && bInst) {
+            final seenCmp = bRec.lastSeen.compareTo(aRec.lastSeen);
+            if (seenCmp != 0) return seenCmp;
+          }
+          return (data.byId(a)?.displayName ?? a)
+              .compareTo(data.byId(b)?.displayName ?? b);
+        });
+
+        final allMembers = rawMembers;
+        final q = _memberSearch.text.trim().toLowerCase();
+        final members = q.isEmpty
+            ? allMembers
+            : allMembers.where((id) {
+                final name = data.byId(id)?.displayName ?? id;
+                return name.toLowerCase().contains(q);
+              }).toList();
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.88,
@@ -277,6 +318,67 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                 Text(
                   '${toFaDigits(allMembers.length)} عضو · ${c.kind == 'channel' ? 'کانال' : 'گروه'} ${c.mode == 'open' ? 'باز' : 'خصوصی'}',
                   style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: p.brand.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: p.brand.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.verified_rounded, size: 13, color: p.brand),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${toFaDigits(installedCount)} نفر نصب کرده‌اند',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: p.brand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: const Color(0xFF16A34A).withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF16A34A),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '${toFaDigits(onlineCount)} آنلاین الان',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF16A34A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 if (c.desc.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -433,67 +535,121 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                     ),
                     const SizedBox(height: 8),
                     for (final id in members.take(200))
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: TelegramAvatar(
-                          seed: id,
-                          label: data.byId(id)?.displayName ?? id,
-                          size: 36,
-                        ),
-                        title: Text(
-                          data.byId(id) == null
-                              ? id
-                              : displayNameFor(data.byId(id)!,
-                                  myId: Session.myId, isAdmin: Session.isAdmin),
-                          style: TextStyle(fontSize: 13, color: p.text),
-                        ),
-                        subtitle: Text(
-                          id == c.councilId
-                              ? 'شورای منتخب'
-                              : id == c.managerId
-                                  ? 'مدیر'
-                                  : c.admins.contains(id)
-                                      ? 'ادمین'
-                                      : 'عضو',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: (id == c.councilId || id == c.managerId)
-                                ? p.brand
-                                : p.muted,
+                      () {
+                        final rec = recMap[id];
+                        final inst = rec != null && rec.hasEverEntered;
+                        final onl = onlineMap[id] ?? false;
+                        final roleTxt = id == c.councilId
+                            ? 'شورای منتخب'
+                            : id == c.managerId
+                                ? 'مدیر'
+                                : c.admins.contains(id)
+                                    ? 'ادمین'
+                                    : '';
+                        final statusTxt = onl
+                            ? 'آنلاین'
+                            : (inst
+                                ? PresenceService.formatLastSeenMs(rec.lastSeen)
+                                : 'هنوز برنامه را نصب نکرده');
+                        final subTxt = roleTxt.isEmpty ? statusTxt : '$roleTxt · $statusTxt';
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: TelegramAvatar(
+                            seed: id,
+                            label: data.byId(id)?.displayName ?? id,
+                            personId: id,
+                            size: 38,
+                            online: onl,
                           ),
-                        ),
-                        trailing: _canManage
-                            ? PopupMenuButton<String>(
-                                icon: Icon(Icons.more_vert_rounded,
-                                    size: 18, color: p.muted),
-                                onSelected: (v) async {
-                                  if (v == 'del') await _removeMember(id);
-                                  if (v == 'mgr') {
-                                    setState(() => c.managerId = id);
-                                    await _save();
-                                  }
-                                  if (v == 'cnc') {
-                                    setState(() => c.councilId = id);
-                                    await _save();
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  if (Session.isAdmin) ...[
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  data.byId(id) == null
+                                      ? id
+                                      : displayNameFor(data.byId(id)!,
+                                          myId: Session.myId, isAdmin: Session.isAdmin),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: inst ? FontWeight.w600 : FontWeight.normal,
+                                    color: p.text,
+                                  ),
+                                ),
+                              ),
+                              if (inst) ...[
+                                const SizedBox(width: 5),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: p.brand.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.verified_rounded, size: 11, color: p.brand),
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        'نصب‌شده',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.brand,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          subtitle: Text(
+                            subTxt,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: onl
+                                  ? const Color(0xFF16A34A)
+                                  : (roleTxt.isNotEmpty ? p.brand : p.muted),
+                              fontWeight: onl ? FontWeight.w600 : FontWeight.normal,
+                            ),
+                          ),
+                          trailing: _canManage
+                              ? PopupMenuButton<String>(
+                                  icon: Icon(Icons.more_vert_rounded,
+                                      size: 18, color: p.muted),
+                                  onSelected: (v) async {
+                                    if (v == 'del') await _removeMember(id);
+                                    if (v == 'mgr') {
+                                      setState(() => c.managerId = id);
+                                      await _save();
+                                    }
+                                    if (v == 'cnc') {
+                                      setState(() => c.councilId = id);
+                                      await _save();
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    if (Session.isAdmin) ...[
+                                      const PopupMenuItem(
+                                          value: 'mgr',
+                                          child: Text('تعیین به‌عنوان مدیر')),
+                                      const PopupMenuItem(
+                                          value: 'cnc',
+                                          child: Text('تعیین به‌عنوان شورا')),
+                                    ],
                                     const PopupMenuItem(
-                                        value: 'mgr',
-                                        child: Text('تعیین به‌عنوان مدیر')),
-                                    const PopupMenuItem(
-                                        value: 'cnc',
-                                        child: Text('تعیین به‌عنوان شورا')),
+                                        value: 'del',
+                                        child: Text('حذف از کانال/گروه')),
                                   ],
-                                  const PopupMenuItem(
-                                      value: 'del',
-                                      child: Text('حذف از کانال/گروه')),
-                                ],
-                              )
-                            : null,
-                      ),
+                                )
+                              : null,
+                        );
+                      }(),
                     if (_canManage) ...[
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
@@ -588,6 +744,8 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
           ),
         ],
       ),
+    );
+      },
     );
   }
 

@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'chat_transport.dart';
@@ -54,12 +54,11 @@ class UserPresenceRecord {
   bool get isMultiDevice => devicesByKey.length >= 2;
 
   bool isOnlineNow([int? nowMs]) {
-    if (!hasEverEntered) return false;
+    if (!hasEverEntered || !online) return false;
     final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
     final age = now - lastSeen;
     if (age < 0) return true;
-    if (online && age <= PresenceService.onlineTtlMs) return true;
-    return age <= PresenceService.implicitOnlineMs && online;
+    return age <= PresenceService.onlineTtlMs;
   }
 
   bool isActiveOnDay(String dayKey) => activeDays.contains(dayKey);
@@ -222,16 +221,20 @@ class PresenceService {
       '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
   static String _shortDevice() {
-    try {
-      final os = Platform.operatingSystem;
-      if (os == 'android') return 'Android';
-      if (os == 'ios') return 'iOS';
-      if (os == 'windows') return 'Windows';
-      if (os == 'macos') return 'macOS';
-      if (os == 'linux') return 'Linux';
-      return os;
-    } catch (_) {
-      return '';
+    if (kIsWeb) return 'Web';
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return 'Android';
+      case TargetPlatform.iOS:
+        return 'iOS';
+      case TargetPlatform.windows:
+        return 'Windows';
+      case TargetPlatform.macOS:
+        return 'macOS';
+      case TargetPlatform.linux:
+        return 'Linux';
+      default:
+        return '';
     }
   }
 
@@ -357,15 +360,16 @@ class PresenceService {
     _appInForeground = true;
     if (Session.myId.isEmpty) return;
     _restartHeartbeat();
-    await _publish(online: true, event: 'open', forceNtfy: true);
-    unawaited(syncNow(force: false));
+    unawaited(WsChatTransport.instance.ensureConnected(Session.myId));
+    await _publish(online: true, event: 'open', forceNtfy: true, forceHttp: true);
+    unawaited(syncNow(force: true));
   }
 
   static Future<void> onAppBackgrounded() async {
     _appInForeground = false;
     _hbTimer?.cancel();
     if (Session.myId.isEmpty) return;
-    await _publish(online: false, event: 'off', forceNtfy: true);
+    await _publish(online: false, event: 'off', forceNtfy: true, forceHttp: true);
   }
 
   static Future<void> heartbeat({bool force = false}) async {
@@ -377,6 +381,7 @@ class PresenceService {
     required bool online,
     required String event,
     required bool forceNtfy,
+    bool forceHttp = false,
   }) async {
     final me = Session.myId;
     if (me.isEmpty) return;
@@ -408,14 +413,17 @@ class PresenceService {
       'uid': me,
       'n': name,
       't': now,
+      'seen': now,
       'on': online ? 1 : 0,
       'ev': event,
       'event': event,
       'fs': firstSeen,
+      'first': firstSeen,
       'oc': opens,
       'opens': opens,
       if (event == 'open') 'incOpen': true,
       if (dev.isNotEmpty) 'dv': dev,
+      if (dev.isNotEmpty) 'dev': dev,
       if (inv.isNotEmpty) 'inv': inv,
       if (em.isNotEmpty) 'em': em,
     };
@@ -432,6 +440,22 @@ class PresenceService {
       firstSeen: firstSeen,
       openCount: opens,
     );
+
+    // ارسال مستقیم به /api/presence در زمان ورود/خروج (حتی اگر WS هنوز وصل نباشد یا در حال بسته‌شدن باشد)
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase != null && (forceHttp || !WsChatTransport.instance.isConnected)) {
+      unawaited(() async {
+        try {
+          await http
+              .post(
+                Uri.parse('$apiBase/presence'),
+                headers: Session.authHeaders(jsonContent: true),
+                body: jsonEncode(payload),
+              )
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {}
+      }());
+    }
 
     if (forceNtfy || now - _lastNtfyPost >= _ntfyMinIntervalMs) {
       _lastNtfyPost = now;
@@ -464,22 +488,23 @@ class PresenceService {
   static Future<void> _doSync() async {
     await _loadCacheIntoMemory();
 
-    // ۱) سرور اختصاصی در صورت فعال بودن
+    // ۱) سرور اختصاصی در صورت فعال بودن (پشتیبانی کامل از اندروید و وب با هدر احراز هویت)
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-        final req = await client.getUrl(Uri.parse('$apiBase/api/presence'));
-        final resp = await req.close().timeout(const Duration(seconds: 8));
+        final resp = await http
+            .get(
+              Uri.parse('$apiBase/presence'),
+              headers: Session.authHeaders(),
+            )
+            .timeout(const Duration(seconds: 8));
         if (resp.statusCode == 200) {
-          final body = await resp.transform(utf8.decoder).join();
-          final j = jsonDecode(body) as Map<String, dynamic>;
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
           final rows = (j['users'] as List?) ?? const [];
           for (final r in rows) {
             if (r is Map) _ingestMap(Map<String, dynamic>.from(r));
           }
         }
-        client.close();
       } catch (_) {}
     }
 
@@ -531,33 +556,44 @@ class PresenceService {
     if (ty.isNotEmpty && ty != 'pres' && ty != 'presence') return;
     final uid = '${m['pid'] ?? m['uid'] ?? m['user_id'] ?? ''}'.trim();
     if (uid.isEmpty) return;
-    final t = ((m['t'] ?? m['last_seen'] ?? 0) as num).toInt();
+    final tRaw = m['seen'] ?? m['last_seen'] ?? m['t'] ?? 0;
+    final t = tRaw is num ? tRaw.toInt() : (int.tryParse('$tRaw') ?? 0);
     if (t <= 0) return;
 
     final rec = _ensure(uid);
     final n = '${m['n'] ?? m['name'] ?? ''}'.trim();
     if (n.isNotEmpty) rec.name = n;
-    final dv = '${m['dv'] ?? m['device'] ?? ''}'.trim();
+    final dv = '${m['dv'] ?? m['dev'] ?? m['device'] ?? ''}'.trim();
     if (dv.isNotEmpty) rec.device = dv;
     final inv = '${m['inv'] ?? ''}'.trim();
     if (inv.isNotEmpty && rec.inviterId.isEmpty) rec.inviterId = inv;
     final em = '${m['em'] ?? ''}'.trim();
     if (em.isNotEmpty && rec.entryMethod.isEmpty) rec.entryMethod = em;
 
-    final fs = ((m['fs'] ?? m['first_seen'] ?? 0) as num).toInt();
+    final fsRaw = m['fs'] ?? m['first'] ?? m['first_seen'] ?? 0;
+    final fs = fsRaw is num ? fsRaw.toInt() : (int.tryParse('$fsRaw') ?? 0);
     if (fs > 0 && (rec.firstSeen == 0 || fs < rec.firstSeen)) rec.firstSeen = fs;
     if (rec.firstSeen == 0 || t < rec.firstSeen) rec.firstSeen = t;
 
     final onRaw = m['on'] ?? m['online'];
     final hasOnlineField = onRaw != null;
     final isOn = onRaw == true || onRaw == 1 || '$onRaw' == '1' || '$onRaw' == 'true';
-    if (t >= rec.lastSeen) {
-      rec.lastSeen = t;
+    if (t >= rec.lastSeen || (hasOnlineField && !isOn && (rec.lastSeen - t).abs() <= 3000)) {
+      if (t > rec.lastSeen) rec.lastSeen = t;
       rec.online = hasOnlineField ? isOn : true;
     }
 
-    final oc = ((m['oc'] ?? m['total_opens'] ?? 0) as num).toInt();
+    final ocRaw = m['oc'] ?? m['opens'] ?? m['total_opens'] ?? 0;
+    final oc = ocRaw is num ? ocRaw.toInt() : (int.tryParse('$ocRaw') ?? 0);
     if (oc > rec.totalOpens) rec.totalOpens = oc;
+
+    final daysRaw = m['days'];
+    if (daysRaw is List) {
+      for (final d in daysRaw) {
+        final s = '$d'.trim();
+        if (s.isNotEmpty) rec.activeDays.add(s);
+      }
+    }
 
     final ev = '${m['ev'] ?? ''}'.trim();
     final dt = DateTime.fromMillisecondsSinceEpoch(t);

@@ -21,7 +21,7 @@ import 'person_screen.dart';
 /// - جستجوی متوفی با موتور جستجوی پیشرفته برنامه
 /// - ثبت زمان فوت، دفن و مکان، مراسم ترحیم، مکان آقایان و بانوان
 /// - تولید خودکار پیام تسلیت با نام و لینک کلیک‌پذیر والدین، همسر، فرزندان و دامادها
-/// - تعریف/اتصال «صندوق تعذیه» با شماره ترتیبی (01، 02، …) در همان فرم و ارسال اعلان آنی به اعضای مشمول
+/// - تعریف/اتصال «صندوق تعزیه» با شماره ترتیبی (01، 02، …) در همان فرم و ارسال اعلان آنی به اعضای مشمول
 /// - نمایش خودکار نسبت خانوادگی بیننده با متوفی (موتور نسبیت‌شناسی + مسیر نسبیت)
 class AnnouncementsScreen extends StatefulWidget {
   const AnnouncementsScreen({super.key});
@@ -192,7 +192,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   child: Icon(Icons.sentiment_very_dissatisfied, color: Colors.white),
                 ),
                 title: const Text('ثبت اعلان فوت', style: TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: const Text('با پیوند خودکار بستگان در شجره و تعریف صندوق تعذیه'),
+                subtitle: const Text('با پیوند خودکار بستگان در شجره و تعریف صندوق تعزیه'),
                 onTap: () => Navigator.pop(ctx, 'obituary'),
               ),
               ListTile(
@@ -788,7 +788,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                     ],
                   ),
                 ),
-                // بخش صندوق تعذیه (در صورت وجود)
+                // بخش صندوق تعزیه (در صورت وجود)
                 if (fundNo > 0) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -807,7 +807,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'صندوق تعذیه شماره ${ServerClock.faDigits(fundNo.toString().padLeft(2, '0'))} — $fundTitle',
+                                'صندوق تعزیه شماره ${ServerClock.faDigits(fundNo.toString().padLeft(2, '0'))} — $fundTitle',
                                 style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5),
                               ),
                             ),
@@ -860,7 +860,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
   }
 }
 
-/// فرم ثبت/ویرایش اعلان فوت با جستجوی استاندارد شجره‌نامه + استخراج بستگان + تاریخ انقضا + صندوق تعذیه
+/// فرم ثبت/ویرایش اعلان فوت با جستجوی استاندارد شجره‌نامه + استخراج بستگان + تاریخ انقضا + صندوق تعزیه
 class _ObituaryFormSheet extends StatefulWidget {
   final Map<String, dynamic>? existing;
   const _ObituaryFormSheet({this.existing});
@@ -882,7 +882,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
         'با نهایت تأسف و تأثر درگذشت این عزیز را به خانواده محترم ایشان و تمامی بستگان تسلیت عرض می‌نماییم. برای آن مرحوم علو درجات و برای بازماندگان صبر جمیل مسئلت داریم.',
   );
 
-  // بخش صندوق تعذیه
+  // بخش صندوق تعزیه
   bool _attachFund = false;
   final _fundTitleCtl = TextEditingController();
   final _fundAmountCtl = TextEditingController();
@@ -1028,14 +1028,14 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
         fundNo = _nextFundNo();
         fundAmount = int.tryParse(_fundAmountCtl.text.replaceAll(',', '').trim()) ?? 0;
         fundTitle = _fundTitleCtl.text.trim().isEmpty
-            ? 'تعذیه مرحوم/مرحومه ${dec.displayName}'
+            ? 'تعزیه مرحوم/مرحومه ${dec.displayName}'
             : _fundTitleCtl.text.trim();
         fundId = 'taziye_${ServerClock.nowMs()}';
         final f = FundDef(
           id: fundId,
           no: fundNo,
           title: fundTitle,
-          desc: 'صندوق تعذیه مرتبط با اعلان فوت ${dec.displayName}'
+          desc: 'صندوق تعزیه مرتبط با اعلان فوت ${dec.displayName}'
               '${_fundDeadlineCtl.text.trim().isNotEmpty ? ' — مهلت: ${_fundDeadlineCtl.text.trim()}' : ''}',
           kind: 'occasion',
           amount: fundAmount,
@@ -1148,7 +1148,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                                     isAdmin: Session.isAdmin);
                                 if (_fundTitleCtl.text.isEmpty) {
                                   _fundTitleCtl.text =
-                                      'تعذیه مرحوم/مرحومه ${p.displayName}';
+                                      'تعزیه مرحوم/مرحومه ${p.displayName}';
                                 }
                               });
                             },
@@ -1265,7 +1265,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      'تعریف / اتصال صندوق تعذیه (شماره بعدی: $nextNo)',
+                      'تعریف / اتصال صندوق تعزیه (شماره بعدی: $nextNo)',
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                     ),
                     subtitle: const Text('به محض ثبت، اعلان صندوق برای اعضای مشمول ارسال می‌شود'),
@@ -1276,7 +1276,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                     TextField(
                       controller: _fundTitleCtl,
                       decoration: const InputDecoration(
-                        labelText: 'عنوان صندوق تعذیه',
+                        labelText: 'عنوان صندوق تعزیه',
                         border: OutlineInputBorder(),
                       ),
                     ),

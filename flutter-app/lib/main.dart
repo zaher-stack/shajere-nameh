@@ -450,11 +450,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_setForegroundFlag(true));
+      unawaited(PresenceService.onAppResumed());
       _maybeCheckUpdate();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       unawaited(_setForegroundFlag(false));
+      unawaited(PresenceService.onAppBackgrounded());
       // Flush the active interview draft when the app is backgrounded or closed.
       unawaited(TreeStore.save());
     }
