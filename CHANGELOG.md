@@ -1,3 +1,8 @@
+## نسخه 1.16.90 — ۱۴۰۵/۱۰/۰۵
+
+- رفع کامل تأخیر ۲–۳ ثانیه‌ای در اولین بازکردن تب `گفتگو`: بارگذاری فوری لیست کانال‌ها از کش محلی (`ChannelRegistry.loadCachedIfEmpty()` از SQLite/IndexedDB) بدون منتظر ماندن روی شبکه در `_loadEntries()`، به‌همراه همگام‌سازی غیرمسدودکنندهٔ پس‌زمینه و قفل جلوگیری از درخواست‌های هم‌زمان تکراری در `ChannelRegistry.load()`
+- رفع شفاف‌بودن دایرهٔ آواتار حرف اول (`UserAvatar` در `profile_photos.dart`) کنار حباب پیام‌های دریافتی با رنگ کدر (`Color.alphaBlend`) تا الگوی والپیپر دودل از پشت دایره دیده نشود + افزودن `cacheWidth`/`cacheHeight` و `gaplessPlayback` به تصاویر `UserAvatar`
+
 ## نسخه 1.16.89 — ۱۴۰۵/۱۰/۰۵
 
 - مهاجرت کامل ذخیره‌سازی تاریخچهٔ چت به پایگاه‌دادهٔ واقعی محلی (`chat_db.dart`): SQLite بومی (`sqflite`) روی اندروید/iOS بدون حجم اضافهٔ کتابخانهٔ بومی `.so` و IndexedDB خالص (`dart:js_interop`) روی وب (بدون سقف ۵ مگابایتی `localStorage`) با مهاجرت یک‌بارهٔ بدون‌اتلاف از `SharedPreferences` و درج افزایشی واقعی (`INSERT OR REPLACE`) در `mergeAndSaveLocal`

@@ -111,14 +111,41 @@ class ChannelRegistry {
   static List<ChannelDef> channels = [];
   static const String councilChannelId = 'council';
   static bool loadedOnce = false;
+  static bool cacheLoaded = false;
+  static Future<void>? _loadInFlight;
 
-  static Future<void> load() async {
+  /// خواندن فوری کانال‌ها از کش محلی (SQLite/IndexedDB) بدون هیچ انتظار شبکه
+  /// تا تب گفتگو در لحظه باز شود.
+  static Future<void> loadCachedIfEmpty() async {
+    if (loadedOnce || cacheLoaded) return;
+    try {
+      final list = await ChatService.loadLocal('channels_cache');
+      final parsed = list
+          .where((m) => '${m['ty'] ?? ''}' == 'channel')
+          .map(ChannelDef.fromJson)
+          .toList();
+      if (parsed.isNotEmpty || channels.isEmpty) {
+        channels = parsed;
+      }
+      cacheLoaded = true;
+    } catch (_) {}
+  }
+
+  static Future<void> load() {
+    return _loadInFlight ??= _loadNow().whenComplete(() {
+      _loadInFlight = null;
+    });
+  }
+
+  static Future<void> _loadNow() async {
+    await loadCachedIfEmpty();
     final list = await ChatService.syncLatest('channels', 'channels_cache', 'id');
     channels = list
         .where((m) => '${m['ty'] ?? ''}' == 'channel')
         .map(ChannelDef.fromJson)
         .toList();
     loadedOnce = true;
+    cacheLoaded = true;
   }
 
   static Future<bool> remove(ChannelDef def) async {

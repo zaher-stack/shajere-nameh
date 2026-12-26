@@ -265,23 +265,34 @@ class UserAvatar extends StatelessWidget {
     this.onTap,
   });
 
-  Widget _fallback(String letter) => CircleAvatar(
-        radius: radius,
-        backgroundColor: Brand.teal.withOpacity(0.15),
-        child: Text(
-          letter,
-          style: TextStyle(
-            fontSize: radius * 0.8,
-            color: Brand.navy,
-            fontWeight: FontWeight.bold,
-          ),
+  Widget _fallback(BuildContext context, String letter) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // رنگ کاملاً کدر (غیرشفاف) تا الگوی پس‌زمینهٔ doodle از پشت دایره دیده نشود
+    final bg = Color.alphaBlend(
+      Brand.teal.withValues(alpha: isDark ? 0.28 : 0.16),
+      isDark ? const Color(0xFF17212B) : Colors.white,
+    );
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: bg,
+      child: Text(
+        letter,
+        style: TextStyle(
+          fontSize: radius * 0.8,
+          color: isDark ? Colors.white : Brand.navy,
+          fontWeight: FontWeight.bold,
         ),
-      );
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final letter = name.trim().isEmpty ? '؟' : name.trim().characters.first;
     final size = radius * 2;
+    final px = (size * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(32, 256);
     final child = ValueListenableBuilder<int>(
       valueListenable: ProfilePhotos.version,
       builder: (_, __, ___) {
@@ -292,8 +303,11 @@ class UserAvatar extends StatelessWidget {
               mem,
               width: size,
               height: size,
+              cacheWidth: px,
+              cacheHeight: px,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _fallback(letter),
+              gaplessPlayback: true,
+              errorBuilder: (_, __, ___) => _fallback(context, letter),
             ),
           );
         }
@@ -311,19 +325,25 @@ class UserAvatar extends StatelessWidget {
                         p,
                         width: size,
                         height: size,
+                        cacheWidth: px,
+                        cacheHeight: px,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _fallback(letter),
+                        gaplessPlayback: true,
+                        errorBuilder: (_, __, ___) => _fallback(context, letter),
                       )
                     : Image.file(
                         File(p),
                         width: size,
                         height: size,
+                        cacheWidth: px,
+                        cacheHeight: px,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _fallback(letter),
+                        gaplessPlayback: true,
+                        errorBuilder: (_, __, ___) => _fallback(context, letter),
                       ),
               );
             }
-            return _fallback(letter);
+            return _fallback(context, letter);
           },
         );
       },

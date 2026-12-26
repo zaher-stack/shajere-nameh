@@ -327,9 +327,13 @@ class _ChatScreenState extends State<ChatScreen> {
     return x.isEmpty ? 'پیام جدید' : x;
   }
 
-  Future<void> _loadEntries({bool silent = false}) async {
+  Future<void> _loadEntries({
+    bool silent = false,
+    bool skipNetworkRefresh = false,
+  }) async {
     _previewFilled.clear();
-    await ChannelRegistry.ensureFresh();
+    // نمایش فوری از کش محلی (SQLite/IndexedDB) بدون مسدود کردن صفحه روی شبکه
+    await ChannelRegistry.loadCachedIfEmpty();
     if (!Session.isAdmin &&
         Session.myId.isNotEmpty &&
         !ChannelRegistry.hasFamilyCouncilChannel(Session.myId)) {
@@ -454,6 +458,22 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) {
       setState(() => entries = list);
       _fillEmptyPreviews();
+    }
+
+    // همگام‌سازی کانال‌ها در پس‌زمینه تا هیچ‌گاه اولین بازکردن تب گفتگو خالی نماند
+    if (!skipNetworkRefresh) {
+      final beforeSig = ChannelRegistry.channels
+          .map((c) => '${c.id}:${c.t}:${c.deleted}')
+          .join('|');
+      unawaited(ChannelRegistry.ensureFresh().then((_) {
+        if (!mounted) return;
+        final afterSig = ChannelRegistry.channels
+            .map((c) => '${c.id}:${c.t}:${c.deleted}')
+            .join('|');
+        if (afterSig != beforeSig) {
+          _loadEntries(silent: true, skipNetworkRefresh: true);
+        }
+      }).catchError((_) {}));
     }
 
     // اشتراک خودکار همهٔ گفتگوهای شناخته‌شده → دریافت لحظه‌ای پیام ورودی
