@@ -16,6 +16,7 @@ on:
           - verify
           - restart
           - diag
+          - probe
           - teardown
 
 permissions:
@@ -145,6 +146,24 @@ jobs:
               docker logs --since 2m "$CID" 2>&1 | tail -20
               echo "--- health via cf ---"
               curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
+              ;;
+            probe)
+              echo "HOST_MTU=$(ip link show eth0 2>/dev/null | grep -o 'mtu [0-9]*' | head -1)"
+              docker network inspect chat-server_default --format 'NET_MTU={{.Options.com.docker.network.driver.mtu}} MTUfield={{.EnableIPv6}}' 2>/dev/null || echo NET_INSPECT_FAIL
+              docker compose restart cloudflared
+              sleep 6
+              CID=$(docker compose ps -q cloudflared)
+              for i in 1 2 3 4 5 6 7 8; do
+                CODE=$(curl -s -m 10 -o /dev/null -w '%{http_code}' https://cf.payeshschool.ir/health 2>/dev/null || echo CURLERR)
+                echo "PROBE_i=$i T=$(date +%T) HTTP=$CODE"
+                sleep 10
+              done
+              echo "--- MTU DF ping to edge 198.41.192.37 ---"
+              for sz in 1472 1400 1300 1200 1000 800; do
+                ping -c1 -W3 -M do -s $sz 198.41.192.37 >/dev/null 2>&1 && echo "PING_SIZE_$sz OK" || echo "PING_SIZE_$sz FAIL"
+              done
+              echo "--- cloudflared logs since restart ---"
+              docker logs --since 3m "$CID" 2>&1 | tail -25
               ;;
             teardown)
               docker compose stop cloudflared || true
