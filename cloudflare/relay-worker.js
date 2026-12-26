@@ -84,7 +84,7 @@ export class AgentHub {
 
     if (url.pathname === '/_agent/debug') {
       const out = { now: Date.now(), pending: this.pending.size };
-      try { out.agentSockets = this.ctx.getWebSockets('agent').length; } catch (e) { out.agentErr = String(e); }
+      try { out.agentSockets = this.agentSockets().length; out.agentList = this.agentSockets().map(a => a.ts); } catch (e) { out.agentErr = String(e); }
       try {
         await this.ctx.storage.put('probe', out.now);
         out.probeGet = await this.ctx.storage.get('probe');
@@ -92,7 +92,7 @@ export class AgentHub {
       out.sends = [];
       try {
         let i = 0;
-        for (const s of this.ctx.getWebSockets('agent')) {
+        for (const { s } of this.agentSockets()) {
           try { s.send(JSON.stringify({ type: 'ping', i })); out.sends.push(i + ':OK'); }
           catch (e) { out.sends.push(i + ':ERR ' + String(e).slice(0, 160)); }
           i++;
@@ -108,7 +108,7 @@ export class AgentHub {
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
-      this.ctx.acceptWebSocket(server, ['agent']);
+      this.ctx.acceptWebSocket(server, ['agent:' + Date.now()]);
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -172,8 +172,22 @@ export class AgentHub {
     });
   }
 
+  agentSockets() {
+    const out = [];
+    try {
+      for (const s of this.ctx.getWebSockets()) {
+        const tags = s.getTags ? s.getTags() : [];
+        const t = tags[0] || '';
+        if (t === 'agent' || t.startsWith('agent:')) {
+          out.push({ s, ts: Number(t.slice(6)) || 0 });
+        }
+      }
+    } catch {}
+    return out.sort((a, b) => b.ts - a.ts);
+  }
+
   hasAgent() {
-    try { return this.ctx.getWebSockets('agent').length > 0; } catch { return false; }
+    return this.agentSockets().length > 0;
   }
 
   async diagPut(key, val) {
@@ -182,18 +196,19 @@ export class AgentHub {
 
   sendToAgent(obj) {
     try {
-      const socks = this.ctx.getWebSockets('agent');
+      const socks = this.agentSockets();
       if (!socks.length) {
         this.diagPut('lastSendError', 'no agent sockets at ' + new Date().toISOString());
         return;
       }
-      socks[0].send(JSON.stringify(obj));
+      socks[0].s.send(JSON.stringify(obj));
       if (obj.type === 'job') {
         this.diagPut('lastJob', {
           id: obj.id,
           path: obj.path,
           at: new Date().toISOString(),
           sockets: socks.length,
+          newestTs: socks[0].ts,
         });
       }
     } catch (e) {
@@ -213,21 +228,22 @@ export class AgentHub {
   async webSocketMessage(ws, message) {
     const tags = ws.getTags ? ws.getTags() : [];
     const tag = tags[0] || '';
-    this.diagPut('lastMsg', {
+    await this.diagPut('lastMsg', {
       tag,
       type: typeof message,
       preview: String(message).slice(0, 80),
       at: new Date().toISOString(),
     });
 
-    if (tag === 'agent') {
+    if (tag === 'agent' || tag.startsWith('agent:')) {
       let obj;
       try { obj = JSON.parse(message); } catch { return; }
       if (obj.type === 'hello') {
         // Keep only the newest agent connection.
+        const myTs = Number(tag.slice(6)) || 0;
         try {
-          for (const s of this.ctx.getWebSockets('agent')) {
-            if (s !== ws) { try { s.close(1001); } catch {} }
+          for (const { s, ts } of this.agentSockets()) {
+            if (s !== ws && ts < myTs) { try { s.close(1001); } catch {} }
           }
         } catch {}
       } else if (obj.type === 'result') {
@@ -266,7 +282,7 @@ export class AgentHub {
   async webSocketClose(ws) {
     const tags = ws.getTags ? ws.getTags() : [];
     const tag = tags[0] || '';
-    if (tag === 'agent') {
+    if (tag === 'agent' || tag.startsWith('agent:')) {
       for (const [, p] of this.pending) {
         p.resolve({ status: 502, headers: {}, body_b64: '' });
       }
