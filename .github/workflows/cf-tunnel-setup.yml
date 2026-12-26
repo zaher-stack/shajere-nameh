@@ -18,6 +18,7 @@ on:
           - diag
           - probe
           - holdtest
+          - cycle
           - teardown
 
 permissions:
@@ -253,6 +254,38 @@ jobs:
               t.join(220)
           print('HOLDTEST_ALL_DONE', flush=True)
           PY
+              ;;
+            cycle)
+              python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('/opt/chat-server/docker-compose.yml')
+          s = p.read_text()
+          s = s.replace(' --loglevel debug', '')
+          p.write_text(s)
+          print('DEBUG_OFF_DONE')
+          PY
+              docker compose up -d cloudflared
+              sleep 3
+              docker compose restart cloudflared >/dev/null 2>&1
+              echo "CYCLE_START $(date +%T)"
+              end=$(( $(date +%s) + 170 ))
+              next_restart=$(( $(date +%s) + 40 ))
+              ok=0; tot=0
+              while [ "$(date +%s)" -lt "$end" ]; do
+                now=$(date +%s)
+                if [ "$now" -ge "$next_restart" ]; then
+                  docker compose restart cloudflared >/dev/null 2>&1
+                  echo "RESTART_AT $(date +%T)"
+                  next_restart=$(( now + 40 ))
+                  sleep 5
+                fi
+                code=$(curl -s -m 6 -o /dev/null -w '%{http_code}' https://cf.payeshschool.ir/health 2>/dev/null || echo ERR)
+                tot=$((tot+1))
+                if [ "$code" = "200" ]; then ok=$((ok+1)); fi
+                echo "PROBE T=$(date +%T) HTTP=$code"
+                sleep 5
+              done
+              echo "CYCLE_RESULT OK=$ok TOTAL=$tot"
               ;;
             teardown)
               docker compose stop cloudflared || true
