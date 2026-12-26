@@ -43,7 +43,7 @@ jobs:
           VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | tr '+' '-')
           echo "WEB_VER=$VER" >> "$GITHUB_ENV"
           tar -czf web_slim.tar.gz -C flutter-app/build/web \
-            main.dart.js flutter_bootstrap.js flutter.js version.json \
+            index.html sw.js main.dart.js flutter_bootstrap.js flutter.js version.json \
             assets/fonts/MaterialIcons-Regular.otf assets/FontManifest.json
 
       - name: Upload web artifact
@@ -78,8 +78,6 @@ jobs:
           rm -rf "$STAGE" && mkdir -p "$STAGE"
           tar -xzf /tmp/web_slim.tar.gz -C "$STAGE"
           rm -f /tmp/web_slim.tar.gz
-          docker cp chat-server-caddy-1:/srv/pwa/index.html "$STAGE/index.html"
-          docker cp chat-server-caddy-1:/srv/pwa/sw.js "$STAGE/sw.js"
           sed -i -E "s/1\.[0-9]+\.[0-9]+-[0-9]+/${VER}/g" "$STAGE/index.html" "$STAGE/sw.js"
           sed -i -E "s/v1\.[0-9]+\.[0-9]+/v${VER_SHORT}/g" "$STAGE/index.html"
           python3 - "$VER" <<'PYP'

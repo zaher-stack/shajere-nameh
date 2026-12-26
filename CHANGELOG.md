@@ -1,3 +1,11 @@
+## نسخه 1.16.93 — ۱۴۰۵/۱۰/۰۵
+
+- رفع ریشه‌ای کندی بارگذاری مجدد و پس از آپدیت وب‌اپ (به‌ویژه با فیلترشکن/شبکهٔ کند):
+  - افزودن کش دائمی و هوشمند Service Worker (`flutter-app/web/sw.js`): `bgb-engine-v1` برای فایل‌های ثابت `/canvaskit/*` (~1.67 MB)، `/assets/assets/fonts/*` (~252 KB)، `/icons/*` و `/favicon.png` + `bgb-bundle-v1` برای باندل فعال `main.dart.js?v=...` (با حذف خودکار نسخه‌های قبلی و بدون کش‌کردن HTML/`version.json`/`sw.js`/API)
+  - اصلاح `.github/workflows/deploy-web.yml` تا `index.html` و `sw.js` جدید واقعاً روی سرور منتشر شوند (قبلاً از روی نسخهٔ قدیمی داخل کانتینر کپی می‌شدند)
+  - بهبود صفحهٔ اسپلش (`index.html`): نمایش صادقانهٔ مرحلهٔ دانلود اولیه و انتقال نمایش دکمهٔ «تلاش مجدد» از ۲۵ ثانیه به ۵۵ ثانیه تا کاربر وسط دانلود سالم روی اینترنت کند آن را لغو نکند
+  - افزایش بافر UDP/QUIC (`net.core.rmem_max` و `wmem_max` به `7.5 MB`) روی سرور برای رفع هشدار Caddy HTTP/3
+
 ## نسخه 1.16.92 — ۱۴۰۵/۱۰/۰۵
 
 - اصلاح کامل غلط املایی «تعذیه» به «تعزیه» در تمامی فایل‌ها و بخش‌های برنامه (`announcements_screen.dart`، `funds.dart`، `chat_screen.dart`، `council_screen.dart`، `changelog.dart` و `CHANGELOG.md`)

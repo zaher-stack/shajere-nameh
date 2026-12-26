@@ -1,14 +1,78 @@
-/* Service Worker: Push notifications + E2EE preview ONLY */
+/* Service Worker: Push notifications + E2EE preview + immutable engine/asset cache */
+var ENGINE_CACHE = 'bgb-engine-v1';
+var JS_CACHE = 'bgb-bundle-v1';
+
+function isImmutableEngineAsset(pathname) {
+  return pathname.indexOf('/canvaskit/') === 0 ||
+    pathname.indexOf('/assets/assets/fonts/') === 0 ||
+    pathname.indexOf('/icons/') === 0 ||
+    pathname === '/favicon.png';
+}
+
+function isVersionedMainJs(url) {
+  return url.pathname === '/main.dart.js' && url.searchParams.has('v');
+}
+
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (ks) {
       return Promise.all(
-        ks.filter(function (k) { return k.indexOf('bgb-static-') === 0 || k.indexOf('flutter-') === 0; })
-          .map(function (k) { return caches.delete(k); })
+        ks.filter(function (k) {
+          return k.indexOf('bgb-static-') === 0 || k.indexOf('flutter-') === 0;
+        }).map(function (k) { return caches.delete(k); })
       );
     }).then(function () { return self.clients.claim(); })
   );
+});
+
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  var url;
+  try { url = new URL(req.url); } catch (_) { return; }
+  if (url.origin !== self.location.origin) return;
+
+  // هرگز HTML، کنترل نسخه، API یا WebSocket را کش نکن
+  if (isImmutableEngineAsset(url.pathname)) {
+    e.respondWith(
+      caches.open(ENGINE_CACHE).then(function (cache) {
+        return cache.match(req).then(function (hit) {
+          if (hit) return hit;
+          return fetch(req).then(function (resp) {
+            if (resp && resp.ok && resp.status === 200) {
+              try { cache.put(req, resp.clone()); } catch (_) {}
+            }
+            return resp;
+          });
+        });
+      })
+    );
+    return;
+  }
+
+  // کش هوشمند برای باندل نسخه‌دار main.dart.js?v=... (فقط آخرین نسخه نگه داشته می‌شود)
+  if (isVersionedMainJs(url)) {
+    e.respondWith(
+      caches.open(JS_CACHE).then(function (cache) {
+        return cache.match(req).then(function (hit) {
+          if (hit) return hit;
+          return fetch(req).then(function (resp) {
+            if (resp && resp.ok && resp.status === 200) {
+              var clone = resp.clone();
+              cache.keys().then(function (keys) {
+                keys.forEach(function (k) {
+                  if (k.url !== req.url) cache.delete(k);
+                });
+                cache.put(req, clone);
+              }).catch(function () {});
+            }
+            return resp;
+          });
+        });
+      })
+    );
+  }
 });
 function readSwCfg() {
   return new Promise(function (res) {

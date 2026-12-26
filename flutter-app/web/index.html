@@ -15,8 +15,8 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
   <title>بگ‌زاده‌های بانه</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="flutter_bootstrap.js?v=1.16.92-160" as="script">
-  <link rel="preload" href="main.dart.js?v=1.16.92-160" as="script">
+  <link rel="preload" href="flutter_bootstrap.js?v=1.16.93-161" as="script">
+  <link rel="preload" href="main.dart.js?v=1.16.93-161" as="script">
   <style>
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
@@ -92,7 +92,7 @@
     <div class="sp-bar-wrap"><div class="sp-bar" id="sp-bar"></div></div>
     <div class="sp-stage" id="sp-stage">در حال بارگذاری…</div>
     <button class="sp-retry" id="sp-retry" onclick="location.reload()">تلاش مجدد</button>
-    <div class="sp-ver">v1.16.92</div>
+    <div class="sp-ver">v1.16.93</div>
   </div>
   <div id="pwa-install-banner">
     <div class="pwa-ico">📥</div>
@@ -110,15 +110,23 @@
         if (closed) return; closed = true;
         if (bar) bar.style.width = '100%'; if (stage) stage.textContent = 'آماده شد ✓';
         if (splash) { splash.classList.add('done'); setTimeout(function () { try { splash.remove(); } catch (_) {} }, 300); }
-        clearInterval(tick); clearTimeout(slow);
+        clearInterval(tick); clearTimeout(slow); clearTimeout(hint);
       }
-      var st = [[34,'در حال دریافت هسته برنامه…'],[56,'در حال آماده‌سازی رابط کاربری…'],[78,'تقریباً آماده است…']], si = 0;
+      var st = [[34,'در حال دریافت موتور گرافیکی (فقط بار اول)…'],[56,'در حال دریافت هسته برنامه…'],[74,'در حال آماده‌سازی رابط کاربری…'],[86,'تقریباً آماده است…']], si = 0;
       var tick = setInterval(function () {
-        if (si < st.length) { setProgress(st[si][0], st[si][1]); si++; } else if (pct < 92) setProgress(pct + 1, null);
+        if (si < st.length) { setProgress(st[si][0], st[si][1]); si++; } else if (pct < 94) setProgress(pct + 1, null);
         if (document.querySelector('flt-glass-pane') || document.querySelector('flutter-view')) dismiss();
-      }, 900);
-      var slow = setTimeout(function () { if (!closed) { if (stage) stage.textContent = 'سرعت شبکه پایین است، لطفاً کمی صبر کنید یا دوباره تلاش کنید…'; if (retry) retry.classList.add('show'); } }, 25000);
-      window.addEventListener('flutter-first-frame', dismiss, { once: true });
+      }, 2200);
+      var hint = setTimeout(function () {
+        if (!closed && stage) stage.textContent = 'در حال تکمیل دانلود اولیه روی شبکه کند؛ لطفاً کمی صبر کنید…';
+      }, 22000);
+      var slow = setTimeout(function () {
+        if (!closed) {
+          if (stage) stage.textContent = 'سرعت اتصال بسیار پایین است؛ می‌توانید منتظر بمانید یا دوباره تلاش کنید.';
+          if (retry) retry.classList.add('show');
+        }
+      }, 55000);
+      window.addEventListener('flutter-first-frame', function () { clearTimeout(hint); dismiss(); }, { once: true });
       var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
       var dismissed = false; try { dismissed = localStorage.getItem('pwa_banner_dismissed') === '1'; } catch (_) {}
       var deferred = null, b = document.getElementById('pwa-install-banner'), btn = document.getElementById('pwa-install-btn'), x = document.getElementById('pwa-install-x'), h = document.getElementById('pwa-install-hint');
@@ -138,7 +146,7 @@
       }
     })();
   </script>
-  <script src="flutter_bootstrap.js?v=1.16.92-160" async></script>
+  <script src="flutter_bootstrap.js?v=1.16.93-161" async></script>
   <script>if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {}); }); }</script>
 </body>
 </html>
