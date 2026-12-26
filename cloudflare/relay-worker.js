@@ -225,13 +225,15 @@ export class AgentHub {
   }
 
   async onAgentMessage(message) {
-    await this.diagPut('lastMsg', {
-      type: typeof message,
-      preview: String(message).slice(0, 80),
-      at: new Date().toISOString(),
-    });
     let obj;
     try { obj = JSON.parse(message); } catch { return; }
+    if (obj.type !== 'wsdata') {
+      await this.diagPut('lastMsg', {
+        type: typeof message,
+        preview: String(message).slice(0, 80),
+        at: new Date().toISOString(),
+      });
+    }
     if (obj.type === 'ping') {
       this.sendToAgent({ type: 'pong' });
     } else if (obj.type === 'result') {
