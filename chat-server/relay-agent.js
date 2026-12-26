@@ -183,5 +183,5 @@ function doWsOpen(m) {
   s.on('error', done);
 }
 
-log('starting, origin=' + ORIGIN);
+log('starting v2, origin=' + ORIGIN);
 connect();
