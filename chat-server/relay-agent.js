@@ -75,7 +75,21 @@ function connect() {
     handle(msg);
   });
 
+  let gotPong = true;
+  ws.on('pong', () => { gotPong = true; });
+  const pingTimer = setInterval(() => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!gotPong) {
+      log('pong timeout, terminating');
+      try { ws.terminate(); } catch {}
+      return;
+    }
+    gotPong = false;
+    try { ws.ping(); } catch {}
+  }, 20000);
+
   ws.on('close', (code) => {
+    clearInterval(pingTimer);
     log('relay ws closed code=' + code);
     closeAllStreams();
     scheduleReconnect();
@@ -83,7 +97,8 @@ function connect() {
 
   ws.on('error', (err) => {
     log('relay ws error', String(err && err.message || err));
-    try { ws.close(); } catch {}
+    clearInterval(pingTimer);
+    try { ws.terminate(); } catch {}
   });
 }
 
