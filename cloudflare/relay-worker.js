@@ -50,13 +50,14 @@ export default {
     const url = new URL(request.url);
     const hub = env.HUB.get(env.HUB.idFromName('main'));
 
-    if (url.pathname === AGENT_PATH) {
+    if (url.pathname === AGENT_PATH || url.pathname.startsWith('/_agent/')) {
       const auth = request.headers.get('Authorization') || '';
       const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
       if (!timingSafeEq(token, env.RELAY_TOKEN || '')) {
         return new Response('unauthorized', { status: 401 });
       }
-      if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
+      if (url.pathname === AGENT_PATH &&
+          (request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
         return new Response('websocket required', { status: 426 });
       }
       return hub.fetch(request);
@@ -80,6 +81,21 @@ export class AgentHub {
   async fetch(request) {
     const url = new URL(request.url);
     const upgrade = (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket';
+
+    if (url.pathname === '/_agent/debug') {
+      const diag = {};
+      try { diag.lastSendError = await this.ctx.storage.get('lastSendError'); } catch {}
+      try { diag.lastMsg = await this.ctx.storage.get('lastMsg'); } catch {}
+      try { diag.lastJob = await this.ctx.storage.get('lastJob'); } catch {}
+      let agentCount = -1;
+      try { agentCount = this.ctx.getWebSockets('agent').length; } catch (e) { diag.getErr = String(e); }
+      return Response.json({
+        agentSockets: agentCount,
+        pending: this.pending.size,
+        diag,
+        now: Date.now(),
+      });
+    }
 
     if (url.pathname === AGENT_PATH) {
       const pair = new WebSocketPair();
@@ -153,11 +169,29 @@ export class AgentHub {
     try { return this.ctx.getWebSockets('agent').length > 0; } catch { return false; }
   }
 
+  async diagPut(key, val) {
+    try { await this.ctx.storage.put(key, val); } catch {}
+  }
+
   sendToAgent(obj) {
     try {
       const socks = this.ctx.getWebSockets('agent');
-      if (socks.length) socks[0].send(JSON.stringify(obj));
-    } catch {}
+      if (!socks.length) {
+        this.diagPut('lastSendError', 'no agent sockets at ' + new Date().toISOString());
+        return;
+      }
+      socks[0].send(JSON.stringify(obj));
+      if (obj.type === 'job') {
+        this.diagPut('lastJob', {
+          id: obj.id,
+          path: obj.path,
+          at: new Date().toISOString(),
+          sockets: socks.length,
+        });
+      }
+    } catch (e) {
+      this.diagPut('lastSendError', String(e && e.stack || e) + ' at ' + new Date().toISOString());
+    }
   }
 
   sendToUser(streamId, text, bytes) {
@@ -172,6 +206,12 @@ export class AgentHub {
   async webSocketMessage(ws, message) {
     const tags = ws.getTags ? ws.getTags() : [];
     const tag = tags[0] || '';
+    this.diagPut('lastMsg', {
+      tag,
+      type: typeof message,
+      preview: String(message).slice(0, 80),
+      at: new Date().toISOString(),
+    });
 
     if (tag === 'agent') {
       let obj;
