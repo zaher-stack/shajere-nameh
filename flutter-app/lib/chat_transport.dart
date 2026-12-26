@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
 import 'app_secret.dart';
 import 'crypto.dart';
 import 'server_clock.dart';
@@ -26,10 +27,77 @@ class ChatBackendConfig {
   static String? _wsUrl = _compiledWs;
   static String? _apiUrl = _compiledApi;
 
-  static Future<void> load() async {
+  // مسیر‌یابی خودکار رایگان: داخل ایران/شبکهٔ سالم مستقیم از سرور خودمان؛
+  // خارج از ایران، با فیلترشکن یا از میزبانی Pages، مسیر رلهٔ Cloudflare
+  // (`cf.payeshschool.ir`) که روی Worker + Durable Object به همین سرور می‌رسد.
+  // انتخاب مسیر فقط وقتی انجام می‌شود که مدیر پنل آدرس دستی ذخیره نکرده باشد
+  // و حداکثر یک بار در هر اجرای برنامه با پروب سبک `/health` صورت می‌گیرد.
+  static const String _relayWsUrl = 'wss://cf.payeshschool.ir/ws';
+  static const String _relayApiUrl = 'https://cf.payeshschool.ir/api';
+  static const String _directHealthUrl = 'https://shajare.payeshschool.ir/health';
+  static const String _relayHealthUrl = 'https://cf.payeshschool.ir/health';
+  static bool _autoResolved = false;
+  static bool _autoUseRelay = false;
+  static Future<void>? _loadFuture;
+
+  static bool get _usesDefaultBackend {
+    if (_compiledWs.isEmpty || _compiledApi.isEmpty) return false;
+    try {
+      return Uri.tryParse(_compiledApi)?.host == 'shajare.payeshschool.ir';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String get _currentHost {
+    try {
+      return Uri.base.host.toLowerCase();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static Future<bool> _healthOk(String url, Duration timeout) async {
+    try {
+      final resp = await http.get(Uri.parse(url)).timeout(timeout);
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _shouldUseRelay() async {
+    final host = _currentHost;
+    // پوستهٔ وب روی Pages (یا خود cf) میزبان خارجی است؛ مستقیم سراغ رله می‌رویم.
+    if (host == 'cf.payeshschool.ir' || host.endsWith('.pages.dev')) {
+      return _healthOk(_relayHealthUrl, const Duration(seconds: 5));
+    }
+    // حالت عادی: اول مسیر مستقیم. اگر در مهلت کوتاه جواب سالم آمد همان می‌ماند؛
+    // وگرنه (فیلترشکن/خارج/قطع مسیر مستقیم) رلهٔ Cloudflare امتحان می‌شود.
+    if (await _healthOk(_directHealthUrl, const Duration(milliseconds: 3500))) {
+      return false;
+    }
+    return _healthOk(_relayHealthUrl, const Duration(seconds: 5));
+  }
+
+  static Future<void> load() {
+    return _loadFuture ??= _load().whenComplete(() => _loadFuture = null);
+  }
+
+  static Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final savedWs = (prefs.getString(_kWsUrlPref) ?? '').trim();
     final savedApi = (prefs.getString(_kApiUrlPref) ?? '').trim();
+    final hasSaved = savedWs.isNotEmpty || savedApi.isNotEmpty;
+    if (!hasSaved && _usesDefaultBackend) {
+      if (!_autoResolved) {
+        _autoResolved = true;
+        _autoUseRelay = await _shouldUseRelay();
+      }
+      _wsUrl = _autoUseRelay ? _relayWsUrl : _compiledWs;
+      _apiUrl = _autoUseRelay ? _relayApiUrl : _compiledApi;
+      return;
+    }
     _wsUrl = savedWs.isNotEmpty
         ? savedWs
         : (_compiledWs.isNotEmpty ? _compiledWs : null);
@@ -52,6 +120,9 @@ class ChatBackendConfig {
     final cleanApi = (api ?? '').trim();
     await prefs.setString(_kWsUrlPref, cleanWs);
     await prefs.setString(_kApiUrlPref, cleanApi);
+    // اگر آدرس دستی پاک شد، انتخاب خودکار مسیر در بارگذاری بعدی از نو انجام شود.
+    _autoResolved = false;
+    _autoUseRelay = false;
     _wsUrl = cleanWs.isNotEmpty
         ? cleanWs
         : (_compiledWs.isNotEmpty ? _compiledWs : null);

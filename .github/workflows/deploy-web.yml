@@ -38,6 +38,40 @@ jobs:
           flutter pub get
           flutter build web --release --no-wasm-dry-run --no-web-resources-cdn
 
+      - name: Deploy static bundle to Cloudflare Pages (outside/VPN mirror)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | tr '+' '-')
+          VER_SHORT="${VER%-*}"
+          sed -i -E "s/1\.[0-9]+\.[0-9]+-[0-9]+/${VER}/g" flutter-app/build/web/index.html flutter-app/build/web/sw.js
+          sed -i -E "s/v1\.[0-9]+\.[0-9]+/v${VER_SHORT}/g" flutter-app/build/web/index.html
+          python3 - "$VER" <<'PYP'
+          import re, sys
+          ver = sys.argv[1]
+          bp = "flutter-app/build/web/flutter_bootstrap.js"
+          s = open(bp, "r", encoding="utf-8").read()
+          s = re.sub(r'main\.dart\.js(\?v=[^\"\']*)?', f'main.dart.js?v={ver}', s)
+          s = re.sub(r',?\s*serviceWorkerSettings\s*:\s*\{[^}]*\}', '', s)
+          if 'canvasKitBaseUrl' not in s:
+              s = s.replace('_flutter.loader.load({', '_flutter.loader.load({\n  config: { canvasKitBaseUrl: "/canvaskit/" },', 1)
+          else:
+              s = re.sub(r'canvasKitBaseUrl\s*:\s*[\"\'][^\"\']*[\"\']', 'canvasKitBaseUrl: "/canvaskit/"', s)
+          open(bp, "w", encoding="utf-8").write(s)
+          fp = "flutter-app/build/web/assets/FontManifest.json"
+          fm = open(fp, "r", encoding="utf-8").read()
+          fm = re.sub(r'fonts/MaterialIcons-Regular\.otf(\?v=[^\"\']*)?', f'fonts/MaterialIcons-Regular.otf?v={ver}', fm)
+          open(fp, "w", encoding="utf-8").write(fm)
+          PYP
+          printf '/* /index.html 200\n' > flutter-app/build/web/_redirects
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::warning::Cloudflare Pages secrets not set; skipping Pages deploy."
+            exit 0
+          fi
+          npx --yes wrangler@4 pages deploy flutter-app/build/web --project-name=shajare-web --branch=main --commit-dirty=true
+
       - name: Package slim web bundle
         run: |
           VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | tr '+' '-')
