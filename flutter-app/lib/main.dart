@@ -570,6 +570,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         (content is AdminPanelScreen ||
             (content is DeferredPage && content.fullScreen));
     final chatActive = (index == 1 && _stack.isEmpty) || content is ChatScreen;
+    final wide = MediaQuery.sizeOf(context).width >= 840;
     return PopScope(
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, result) {
@@ -589,7 +590,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               : ValueListenableBuilder<bool>(
                   valueListenable: ChatScreen.inConversation,
                   builder: (c, inConv, _) {
-                    if (chatActive && inConv) return const SizedBox.shrink();
+                    // در دسکتاپ/صفحهٔ عریض (نمای دوتایی) نوار ناوبری پایین همیشه باید نمایش داده شود
+                    if (chatActive && inConv && !wide) {
+                      return const SizedBox.shrink();
+                    }
                     return ValueListenableBuilder<bool>(
                   valueListenable: TreeStore.complete,
                   builder: (c, done, _) =>

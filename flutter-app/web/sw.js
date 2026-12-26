@@ -1,7 +1,11 @@
-/* Service Worker: Push notifications + E2EE preview + instant SWR app shell + immutable engine cache */
+/* Service Worker: Push notifications + E2EE preview + instant throttled SWR app shell + immutable engine cache */
 var SHELL_CACHE = 'bgb-shell-v1';
 var ENGINE_CACHE = 'bgb-engine-v1';
 var BUNDLE_CACHE = 'bgb-bundle-v1';
+
+var SHELL_REVAL_MS = 2 * 60 * 1000;      // / و index.html حداکثر هر ۲ دقیقه در پس‌زمینه بررسی شوند
+var META_REVAL_MS = 30 * 60 * 1000;      // مانیفست فونت‌ها و فایل‌های سبک حداکثر هر ۳۰ دقیقه
+var DATA_REVAL_MS = 6 * 60 * 60 * 1000;  // data.enc حداکثر هر ۶ ساعت (در IndexedDB هم کش می‌شود)
 
 function isImmutableEngineAsset(pathname) {
   return pathname.indexOf('/canvaskit/') === 0 ||
@@ -26,6 +30,10 @@ function isSwrMeta(pathname) {
     pathname === '/manifest.json';
 }
 
+function isDataBundle(pathname) {
+  return pathname === '/assets/assets/data.enc';
+}
+
 function isAppShell(pathname) {
   return pathname === '/' || pathname === '/index.html';
 }
@@ -35,27 +43,44 @@ function extractVer(html) {
   return m ? m[1] : '';
 }
 
+function stampResponse(resp) {
+  var headers = new Headers(resp.headers);
+  headers.set('X-BGB-Cached-At', String(Date.now()));
+  return resp.arrayBuffer().then(function (buf) {
+    return new Response(buf, {
+      status: resp.status,
+      statusText: resp.statusText,
+      headers: headers
+    });
+  });
+}
+
+function isFresh(resp, maxAgeMs) {
+  if (!resp) return false;
+  var ts = Number(resp.headers.get('X-BGB-Cached-At') || 0);
+  if (ts > 0) return (Date.now() - ts) < maxAgeMs;
+  var d = resp.headers.get('Date');
+  if (d) {
+    var parsed = Date.parse(d);
+    if (!isNaN(parsed)) return (Date.now() - parsed) < maxAgeMs;
+  }
+  return false;
+}
+
 self.addEventListener('install', function (e) {
   self.skipWaiting();
+  // فقط HTML اصلی را با احترام به کش HTTP پیش‌کش کن تا در اولین بارگذاری با دانلود فایل‌های اصلی رقابت نکند
   e.waitUntil(
     caches.open(SHELL_CACHE).then(function (cache) {
-      return Promise.all([
-        fetch('/', { cache: 'no-store' }).then(function (r) {
-          if (r && r.ok && r.status === 200) return cache.put('/', r);
-        }).catch(function () {}),
-        fetch('/assets/FontManifest.json').then(function (r) {
-          if (r && r.ok && r.status === 200) return cache.put('/assets/FontManifest.json', r);
-        }).catch(function () {}),
-        fetch('/assets/AssetManifest.bin.json').then(function (r) {
-          if (r && r.ok && r.status === 200) return cache.put('/assets/AssetManifest.bin.json', r);
-        }).catch(function () {}),
-        fetch('/manifest.json').then(function (r) {
-          if (r && r.ok && r.status === 200) return cache.put('/manifest.json', r);
-        }).catch(function () {})
-      ]);
+      return fetch('/', { cache: 'no-cache' }).then(function (r) {
+        if (r && r.ok && r.status === 200) {
+          return stampResponse(r).then(function (sr) { return cache.put('/', sr); });
+        }
+      }).catch(function () {});
     }).catch(function () {})
   );
 });
+
 self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (ks) {
@@ -78,26 +103,30 @@ self.addEventListener('fetch', function (e) {
   // هرگز API، WebSocket، سلامت یا خود SW / version.json را کش نکن
   var p = url.pathname;
   if (p.indexOf('/api/') === 0 || p.indexOf('/appmeta/') === 0 ||
-      p === '/ws' || p === '/health' || p === '/sw.js' || p === '/version.json') {
+      p === '/ws' || p === '/health' || p === '/sw.js' || p === '/version.json' || p === '/call') {
     return;
   }
 
-  // ۱) App Shell (/ و /index.html): پاسخ آنی از کش (Stale-While-Revalidate) + آپدیت بی‌صدا در پس‌زمینه
+  // ۱) App Shell (/ و /index.html): پاسخ آنی از کش + بررسی کنترل‌شده (حداکثر هر ۲ دقیقه) بدون ریلود اجباری وسط کار
   if (isAppShell(p)) {
     e.respondWith(
       caches.open(SHELL_CACHE).then(function (cache) {
         return cache.match('/').then(function (hit) {
-          var net = fetch(req, { cache: 'no-store' }).then(function (resp) {
+          if (hit && isFresh(hit, SHELL_REVAL_MS)) return hit;
+          var net = fetch(req, { cache: 'no-cache' }).then(function (resp) {
             if (resp && resp.ok && resp.status === 200) {
               var cloneForCache = resp.clone();
               var cloneForCheck = resp.clone();
+              var store = stampResponse(cloneForCache).then(function (sr) {
+                return cache.put('/', sr);
+              }).catch(function () {});
               if (hit) {
                 Promise.all([
                   hit.clone().text().catch(function () { return ''; }),
-                  cloneForCheck.text().catch(function () { return ''; })
-                ]).then(function (pair) {
-                  var oldV = extractVer(pair[0]), newV = extractVer(pair[1]);
-                  cache.put('/', cloneForCache);
+                  cloneForCheck.text().catch(function () { return ''; }),
+                  store
+                ]).then(function (arr) {
+                  var oldV = extractVer(arr[0]), newV = extractVer(arr[1]);
                   if (oldV && newV && oldV !== newV) {
                     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
                       cs.forEach(function (c) {
@@ -105,11 +134,9 @@ self.addEventListener('fetch', function (e) {
                       });
                     });
                   }
-                }).catch(function () {
-                  try { cache.put('/', cloneForCache); } catch (_) {}
-                });
+                }).catch(function () {});
               } else {
-                try { cache.put('/', cloneForCache); } catch (_) {}
+                e.waitUntil(store);
               }
             }
             return resp;
@@ -170,14 +197,17 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // ۴) مانیفست فونت‌ها و فایل‌های متادیتای سبک (Stale-While-Revalidate — بدون انتظار شبکه در بارگذاری مجدد)
-  if (isSwrMeta(p)) {
+  // ۴) مانیفست فونت‌ها/متادیتا (SWR هر ۳۰ دقیقه) و data.enc (SWR هر ۶ ساعت)
+  if (isSwrMeta(p) || isDataBundle(p)) {
+    var maxAge = isDataBundle(p) ? DATA_REVAL_MS : META_REVAL_MS;
     e.respondWith(
       caches.open(SHELL_CACHE).then(function (cache) {
         return cache.match(p).then(function (hit) {
+          if (hit && isFresh(hit, maxAge)) return hit;
           var net = fetch(req).then(function (resp) {
             if (resp && resp.ok && resp.status === 200) {
-              try { cache.put(p, resp.clone()); } catch (_) {}
+              var c2 = resp.clone();
+              e.waitUntil(stampResponse(c2).then(function (sr) { return cache.put(p, sr); }).catch(function () {}));
             }
             return resp;
           }).catch(function () { return hit; });
