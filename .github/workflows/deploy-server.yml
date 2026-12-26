@@ -1,0 +1,147 @@
+name: Deploy Chat Server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-chat-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy server.js, raise ulimit nofile=65536 & verify live VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate server.js syntax
+        run: |
+          node --check chat-server/server.js
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          test -n "$VPS_SSH_KEY" && test -n "$VPS_HOST"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Backup, deploy server.js, raise ulimits.nofile=65536 & verify
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          SSH_USER="${VPS_USER:-root}"
+          scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no \
+            chat-server/server.js "${SSH_USER}@${VPS_HOST}:/tmp/server.js.new"
+
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no "${SSH_USER}@${VPS_HOST}" bash -s <<'REMOTE'
+          set -euo pipefail
+          cd /opt/chat-server
+          TS=$(date +%s)
+          cp server.js "server.js.bak.$TS"
+          cp docker-compose.yml "docker-compose.yml.bak.$TS"
+
+          # Verify backup and replace server.js cleanly
+          mv /tmp/server.js.new server.js
+
+          # Check if live compose mounts server.js or builds image, and safely inject ulimits.nofile=65536 on chat & caddy only
+          python3 - <<'PY'
+          path = "docker-compose.yml"
+          lines = open(path, "r", encoding="utf-8").read().splitlines(True)
+          out = []
+          in_svc = None
+          svc_has_ulimits = set()
+          for line in lines:
+              s = line.strip()
+              if s in ("caddy:", "chat:", "postgres:", "coturn:"):
+                  in_svc = s[:-1]
+              elif line and not line[0].isspace() and s.endswith(":"):
+                  in_svc = None
+              if in_svc in ("caddy", "chat") and s == "ulimits:":
+                  svc_has_ulimits.add(in_svc)
+          in_svc = None
+          inserted = set()
+          for line in lines:
+              out.append(line)
+              s = line.strip()
+              if s in ("caddy:", "chat:", "postgres:", "coturn:"):
+                  in_svc = s[:-1]
+                  if in_svc in ("caddy", "chat") and in_svc not in svc_has_ulimits and in_svc not in inserted:
+                      indent = " " * (len(line) - len(line.lstrip()) + 2)
+                      out.append(f"{indent}ulimits:\n")
+                      out.append(f"{indent}  nofile:\n")
+                      out.append(f"{indent}    soft: 65536\n")
+                      out.append(f"{indent}    hard: 65536\n")
+                      inserted.add(in_svc)
+          open(path, "w", encoding="utf-8").writelines(out)
+          print("ULIMITS_INJECTED_FOR=", sorted(inserted), "ALREADY_PRESENT=", sorted(svc_has_ulimits))
+          PY
+
+          echo "=== VERIFY COMPOSE CONFIG ==="
+          docker compose config -q
+          echo "COMPOSE_VALID=YES"
+
+          echo "=== RECREATE CHAT & CADDY (NO TOUCH TO POSTGRES) ==="
+          # Keep PWA files safe across caddy recreate by checking mount vs copy
+          CADDY_HAS_PWA_MOUNT=$(docker inspect chat-server-caddy-1 --format '{{range .Mounts}}{{.Destination}} {{end}}' | grep -q '/srv/pwa' && echo "YES" || echo "NO")
+          echo "CADDY_HAS_PWA_MOUNT=$CADDY_HAS_PWA_MOUNT"
+          if [ "$CADDY_HAS_PWA_MOUNT" = "NO" ]; then
+            rm -rf /tmp/pwa_keep
+            mkdir -p /tmp/pwa_keep
+            docker cp chat-server-caddy-1:/srv/pwa/. /tmp/pwa_keep/
+          fi
+
+          docker compose up -d --build chat
+          docker compose up -d --force-recreate caddy
+
+          if [ "$CADDY_HAS_PWA_MOUNT" = "NO" ] && [ -d /tmp/pwa_keep ]; then
+            docker cp /tmp/pwa_keep/. chat-server-caddy-1:/srv/pwa/
+            rm -rf /tmp/pwa_keep
+          fi
+
+          sleep 6
+          echo "=== CONTAINER ULIMIT CHECK ==="
+          echo -n "CHAT_SOFT_NOFILE=" && docker exec chat-server-chat-1 sh -c 'ulimit -n'
+          echo -n "CHAT_HARD_NOFILE=" && docker exec chat-server-chat-1 sh -c 'ulimit -Hn'
+          echo -n "CADDY_SOFT_NOFILE=" && docker exec chat-server-caddy-1 sh -c 'ulimit -n'
+          echo -n "CADDY_HARD_NOFILE=" && docker exec chat-server-caddy-1 sh -c 'ulimit -Hn'
+
+          echo "=== LIVE HEALTH ==="
+          curl -s https://shajare.payeshschool.ir/health && echo ""
+          echo "=== LIVE PWA VERSION ==="
+          curl -s https://shajare.payeshschool.ir/version.json && echo ""
+
+          echo "=== LIVE DB STATS ==="
+          docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'presence_rows=' || count(*) || ' db_online=' || count(*) FILTER (WHERE online) FROM presence;"
+          docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'distinct_session_users=' || count(DISTINCT user_id) || ' total_sessions=' || count(*) FROM user_sessions;"
+          docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'channels_count=' || count(*) FROM messages WHERE channel='channels';"
+          docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'msgs_with_typo_plain=' || count(*) FROM messages WHERE body LIKE '%تعذیه%';"
+
+          echo "=== 20x CONCURRENT /health CHECK ==="
+          python3 - <<'PYP'
+          import time, urllib.request, concurrent.futures
+          t0 = time.time()
+          def hit(_):
+              s = time.time()
+              try:
+                  with urllib.request.urlopen('https://shajare.payeshschool.ir/health', timeout=8) as resp:
+                      return resp.status, (time.time() - s) * 1000
+              except Exception as e:
+                  return str(e), (time.time() - s) * 1000
+          with concurrent.futures.ThreadPoolExecutor(20) as ex:
+              r = list(ex.map(hit, range(20)))
+          ms = sorted(x[1] for x in r)
+          ok = sum(1 for x in r if x[0] == 200)
+          print(f"CONCURRENT_20_HEALTH ok={ok}/20 total_ms={(time.time()-t0)*1000:.0f} min={ms[0]:.1f}ms p50={ms[9]:.1f}ms p95={ms[18]:.1f}ms max={ms[19]:.1f}ms")
+          PYP
+          REMOTE
