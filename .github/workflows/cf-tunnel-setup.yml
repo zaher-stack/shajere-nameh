@@ -1,0 +1,125 @@
+name: CF Tunnel Setup (TEMP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action'
+        required: true
+        type: choice
+        default: setup
+        options:
+          - setup
+          - pull
+          - up
+          - logs
+          - verify
+          - teardown
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-tunnel-setup
+  cancel-in-progress: false
+
+jobs:
+  ops:
+    name: CF tunnel ops via SSH
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          test -n "$VPS_SSH_KEY" && test -n "$VPS_HOST"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Run action on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          CF_TOK: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          SSH_USER="${VPS_USER:-root}"
+          SSH="ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no ${SSH_USER}@${VPS_HOST}"
+          if [ "$ACTION" = "setup" ]; then
+            test -n "$CF_TOK"
+            printf '%s' "$CF_TOK" | $SSH 'cat > /tmp/.cftok && chmod 600 /tmp/.cftok && echo TOKEN_BYTES=$(wc -c < /tmp/.cftok)'
+          fi
+          $SSH bash -s -- "$ACTION" <<'REMOTE'
+          set -uo pipefail
+          cd /opt/chat-server || exit 1
+          ACTION="${1:-setup}"
+          case "$ACTION" in
+            setup)
+              if [ "$(wc -c < /tmp/.cftok 2>/dev/null)" = "180" ]; then
+                ts=$(date +%s)
+                cp docker-compose.yml "docker-compose.yml.bak.cf$ts" && echo BAK_COMPOSE_OK
+                cp .env ".env.bak.cf$ts" && echo BAK_ENV_OK
+                grep -v '^CLOUDFLARE_TUNNEL_TOKEN=' .env > .env.tmp || true
+                printf 'CLOUDFLARE_TUNNEL_TOKEN=%s\n' "$(cat /tmp/.cftok)" >> .env.tmp
+                mv .env.tmp .env; chmod 600 .env; rm -f /tmp/.cftok
+                echo TOKEN_LINES=$(grep -c '^CLOUDFLARE_TUNNEL_TOKEN=' .env)
+                python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('/opt/chat-server/docker-compose.yml')
+          s = p.read_text()
+          if 'cloudflared:' in s:
+              print('ALREADY_HAS_CLOUDFLARED')
+          else:
+              svc = "\n  cloudflared:\n    image: cloudflare/cloudflared:latest\n    restart: unless-stopped\n    command: tunnel --no-autoupdate run\n    environment:\n      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}\n    depends_on:\n      - chat\n"
+              assert '\nvolumes:' in s, 'NO_VOLUMES_MARKER'
+              s = s.replace('\nvolumes:', svc + '\nvolumes:', 1)
+              p.write_text(s)
+              print('COMPOSE_INSERTED')
+          PY
+                echo ===SERVICES===
+                docker compose config --services 2>&1
+              else
+                echo TOKEN_FILE_BAD bytes=$(wc -c < /tmp/.cftok 2>/dev/null || echo MISSING)
+              fi
+              ;;
+            pull)
+              docker compose pull cloudflared
+              ;;
+            up)
+              docker compose up -d cloudflared
+              sleep 8
+              docker ps --filter name=cloudflared --format '{{.Names}} {{.Status}}'
+              CID=$(docker compose ps -q cloudflared)
+              echo "CID=$CID"
+              docker logs --tail 40 "$CID" 2>&1 | tail -40
+              echo "--- health via cf from VPS ---"
+              curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
+              ;;
+            logs)
+              CID=$(docker compose ps -q cloudflared)
+              docker logs --tail 80 "$CID" 2>&1 | tail -80
+              ;;
+            verify)
+              echo "--- cf health ---"
+              curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
+              echo "--- preflight ---"
+              curl -sS -m 20 -i -X OPTIONS https://cf.payeshschool.ir/api/channels/general/messages -H 'Origin: https://shajare.payeshschool.ir' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization' 2>&1 | head -25
+              echo "--- api get (expect 401 json, not tunnel error) ---"
+              curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/api/dms -H 'Origin: https://shajare.payeshschool.ir' | head -5
+              ;;
+            teardown)
+              docker compose stop cloudflared || true
+              docker compose rm -f cloudflared || true
+              echo TEARDOWN_DONE
+              ;;
+            *)
+              echo UNKNOWN_ACTION=$ACTION
+              ;;
+          esac
+          echo ACTION_DONE=$ACTION
+          REMOTE
