@@ -118,9 +118,13 @@ jobs:
               docker ps -a --filter name=cloudflared --format '{{.Names}} {{.Status}}'
               CID=$(docker compose ps -q cloudflared)
               docker inspect "$CID" --format 'State={{.State.Status}} Running={{.State.Running}} RestartCount={{.RestartCount}} OOMKilled={{.State.OOMKilled}} StartedAt={{.State.StartedAt}}'
-              echo "--- origin reachability from cloudflared net ---"
-              docker exec "$CID" sh -c 'wget -qO- -T 8 http://chat:8080/health || echo ORIGIN_FAIL' 2>&1 | head -3
-              docker logs --since 5m "$CID" 2>&1 | tail -15
+              echo "--- origin reachability via caddy container ---"
+              docker exec chat-server-caddy-1 sh -c 'wget -qO- -T 8 http://chat:8080/health || echo ORIGIN_FAIL' 2>&1 | head -3
+              echo "--- chat self health ---"
+              docker exec chat-server-chat-1 sh -c 'wget -qO- -T 8 http://localhost:8080/health || echo CHAT_SELF_FAIL' 2>&1 | head -3
+              echo "--- dns chat from caddy ---"
+              docker exec chat-server-caddy-1 sh -c 'nslookup chat 2>&1 | head -8; ping -c1 -W3 chat 2>&1 | head -3'
+              docker logs --since 10m "$CID" 2>&1 | tail -25
               ;;
             restart)
               python3 - <<'PY'
