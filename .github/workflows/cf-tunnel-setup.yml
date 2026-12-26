@@ -165,11 +165,20 @@ jobs:
               docker compose restart cloudflared
               sleep 6
               CID=$(docker compose ps -q cloudflared)
-              for i in 1 2 3 4 5 6 7 8; do
-                CODE=$(curl -s -m 10 -o /dev/null -w '%{http_code}' https://cf.payeshschool.ir/health 2>/dev/null || echo CURLERR)
+              echo "--- ss snapshot START ---"
+              ss -tn state established 2>/dev/null | grep -E '198\.41\.' | head -8
+              for i in $(seq 1 24); do
+                CODE=$(curl -s -m 8 -o /dev/null -w '%{http_code}' https://cf.payeshschool.ir/health 2>/dev/null || echo CURLERR)
                 echo "PROBE_i=$i T=$(date +%T) HTTP=$CODE"
+                if [ "$i" = "12" ]; then
+                  echo "--- ss snapshot MID ---"
+                  ss -tn state established 2>/dev/null | grep -E '198\.41\.' | head -8
+                fi
                 sleep 10
               done
+              echo "--- ss snapshot END ---"
+              ss -tn state established 2>/dev/null | grep -E '198\.41\.' | head -8
+              ss -tn state syn-sent 2>/dev/null | grep -E '198\.41\.' | head -8
               echo "--- MTU DF ping to edge 198.41.192.37 ---"
               for sz in 1472 1400 1300 1200 1000 800; do
                 ping -c1 -W3 -M do -s $sz 198.41.192.37 >/dev/null 2>&1 && echo "PING_SIZE_$sz OK" || echo "PING_SIZE_$sz FAIL"
