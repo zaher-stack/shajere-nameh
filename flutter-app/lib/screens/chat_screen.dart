@@ -2140,260 +2140,378 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           Column(
             children: [
-              // هدر گفتگو
+              // هدر گفتگو — ریسپانسیو تا عنوان و تعداد اعضا در هیچ کانال/گروه/موبایلی عمودی نشود
               Container(
                 color: p.surface,
-                padding: EdgeInsets.fromLTRB(6, topPad + 4, 6, 4),
-                child: Row(
-                  children: [
-                    if (showBack)
-                      IconButton(
-                        icon: Icon(Icons.arrow_forward_rounded, color: p.muted),
-                        onPressed: () async {
-                          if (activeChatId != null) {
-                            await DraftStore.setDraft(activeChatId!, input.text);
-                          }
-                          setState(() => activeChatId = null);
-                          ChatScreen._syncInConversation();
-                          _loadEntries(silent: true);
-                        },
+                padding: EdgeInsets.fromLTRB(4, topPad + 4, 4, 4),
+                child: LayoutBuilder(builder: (hdrCtx, hdrBox) {
+                  final compact = hdrBox.maxWidth < 560;
+                  final isLocal = activeChatId == 'local';
+                  final isMuted = activeChatId != null && !isLocal
+                      ? MuteStore.isMuted(activeChatId!)
+                      : false;
+
+                  Future<void> toggleMute() async {
+                    final cid = activeChatId;
+                    if (cid == null || cid == 'local') return;
+                    await MuteStore.toggle(cid);
+                    final nowMuted = MuteStore.isMuted(cid);
+                    if (mounted) {
+                      setState(() {});
+                      _loadEntries(silent: true);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 2),
+                          content: Text(nowMuted
+                              ? 'اعلان این گفتگو بی‌صدا شد'
+                              : 'اعلان این گفتگو فعال شد'),
+                        ),
+                      );
+                    }
+                  }
+
+                  void toggleSearch() => setState(() {
+                        showInChatSearch = !showInChatSearch;
+                        if (!showInChatSearch) inChatSearchCtrl.clear();
+                      });
+
+                  return Row(
+                    children: [
+                      if (showBack)
+                        IconButton(
+                          visualDensity: compact
+                              ? VisualDensity.compact
+                              : VisualDensity.standard,
+                          padding: compact
+                              ? const EdgeInsets.all(6)
+                              : const EdgeInsets.all(8),
+                          constraints: compact
+                              ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                              : null,
+                          icon: Icon(Icons.arrow_forward_rounded, color: p.muted),
+                          onPressed: () async {
+                            if (activeChatId != null) {
+                              await DraftStore.setDraft(activeChatId!, input.text);
+                            }
+                            setState(() => activeChatId = null);
+                            ChatScreen._syncInConversation();
+                            _loadEntries(silent: true);
+                          },
+                        ),
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            if (def != null) {
+                              ChannelSettingsSheet.open(context, def).then((_) {
+                                _loadEntries(silent: true);
+                                if (activeChatId != null) {
+                                  _loadConversation(activeChatId!, silent: true);
+                                }
+                              });
+                            } else if (dmWith != null) {
+                              openView(context, PersonScreen(personId: dmWith!));
+                            }
+                          },
+                          child: Row(
+                            children: [
+                              TelegramAvatar(
+                                seed: activeChatId ?? 'x',
+                                label: title,
+                                personId: dmWith,
+                                size: compact ? 36 : 38,
+                                icon: entry?.folder == 'saved'
+                                    ? Icons.bookmark_rounded
+                                    : (entry?.folder == 'channel'
+                                        ? Icons.campaign_rounded
+                                        : (entry?.folder == 'group'
+                                            ? Icons.groups_rounded
+                                            : null)),
+                              ),
+                              SizedBox(width: compact ? 8 : 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      title,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: compact ? 14.5 : 15,
+                                        fontWeight: FontWeight.bold,
+                                        color: p.textStrong,
+                                      ),
+                                    ),
+                                    if (typingLabel != null)
+                                      Text(
+                                        typingLabel!,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: p.brand,
+                                            fontWeight: FontWeight.w600),
+                                      )
+                                    else if (dmWith != null)
+                                      FutureBuilder<int>(
+                                        initialData:
+                                            PresenceService.recordOfSync(dmWith!)?.lastSeen ??
+                                                0,
+                                        future: Presence.lastSeenOf(dmWith!),
+                                        builder: (_, s) {
+                                          final onlineNow =
+                                              PresenceService.isOnlineSync(dmWith!);
+                                          final ms = s.data ?? 0;
+                                          final txt = onlineNow
+                                              ? 'آنلاین'
+                                              : (ms > 0
+                                                  ? PresenceService.formatLastSeenMs(ms)
+                                                  : 'آخرین بازدید: ${Presence.fmt(0)}');
+                                          return Text(
+                                            txt,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: onlineNow
+                                                    ? const Color(0xFF16A34A)
+                                                    : p.muted,
+                                                fontWeight: onlineNow
+                                                    ? FontWeight.w600
+                                                    : FontWeight.normal),
+                                          );
+                                        },
+                                      )
+                                    else if (def != null)
+                                      Text(
+                                        '${toFaDigits(ChannelRegistry.memberIds(def).length)} عضو · ${def.kind == 'channel' ? 'کانال' : 'گروه'}',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: 11, color: p.muted),
+                                      )
+                                    else
+                                      Text(
+                                        activeChatId == 'local'
+                                            ? 'فضای شخصی محلی'
+                                            : 'گفتگوی همگانی طایفه',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: 11, color: p.muted),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () {
-                          if (def != null) {
-                            ChannelSettingsSheet.open(context, def).then((_) {
-                              _loadEntries(silent: true);
-                              if (activeChatId != null) {
-                                _loadConversation(activeChatId!, silent: true);
-                              }
-                            });
-                          } else if (dmWith != null) {
-                            openView(context, PersonScreen(personId: dmWith!));
-                          }
-                        },
-                        child: Row(
-                          children: [
-                            TelegramAvatar(
-                              seed: activeChatId ?? 'x',
-                              label: title,
-                              personId: dmWith,
-                              size: 38,
-                              icon: entry?.folder == 'saved'
-                                  ? Icons.bookmark_rounded
-                                  : (entry?.folder == 'channel'
-                                      ? Icons.campaign_rounded
-                                      : (entry?.folder == 'group'
-                                          ? Icons.groups_rounded
-                                          : null)),
+                      const SizedBox(width: 4),
+                      Builder(builder: (_) {
+                        final effectiveDmPeer =
+                            (dmWith != null && dmWith!.isNotEmpty)
+                                ? dmWith
+                                : entry?.dmPeerId;
+                        if (effectiveDmPeer != null &&
+                            effectiveDmPeer.isNotEmpty) {
+                          final peerName =
+                              AppData.instance.persons[effectiveDmPeer]?.displayName ??
+                                  title;
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _HeaderCallButton(
+                                tooltip: 'تماس صوتی',
+                                bg: p.brandSoft,
+                                color: p.brand,
+                                kind: _CallIconKind.voice,
+                                onTap: () => CallLauncher.startDirectCall(
+                                  context,
+                                  peerId: effectiveDmPeer,
+                                  peerName: peerName,
+                                  video: false,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              _HeaderCallButton(
+                                tooltip: 'تماس تصویری',
+                                bg: p.brandSoft,
+                                color: p.brand,
+                                kind: _CallIconKind.video,
+                                onTap: () => CallLauncher.startDirectCall(
+                                  context,
+                                  peerId: effectiveDmPeer,
+                                  peerName: peerName,
+                                  video: true,
+                                ),
+                              ),
+                            ],
+                          );
+                        }
+                        if (activeChatId != null && !isLocal) {
+                          final roomTitle = activeChatId == 'public'
+                              ? 'عمومی طایفه'
+                              : (def?.name ?? 'گفتگوی گروهی');
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _HeaderCallButton(
+                                tooltip: 'تماس صوتی گروهی',
+                                bg: p.brandSoft,
+                                color: p.brand,
+                                kind: _CallIconKind.voice,
+                                onTap: () => CallLauncher.startGroupConference(
+                                  context,
+                                  room: activeChatId!,
+                                  roomTitle: roomTitle,
+                                  video: false,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              _HeaderCallButton(
+                                tooltip: 'تماس تصویری گروهی',
+                                bg: p.brandSoft,
+                                color: p.brand,
+                                kind: _CallIconKind.video,
+                                onTap: () => CallLauncher.startGroupConference(
+                                  context,
+                                  room: activeChatId!,
+                                  roomTitle: roomTitle,
+                                  video: true,
+                                ),
+                              ),
+                            ],
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      }),
+                      if (!compact) ...[
+                        if (activeChatId != null && !isLocal)
+                          IconButton(
+                            tooltip: isMuted
+                                ? 'فعال‌سازی اعلان این گفتگو'
+                                : 'بی‌صدا کردن این گفتگو',
+                            icon: Icon(
+                              isMuted
+                                  ? Icons.notifications_off_rounded
+                                  : Icons.notifications_active_rounded,
+                              color: isMuted ? Colors.amber.shade700 : p.muted,
+                              size: 21,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            onPressed: toggleMute,
+                          ),
+                        IconButton(
+                          tooltip: 'جستجو در گفتگو',
+                          icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
+                          onPressed: toggleSearch,
+                        ),
+                        if (def != null)
+                          IconButton(
+                            tooltip: 'رأی‌گیری شورا',
+                            icon: Icon(Icons.how_to_vote_rounded, color: p.muted, size: 21),
+                            onPressed: () =>
+                                ChannelSettingsSheet.open(context, def, initialTab: 1),
+                          ),
+                        if (def != null)
+                          IconButton(
+                            tooltip: 'اطلاعات و اعضا',
+                            icon: Icon(Icons.more_vert_rounded, color: p.muted, size: 22),
+                            onPressed: () => ChannelSettingsSheet.open(context, def),
+                          ),
+                      ] else if (isLocal)
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(6),
+                          constraints:
+                              const BoxConstraints(minWidth: 36, minHeight: 36),
+                          tooltip: 'جستجو در گفتگو',
+                          icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
+                          onPressed: toggleSearch,
+                        )
+                      else
+                        PopupMenuButton<String>(
+                          tooltip: 'گزینه‌های بیشتر',
+                          padding: EdgeInsets.zero,
+                          iconSize: 22,
+                          icon: Icon(Icons.more_vert_rounded, color: p.muted),
+                          onSelected: (v) async {
+                            if (v == 'search') {
+                              toggleSearch();
+                            } else if (v == 'mute') {
+                              await toggleMute();
+                            } else if (v == 'vote' && def != null) {
+                              ChannelSettingsSheet.open(context, def, initialTab: 1);
+                            } else if (v == 'info' && def != null) {
+                              ChannelSettingsSheet.open(context, def).then((_) {
+                                _loadEntries(silent: true);
+                                if (activeChatId != null) {
+                                  _loadConversation(activeChatId!, silent: true);
+                                }
+                              });
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              value: 'search',
+                              child: Row(
                                 children: [
-                                  Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: p.textStrong,
-                                    ),
-                                  ),
-                                  if (typingLabel != null)
-                                    Text(
-                                      typingLabel!,
-                                      style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: p.brand,
-                                          fontWeight: FontWeight.w600),
-                                    )
-                                  else if (dmWith != null)
-                                    FutureBuilder<int>(
-                                      initialData:
-                                          PresenceService.recordOfSync(dmWith!)?.lastSeen ??
-                                              0,
-                                      future: Presence.lastSeenOf(dmWith!),
-                                      builder: (_, s) {
-                                        final onlineNow =
-                                            PresenceService.isOnlineSync(dmWith!);
-                                        final ms = s.data ?? 0;
-                                        final txt = onlineNow
-                                            ? 'آنلاین'
-                                            : (ms > 0
-                                                ? PresenceService.formatLastSeenMs(ms)
-                                                : 'آخرین بازدید: ${Presence.fmt(0)}');
-                                        return Text(
-                                          txt,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                              fontSize: 11,
-                                              color: onlineNow
-                                                  ? const Color(0xFF16A34A)
-                                                  : p.muted,
-                                              fontWeight: onlineNow
-                                                  ? FontWeight.w600
-                                                  : FontWeight.normal),
-                                        );
-                                      },
-                                    )
-                                  else if (def != null)
-                                    Text(
-                                      '${toFaDigits(ChannelRegistry.memberIds(def).length)} عضو · ${def.kind == 'channel' ? 'کانال' : 'گروه'}',
-                                      style: TextStyle(
-                                          fontSize: 11, color: p.muted),
-                                    )
-                                  else
-                                    Text(
-                                      activeChatId == 'local'
-                                          ? 'فضای شخصی محلی'
-                                          : 'گفتگوی همگانی طایفه',
-                                      style: TextStyle(
-                                          fontSize: 11, color: p.muted),
-                                    ),
+                                  Icon(Icons.search_rounded, size: 20),
+                                  SizedBox(width: 10),
+                                  Text('جستجو در گفتگو'),
                                 ],
                               ),
                             ),
+                            PopupMenuItem(
+                              value: 'mute',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isMuted
+                                        ? Icons.notifications_active_rounded
+                                        : Icons.notifications_off_rounded,
+                                    size: 20,
+                                    color: isMuted ? Colors.amber.shade700 : null,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(isMuted ? 'فعال‌سازی اعلان' : 'بی‌صدا کردن اعلان'),
+                                ],
+                              ),
+                            ),
+                            if (def != null)
+                              const PopupMenuItem(
+                                value: 'vote',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.how_to_vote_rounded, size: 20),
+                                    SizedBox(width: 10),
+                                    Text('رأی‌گیری شورا'),
+                                  ],
+                                ),
+                              ),
+                            if (def != null)
+                              const PopupMenuItem(
+                                value: 'info',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.info_outline_rounded, size: 20),
+                                    SizedBox(width: 10),
+                                    Text('اطلاعات و اعضا'),
+                                  ],
+                                ),
+                              ),
                           ],
                         ),
-                      ),
-                    ),
-                    Builder(builder: (_) {
-                      final effectiveDmPeer =
-                          (dmWith != null && dmWith!.isNotEmpty)
-                              ? dmWith
-                              : entry?.dmPeerId;
-                      if (effectiveDmPeer != null &&
-                          effectiveDmPeer.isNotEmpty) {
-                        final peerName =
-                            AppData.instance.persons[effectiveDmPeer]?.displayName ??
-                                title;
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _HeaderCallButton(
-                              tooltip: 'تماس صوتی',
-                              bg: p.brandSoft,
-                              color: p.brand,
-                              kind: _CallIconKind.voice,
-                              onTap: () => CallLauncher.startDirectCall(
-                                context,
-                                peerId: effectiveDmPeer,
-                                peerName: peerName,
-                                video: false,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            _HeaderCallButton(
-                              tooltip: 'تماس تصویری',
-                              bg: p.brandSoft,
-                              color: p.brand,
-                              kind: _CallIconKind.video,
-                              onTap: () => CallLauncher.startDirectCall(
-                                context,
-                                peerId: effectiveDmPeer,
-                                peerName: peerName,
-                                video: true,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                          ],
-                        );
-                      }
-                      if (activeChatId != null && activeChatId != 'local') {
-                        final roomTitle = activeChatId == 'public'
-                            ? 'عمومی طایفه'
-                            : (def?.name ?? 'گفتگوی گروهی');
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _HeaderCallButton(
-                              tooltip: 'تماس صوتی گروهی',
-                              bg: p.brandSoft,
-                              color: p.brand,
-                              kind: _CallIconKind.voice,
-                              onTap: () => CallLauncher.startGroupConference(
-                                context,
-                                room: activeChatId!,
-                                roomTitle: roomTitle,
-                                video: false,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            _HeaderCallButton(
-                              tooltip: 'تماس تصویری گروهی',
-                              bg: p.brandSoft,
-                              color: p.brand,
-                              kind: _CallIconKind.video,
-                              onTap: () => CallLauncher.startGroupConference(
-                                context,
-                                room: activeChatId!,
-                                roomTitle: roomTitle,
-                                video: true,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                          ],
-                        );
-                      }
-                      return const SizedBox.shrink();
-                    }),
-                    if (activeChatId != null && activeChatId != 'local')
-                      Builder(builder: (_) {
-                        final isMuted = MuteStore.isMuted(activeChatId!);
-                        return IconButton(
-                          tooltip: isMuted ? 'فعال‌سازی اعلان این گفتگو' : 'بی‌صدا کردن این گفتگو',
-                          icon: Icon(
-                            isMuted
-                                ? Icons.notifications_off_rounded
-                                : Icons.notifications_active_rounded,
-                            color: isMuted ? Colors.amber.shade700 : p.muted,
-                            size: 21,
-                          ),
-                          onPressed: () async {
-                            final cid = activeChatId!;
-                            await MuteStore.toggle(cid);
-                            final nowMuted = MuteStore.isMuted(cid);
-                            if (mounted) {
-                              setState(() {});
-                              _loadEntries(silent: true);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  duration: const Duration(seconds: 2),
-                                  content: Text(nowMuted
-                                      ? 'اعلان این گفتگو بی‌صدا شد'
-                                      : 'اعلان این گفتگو فعال شد'),
-                                ),
-                              );
-                            }
-                          },
-                        );
-                      }),
-                    IconButton(
-                      icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
-                      onPressed: () => setState(() {
-                        showInChatSearch = !showInChatSearch;
-                        if (!showInChatSearch) inChatSearchCtrl.clear();
-                      }),
-                    ),
-                    if (def != null)
-                      IconButton(
-                        tooltip: 'رأی‌گیری شورا',
-                        icon: Icon(Icons.how_to_vote_rounded, color: p.muted, size: 21),
-                        onPressed: () => ChannelSettingsSheet.open(context, def, initialTab: 1),
-                      ),
-                    if (def != null)
-                      IconButton(
-                        tooltip: 'اطلاعات و اعضا',
-                        icon: Icon(Icons.more_vert_rounded, color: p.muted, size: 22),
-                        onPressed: () => ChannelSettingsSheet.open(context, def),
-                      ),
-                  ],
-                ),
+                    ],
+                  );
+                }),
               ),
 
               // نوار انتخاب چندتایی
