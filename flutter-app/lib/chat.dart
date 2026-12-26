@@ -8,6 +8,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
+import 'chat_db.dart';
 import 'chat_transport.dart';
 import 'crypto.dart';
 import 'server_clock.dart';
@@ -293,16 +294,33 @@ class ChatService {
     return [];
   }
 
-  // کش درون‌حافظه + نوشتن تجمیعی (debounce 250ms) روی SharedPreferences
+  // کش درون‌حافظه + نوشتن تجمیعی (debounce 250ms) روی پایگاه‌دادهٔ محلی
+  // (SQLite روی اندروید/iOS، IndexedDB روی وب، با پشتیبان SharedPreferences)
   // تا با هر پیام جدید، کل ۶۰۰ پیام بی‌دلیل از دیسک خوانده/jsonDecode/بازنویسی نشود.
   static final Map<String, List<Map<String, dynamic>>> _localCache = {};
   static final Map<String, Timer> _flushTimers = {};
+
+  @visibleForTesting
+  static void resetMemoryCacheForTesting() {
+    for (final t in _flushTimers.values) {
+      t.cancel();
+    }
+    _flushTimers.clear();
+    _localCache.clear();
+  }
 
   static Future<List<Map<String, dynamic>>> loadLocal(String key) async {
     final cached = _localCache[key];
     if (cached != null) {
       return cached.map((e) => Map<String, dynamic>.from(e)).toList();
     }
+    // ۱) خواندن از پایگاه‌دادهٔ جدید (SQLite / IndexedDB)
+    final dbRows = await ChatDb.backend.readBucket(key);
+    if (dbRows != null) {
+      _localCache[key] = dbRows;
+      return dbRows.map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    // ۲) مهاجرت بدون‌اتلاف از SharedPreferences قدیمی (فقط یک‌بار برای هر سطل)
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) {
@@ -314,6 +332,13 @@ class ChatService {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
       _localCache[key] = list;
+      if (await ChatDb.backend.isAvailable) {
+        final migrated = await ChatDb.backend.replaceBucket(key, list);
+        if (migrated) {
+          // تنها پس از اطمینان از ثبت کامل در پایگاه‌دادهٔ جدید کلید قدیمی حذف می‌شود
+          await prefs.remove(key);
+        }
+      }
       return list.map((e) => Map<String, dynamic>.from(e)).toList();
     } catch (_) {
       return [];
@@ -322,6 +347,8 @@ class ChatService {
 
   static Future<void> _persistLocalNow(
       String key, List<Map<String, dynamic>> snapshot) async {
+    final ok = await ChatDb.backend.replaceBucket(key, snapshot);
+    if (ok) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(key, jsonEncode(snapshot));
   }
@@ -345,6 +372,19 @@ class ChatService {
     });
   }
 
+  static Future<bool> deleteLocalMessage(
+      String key, String idField, String msgId) async {
+    if (msgId.isEmpty) return false;
+    final local = await loadLocal(key);
+    final next = local.where((m) => '${m[idField] ?? ''}' != msgId).toList();
+    _localCache[key] = next;
+    _flushTimers.remove(key)?.cancel();
+    final ok = await ChatDb.backend.deleteMessage(key, msgId);
+    if (ok) return true;
+    await _persistLocalNow(key, next);
+    return true;
+  }
+
   static Future<List<Map<String, dynamic>>> mergeAndSaveLocal(
       String key, String idField, List<Map<String, dynamic>> incoming) async {
     final local = await loadLocal(key);
@@ -361,6 +401,20 @@ class ChatService {
     final merged = best.values.toList()
       ..sort((a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
     final capped = merged.take(600).toList();
+    _localCache[key] = capped;
+    // اگر یک نوشتن جایگزینی معوق (مثلاً حذف پیام) در صف بود، ابتدا آن را تخلیه کن
+    // تا سطرهای حذف‌شده هرگز با upsert افزایشی بازنگردند.
+    final pendingTimer = _flushTimers.remove(key);
+    if (pendingTimer != null) {
+      pendingTimer.cancel();
+      await _persistLocalNow(key, capped);
+      return capped;
+    }
+    // مسیر سریع افزایشی: در SQLite تنها سطرهای ورودی نوشته می‌شوند (بدون بازنویسی کل ۶۰۰ پیام)
+    if (incoming.isNotEmpty &&
+        await ChatDb.backend.upsertMessages(key, idField, incoming, maxItems: 600)) {
+      return capped;
+    }
     await saveLocal(key, capped);
     return capped;
   }

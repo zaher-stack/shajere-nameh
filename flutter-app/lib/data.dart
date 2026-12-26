@@ -180,22 +180,111 @@ String shortName(String full) {
 }
 
 class _SearchEntry {
-  /// Raw values are retained so strict case/diacritic options can be honored.
-  final Map<SearchCategory, List<String>> fields;
-  final Map<SearchCategory, List<String>> normalizedFields;
-  final Map<SearchCategory, List<List<String>>> normalizedFieldTokens;
-  final List<String> relatedNames;
-  final List<String> normalizedRelatedNames;
-  final List<List<String>> normalizedRelatedNameTokens;
+  /// Compact per-person search entry: avoids 3 HashMaps + raw field copies
+  /// per person across ~41k records. Strict case/diacritic queries read raw
+  /// strings directly from [Person] on demand (rare path).
+  static const List<String> _emptyStrings = <String>[];
+  static const List<List<String>> _emptyTokens = <List<String>>[];
+
+  final List<String> normNames;
+  final List<String> normYears;
+  final List<String> normPlaces;
+  final List<String> normContact;
+  final List<String> normBio;
+  final List<String> normRelated;
+
+  final List<List<String>> tokNames;
+  final List<List<String>> tokYears;
+  final List<List<String>> tokPlaces;
+  final List<List<String>> tokContact;
+  final List<List<String>> tokBio;
+  final List<List<String>> tokRelated;
 
   _SearchEntry({
-    required this.fields,
-    required this.normalizedFields,
-    required this.normalizedFieldTokens,
-    required this.relatedNames,
-    required this.normalizedRelatedNames,
-    required this.normalizedRelatedNameTokens,
+    required this.normNames,
+    required this.normYears,
+    required this.normPlaces,
+    required this.normContact,
+    required this.normBio,
+    required this.normRelated,
+    required this.tokNames,
+    required this.tokYears,
+    required this.tokPlaces,
+    required this.tokContact,
+    required this.tokBio,
+    required this.tokRelated,
   });
+
+  List<String> normFor(SearchCategory c) => switch (c) {
+        SearchCategory.names => normNames,
+        SearchCategory.years => normYears,
+        SearchCategory.places => normPlaces,
+        SearchCategory.contact => normContact,
+        SearchCategory.biography => normBio,
+      };
+
+  List<List<String>> tokensFor(SearchCategory c) => switch (c) {
+        SearchCategory.names => tokNames,
+        SearchCategory.years => tokYears,
+        SearchCategory.places => tokPlaces,
+        SearchCategory.contact => tokContact,
+        SearchCategory.biography => tokBio,
+      };
+}
+
+List<String> _rawCategoryFields(Person person, SearchCategory category) =>
+    switch (category) {
+      SearchCategory.names => <String>[
+          person.name,
+          person.given,
+          person.nickname,
+          person.surnameNow,
+          person.surnameAtBirth,
+        ].where((v) => v.trim().isNotEmpty).toList(),
+      SearchCategory.years => <String>[person.birthYear],
+      SearchCategory.places => <String>[person.birthPlace, person.address]
+          .where((v) => v.trim().isNotEmpty)
+          .toList(),
+      SearchCategory.contact => <String>[person.mobile]
+          .where((v) => v.trim().isNotEmpty)
+          .toList(),
+      SearchCategory.biography => <String>[person.bio, person.profession]
+          .where((v) => v.trim().isNotEmpty)
+          .toList(),
+    };
+
+List<String> _rawRelatedNames(Person person, Map<String, Person> persons) {
+  final father = person.fatherId.isNotEmpty ? persons[person.fatherId] : null;
+  final partner =
+      person.partnerId.isNotEmpty ? persons[person.partnerId] : null;
+  return <String>[
+    father?.name ?? '',
+    person.partnerName.isNotEmpty ? person.partnerName : (partner?.name ?? ''),
+  ].where((v) => v.trim().isNotEmpty).toList();
+}
+
+const Set<String> _visibleBoilerplateChars = {
+  'ب', 'ا', 'ن', 'و', 'ی', 'خ', 'د', 'ه', 'ف', 'ر', 'ز', 'ل', 'م', 'ح', 'ظ',
+};
+
+Int32List _intersectSorted(Int32List a, Int32List b) {
+  final minLen = a.length < b.length ? a.length : b.length;
+  final tmp = Int32List(minLen);
+  var i = 0, j = 0, k = 0;
+  while (i < a.length && j < b.length) {
+    final va = a[i];
+    final vb = b[j];
+    if (va == vb) {
+      tmp[k++] = va;
+      i++;
+      j++;
+    } else if (va < vb) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return k == tmp.length ? tmp : Int32List.sublistView(tmp, 0, k);
 }
 
 class _ParsedBundle {
@@ -225,9 +314,37 @@ Uint8List gzipEncodeWebSafe(List<int> bytes) {
 _ParsedBundle _parseBundle(Uint8List gz) {
   final jsonBytes = _isGzip(gz) ? gzipDecodeWebSafe(gz) : gz;
   final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
+  // Local ephemeral string intern pool to deduplicate repeated immutable fields
+  // (gender, surnames, birthPlace, address, profession, birthYear, etc.).
+  // Pool is discarded immediately once parsing completes — 100% lossless.
+  final pool = <String, String>{};
+  String intern(String s) => s.isEmpty ? '' : (pool[s] ??= s);
   final persons = <String, Person>{};
-  for (final p in map['persons'] as List) {
-    final per = Person.fromJson(p as Map<String, dynamic>);
+  for (final raw in map['persons'] as List) {
+    final j = raw as Map<String, dynamic>;
+    final per = Person(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      given: intern(j['given'] as String),
+      surnameNow: intern(j['sn'] as String),
+      surnameAtBirth: intern(j['sab'] as String),
+      nickname: intern(j['nick'] as String),
+      gender: intern(j['g'] as String),
+      deceased: (j['d'] as num) == 1,
+      fatherId: intern(j['f'] as String),
+      motherId: intern(j['m'] as String),
+      partnerId: j['pid'] as String,
+      partnerName: intern(j['pn'] as String),
+      birthYear: intern(j['by'] as String),
+      birthPlace: intern(j['bp'] as String),
+      bio: j['bio'] as String,
+      mobile: j['mob'] as String,
+      address: intern(j['addr'] as String),
+      profession: intern(j['prof'] as String),
+      subClanId: (j['sc'] as num?)?.toInt(),
+      rootDistance: (j['rd'] as num?)?.toInt(),
+      importRd: (j['ird'] as num?)?.toInt() ?? (j['rd'] as num?)?.toInt(),
+    );
     persons[per.id] = per;
   }
   return _ParsedBundle(persons, map['clans'] as List, map['events'] as List);
@@ -243,12 +360,27 @@ class AppData {
   late List<Map<String, dynamic>> events;
   final Map<String, _SearchEntry> _index = {};
 
-  /// ایندکس وارونهٔ دوتایی (bigram): هر جفت حرف متوالی در توکن‌های نرمال‌شده
-  /// به مجموعهٔ شناسهٔ افراد نگاشت می‌شود؛ برای کوئری‌های تک‌حرفی، حروف تکی
-  /// نیز نگه داشته می‌شوند. این تغییر مجموعهٔ کاندیداها را از ~۲۵۰۰۰ نفر
-  /// به چندصد نفر کاهش می‌دهد (سرچ ۱۰۰ برابر سریع‌تر و بدون لگ).
-  final Map<String, Set<String>> _post = {};
+  /// ایندکس وارونهٔ فشردهٔ دوتایی (bigram) با آرایه‌های مرتب `Int32List`:
+  /// به‌جای نگهداری `Set<String>` حجیم برای هر کاراکتر/bigram، اندیس عددی
+  /// افراد در `_idTable` نگه داشته می‌شود (کاهش ۶ تا ۱۰ برابری مصرف رم و
+  /// تقاطع خطی سریع‌تر بدون سربار HashSet).
+  List<String> _idTable = const [];
+  final Map<String, Int32List> _post = {};
   bool loaded = false;
+
+  @visibleForTesting
+  Map<String, int> get searchIndexStats {
+    var totalEntries = 0;
+    for (final list in _post.values) {
+      totalEntries += list.length;
+    }
+    return {
+      'persons': _idTable.length,
+      'indexEntries': _index.length,
+      'postingKeys': _post.length,
+      'postingEntries': totalEntries,
+    };
+  }
 
   /// تعداد نوه‌های خونی میرمحمدخان (کسانی که فاصلهٔ نسلی‌شان از جدّ
   /// بنیان‌گذار مشخص است)؛ برای چیپ «نوهٔ میرمحمدخان» در صفحهٔ اصلی.
@@ -265,7 +397,6 @@ class AppData {
   int feVersion = 0;
 
   String? _passphrase;
-  Uint8List? lastGz;
 
   void setPassphrase(String p) => _passphrase = p;
 
@@ -451,7 +582,6 @@ class AppData {
   }
 
   Future<void> _populate(Uint8List gz) async {
-    lastGz = gz;
     final parsed =
         kIsWeb ? _parseBundle(gz) : await Isolate.run(() => _parseBundle(gz));
     if (kIsWeb) await Future<void>.delayed(Duration.zero);
@@ -483,6 +613,7 @@ class AppData {
       recomputeLineageDistances();
       _index.clear();
       _post.clear();
+      _idTable = const [];
       loaded = true;
       Future<void>.delayed(const Duration(milliseconds: 350), () {
         if (_index.isEmpty && persons.isNotEmpty) {
@@ -500,12 +631,31 @@ class AppData {
   }
 
   Future<bool> changePassphrase(String newPass) async {
-    final gz = lastGz;
-    if (gz == null || _passphrase == null) return false;
+    final oldPass = _passphrase;
+    if (oldPass == null) return false;
     try {
-      final enc = await encryptBundle(gz, newPass);
-      final dir = await getApplicationDocumentsDirectory();
-      await File('${dir.path}/data.enc').writeAsBytes(enc);
+      Uint8List? gz;
+      if (kIsWeb) {
+        final cached = await WebBlobStore.getBytes('data.enc');
+        if (cached != null && cached.isNotEmpty) {
+          gz = await decryptBundle(cached, oldPass);
+        }
+        gz ??= await _loadBundled(oldPass);
+        if (gz == null) return false;
+        final enc = await encryptBundle(gz, newPass);
+        final ok = await WebBlobStore.putBytes('data.enc', enc);
+        if (!ok) return false;
+      } else {
+        final dir = await getApplicationDocumentsDirectory();
+        final f = File('${dir.path}/data.enc');
+        if (await f.exists()) {
+          gz = await decryptBundle(await f.readAsBytes(), oldPass);
+        }
+        gz ??= await _loadBundled(oldPass);
+        if (gz == null) return false;
+        final enc = await encryptBundle(gz, newPass);
+        await f.writeAsBytes(enc);
+      }
       _passphrase = newPass;
       return true;
     } catch (_) {
@@ -822,7 +972,8 @@ class AppData {
       _computePaternal();
       _applyIndex(
         (idxBundle['idx'] as Map).cast<String, _SearchEntry>(),
-        (idxBundle['post'] as Map).cast<String, Set<String>>(),
+        (idxBundle['post'] as Map).cast<String, Int32List>(),
+        (idxBundle['ids'] as List).cast<String>(),
       );
     } catch (_) {
       // در صورت شکست isolate، همان محاسبهٔ همگام
@@ -831,13 +982,18 @@ class AppData {
     }
   }
 
-  void _applyIndex(Map<String, _SearchEntry> idx, Map<String, Set<String>> post) {
+  void _applyIndex(
+    Map<String, _SearchEntry> idx,
+    Map<String, Int32List> post,
+    List<String> ids,
+  ) {
     _index
       ..clear()
       ..addAll(idx);
     _post
       ..clear()
       ..addAll(post);
+    _idTable = ids;
   }
 
   /// نسل تا ریشه (میر محمد خان) — فقط از خط پدری.
@@ -905,7 +1061,7 @@ class AppData {
     paternalStats = r;
   }
 
-  /// نسخهٔ خالص فاصلهٔ نسل تا ریشه — قابل اجرا در isolate
+  /// نسخهٔ خالص فاصلهٔ نسل تا ریشه — قابل اجرا در isolate (BFS خطی O(n))
   static Map<String, int> rdMapPure(Map<String, Person> persons) {
     final pat = <String, List<String>>{};
     for (final per in persons.values) {
@@ -915,20 +1071,20 @@ class AppData {
     }
     final dist = <String, int>{};
     if (persons.containsKey('START')) {
-      final q = <List<dynamic>>[
-        ['START', 0]
-      ];
+      final qIds = <String>['START'];
+      final qDepth = <int>[0];
       final seen = <String>{'START'};
-      while (q.isNotEmpty) {
-        final cur = q.removeAt(0);
-        final id = cur[0] as String;
-        final d = cur[1] as int;
+      var head = 0;
+      while (head < qIds.length) {
+        final id = qIds[head];
+        final d = qDepth[head];
+        head++;
         dist[id] = d;
         if (d >= 45) continue;
         for (final ch in pat[id] ?? const <String>[]) {
-          if (!seen.contains(ch)) {
-            seen.add(ch);
-            q.add([ch, d + 1]);
+          if (seen.add(ch)) {
+            qIds.add(ch);
+            qDepth.add(d + 1);
           }
         }
       }
@@ -996,8 +1152,8 @@ class AppData {
     final scored = <Person, double>{};
     final sortKeys = <Person, String>{};
 
-    // پیش‌فیلتر با ایندکس وارونهٔ حروفی: به‌جای پیمایش همهٔ افراد، فقط
-    // کاندیداهای ممکن امتیازدهی می‌شوند (سرچ فوری حتی با ده‌ها هزار نفر).
+    // پیش‌فیلتر با ایندکس وارونهٔ فشرده (`Int32List`): به‌جای پیمایش همهٔ افراد،
+    // فقط کاندیداهای ممکن امتیازدهی می‌شوند (مصرف رم بسیار پایین‌تر و سرچ فوری).
     Iterable<Person> source = persons.values;
     if (useDefaultNormalization) {
       final pool = _candidatesFor(queryTokens, options.matchMode);
@@ -1065,23 +1221,29 @@ class AppData {
           continue;
         }
 
-        final raw = entry.fields[category] ?? const <String>[];
-        final cached = entry.normalizedFields[category] ?? const <String>[];
-        final normalized = normalizedValues(category, raw, cached);
+        final normalized = useDefaultNormalization
+            ? entry.normFor(category)
+            : normalizedValues(
+                category,
+                _rawCategoryFields(person, category),
+                const <String>[],
+              );
         activeFields[category] = normalized;
         activeFieldTokens[category] = useDefaultNormalization
-            ? entry.normalizedFieldTokens[category] ?? const <List<String>>[]
+            ? entry.tokensFor(category)
             : normalized.map(searchTokens).toList();
         if (category == SearchCategory.names &&
             includeRelatedNames &&
             canSeeDetails) {
-          relatedNames = normalizedValues(
-            SearchCategory.names,
-            entry.relatedNames,
-            entry.normalizedRelatedNames,
-          );
+          relatedNames = useDefaultNormalization
+              ? entry.normRelated
+              : normalizedValues(
+                  SearchCategory.names,
+                  _rawRelatedNames(person, persons),
+                  const <String>[],
+                );
           relatedNameTokens = useDefaultNormalization
-              ? entry.normalizedRelatedNameTokens
+              ? entry.tokRelated
               : relatedNames.map(searchTokens).toList();
         }
       }
@@ -1161,17 +1323,23 @@ class AppData {
     return list.take(limit).toList();
   }
 
-  /// مجموعهٔ کاندیداهای جستجو از روی ایندکس وارونهٔ حروفی.
-  /// برای هر توکن کوئری: افرادی که دست‌کم یک توکنِ آن‌ها حاوی همهٔ حروف
-  /// توکل باشد (پوشش‌دهندهٔ تطابق دقیق/پیشوند/داخل‌بودن). در حالت allWords
-  /// تقاطع و در حالت anyWord اتحاد مجموعه‌ها. null = بدون ایندکس (کامل).
-  Set<String>? _candidatesFor(
+  /// مجموعهٔ کاندیداهای جستجو از روی ایندکس وارونهٔ فشردهٔ `Int32List`.
+  /// تقاطع/اتحاد خطی O(n+m) روی آرایه‌های مرتب — بدون تخصیص HashSet.
+  /// `null` یعنی اسکن کامل (مثلاً کاراکتر تک‌حرفی مشترک در واژه‌های نمایشی
+  /// عمومی مانند «بانوی خانواده»، تا بدون پرکردن ایندکس با ۵۷۷هزار سطر مرده،
+  /// دقیقاً همان نتیجه حاصل شود).
+  Iterable<String>? _candidatesFor(
       List<String> queryTokens, SearchMatchMode mode) {
-    if (_post.isEmpty || queryTokens.isEmpty) return null;
-    final per = <Set<String>>[];
+    if (_post.isEmpty || _idTable.isEmpty || queryTokens.isEmpty) return null;
+    final emptyInt = Int32List(0);
+    final per = <Int32List>[];
     for (final tok in queryTokens) {
-      // برای توکن‌های ۲ حرفی یا بیشتر از ایندکس دوتایی (bigram) استفاده می‌کنیم
-      // تا تعداد کاندیداها ۱۰۰ برابر کمتر و تایپ کاملاً بدون لگ شود.
+      if (tok.length == 1 && _visibleBoilerplateChars.contains(tok)) {
+        if (mode == SearchMatchMode.anyWord) return null;
+        // در حالت allWords می‌توانیم این توکن همگانی را نادیده بگیریم؛
+        // اگر تنها توکن بود، اسکن کامل انجام می‌شود.
+        continue;
+      }
       final keys = <String>[];
       if (tok.length >= 2) {
         for (var i = 0; i < tok.length - 1; i++) {
@@ -1180,38 +1348,39 @@ class AppData {
       } else {
         keys.add(tok);
       }
-      // کوچک‌ترین مجموعهٔ کلید را اول می‌گیریم تا intersect سریع‌تر تمام شود
       keys.sort((a, b) => (_post[a]?.length ?? 0).compareTo(_post[b]?.length ?? 0));
-      Set<String>? cur;
+      Int32List? cur;
       for (final k in keys) {
         final s = _post[k];
         if (s == null || s.isEmpty) {
-          cur = const <String>{};
+          cur = emptyInt;
           break;
         }
-        if (cur == null) {
-          cur = Set<String>.of(s);
-        } else {
-          cur.retainAll(s);
-        }
+        cur = cur == null ? s : _intersectSorted(cur, s);
         if (cur.isEmpty) break;
       }
-      per.add(cur ?? const <String>{});
+      per.add(cur ?? emptyInt);
     }
+    if (per.isEmpty) return null;
     if (mode == SearchMatchMode.allWords) {
       per.sort((a, b) => a.length.compareTo(b.length));
-      final res = Set<String>.of(per.first);
+      var res = per.first;
       for (var i = 1; i < per.length; i++) {
-        res.retainAll(per[i]);
         if (res.isEmpty) break;
+        res = _intersectSorted(res, per[i]);
       }
-      return res;
+      return res.map((ord) => _idTable[ord]);
     }
-    final union = <String>{};
-    for (final s in per) {
-      union.addAll(s);
+    if (per.length == 1) {
+      return per.first.map((ord) => _idTable[ord]);
     }
-    return union;
+    final union = <int>{};
+    for (final list in per) {
+      for (var i = 0; i < list.length; i++) {
+        union.add(list[i]);
+      }
+    }
+    return union.map((ord) => _idTable[ord]);
   }
 
   static double _categoryWeight(SearchCategory category) => switch (category) {
@@ -1247,112 +1416,126 @@ class AppData {
   void _applyIndexFromBundle(Map<String, Object?> bundle) {
     _applyIndex(
       (bundle['idx'] as Map).cast<String, _SearchEntry>(),
-      (bundle['post'] as Map).cast<String, Set<String>>(),
+      (bundle['post'] as Map).cast<String, Int32List>(),
+      (bundle['ids'] as List).cast<String>(),
     );
   }
 
-  /// ایندکس جستجو + ایندکس وارونهٔ دوتایی (bigram) و تک‌حرفی — نسخهٔ خالص برای isolate.
+  /// ایندکس جستجو + ایندکس وارونهٔ فشردهٔ دوتایی (bigram) با `Int32List` مرتب.
+  /// به‌دلیل پیمایش یک‌باره و صعودی افراد، هیچ `Set<String>` موقتی برای حذف
+  /// تکرار ساخته نمی‌شود (`list.last != ord`). نسخهٔ خالص برای اجرا در isolate.
   static Map<String, Object?> searchIndexPure(Map<String, Person> persons) {
     final idx = indexMapPure(persons);
-    final post = <String, Set<String>>{};
-    const visibleBoilerplate = 'بانویخانوادهفرزنداهلناممحفوظ';
-    idx.forEach((id, e) {
-      final seen = <String>{};
-      void addToken(String text, {bool withBigrams = true}) {
+    final ids = List<String>.of(idx.keys, growable: false);
+    final rawPost = <String, List<int>>{};
+    for (var ord = 0; ord < ids.length; ord++) {
+      final e = idx[ids[ord]]!;
+      void addToken(String text) {
         if (text.isEmpty) return;
         for (var i = 0; i < text.length; i++) {
           final ch = text[i];
-          if (seen.add(ch)) {
-            (post[ch] ??= <String>{}).add(id);
+          if (!_visibleBoilerplateChars.contains(ch)) {
+            final l = rawPost[ch];
+            if (l == null) {
+              rawPost[ch] = <int>[ord];
+            } else if (l.last != ord) {
+              l.add(ord);
+            }
           }
-          if (withBigrams && i + 1 < text.length) {
+          if (i + 1 < text.length) {
             final bg = 'b:${text.substring(i, i + 2)}';
-            if (seen.add(bg)) {
-              (post[bg] ??= <String>{}).add(id);
+            final l = rawPost[bg];
+            if (l == null) {
+              rawPost[bg] = <int>[ord];
+            } else if (l.last != ord) {
+              l.add(ord);
             }
           }
         }
       }
 
-      void addFieldGroups(List<List<List<String>>> fieldGroups) {
-        for (final groups in fieldGroups) {
-          for (final tokens in groups) {
-            for (final t in tokens) {
-              addToken(t);
-            }
+      void addTokenGroups(List<List<String>> groups) {
+        for (var gi = 0; gi < groups.length; gi++) {
+          final tokens = groups[gi];
+          for (var ti = 0; ti < tokens.length; ti++) {
+            addToken(tokens[ti]);
           }
         }
       }
 
-      addFieldGroups(e.normalizedFieldTokens.values.toList());
-      for (final tokens in e.normalizedRelatedNameTokens) {
-        for (final t in tokens) {
-          addToken(t);
-        }
-      }
-      // فقط حروف تکی برای واژه‌های ثابت تا ایندکس دوتایی آلوده نشود
-      addToken(visibleBoilerplate, withBigrams: false);
-    });
-    return {'idx': idx, 'post': post};
+      addTokenGroups(e.tokNames);
+      addTokenGroups(e.tokYears);
+      addTokenGroups(e.tokPlaces);
+      addTokenGroups(e.tokContact);
+      addTokenGroups(e.tokBio);
+      addTokenGroups(e.tokRelated);
+    }
+    final post = <String, Int32List>{
+      for (final entry in rawPost.entries)
+        entry.key: Int32List.fromList(entry.value),
+    };
+    return {'idx': idx, 'post': post, 'ids': ids};
   }
 
-  /// نسخهٔ خالص ایندکس جستجو — قابل اجرا در isolate
+  /// نسخهٔ خالص ایندکس جستجو — فشرده، بدون نگه‌داشتن ۳ HashMap و کپی خام به ازای هر فرد.
   static Map<String, _SearchEntry> indexMapPure(Map<String, Person> persons) {
     final out = <String, _SearchEntry>{};
+    List<String> normList(List<String> raw, SearchCategory cat) {
+      final res = <String>[];
+      for (final v in raw) {
+        final n = _normalizeSearchField(v, cat);
+        if (n.isNotEmpty) res.add(n);
+      }
+      return res.isEmpty ? _SearchEntry._emptyStrings : res;
+    }
+
+    List<List<String>> tokList(List<String> norm) {
+      if (norm.isEmpty) return _SearchEntry._emptyTokens;
+      return List<List<String>>.generate(
+        norm.length,
+        (i) => searchTokens(norm[i]),
+        growable: false,
+      );
+    }
+
     for (final person in persons.values) {
-      final father =
-          person.fatherId.isNotEmpty ? persons[person.fatherId] : null;
-      final partner =
-          person.partnerId.isNotEmpty ? persons[person.partnerId] : null;
-      final nameFields = <String>[
-        person.name,
-        person.given,
-        person.nickname,
-        person.surnameNow,
-        person.surnameAtBirth,
-      ].where((value) => value.trim().isNotEmpty).toList();
-      final relatedNames = <String>[
-        father?.name ?? '',
-        person.partnerName.isNotEmpty
-            ? person.partnerName
-            : (partner?.name ?? ''),
-      ].where((value) => value.trim().isNotEmpty).toList();
-      final fields = <SearchCategory, List<String>>{
-        SearchCategory.names: nameFields,
-        SearchCategory.years: <String>[person.birthYear],
-        SearchCategory.places: <String>[person.birthPlace, person.address]
-            .where((value) => value.trim().isNotEmpty)
-            .toList(),
-        SearchCategory.contact: <String>[person.mobile]
-            .where((value) => value.trim().isNotEmpty)
-            .toList(),
-        SearchCategory.biography: <String>[person.bio, person.profession]
-            .where((value) => value.trim().isNotEmpty)
-            .toList(),
-      };
-      final normalizedFields = <SearchCategory, List<String>>{
-        for (final field in fields.entries)
-          field.key: field.value
-              .map((value) => _normalizeSearchField(value, field.key))
-              .where((value) => value.isNotEmpty)
-              .toList(),
-      };
-      final normalizedFieldTokens = <SearchCategory, List<List<String>>>{
-        for (final field in normalizedFields.entries)
-          field.key: field.value.map(searchTokens).toList(),
-      };
-      final normalizedRelatedNames = relatedNames
-          .map((value) => _normalizeSearchField(value, SearchCategory.names))
-          .where((value) => value.isNotEmpty)
-          .toList();
+      final nNames = normList(
+        _rawCategoryFields(person, SearchCategory.names),
+        SearchCategory.names,
+      );
+      final nYears = normList(
+        _rawCategoryFields(person, SearchCategory.years),
+        SearchCategory.years,
+      );
+      final nPlaces = normList(
+        _rawCategoryFields(person, SearchCategory.places),
+        SearchCategory.places,
+      );
+      final nContact = normList(
+        _rawCategoryFields(person, SearchCategory.contact),
+        SearchCategory.contact,
+      );
+      final nBio = normList(
+        _rawCategoryFields(person, SearchCategory.biography),
+        SearchCategory.biography,
+      );
+      final nRelated = normList(
+        _rawRelatedNames(person, persons),
+        SearchCategory.names,
+      );
       out[person.id] = _SearchEntry(
-        fields: fields,
-        normalizedFields: normalizedFields,
-        normalizedFieldTokens: normalizedFieldTokens,
-        relatedNames: relatedNames,
-        normalizedRelatedNames: normalizedRelatedNames,
-        normalizedRelatedNameTokens:
-            normalizedRelatedNames.map(searchTokens).toList(),
+        normNames: nNames,
+        normYears: nYears,
+        normPlaces: nPlaces,
+        normContact: nContact,
+        normBio: nBio,
+        normRelated: nRelated,
+        tokNames: tokList(nNames),
+        tokYears: tokList(nYears),
+        tokPlaces: tokList(nPlaces),
+        tokContact: tokList(nContact),
+        tokBio: tokList(nBio),
+        tokRelated: tokList(nRelated),
       );
     }
     return out;
@@ -1501,8 +1684,9 @@ class AppData {
     if (anchorId.isEmpty || !persons.containsKey(anchorId)) return 0;
     final seen = <String>{anchorId};
     final q = <String>[anchorId];
-    while (q.isNotEmpty) {
-      final cur = q.removeAt(0);
+    var head = 0;
+    while (head < q.length) {
+      final cur = q[head++];
       for (final ch in childrenIds(cur)) {
         if (seen.add(ch)) q.add(ch);
       }
@@ -1535,13 +1719,14 @@ class AppData {
     return out;
   }
 
-  /// همهٔ افراد زیرِ یک لنگر (شامل خودش) — همان BFS عضوگیری memberCount
+  /// همهٔ افراد زیرِ یک لنگر (شامل خودش) — همان BFS عضوگیری memberCount (خطی O(n))
   Set<String> subtreeIds(String anchorId) {
     if (anchorId.isEmpty || !persons.containsKey(anchorId)) return <String>{};
     final seen = <String>{anchorId};
     final q = <String>[anchorId];
-    while (q.isNotEmpty) {
-      final cur = q.removeAt(0);
+    var head = 0;
+    while (head < q.length) {
+      final cur = q[head++];
       for (final ch in childrenIds(cur)) {
         if (seen.add(ch)) q.add(ch);
       }

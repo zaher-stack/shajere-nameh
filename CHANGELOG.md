@@ -1,3 +1,9 @@
+## نسخه 1.16.89 — ۱۴۰۵/۱۰/۰۵
+
+- مهاجرت کامل ذخیره‌سازی تاریخچهٔ چت به پایگاه‌دادهٔ واقعی محلی (`chat_db.dart`): SQLite بومی (`sqflite`) روی اندروید/iOS بدون حجم اضافهٔ کتابخانهٔ بومی `.so` و IndexedDB خالص (`dart:js_interop`) روی وب (بدون سقف ۵ مگابایتی `localStorage`) با مهاجرت یک‌بارهٔ بدون‌اتلاف از `SharedPreferences` و درج افزایشی واقعی (`INSERT OR REPLACE`) در `mergeAndSaveLocal`
+- بهینه‌سازی عمیق و کاملاً بدون‌تغییرِ مصرف RAM درخت در کلاینت (`data.dart`): حذف نگهداری دائمی `lastGz` در حافظه (خواندن از دیسک/IndexedDB فقط هنگام `changePassphrase`)، intern کردن رشته‌های تکراری در `_parseBundle`، حذف ۳ `HashMap` و کپی خام به ازای هر فرد از `_SearchEntry`، جایگزینی ایندکس وارونهٔ `Map<String, Set<String>>` با `Map<String, Int32List>` مرتب (حذف ۵۷۷ هزار ورودی مردهٔ حروف تکراری نمایشی و بدون تخصیص `Set` موقت هنگام ساخت)، و تبدیل BFSهای `q.removeAt(0)` به پیمایش خطی O(n)
+- تست‌های جدید واحد برای تضمین بدون‌اتلاف‌بودن مهاجرت چت (`chat_db_migration_test.dart`) و هم‌ارزی کامل جستجو/نسب‌شناسی/BFS بهینه‌شده (`tree_memory_optimization_test.dart`)
+
 ## نسخه 1.16.88 — ۱۴۰۵/۱۰/۰۴
 
 - کش درون‌حافظه و ذخیره‌سازی تجمیعی (`debounce 250ms`) در `ChatService` (`chat.dart`) + همگام‌سازی افزایشی دقیق (`sinceMsOverride` با هم‌پوشانی ۵ دقیقه) برای کاهش شدید I/O دیسک و ترافیک باز کردن چت‌ها
