@@ -17,6 +17,7 @@ on:
           - restart
           - diag
           - probe
+          - holdtest
           - teardown
 
 permissions:
@@ -190,6 +191,57 @@ jobs:
               docker stats --no-stream --format '{{.Name}} CPU={{.CPUPerc}} MEM={{.MemUsage}} PIDS={{.PIDs}}' chat-server-cloudflared-1
               echo "--- cloudflared logs since restart ---"
               docker logs --since 3m "$CID" 2>&1 | tail -40
+              ;;
+            holdtest)
+              python3 - <<'PY'
+          import socket, ssl, threading, time
+          def hold(ip, sni, host, label, dur=170, step=10):
+              ctx = ssl.create_default_context()
+              ctx.check_hostname = False
+              ctx.verify_mode = ssl.CERT_NONE
+              try:
+                  raw = socket.create_connection((ip, 443), timeout=12)
+                  ss = ctx.wrap_socket(raw, server_hostname=sni)
+              except Exception as e:
+                  print(label, 'CONNECT_FAIL', type(e).__name__, str(e)[:100], flush=True)
+                  return
+              ss.settimeout(12)
+              print(label, 'TLS_OK', ss.version(), flush=True)
+              t0 = time.time()
+              n = 0
+              while time.time() - t0 < dur:
+                  n += 1
+                  try:
+                      req = ("HEAD / HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: holdtest\r\nConnection: keep-alive\r\n\r\n").encode()
+                      ss.sendall(req)
+                      data = b""
+                      ss.settimeout(12)
+                      while b"\r\n\r\n" not in data:
+                          chunk = ss.recv(4096)
+                          if not chunk:
+                              raise ConnectionError("EOF")
+                          data += chunk
+                      first = data.split(b"\r\n")[0].decode(errors="replace")
+                      print(label, "t=%ds round=%d" % (int(time.time()-t0), n), first, flush=True)
+                  except Exception as e:
+                      print(label, "t=%ds DIED round=%d" % (int(time.time()-t0), n), type(e).__name__, str(e)[:120], flush=True)
+                      break
+                  time.sleep(step)
+              try:
+                  ss.close()
+              except Exception:
+                  pass
+              print(label, 'DONE', flush=True)
+          threads = [
+              threading.Thread(target=hold, args=("198.41.200.233", "www.cloudflare.com", "www.cloudflare.com", "CFEDGE_IP")),
+              threading.Thread(target=hold, args=("93.184.216.34", "example.com", "example.com", "EXAMPLE_IP")),
+          ]
+          for t in threads:
+              t.start()
+          for t in threads:
+              t.join(220)
+          print('HOLDTEST_ALL_DONE', flush=True)
+          PY
               ;;
             teardown)
               docker compose stop cloudflared || true
