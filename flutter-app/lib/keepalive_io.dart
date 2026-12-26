@@ -66,6 +66,11 @@ class _BgNotifTaskHandler extends TaskHandler {
       await _ensureNotifInit();
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
+      // وقتی برنامه باز است (foreground)، WebSocket فعال است و نباید یک Isolate دیگر
+      // هر چند ثانیه HTTP و رمزگشایی AES-GCM اجرا کند (علت لگ و گرمی گوشی)
+      if (prefs.getBool('app_in_foreground') ?? false) return;
+      // اگر FCM فعال است، فقط به‌عنوان پشتیبان سبک هر ~۶ دقیقه یک‌بار بررسی شود
+      if ((prefs.getBool('fcm_registered') ?? false) && _tick % 3 != 1) return;
       final enabled = prefs.getBool('notif_enabled') ?? true;
       if (!enabled) return;
       final sound = prefs.getBool('notif_sound') ?? true;
@@ -276,11 +281,11 @@ Future<void> initKeepAlive() async {
       ),
       iosNotificationOptions: const IOSNotificationOptions(),
       foregroundTaskOptions: ForegroundTaskOptions(
-        eventAction: ForegroundTaskEventAction.repeat(15000),
+        eventAction: ForegroundTaskEventAction.repeat(120000),
         autoRunOnBoot: true,
         autoRunOnMyPackageReplaced: true,
-        allowWakeLock: true,
-        allowWifiLock: true,
+        allowWakeLock: false,
+        allowWifiLock: false,
       ),
     );
   } catch (_) {}

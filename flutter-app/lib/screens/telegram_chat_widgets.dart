@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -118,13 +119,21 @@ class TelegramPalette {
   }
 }
 
-/// الگوی والپیپر دودل تلگرام — رندر بومی و سبک روی Canvas بدون فایل خارجی
+/// الگوی والپیپر دودل تلگرام — یک کاشی ۱۶۰×۱۶۰ فقط یک‌بار ضبط (ui.Picture) و کش می‌شود
 class TelegramDoodlePainter extends CustomPainter {
   final Color color;
   TelegramDoodlePainter({required this.color});
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  static const double _tile = 160.0;
+  static final Map<int, ui.Picture> _tileCache = {};
+
+  static ui.Picture _getTile(Color color) {
+    final key = color.toARGB32();
+    final existing = _tileCache[key];
+    if (existing != null) return existing;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -132,61 +141,77 @@ class TelegramDoodlePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    const tile = 160.0;
-    for (double y = 0; y < size.height + tile; y += tile) {
-      for (double x = 0; x < size.width + tile; x += tile) {
-        // موشک کاغذی تلگرام
-        final plane = Path()
-          ..moveTo(x + 18, y + 26)
-          ..lineTo(x + 42, y + 17)
-          ..lineTo(x + 35, y + 38)
-          ..lineTo(x + 29, y + 30)
-          ..close();
-        canvas.drawPath(plane, stroke);
+    // موشک کاغذی تلگرام
+    final plane = Path()
+      ..moveTo(18, 26)
+      ..lineTo(42, 17)
+      ..lineTo(35, 38)
+      ..lineTo(29, 30)
+      ..close();
+    canvas.drawPath(plane, stroke);
 
-        // قلب کوچک
-        final heart = Path()
-          ..moveTo(x + 115, y + 48)
-          ..cubicTo(x + 100, y + 36, x + 102, y + 22, x + 115, y + 30)
-          ..cubicTo(x + 128, y + 22, x + 130, y + 36, x + 115, y + 48);
-        canvas.drawPath(heart, stroke);
+    // قلب کوچک
+    final heart = Path()
+      ..moveTo(115, 48)
+      ..cubicTo(100, 36, 102, 22, 115, 30)
+      ..cubicTo(128, 22, 130, 36, 115, 48);
+    canvas.drawPath(heart, stroke);
 
-        // ستاره
-        final cx = x + 64, cy = y + 108;
-        final star = Path();
-        for (int i = 0; i < 10; i++) {
-          final r = i.isEven ? 11.0 : 5.0;
-          final a = -pi / 2 + i * pi / 5;
-          final px = cx + r * cos(a);
-          final py = cy + r * sin(a);
-          if (i == 0) {
-            star.moveTo(px, py);
-          } else {
-            star.lineTo(px, py);
-          }
-        }
-        star.close();
-        canvas.drawPath(star, stroke);
+    // ستاره
+    const cx = 64.0, cy = 108.0;
+    final star = Path();
+    for (int i = 0; i < 10; i++) {
+      final r = i.isEven ? 11.0 : 5.0;
+      final a = -pi / 2 + i * pi / 5;
+      final px = cx + r * cos(a);
+      final py = cy + r * sin(a);
+      if (i == 0) {
+        star.moveTo(px, py);
+      } else {
+        star.lineTo(px, py);
+      }
+    }
+    star.close();
+    canvas.drawPath(star, stroke);
 
-        // حباب پیام
-        final bubble = RRect.fromRectAndRadius(
-          Rect.fromLTWH(x + 110, y + 106, 28, 20),
-          const Radius.circular(6),
-        );
-        canvas.drawRRect(bubble, stroke);
-        canvas.drawCircle(Offset(x + 118, y + 116), 1.6, stroke);
-        canvas.drawCircle(Offset(x + 124, y + 116), 1.6, stroke);
-        canvas.drawCircle(Offset(x + 130, y + 116), 1.6, stroke);
+    // حباب پیام
+    final bubble = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(110, 106, 28, 20),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(bubble, stroke);
+    canvas.drawCircle(const Offset(118, 116), 1.6, stroke);
+    canvas.drawCircle(const Offset(124, 116), 1.6, stroke);
+    canvas.drawCircle(const Offset(130, 116), 1.6, stroke);
 
-        // شکلک ساده
-        canvas.drawCircle(Offset(x + 26, y + 126), 10, stroke);
-        canvas.drawArc(
-          Rect.fromCircle(center: Offset(x + 26, y + 126), radius: 5.5),
-          0.3,
-          pi - 0.6,
-          false,
-          stroke,
-        );
+    // شکلک ساده
+    canvas.drawCircle(const Offset(26, 126), 10, stroke);
+    canvas.drawArc(
+      Rect.fromCircle(center: const Offset(26, 126), radius: 5.5),
+      0.3,
+      pi - 0.6,
+      false,
+      stroke,
+    );
+
+    final pic = recorder.endRecording();
+    if (_tileCache.length >= 6) {
+      final first = _tileCache.keys.first;
+      _tileCache.remove(first)?.dispose();
+    }
+    _tileCache[key] = pic;
+    return pic;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pic = _getTile(color);
+    for (double y = 0; y < size.height + _tile; y += _tile) {
+      for (double x = 0; x < size.width + _tile; x += _tile) {
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.drawPicture(pic);
+        canvas.restore();
       }
     }
   }

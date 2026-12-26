@@ -1,3 +1,11 @@
+## نسخه 1.16.87 — ۱۴۰۵/۱۰/۰۴
+
+- رفع ریشه‌ای لگ کیبورد و پرش چیدمان در اندروید (به‌ویژه Android 15/16 HyperOS): حذف double-resize بین `HomeShell` و `ChatScreen`، پنهان کردن `BottomNavigationBar` هنگام باز بودن مکالمه (مطابق تلگرام)، جایگزینی تمام `MediaQuery.of`ها در `chat_screen.dart`/`main.dart`/`search_screen.dart` با `sizeOf`/`paddingOf` و ایزوله‌سازی inset کیبورد داخل `_ImeBottomSpacer`
+- رفع باگ هم‌فریم نشدن inset کیبورد در اندروید ۱۵/۱۶ (`flutter/flutter#191156`): افزودن `WindowInsetsAnimation.Callback` در `MainActivity.kt` برای فراخوانی هم‌فریم `requestApplyInsets()` در پایان انیمیشن IME
+- بهینه‌سازی سنگین رندر چت: کش کردن کاشی ۱۶۰×۱۶۰ `TelegramDoodlePainter` در `ui.Picture`، قرار دادن والپیپر و هر حباب پیام در `RepaintBoundary` و حذف `BoxShadow`های پرهزینه از حباب‌ها، کارت‌های فهرست چت، گزارش تماس و کادر پیام
+- حذف لگ دوره‌ای پس‌زمینه/ترد اصلی: توقف polling ایزولیت `keepalive_io.dart` در حالت foreground، حذف `allowWakeLock`/`allowWifiLock` و افزایش بازه به ۱۲۰ ثانیه (با پشتیبانی کامل FCM)، محدود کردن HTTP poll کمکی `notif.dart` در زمان اتصال WebSocket به ۱۲۰ ثانیه، memoize کردن `Unread.totalCount` به‌جای `FutureBuilder` تکراری و debounce کردن رفرش فهرست گفتگوها در `_wsSub`
+- شامل اصلاح `ffc2e08`: نگاشت فارسی `chat_restricted_mahram`/`chat_restricted_degree` و نمایش حرف اول نام واقعی در آواتار کنار حباب پاسخ مدیر
+
 ## نسخه 1.16.86 — ۱۴۰۵/۱۰/۰۴
 
 - رفع ریشه‌ای پرش صفحه، بسته‌شدن/کندی کیبورد و لگ کل برنامه: حذف `_startFrameWatchdog()` مخرب از `main.dart` (روی گوشی واقعی `NVCYXCF6YHKNFIJF` در logcat و اسکرین‌شات `poco_kb.png` تأیید شد که `stage2 systemUI` کیبورد را می‌بست و `stage3 rotation` گوشی را به حالت افقی می‌چرخاند!)

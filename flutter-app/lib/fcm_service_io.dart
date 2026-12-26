@@ -174,6 +174,10 @@ class FcmService {
           )
           .timeout(const Duration(seconds: 10));
       debugPrint('[FCM] register status=${resp.statusCode}');
+      if (resp.statusCode == 200 || resp.statusCode == 201) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('fcm_registered', true);
+      }
     } catch (e) {
       debugPrint('[FCM] register err: $e');
     }

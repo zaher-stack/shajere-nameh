@@ -45,6 +45,17 @@ class ChatScreen extends StatefulWidget {
   static bool consumeBack() =>
       _instances.isEmpty ? false : _instances.last._consumeBack();
 
+  /// وقتی کاربر داخل یک مکالمهٔ باز است، HomeShell نوار پایین را پنهان می‌کند
+  /// تا هنگام بازشدن کیبورد تنها یک لایهٔ سبک جابه‌جا شود (مثل تلگرام اندروید).
+  static final ValueNotifier<bool> inConversation = ValueNotifier<bool>(false);
+
+  static void _syncInConversation() {
+    final open = _instances.isNotEmpty && _instances.last.activeChatId != null;
+    if (inConversation.value != open) {
+      inConversation.value = open;
+    }
+  }
+
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -94,6 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _recTimer;
   Timer? _typingThrottle;
   Timer? _typingExpireTimer;
+  Timer? _entriesReloadTimer;
   StreamSubscription<RealtimeEvent>? _wsSub;
 
   String? activeChatId;
@@ -148,6 +160,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (perm.allowed) {
         dmWith = widget.dmPerson;
         activeChatId = dmChannelId(Session.myId, dmWith!);
+        ChatScreen._syncInConversation();
       } else {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
@@ -165,7 +178,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _loadEntries().then((_) {
       if (activeChatId != null) {
         _loadConversation(activeChatId!);
-      } else if (MediaQuery.of(context).size.width >= 840 && entries.isNotEmpty) {
+      } else if (mounted && MediaQuery.sizeOf(context).width >= 840 && entries.isNotEmpty) {
         _openEntry(entries.first);
       }
     });
@@ -243,7 +256,7 @@ class _ChatScreenState extends State<ChatScreen> {
             setState(() =>
                 items = items.where((e) => '${e['k']}' != id).toList());
           }
-          _loadEntries(silent: true);
+          _scheduleEntriesReload();
         }
         return;
       }
@@ -254,8 +267,15 @@ class _ChatScreenState extends State<ChatScreen> {
           _applyRawItems(merged);
           Unread.markRead(ev.channel);
         }
-        _loadEntries(silent: true);
+        _scheduleEntriesReload();
       }
+    });
+  }
+
+  void _scheduleEntriesReload() {
+    _entriesReloadTimer?.cancel();
+    _entriesReloadTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _loadEntries(silent: true);
     });
   }
 
@@ -263,10 +283,12 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     NotifService.activeChannel = null;
     ChatScreen._instances.remove(this);
+    ChatScreen._syncInConversation();
     _pollTimer?.cancel();
     _recTimer?.cancel();
     _typingThrottle?.cancel();
     _typingExpireTimer?.cancel();
+    _entriesReloadTimer?.cancel();
     _wsSub?.cancel();
     ChatThemeStore.darkMode.removeListener(_rebuild);
     ChatThemeStore.accent.removeListener(_rebuild);
@@ -542,6 +564,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final txt = input.text;
       // همان منطق دکمهٔ فلش هدر مکالمه: ذخیرهٔ پیش‌نویس، بستن مکالمه، رفرش فهرست
       setState(() => activeChatId = null);
+      ChatScreen._syncInConversation();
       DraftStore.setDraft(cid, txt);
       _loadEntries(silent: true);
       return true;
@@ -582,6 +605,7 @@ class _ChatScreenState extends State<ChatScreen> {
       selectMode = false;
       selectedIds.clear();
     });
+    ChatScreen._syncInConversation();
     final draft = await DraftStore.getDraft(e.id);
     input.text = draft;
     pinnedMsgId = await ChatPinStore.pinnedMessageId(e.id);
@@ -1501,12 +1525,13 @@ class _ChatScreenState extends State<ChatScreen> {
       dark: ChatThemeStore.darkMode.value,
       purple: ChatThemeStore.accent.value == 'purple',
     );
-    final wide = MediaQuery.of(context).size.width >= 840;
+    final wide = MediaQuery.sizeOf(context).width >= 840;
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: p.surfaceSoft,
+        resizeToAvoidBottomInset: false,
         body: wide
             ? Row(
                 children: [
@@ -1557,7 +1582,7 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           // هدر و جستجو
           Container(
-            padding: EdgeInsets.fromLTRB(10, MediaQuery.of(context).padding.top + 8, 10, 6),
+            padding: EdgeInsets.fromLTRB(10, MediaQuery.paddingOf(context).top + 8, 10, 6),
             child: Row(
               children: [
                 ValueListenableBuilder<RealtimeState>(
@@ -1752,7 +1777,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       itemBuilder: (_, idx) {
                         final e = filtered[idx];
                         final isActive = e.id == activeChatId &&
-                            MediaQuery.of(context).size.width >= 840;
+                            MediaQuery.sizeOf(context).width >= 840;
                         final dt = e.lastTs > 0
                             ? ServerClock.tehranDateTime(e.lastTs)
                             : null;
@@ -1779,15 +1804,6 @@ class _ChatScreenState extends State<ChatScreen> {
                               color: cardBorder,
                               width: p.dark ? 1.1 : 1.0,
                             ),
-                            boxShadow: p.dark || isActive
-                                ? null
-                                : const [
-                                    BoxShadow(
-                                      color: Color(0x0D1B2240),
-                                      blurRadius: 6,
-                                      offset: Offset(0, 2),
-                                    ),
-                                  ],
                           ),
                           child: Material(
                             color: Colors.transparent,
@@ -2079,6 +2095,9 @@ class _ChatScreenState extends State<ChatScreen> {
         ? items.where((m) => '${m['k']}' == pinnedMsgId).firstOrNull
         : null;
 
+    final maxBubbleWidth = min(MediaQuery.sizeOf(context).width * 0.78, 460.0);
+    final topPad = MediaQuery.paddingOf(context).top;
+
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -2092,8 +2111,10 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             Positioned.fill(
               child: IgnorePointer(
-                child: CustomPaint(
-                  painter: TelegramDoodlePainter(color: p.doodleColor),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: TelegramDoodlePainter(color: p.doodleColor),
+                  ),
                 ),
               ),
             ),
@@ -2102,8 +2123,7 @@ class _ChatScreenState extends State<ChatScreen> {
               // هدر گفتگو
               Container(
                 color: p.surface,
-                padding: EdgeInsets.fromLTRB(
-                    6, MediaQuery.of(context).padding.top + 4, 6, 4),
+                padding: EdgeInsets.fromLTRB(6, topPad + 4, 6, 4),
                 child: Row(
                   children: [
                     if (showBack)
@@ -2114,6 +2134,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             await DraftStore.setDraft(activeChatId!, input.text);
                           }
                           setState(() => activeChatId = null);
+                          ChatScreen._syncInConversation();
                           _loadEntries(silent: true);
                         },
                       ),
@@ -2580,13 +2601,6 @@ class _ChatScreenState extends State<ChatScreen> {
                                       color: p.dark ? const Color(0xFF1A2636) : Colors.white,
                                       borderRadius: BorderRadius.circular(14),
                                       border: Border.all(color: cColor.withValues(alpha: 0.35)),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(alpha: 0.06),
-                                          blurRadius: 6,
-                                          offset: const Offset(0, 2),
-                                        ),
-                                      ],
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -2661,17 +2675,20 @@ class _ChatScreenState extends State<ChatScreen> {
                                       child: Icon(Icons.reply_rounded, color: p.brand),
                                     ),
                                   ),
-                                  child: _buildBubbleRow(
-                                    p: p,
-                                    m: m,
-                                    mine: mine,
-                                    showSender: isGroup && !mine && !samePrev,
-                                    showAvatar: !mine && hasTail,
-                                    hasTail: hasTail,
-                                    samePrev: samePrev,
-                                    timeText: timeText,
-                                    ts: ts,
-                                    query: searchQ,
+                                  child: RepaintBoundary(
+                                    child: _buildBubbleRow(
+                                      p: p,
+                                      m: m,
+                                      mine: mine,
+                                      showSender: isGroup && !mine && !samePrev,
+                                      showAvatar: !mine && hasTail,
+                                      hasTail: hasTail,
+                                      samePrev: samePrev,
+                                      timeText: timeText,
+                                      ts: ts,
+                                      query: searchQ,
+                                      maxWidth: maxBubbleWidth,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2686,8 +2703,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 Container(
                   width: double.infinity,
                   color: p.surface,
-                  padding: EdgeInsets.fromLTRB(
-                      12, 12, 12, MediaQuery.of(context).padding.bottom + 12),
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                   child: Text(
                     'فقط مدیر، شورا و ادمین‌های این کانال می‌توانند پیام ارسال کنند',
                     textAlign: TextAlign.center,
@@ -2696,6 +2712,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 )
               else
                 _buildComposer(p),
+              const _ImeBottomSpacer(),
             ],
           ),
 
@@ -2830,6 +2847,7 @@ class _ChatScreenState extends State<ChatScreen> {
     required String timeText,
     required int ts,
     required String query,
+    required double maxWidth,
   }) {
     final mid = '${m['k'] ?? ''}';
     final isDel = '${m['dl'] ?? 0}' == '1';
@@ -2912,9 +2930,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             Flexible(
               child: Container(
-                constraints: BoxConstraints(
-                  maxWidth: min(MediaQuery.of(context).size.width * 0.78, 460),
-                ),
+                constraints: BoxConstraints(maxWidth: maxWidth),
                 padding: emojiOnly
                     ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
                     : const EdgeInsets.fromLTRB(11, 7, 11, 5),
@@ -2928,13 +2944,10 @@ class _ChatScreenState extends State<ChatScreen> {
                           bottomRight: Radius.circular(mine && hasTail ? 2 : 16),
                           bottomLeft: Radius.circular(!mine && hasTail ? 2 : 16),
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: p.dark ? 0.24 : 0.06),
-                            blurRadius: 3,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
+                        border: Border.all(
+                          color: Colors.black.withValues(alpha: p.dark ? 0.22 : 0.06),
+                          width: 0.6,
+                        ),
                       ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -3103,26 +3116,21 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildComposer(TelegramPalette p) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: p.dark ? 0.3 : 0.08),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: Colors.black.withValues(alpha: p.dark ? 0.25 : 0.08),
+                  width: 0.7,
                 ),
+              ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -3292,8 +3300,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 
   Future<void> _openAttachSheet(TelegramPalette p) async {
@@ -3417,6 +3424,17 @@ class _HeaderCallButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _ImeBottomSpacer extends StatelessWidget {
+  const _ImeBottomSpacer();
+
+  @override
+  Widget build(BuildContext context) {
+    final ime = MediaQuery.viewInsetsOf(context).bottom;
+    final sysBottom = MediaQuery.paddingOf(context).bottom;
+    return SizedBox(height: ime > 0 ? ime : sysBottom);
   }
 }
 

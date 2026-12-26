@@ -343,9 +343,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_setForegroundFlag(true));
+    unawaited(Unread.refreshTotal());
     _rtSub = WsChatTransport.instance.events.listen(_handleGlobalRealtime);
     _updateTimer =
         Timer.periodic(const Duration(hours: 6), (_) => _maybeCheckUpdate());
+  }
+
+  Future<void> _setForegroundFlag(bool fg) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('app_in_foreground', fg);
+    } catch (_) {}
   }
 
   void _handleGlobalRealtime(RealtimeEvent ev) {
@@ -440,8 +449,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      unawaited(_setForegroundFlag(true));
       _maybeCheckUpdate();
-    } else {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(_setForegroundFlag(false));
       // Flush the active interview draft when the app is backgrounded or closed.
       unawaited(TreeStore.save());
     }
@@ -554,6 +567,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final fullScreen = _stack.isNotEmpty &&
         (content is AdminPanelScreen ||
             (content is DeferredPage && content.fullScreen));
+    final chatActive = (index == 1 && _stack.isEmpty) || content is ChatScreen;
     return PopScope(
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, result) {
@@ -566,10 +580,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         goToMoreMenu: _goToMoreMenu,
         depth: _stack.length,
         child: Scaffold(
+          resizeToAvoidBottomInset: !chatActive,
           body: content,
           bottomNavigationBar: fullScreen
               ? null
               : ValueListenableBuilder<bool>(
+                  valueListenable: ChatScreen.inConversation,
+                  builder: (c, inConv, _) {
+                    if (chatActive && inConv) return const SizedBox.shrink();
+                    return ValueListenableBuilder<bool>(
                   valueListenable: TreeStore.complete,
                   builder: (c, done, _) =>
                       ValueListenableBuilder<bool>(
@@ -591,18 +610,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           icon: Icon(Icons.home_rounded), label: 'خانه'),
                       BottomNavigationBarItem(
                           icon: ValueListenableBuilder<int>(
-                            // با هر پیام تازه (در هر صفحه‌ای از برنامه) نشان گفتگو تازه می‌شود
-                            valueListenable: AppEvents.chatVersion,
-                            builder: (c, _, __) => FutureBuilder<int>(
-                              future: Unread.total(),
-                              builder: (ctx, snap) {
-                                final n = snap.data ?? 0;
-                                return Badge(
-                                  isLabelVisible: n > 0,
-                                  label: Text('$n'),
-                                  child: const Icon(Icons.forum_rounded),
-                                );
-                              },
+                            // با هر پیام تازه (در هر صفحه‌ای از برنامه) نشان گفتگو بدون ساخت Future تازه می‌شود
+                            valueListenable: Unread.totalCount,
+                            builder: (c, n, _) => Badge(
+                              isLabelVisible: n > 0,
+                              label: Text('$n'),
+                              child: const Icon(Icons.forum_rounded),
                             ),
                           ),
                           label: 'گفتگو'),
@@ -619,6 +632,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   );
                     },
                   ),
+                );
+                  },
                 ),
         ),
       ),
@@ -779,7 +794,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
-    final topPad = MediaQuery.of(context).padding.top;
+    final topPad = MediaQuery.paddingOf(context).top;
     return ListView(
       padding: EdgeInsets.zero,
       children: [

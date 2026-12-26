@@ -48,7 +48,10 @@ class MuteStore {
 /// گوش می‌دهد و به‌روز می‌شود، بدون اینکه لازم باشد وارد آن صفحه شود
 class AppEvents {
   static final ValueNotifier<int> chatVersion = ValueNotifier(0);
-  static void bump() => chatVersion.value++;
+  static void bump() {
+    chatVersion.value++;
+    unawaited(Unread.refreshTotal());
+  }
 }
 
 /// نوتیفیکیشن و نشان خوانده‌نشده‌ها
@@ -297,6 +300,7 @@ class NotifService {
   }
 
   static int _lastDmsPollMs = 0;
+  static int _lastFullHttpPollMs = 0;
 
   static Future<void> pollOnce() async {
     try {
@@ -363,6 +367,14 @@ class NotifService {
         if (changed) await _saveNotified();
         return;
       }
+      // وقتی WebSocket متصل است، پیام‌ها لحظه‌ای می‌رسند — پس از polling سنگین HTTP +
+      // رمزگشایی AES-GCM روی ترد اصلی UI هر ۱۲ ثانیه جلوگیری می‌کنیم (فقط هر ۱۲۰ ثانیه پشتیبان)
+      if (WsChatTransport.instance.isConnected &&
+          nowMs - _lastFullHttpPollMs < 120 * 1000) {
+        if (changed) await _saveNotified();
+        return;
+      }
+      _lastFullHttpPollMs = nowMs;
       final chans = <String>['public', 'announcements'];
       for (final c in ChannelRegistry.channels) {
         if (!c.deleted && ChannelRegistry.isMember(c, me)) chans.add(c.id);
@@ -697,6 +709,20 @@ class Unread {
               .catchError((_) => http.Response('', 500));
         }
       } catch (_) {}
+    }
+  }
+
+  static final ValueNotifier<int> totalCount = ValueNotifier<int>(0);
+  static bool _totalRefreshing = false;
+
+  static Future<void> refreshTotal() async {
+    if (_totalRefreshing) return;
+    _totalRefreshing = true;
+    try {
+      totalCount.value = await total();
+    } catch (_) {
+    } finally {
+      _totalRefreshing = false;
     }
   }
 

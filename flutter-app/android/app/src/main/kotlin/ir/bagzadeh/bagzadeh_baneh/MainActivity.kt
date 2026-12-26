@@ -9,9 +9,12 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,6 +24,36 @@ import java.io.File
 class MainActivity : FlutterFragmentActivity() {
     private var ringPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val decor = window.decorView
+            decor.setWindowInsetsAnimationCallback(
+                object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                    override fun onProgress(
+                        insets: WindowInsets,
+                        runningAnimations: MutableList<WindowInsetsAnimation>,
+                    ): WindowInsets = insets
+
+                    override fun onEnd(animation: WindowInsetsAnimation) {
+                        if (animation.typeMask and WindowInsets.Type.ime() != 0) {
+                            // Refresh settled insets in the same frame after Flutter's
+                            // ImeSyncDeferringInsetsCallback finishes (fixes #191156/#197777).
+                            decor.requestApplyInsets()
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.decorView.post { window.decorView.requestApplyInsets() }
+        }
+    }
 
     private fun startNativeRingtone() {
         stopNativeRingtone()
