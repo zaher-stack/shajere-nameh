@@ -114,6 +114,34 @@ jobs:
               echo "--- api get (expect 401 json, not tunnel error) ---"
               curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/api/dms -H 'Origin: https://shajare.payeshschool.ir' | head -5
               ;;
+            diag)
+              docker ps -a --filter name=cloudflared --format '{{.Names}} {{.Status}}'
+              CID=$(docker compose ps -q cloudflared)
+              docker inspect "$CID" --format 'State={{.State.Status}} Running={{.State.Running}} RestartCount={{.RestartCount}} OOMKilled={{.State.OOMKilled}} StartedAt={{.State.StartedAt}}'
+              echo "--- origin reachability from cloudflared net ---"
+              docker exec "$CID" sh -c 'wget -qO- -T 8 http://chat:8080/health || echo ORIGIN_FAIL' 2>&1 | head -3
+              docker logs --since 5m "$CID" 2>&1 | tail -15
+              ;;
+            restart)
+              python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('/opt/chat-server/docker-compose.yml')
+          s = p.read_text()
+          if '--protocol http2' not in s:
+              s = s.replace('command: tunnel --no-autoupdate run', 'command: tunnel --no-autoupdate --protocol http2 run')
+              p.write_text(s)
+              print('PROTOCOL_HTTP2_SET')
+          else:
+              print('PROTOCOL_ALREADY_HTTP2')
+          PY
+              docker compose up -d cloudflared
+              sleep 15
+              docker ps --filter name=cloudflared --format '{{.Names}} {{.Status}}'
+              CID=$(docker compose ps -q cloudflared)
+              docker logs --since 2m "$CID" 2>&1 | tail -20
+              echo "--- health via cf ---"
+              curl -sS -m 20 -w '\nHTTP=%{http_code}\n' https://cf.payeshschool.ir/health || echo CURL_FAIL
+              ;;
             teardown)
               docker compose stop cloudflared || true
               docker compose rm -f cloudflared || true
