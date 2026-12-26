@@ -125,6 +125,9 @@ jobs:
               docker exec chat-server-caddy-1 sh -c 'wget -qO- -T 8 http://chat:8080/health || echo ORIGIN_FAIL' 2>&1 | head -3
               echo "--- chat self health ---"
               docker exec chat-server-chat-1 sh -c 'wget -qO- -T 8 http://localhost:8080/health || echo CHAT_SELF_FAIL' 2>&1 | head -3
+              echo "--- ipv6 ---"
+              ip -6 addr show scope global 2>/dev/null | head -6
+              ip -6 route 2>/dev/null | head -5
               echo "--- conntrack ---"
               sysctl net.netfilter.nf_conntrack_tcp_timeout_established net.netfilter.nf_conntrack_tcp_timeout_close_wait net.netfilter.nf_conntrack_tcp_timeout_syn_recv net.netfilter.nf_conntrack_udp_timeout net.netfilter.nf_conntrack_udp_timeout_stream net.netfilter.nf_conntrack_max 2>/dev/null
               echo "CONNTRACK_COUNT=$(wc -l < /proc/net/nf_conntrack 2>/dev/null || echo NA)"
