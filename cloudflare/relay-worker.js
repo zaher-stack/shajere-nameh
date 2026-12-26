@@ -125,6 +125,7 @@ export class AgentHub {
       if (this.agentWs && this.agentWs !== server) {
         try { this.agentWs.close(1001); } catch {}
       }
+      server.accept();
       this.agentWs = server;
       server.addEventListener('message', (event) => {
         this.onAgentMessage(event.data);
@@ -145,6 +146,7 @@ export class AgentHub {
       if (url.pathname !== '/ws') return new Response('not found', { status: 404 });
       const [client, server] = Object.values(new WebSocketPair());
       const streamId = 's' + (++this.seq) + '-' + Date.now().toString(36);
+      server.accept();
       this.userWs.set(streamId, server);
       server.addEventListener('message', (event) => {
         const data = event.data;
