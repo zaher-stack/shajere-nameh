@@ -88,6 +88,7 @@ function connect() {
 }
 
 function handle(m) {
+  log('msg', m.type, m.id || m.streamId || '');
   if (m.type === 'job') doJob(m);
   else if (m.type === 'wsopen') doWsOpen(m);
   else if (m.type === 'wsdata') {
@@ -123,6 +124,7 @@ function doJob(m) {
         if (size <= MAX_BODY) chunks.push(c);
       });
       res.on('end', () => {
+        log('job done', m.id, res.statusCode);
         send({
           type: 'result',
           id: m.id,
