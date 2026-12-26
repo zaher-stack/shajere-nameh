@@ -125,7 +125,6 @@ jobs:
           docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'presence_rows=' || count(*) || ' db_online=' || count(*) FILTER (WHERE online) FROM presence;"
           docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'distinct_session_users=' || count(DISTINCT user_id) || ' total_sessions=' || count(*) FROM user_sessions;"
           docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'channels_count=' || count(*) FROM messages WHERE channel_id='channels';"
-          docker exec chat-server-postgres-1 psql -U shajere -d shajere_chat -t -A -c "SELECT 'msgs_with_typo_plain=' || count(*) FROM messages WHERE body LIKE '%تعذیه%';"
 
           echo "=== 20x CONCURRENT /health CHECK ==="
           python3 - <<'PYP'
