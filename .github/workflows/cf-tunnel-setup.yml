@@ -232,10 +232,21 @@ jobs:
               except Exception:
                   pass
               print(label, 'DONE', flush=True)
-          threads = [
-              threading.Thread(target=hold, args=("198.41.200.233", "www.cloudflare.com", "www.cloudflare.com", "CFEDGE_IP")),
-              threading.Thread(target=hold, args=("93.184.216.34", "example.com", "example.com", "EXAMPLE_IP")),
-          ]
+          def resolve(h):
+              try:
+                  return socket.gethostbyname(h)
+              except Exception:
+                  return None
+          targets = []
+          gh = resolve("github.com")
+          if gh:
+              targets.append((gh, "github.com", "github.com", "GITHUB"))
+          cfwww = resolve("www.cloudflare.com")
+          if cfwww:
+              targets.append((cfwww, "www.cloudflare.com", "www.cloudflare.com", "CFWWW(" + cfwww + ")"))
+          targets.append(("1.1.1.1", "cloudflare-dns.com", "cloudflare-dns.com", "CFDNS_1_1_1_1"))
+          threads = [threading.Thread(target=hold, args=t) for t in targets]
+          print('TARGETS', [t[3] for t in targets], flush=True)
           for t in threads:
               t.start()
           for t in threads:
