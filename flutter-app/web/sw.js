@@ -196,6 +196,19 @@ async function fetchStreamed(input, stallMs) {
 }
 
 
+// precache پس‌زمینهٔ install با دانلود جریانی انجام می‌شود (۵ دانلود موازی)، نه تکه‌ای:
+// صدها درخواست تکه‌ایِ precache با بوت صفحهٔ اول رقابت می‌کنند و آن را عقب می‌اندازند،
+// و گیرکردن install هم صفحه را نمی‌خواباند (SW قبلی سرو می‌کند). مسیر حیاتیِ
+// cache-miss در fetch handler از fetchAssetSmart تکه‌ای استفاده می‌کند.
+async function fetchForPrecache(input) {
+  var lastErr = null;
+  for (var a = 0; a < 2; a++) {
+    try { return await fetchStreamed(input, 10000); }
+    catch (e) { lastErr = e; if (a < 1) await swSleep(700); }
+  }
+  throw lastErr;
+}
+
 self.addEventListener('install', function (e) {
   e.waitUntil((async function () {
     // ۱) پوسته (index.html) و باندل‌های نسخه‌دار را از روی نسخهٔ زندهٔ index پرکن
@@ -214,7 +227,7 @@ self.addEventListener('install', function (e) {
         if (urls.length) {
           var jc = await caches.open(JS_CACHE);
           await Promise.all(urls.map(function (u) {
-            return fetchAssetSmart(u).then(function (r) {
+            return fetchForPrecache(u).then(function (r) {
               if (r && r.ok && r.status === 200) return jc.put(u, r);
             }).catch(function () {});
           }));
@@ -242,7 +255,7 @@ self.addEventListener('install', function (e) {
         '/icons/Icon-192.png'
       ];
       await Promise.all(assets.map(function (u) {
-        return fetchAssetSmart(u).then(function (r) {
+        return fetchForPrecache(u).then(function (r) {
           if (r && r.ok && r.status === 200) return ec.put(u, r);
         }).catch(function () {});
       }));
