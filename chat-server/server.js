@@ -894,6 +894,7 @@ async function validateUserSession(token, expectedUid = '') {
   }
   if (rec.revoked) return { ok: false, error: 'session_revoked' };
   if (rec.expires_ms > 0 && now > rec.expires_ms) return { ok: false, error: 'session_expired' };
+  if (personDeceasedServer(rec.user_id)) return { ok: false, error: 'person_deceased' };
   if (expectedUid && rec.user_id !== expectedUid) return { ok: false, error: 'session_uid_mismatch' };
   return { ok: true, user_id: rec.user_id, token_hash: h };
 }
@@ -1219,6 +1220,23 @@ let treeCache = { v: 0, t: '', fetchedAt: 0, lastError: '' };
 let treeFetching = false;
 let treeParsed = new Map();
 let treeChildrenMap = new Map();
+
+// ===== قاعدهٔ فوت‌شده: هیچ‌کس با پروفایل شخص فوت‌شده وارد نمی‌شود =====
+// رکورد شجره روی سرور: توکن z1 در دادهٔ خام یعنی فوت‌شده (همان قرارداد data.dart در کلاینت).
+function personDeceasedServer(pid) {
+  const rec = treeParsed.get(String(pid || ''));
+  return !!rec && rec.z === '1';
+}
+function personKnownServer(pid) {
+  return !!pid && treeParsed.has(String(pid));
+}
+// دلیل مسدودیت صدور/مصرف دعوت و صدور نشست؛ '' یعنی مجاز.
+// وقتی درخت لود شده باشد، شخص ناشناس در شجره هم مسدود است (Fail-Closed).
+function loginBlockedReasonServer(pid) {
+  if (personDeceasedServer(pid)) return 'person_deceased';
+  if (treeParsed.size > 0 && !personKnownServer(pid)) return 'person_not_found';
+  return '';
+}
 function rebuildTreeChildrenMap(map) {
   const cm = new Map();
   for (const [pid, rec] of map.entries()) {
@@ -3222,6 +3240,8 @@ const server = http.createServer(async (req, res) => {
       const personId = String(b.person_id || '').trim().slice(0, 64);
       const creatorId = String(b.creator_id || reqUserId(req, url) || 'ADMIN').trim().slice(0, 64);
       if (!personId) return sendJson(res, 400, { ok: false, error: 'missing_person_id' });
+      const blockedIssue = loginBlockedReasonServer(personId);
+      if (blockedIssue) return sendJson(res, 403, { ok: false, error: blockedIssue });
       const rawCode = String(b.code || '').trim().toUpperCase();
       const code = rawCode || `BGB-${personId}-${creatorId}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const codeHash = hashToken(code);
@@ -3267,6 +3287,11 @@ const server = http.createServer(async (req, res) => {
         if (rec.revoked) return sendJson(res, 403, { ok: false, error: 'revoked' });
         if (Number(rec.used_ms) > 0) return sendJson(res, 409, { ok: false, error: 'already_used' });
         if (Number(rec.expires_ms) > 0 && now > Number(rec.expires_ms)) return sendJson(res, 410, { ok: false, error: 'expired' });
+        const blockedPool = loginBlockedReasonServer(rec.person_id);
+        if (blockedPool) {
+          await pool.query('UPDATE invite_codes SET revoked = TRUE, revoked_ms = $2 WHERE code_hash = $1', [codeHash, now]);
+          return sendJson(res, 403, { ok: false, error: blockedPool });
+        }
         const upd = await pool.query(
           `UPDATE invite_codes SET used_by = person_id, used_device = $2, used_ms = $3
            WHERE code_hash = $1 AND used_ms = 0 AND revoked = FALSE
@@ -3281,6 +3306,11 @@ const server = http.createServer(async (req, res) => {
         if (rec.revoked) return sendJson(res, 403, { ok: false, error: 'revoked' });
         if (rec.used_ms > 0) return sendJson(res, 409, { ok: false, error: 'already_used' });
         if (rec.expires_ms > 0 && now > rec.expires_ms) return sendJson(res, 410, { ok: false, error: 'expired' });
+        const blockedLocal = loginBlockedReasonServer(rec.person_id);
+        if (blockedLocal) {
+          rec.revoked = true; rec.revoked_ms = now;
+          return sendJson(res, 403, { ok: false, error: blockedLocal });
+        }
         rec.used_by = rec.person_id; rec.used_device = deviceId; rec.used_ms = now;
         row = rec;
       }
@@ -3310,6 +3340,8 @@ const server = http.createServer(async (req, res) => {
       const b = await readJsonBody(req);
       const uid = String(b.user_id || reqUserId(req, url) || '').trim().slice(0, 64);
       if (!uid) return sendJson(res, 400, { ok: false, error: 'missing_uid' });
+      const blockedSess = loginBlockedReasonServer(uid);
+      if (blockedSess) return sendJson(res, 403, { ok: false, error: blockedSess });
       const sess = await issueUserSession({
         userId: uid,
         deviceId: String(b.device_id || ''),

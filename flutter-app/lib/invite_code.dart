@@ -88,6 +88,8 @@ Future<String> _mac(String payload) async {
 Future<String> makeInviteCode(String personId, String creatorId,
     {DateTime? validUntil}) async {
   final creator = creatorId.isEmpty ? 'ADMIN' : creatorId;
+  // قاعدهٔ فوت‌شده: برای شخص فوت‌شده کد دعوت ساخته نمی‌شود (مرجع نهایی سرور است).
+  if (AppData.instance.byId(personId)?.deceased == true) return '';
   final until = validUntil ??
       DateTime.now().toUtc().add(Duration(days: inviteValidDays));
   final days = until.millisecondsSinceEpoch ~/ 86400000;
@@ -177,6 +179,8 @@ Future<String?> issueServerSession(
   try {
     final api = ChatBackendConfig.resolvedApiBase();
     if (api == null || uid.isEmpty) return null;
+    // ورود قدم‌به‌قدم/ویزارد هرگز برای پروفایل فوت‌شده نشست نمی‌خواهد (سرور هم رد می‌کند).
+    if (AppData.instance.byId(uid)?.deceased == true) return null;
     final resp = await http
         .post(
           Uri.parse('$api/auth/session'),

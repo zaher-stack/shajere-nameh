@@ -90,6 +90,16 @@ check("SW asset fetch has stall timeout+retry", "fetchAssetSmart" in sw)
 check("SW asset fetch uses chunked Range download",
       "fetchChunked" in sw and "content-range" in sw)
 check("SW decodes encoded chunked responses", "DecompressionStream" in sw)
+check("SW install does not precache duplicates", "fetchForPrecache" not in sw)
+check("web boot waits for SW control",
+      "serviceWorker.controller" in read("flutter-app/web/index.html"))
+check("server blocks deceased persons from login paths",
+      "personDeceasedServer" in srv and "person_deceased" in srv)
+check("invite issue+auth session gated by deceased check",
+      "loginBlockedReasonServer(personId)" in srv
+      and "loginBlockedReasonServer(uid)" in srv)
+check("client refuses deceased profile entry",
+      "deceased" in read("flutter-app/lib/screens/identity_screen.dart"))
 
 print()
 if FAILURES:

@@ -359,7 +359,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     unawaited(Unread.refreshTotal());
     _rtSub = WsChatTransport.instance.events.listen(_handleGlobalRealtime);
     _updateTimer =
-        Timer.periodic(const Duration(hours: 6), (_) => _maybeCheckUpdate());
+        Timer.periodic(const Duration(minutes: 15), (_) => _maybeCheckUpdate());
   }
 
   Future<void> _setForegroundFlag(bool fg) async {
@@ -479,7 +479,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // هر بار کاربر به برنامه برگردد، بلافاصله فقط تغییرات شجره‌نامه چک می‌شود
     Updater.syncTreeOnEnter();
     final now = DateTime.now();
-    if (now.difference(_lastUpdateCheck).inMinutes < 30) return;
+    if (now.difference(_lastUpdateCheck).inMinutes < 2) return;
     _lastUpdateCheck = now;
     Updater.checkAll();
   }

@@ -428,6 +428,13 @@ class _IdentityScreenState extends State<IdentityScreen> {
       });
       return;
     }
+    if (target!.deceased) {
+      setState(() {
+        busy = false;
+        message = 'ورود به پروفایل افراد فوت‌شده امکان‌پذیر نیست.';
+      });
+      return;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('unlocked', true);
     await prefs.setString('my_id', target!.id);

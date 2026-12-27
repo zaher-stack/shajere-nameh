@@ -139,6 +139,12 @@ class _WizardScreenState extends State<WizardScreen> {
       });
       return;
     }
+    if (me != null && me.deceased) {
+      setState(() {
+        message = 'ورود به پروفایل افراد فوت‌شده امکان‌پذیر نیست.';
+      });
+      return;
+    }
     SharedPreferences.getInstance().then((prefs) async {
       prefs.setBool('unlocked', true);
       prefs.setString('my_id', widget.personId);

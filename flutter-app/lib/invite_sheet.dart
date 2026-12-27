@@ -67,6 +67,32 @@ class InviteSheet extends StatelessWidget {
         ),
       );
     }
+    if (person.deceased) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🚫 برای افراد فوت‌شده دعوت صادر نمی‌شود',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 8),
+            const Text(
+              'کد دعوت فقط برای افراد زنده ساخته می‌شود و ورود به پروفایل افراد فوت‌شده ممکن نیست.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, height: 1.8, color: Brand.textMuted),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('متوجه شدم'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return FutureBuilder<String>(
       future: makeInviteCode(person.id, Session.myId),
       builder: (ctx, snap) {

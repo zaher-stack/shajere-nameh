@@ -132,6 +132,13 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       }
     }
 
+    final deceasedTarget = AppData.instance.byId(parsed.targetId);
+    if (deceasedTarget != null && deceasedTarget.deceased) {
+      await _rejectInvite(
+          'برای افراد فوت‌شده کد دعوت صادر نمی‌شود و ورود به پروفایل ایشان ممکن نیست. این کد پذیرفته نشد.');
+      return;
+    }
+
     final devId = await Sessions.deviceId();
     final devLbl = Sessions.deviceLabel();
     final redeem = await redeemInviteOnServer(code, deviceId: devId, deviceLabel: devLbl);
@@ -147,6 +154,12 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       }
       if (redeem.error == 'expired') {
         await _rejectInvite('مهلت این کد دعوت تمام شده است.');
+        return;
+      }
+      if (redeem.error == 'person_deceased' ||
+          redeem.error == 'person_not_found') {
+        await _rejectInvite(
+            'ورود به پروفایل این شخص ممکن نیست (فوت‌شده یا ناموجود در شجره). این کد پذیرفته نشد.');
         return;
       }
       if (redeem.error == 'rate_limited') {

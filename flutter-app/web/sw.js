@@ -196,46 +196,13 @@ async function fetchStreamed(input, stallMs) {
 }
 
 
-// precache پس‌زمینهٔ install با دانلود جریانی انجام می‌شود (۵ دانلود موازی)، نه تکه‌ای:
-// صدها درخواست تکه‌ایِ precache با بوت صفحهٔ اول رقابت می‌کنند و آن را عقب می‌اندازند،
-// و گیرکردن install هم صفحه را نمی‌خواباند (SW قبلی سرو می‌کند). مسیر حیاتیِ
-// cache-miss در fetch handler از fetchAssetSmart تکه‌ای استفاده می‌کند.
-async function fetchForPrecache(input) {
-  var lastErr = null;
-  for (var a = 0; a < 2; a++) {
-    try { return await fetchStreamed(input, 10000); }
-    catch (e) { lastErr = e; if (a < 1) await swSleep(700); }
-  }
-  throw lastErr;
-}
-
+// install عمداً precache نمی‌کند: بوت وب (index.html) تا controlling شدن SW صبر می‌کند،
+// پس لود اول هم از مسیر تکه‌ای fetch handler می‌گذرد و هر دارایی دقیقاً یک بار دانلود و
+// در کش runtime ذخیره می‌شود. precache قدیمی باندل/موتور را دوباره می‌گرفت (حجم تکراری
+// روی تونل بد) و با بوت اول رقابت می‌کرد.
 self.addEventListener('install', function (e) {
   e.waitUntil((async function () {
-    // ۱) پوسته (index.html) و باندل‌های نسخه‌دار را از روی نسخهٔ زندهٔ index پرکن
-    try {
-      var idxResp = await fetch('/index.html', { cache: 'no-store' });
-      if (idxResp && idxResp.ok) {
-        var idxText = await idxResp.text();
-        try {
-          var sc = await caches.open(SHELL_CACHE);
-          await sc.put('/index.html', new Response(idxText, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
-        } catch (_) {}
-        var urls = [];
-        var re = /(?:src|href)="(flutter_bootstrap\.js\?v=[^"]+|main\.dart\.js\?v=[^"]+)"/g;
-        var mm;
-        while ((mm = re.exec(idxText)) !== null) urls.push('/' + mm[1]);
-        if (urls.length) {
-          var jc = await caches.open(JS_CACHE);
-          await Promise.all(urls.map(function (u) {
-            return fetchForPrecache(u).then(function (r) {
-              if (r && r.ok && r.status === 200) return jc.put(u, r);
-            }).catch(function () {});
-          }));
-          await pruneJsCache(jc);
-        }
-      }
-    } catch (_) {}
-    // ۲) نام کش موتور از روی engineRevision داخل bootstrap (جلوگیری از ناهماهنگی موتور و باندل)
+    // نام کش موتور از روی engineRevision داخل bootstrap (جلوگیری از ناهماهنگی موتور و باندل)
     try {
       var bResp = await fetch('/flutter_bootstrap.js', { cache: 'no-store' });
       if (bResp && bResp.ok) {
@@ -243,22 +210,6 @@ self.addEventListener('install', function (e) {
         var m2 = /"engineRevision"\s*:\s*"([0-9a-f]{8,})/.exec(bText);
         if (m2) ENGINE_CACHE = ENGINE_CACHE_PREFIX + m2[1].slice(0, 12);
       }
-    } catch (_) {}
-    // ۳) precache موتور و دارایی‌های ثابت تا بازدید بعدی با یک کلیک و فوری بیاید
-    try {
-      var ec = await caches.open(ENGINE_CACHE);
-      var assets = [
-        '/canvaskit/chromium/canvaskit.js',
-        '/canvaskit/chromium/canvaskit.wasm',
-        '/assets/fonts/MaterialIcons-Regular.otf',
-        '/favicon.png',
-        '/icons/Icon-192.png'
-      ];
-      await Promise.all(assets.map(function (u) {
-        return fetchForPrecache(u).then(function (r) {
-          if (r && r.ok && r.status === 200) return ec.put(u, r);
-        }).catch(function () {});
-      }));
     } catch (_) {}
     try { await self.skipWaiting(); } catch (_) {}
   })());
