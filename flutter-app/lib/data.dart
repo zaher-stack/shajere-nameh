@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'crypto.dart';
+import 'fast_gunzip.dart';
 import 'web_blob_store.dart';
 import 'search/search_options.dart';
 
@@ -357,8 +358,15 @@ _ParsedBundle _parseBundle(Uint8List gz) {
 /// نسخهٔ وب: ساخت Personها در برش‌های کوچک با تنفس به نخ رویداد تا روی
 /// گوشی‌های ضعیف صفحه هنگام لود قفل نشود (بازکردن gzip/JSON همچنان یک‌جا است).
 Future<_ParsedBundle> _parseBundleWebChunked(Uint8List gz) async {
-  final jsonBytes = _isGzip(gz) ? gzipDecodeWebSafe(gz) : gz;
-  final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
+  // بازکردن gzip با مرورگر (async/نیتیو) اگر در دسترس باشد؛ وگرنه inflate دستی.
+  final text = _isGzip(gz) ? await fastGunzipToText(gz) : null;
+  final Map<String, dynamic> map;
+  if (text != null) {
+    map = jsonDecode(text) as Map<String, dynamic>;
+  } else {
+    final jsonBytes = _isGzip(gz) ? gzipDecodeWebSafe(gz) : gz;
+    map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
+  }
   final pool = <String, String>{};
   String intern(String s) => s.isEmpty ? '' : (pool[s] ??= s);
   final persons = <String, Person>{};
@@ -607,11 +615,11 @@ class AppData {
     final parsed = kIsWeb
         ? await _parseBundleWebChunked(gz)
         : await Isolate.run(() => _parseBundle(gz));
-    if (kIsWeb) await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
     persons = parsed.persons;
     // اصلاح جابه‌جایی پدر/مادر پیش از ساخت فرزندان، شاخه‌ها و نسل‌ها
     fixSwappedParentsPure(persons);
-    if (kIsWeb) await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
     children = {};
     var childIdx = 0;
     for (final per in persons.values) {
@@ -621,17 +629,17 @@ class AppData {
       if (per.motherId.isNotEmpty) {
         children.putIfAbsent(per.motherId, () => []).add(per.id);
       }
-      if (kIsWeb && (++childIdx % 8000 == 0)) {
+      if (++childIdx % 8000 == 0) {
         await Future<void>.delayed(Duration.zero);
       }
     }
-    if (kIsWeb) await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
     sortChildrenByBirth(children, persons);
     final rawClans = parsed.clansJson
         .map((c) => SubClan.fromJson(c as Map<String, dynamic>))
         .toList();
     clans = canonicalBranchesPure(persons, children, rawClans);
-    if (kIsWeb) await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
     events = parsed.eventsJson
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
