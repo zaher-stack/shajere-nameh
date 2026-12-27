@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:http/http.dart' as http;
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -26,17 +27,117 @@ class ChatBackendConfig {
   static String? _wsUrl = _compiledWs;
   static String? _apiUrl = _compiledApi;
 
-  static Future<void> load() async {
+  /// میزبان‌های کاندید روی همان سرور (اصلی + آینه).
+  /// روی بعضی شبکه‌ها/اپراتورها یک دامنه دچار اختلال یا فیلتر DNS/SNI می‌شود
+  /// (علائم: خطای کامل مرورگر، یا بالا آمدن صفحه ولی وصل‌نشدن چت و شجره)؛
+  /// در این حالت برنامه خودکار به میزبان دوم سوییچ می‌کند. هر دو مسیر
+  /// مستقیم به همان سرور خودمان‌اند و هیچ واسطه‌ای در کار نیست.
+  static const List<String> candidateHosts = [
+    'shajare.payeshschool.ir',
+    'bagzadeh.payeshschool.ir',
+  ];
+  static const String _kHostPref = 'api_host_chosen_v1';
+  static String? _chosenHost;
+  static bool _adminOverride = false;
+  static Future<void>? _probeFuture;
+  static DateTime? _lastProbeAt;
+
+  /// اگر هنگام بیلد، آدرس سفارشی غیر از پیش‌فرض داده شده باشد (تست/سرور دیگر)،
+  /// جست‌وجوی خودکار میزبان خاموش می‌شود.
+  static bool get _explicitCustom =>
+      _compiledApi.isNotEmpty &&
+      _compiledApi != 'https://shajare.payeshschool.ir/api';
+
+  static List<String> _orderedHosts() {
+    final ordered = <String>[];
+    // وب: میزبانی که صفحه از آن باز شده اولویت دارد (مثلاً کاربر با لینک آینه آمده)
+    final baseHost = Uri.base.host;
+    if (candidateHosts.contains(baseHost)) ordered.add(baseHost);
+    final chosen = _chosenHost;
+    if (chosen != null &&
+        candidateHosts.contains(chosen) &&
+        !ordered.contains(chosen)) {
+      ordered.add(chosen);
+    }
+    for (final h in candidateHosts) {
+      if (!ordered.contains(h)) ordered.add(h);
+    }
+    return ordered;
+  }
+
+  static void _applyHost(String host) {
+    _chosenHost = host;
+    _apiUrl = 'https://$host/api';
+    _wsUrl = 'wss://$host/ws';
+  }
+
+  static Future<bool> _probeHost(String host) async {
+    try {
+      final resp = await http
+          .get(Uri.parse('https://$host/health'))
+          .timeout(const Duration(seconds: 3));
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _runProbe(SharedPreferences prefs) async {
+    for (final host in _orderedHosts()) {
+      if (await _probeHost(host)) {
+        _applyHost(host);
+        _lastProbeAt = DateTime.now();
+        try {
+          await prefs.setString(_kHostPref, host);
+        } catch (_) {}
+        return;
+      }
+    }
+    _lastProbeAt = DateTime.now();
+    // هیچ میزبانی جواب نداد: انتخاب قبلی (یا اصلی) می‌ماند تا تلاش بعدی
+    final keep = _chosenHost;
+    if (keep == null || !candidateHosts.contains(keep)) {
+      _applyHost(candidateHosts.first);
+    } else {
+      _applyHost(keep);
+    }
+  }
+
+  static Future<void> load({bool reprobe = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final savedWs = (prefs.getString(_kWsUrlPref) ?? '').trim();
     final savedApi = (prefs.getString(_kApiUrlPref) ?? '').trim();
-    _wsUrl = savedWs.isNotEmpty
-        ? savedWs
-        : (_compiledWs.isNotEmpty ? _compiledWs : null);
-    _apiUrl = savedApi.isNotEmpty
-        ? savedApi
-        : (_compiledApi.isNotEmpty ? _compiledApi : null);
+    _adminOverride = savedWs.isNotEmpty || savedApi.isNotEmpty;
+    if (_adminOverride || _explicitCustom) {
+      _wsUrl = savedWs.isNotEmpty
+          ? savedWs
+          : (_compiledWs.isNotEmpty ? _compiledWs : null);
+      _apiUrl = savedApi.isNotEmpty
+          ? savedApi
+          : (_compiledApi.isNotEmpty ? _compiledApi : null);
+      return;
+    }
+    // بدون دخالت مدیر: میزبان برندهٔ پروب قبلی (ذخیره‌شده) فوراً اعمال می‌شود
+    final savedHost = (prefs.getString(_kHostPref) ?? '').trim();
+    if (savedHost.isNotEmpty && candidateHosts.contains(savedHost)) {
+      _chosenHost = savedHost;
+    }
+    if (_chosenHost != null) _applyHost(_chosenHost!);
+    // سنجش زندهٔ میزبان‌ها (کش ۴۵ ثانیه‌ای؛ با reprobe همیشه تازه)
+    final now = DateTime.now();
+    final fresh = _lastProbeAt != null &&
+        _chosenHost != null &&
+        now.difference(_lastProbeAt!) < const Duration(seconds: 45);
+    if (reprobe || !fresh) {
+      _probeFuture ??=
+          _runProbe(prefs).whenComplete(() => _probeFuture = null);
+      await _probeFuture;
+    }
   }
+
+  /// فراخوانی هنگام قطع‌وصلی مکرر اتصال: انتخاب میزبان را از نو بسنج
+  /// تا اگر میزبان فعلی روی این شبکه مرده باشد، روی آینه ادامه دهیم.
+  static Future<void> refreshReachable() => load(reprobe: true);
 
   static String? get wsUrl => (_wsUrl != null && _wsUrl!.isNotEmpty)
       ? _wsUrl
@@ -52,6 +153,12 @@ class ChatBackendConfig {
     final cleanApi = (api ?? '').trim();
     await prefs.setString(_kWsUrlPref, cleanWs);
     await prefs.setString(_kApiUrlPref, cleanApi);
+    // با تغییر/پاک‌شدن آدرس دستی، انتخاب خودکار میزبان از نو انجام شود
+    _chosenHost = null;
+    _lastProbeAt = null;
+    try {
+      await prefs.remove(_kHostPref);
+    } catch (_) {}
     _wsUrl = cleanWs.isNotEmpty
         ? cleanWs
         : (_compiledWs.isNotEmpty ? _compiledWs : null);

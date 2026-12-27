@@ -23,6 +23,10 @@ const List<String> kVersionMirrorUrls = [
 ];
 const String kPrimaryVersionUrl =
     'https://shajare.payeshschool.ir/appmeta/version.json';
+/// آینهٔ دوم روی همان سرور (دامنهٔ جایگزین) — اگر دامنهٔ اصلی روی شبکهٔ
+/// کاربر فیلتر/مختل باشد، بررسی نسخه از این مسیر هم انجام می‌شود.
+const String kMirrorVersionUrl =
+    'https://bagzadeh.payeshschool.ir/appmeta/version.json';
 const String _compileTimeAppVersion =
     String.fromEnvironment('APP_VERSION', defaultValue: '0.0.0');
 
@@ -156,8 +160,8 @@ class Updater {
     // روی وب هیچ فایل APK نصب نمی‌شود؛ تماس با ۶ آینهٔ گیت‌هاب/jsDelivr
     // فقط ۲۶ ثانیه بارگذاری اولیه را کند و خطای شبکه ایجاد می‌کرد.
     final urls = kIsWeb
-        ? const [kPrimaryVersionUrl]
-        : [kPrimaryVersionUrl, ...kVersionMirrorUrls];
+        ? const [kPrimaryVersionUrl, kMirrorVersionUrl]
+        : [kPrimaryVersionUrl, kMirrorVersionUrl, ...kVersionMirrorUrls];
     final maxAttempts = kIsWeb ? 1 : 2;
     final reqTimeout = Duration(seconds: kIsWeb ? 8 : 10);
     Map<String, dynamic>? best;
@@ -370,7 +374,7 @@ class Updater {
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     // بررسی خودکار شجره‌نامه حداکثر هر ۳ دقیقه (درخواست‌های force/manual فوری اجرا می‌شوند)
-    if (!force && !manual && now - _lastTreeDeltaCheckMs < 180000) return;
+    if (!force && !manual && now - _aCheckMs < 180000) return;
     if (_treeSyncRunning != null) {
       await _treeSyncRunning;
       return;
@@ -954,5 +958,8 @@ class Updater {
         updateStatus.value = '';
       }
     });
+  }
+}
+  });
   }
 }

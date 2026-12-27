@@ -1,4 +1,4 @@
-shajare.payeshschool.ir {
+shajare.payeshschool.ir, bagzadeh.payeshschool.ir {
 	encode zstd gzip
 
 	header {
