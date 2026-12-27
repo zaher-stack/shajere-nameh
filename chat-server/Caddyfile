@@ -6,6 +6,15 @@ shajare.payeshschool.ir {
 		X-Content-Type-Options nosniff
 	}
 
+	log {
+		output file /data/access.log {
+			roll_size 10mb
+			roll_keep 5
+			roll_keep_for 720h
+		}
+		format json
+	}
+
 	# صفحه اصلی و فایل‌های کنترلی همیشه تازه (جلوگیری قطعی از ناهماهنگی نسخه و فونت آیکون‌های tree-shaken)
 	@always_fresh path / /index.html /version.json /sw.js /flutter_service_worker.js /main.dart.js_*.part.js /assets/FontManifest.json /assets/fonts/*
 	header @always_fresh {

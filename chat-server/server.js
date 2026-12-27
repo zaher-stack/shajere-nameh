@@ -956,8 +956,8 @@ const DEFAULT_MAX_MEDIA_MB = Number(process.env.MAX_MEDIA_MB || 25);
 const TREE_REFRESH_MS = 10 * 60 * 1000;
 const TREE_MIN_GAP_MS = 30 * 1000;
 const TREE_DELTA_FILE = process.env.TREE_DELTA_FILE || path.join(path.dirname(DATA_FILE), 'tree_deltas.json');
-const MAX_TREE_DELTAS = 80;
-const MAX_TREE_DELTA_BYTES = 2 * 1024 * 1024;
+const MAX_TREE_DELTAS = 2000;
+const MAX_TREE_DELTA_BYTES = 64 * 1024 * 1024;
 const TREE_SECRET = (process.env.TREE_SECRET || '').trim();
 const TREE_FILE = process.env.TREE_FILE || path.join(__dirname, 'data', 'tree.json');
 const ADMIN_IDS = new Set(
@@ -1269,6 +1269,14 @@ function saveTreeDeltas() {
   } catch (e) {
     console.error('[tree-delta] save failed:', e && e.message);
   }
+}
+
+function getTreeBytes() {
+  if (treeCache._bytes && treeCache._bytesV === treeCache.v) return treeCache._bytes;
+  const buf = Buffer.from(treeCache.t || '', 'utf8');
+  treeCache._bytes = buf;
+  treeCache._bytesV = treeCache.v;
+  return buf;
 }
 
 function buildDeltaSince(clientV) {
@@ -3071,6 +3079,31 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': 'no-cache, no-store, must-revalidate',
     });
     return req.method === 'HEAD' ? res.end() : res.end(body);
+  }
+
+  if (url.pathname === '/api/tree/chunk' && req.method === 'GET') {
+    if (!treeCache.t) {
+      if (!treeFetching) refreshTree('on-demand').catch(() => {});
+      return sendJson(res, 503, { ok: false, error: 'server_cache_empty' });
+    }
+    const buf = getTreeBytes();
+    let offset = Number(url.searchParams.get('offset') || 0);
+    if (!Number.isFinite(offset) || offset < 0) offset = 0;
+    offset = Math.min(Math.floor(offset), buf.length);
+    let len = Number(url.searchParams.get('len') || 65536);
+    if (!Number.isFinite(len) || len <= 0) len = 65536;
+    len = Math.min(Math.floor(len), 262144);
+    const slice = buf.subarray(offset, Math.min(buf.length, offset + len));
+    const next = offset + slice.length;
+    return sendJson(res, 200, {
+      ok: true,
+      v: treeCache.v,
+      offset,
+      next,
+      total: buf.length,
+      done: next >= buf.length,
+      data: slice.toString('base64'),
+    });
   }
 
   if (url.pathname === '/api/tree' && (req.method === 'GET' || req.method === 'HEAD')) {

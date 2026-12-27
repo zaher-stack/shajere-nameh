@@ -136,6 +136,97 @@ class FamilyEchoSync {
     return null;
   }
 
+  // دانلود تکه‌ای کاملِ شجره‌نامه با قابلیت ادامه (resume) در حافظه.
+  // پیشرفت بین تلاش‌های همگام‌سازی نگه داشته می‌شود تا قطع یک تکه روی VPN ضعیف،
+  // کل دانلود چند مگابایتی را از صفر شروع نکند.
+  static int _resumeV = 0;
+  static int _resumeTotal = 0;
+  static final BytesBuilder _resumeData = BytesBuilder();
+  static final http.Client _chunkClient = http.Client();
+
+  static void _resetResume([int v = 0]) {
+    _resumeV = v;
+    _resumeTotal = 0;
+    _resumeData.clear();
+  }
+
+  static Future<Map<String, dynamic>?> _fetchChunk(
+      String apiBase, int offset) async {
+    const chunkLen = 65536;
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        final resp = await _chunkClient
+            .get(Uri.parse('$apiBase/tree/chunk?offset=$offset&len=$chunkLen'))
+            .timeout(const Duration(seconds: 25));
+        if (resp.statusCode == 200) {
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          if (j['ok'] == true && j['data'] is String) return j;
+          lastError = 'invalid_chunk';
+        } else if (resp.statusCode == 404) {
+          lastError = 'chunk_unsupported';
+          return null;
+        } else {
+          lastError = 'http_${resp.statusCode}';
+        }
+      } catch (_) {
+        lastError = 'network_timeout';
+      }
+      await Future.delayed(Duration(seconds: attempt + 1));
+    }
+    return null;
+  }
+
+  /// دانلود کامل شجره‌نامه به‌صورت تکه‌تکه؛ در صورت قطع، از همان‌جا ادامه می‌دهد.
+  /// اگر سرور endpoint تکه‌ای نداشته باشد null برمی‌گرداند تا caller به روش کامل برگردد.
+  static Future<Map<String, dynamic>?> _readFamilyChunked() async {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      lastError = 'no_api_base';
+      return null;
+    }
+    var iterations = 0;
+    while (iterations++ < 600) {
+      if (_resumeV > 0 &&
+          _resumeTotal > 0 &&
+          _resumeData.length >= _resumeTotal) {
+        final v = _resumeV;
+        final t = utf8.decode(_resumeData.takeBytes());
+        _resetResume();
+        lastError = '';
+        return {'ok': true, 'v': v, 't': t};
+      }
+      final offset = _resumeData.length;
+      final chunk = await _fetchChunk(apiBase, offset);
+      if (chunk == null) return null; // پیشرفت نگه داشته می‌شود؛ تلاش بعدی ادامه می‌دهد
+      final v = (chunk['v'] as num).toInt();
+      if (_resumeV == 0) {
+        _resetResume(v);
+      } else if (v != _resumeV) {
+        // نسخه سرور وسط دانلود عوض شد؛ از صفر با نسخه جدید شروع می‌کنیم
+        _resetResume(v);
+        continue;
+      }
+      final total = (chunk['total'] as num).toInt();
+      _resumeTotal = total;
+      final List<int> bytes;
+      try {
+        bytes = base64.decode(chunk['data'] as String);
+      } catch (_) {
+        lastError = 'invalid_chunk';
+        return null;
+      }
+      _resumeData.add(bytes);
+      if (chunk['done'] == true || _resumeData.length >= total) {
+        final t = utf8.decode(_resumeData.takeBytes());
+        _resetResume();
+        lastError = '';
+        return {'ok': true, 'v': v, 't': t};
+      }
+    }
+    lastError = 'chunk_too_many';
+    return null;
+  }
+
   /// پیکربندی (f/p/c) را به سرور خودمان می‌فرستد تا سرور خودش هر ۱۵ دقیقه
   /// از سایت بگیرد و کش کند — برنامه دیگر لازم نیست به سایت وصل شود.
   static Future<void> pushConfig(FamilyEchoConfig cfg) async {
@@ -233,7 +324,8 @@ class FamilyEchoSync {
     }
 
     // fallback: فقط اگر اولین بار باشد یا زنجیره دلتا قطع شده باشد
-    final full = await _readFamily(null, knownVersion: since, retries: 1);
+    Map<String, dynamic>? full = await _readFamilyChunked();
+    full ??= await _readFamily(null, knownVersion: since, retries: 1);
     if (full == null) {
       return TreeSyncResult(ok: false, mode: 'error', version: serverV, error: lastError);
     }
