@@ -76,16 +76,16 @@ Future<bool> requestPersistentStorage() async {
     final nav = globalContext.getProperty<JSObject?>('navigator'.toJS);
     final storage = nav?.getProperty<JSObject?>('storage'.toJS);
     if (storage == null || storage.isUndefinedOrNull) return false;
-    final persistedFn = storage.getProperty<JSFunction?>('persisted'.toJS);
-    if (persistedFn != null && !persistedFn.isUndefinedOrNull) {
-      final already =
-          await persistedFn.callAsFunction<JSPromise<JSBoolean>>(storage).toDart;
+    if (storage.hasProperty('persisted'.toJS)) {
+      final already = await storage
+          .callMethod<JSPromise<JSBoolean>>('persisted'.toJS)
+          .toDart;
       if (already.toDart) return true;
     }
-    final persistFn = storage.getProperty<JSFunction?>('persist'.toJS);
-    if (persistFn == null || persistFn.isUndefinedOrNull) return false;
-    final granted =
-        await persistFn.callAsFunction<JSPromise<JSBoolean>>(storage).toDart;
+    if (!storage.hasProperty('persist'.toJS)) return false;
+    final granted = await storage
+        .callMethod<JSPromise<JSBoolean>>('persist'.toJS)
+        .toDart;
     return granted.toDart;
   } catch (_) {
     return false;
