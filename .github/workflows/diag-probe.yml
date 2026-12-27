@@ -1,0 +1,74 @@
+name: Diag Foreign Probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Probe3 deployed-version + WS + downloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Runner breakdown, downloads, websocket
+        run: |
+          set +e
+          EG=$(curl -s -4 -m 10 https://api.ipify.org)
+          echo "PROBE3_TIME=$(date -Is) EGRESS=$EG"
+          echo '== curl timing breakdown x5 health =='
+          for i in 1 2 3 4 5; do curl -s -m 20 -o /dev/null -w "dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total} code=%{http_code}\n" https://shajare.payeshschool.ir/health; done
+          echo '== deployed version endpoints =='
+          curl -sS -m 20 https://shajare.payeshschool.ir/version.json; echo
+          curl -sS -m 20 https://shajare.payeshschool.ir/sw.js | head -c 1200; echo
+          echo '== sizes =='
+          for u in /assets/assets/data.enc /canvaskit/canvaskit.wasm /main.dart.js /flutter_bootstrap.js; do echo "-- $u"; curl -sS -I -m 20 "https://shajare.payeshschool.ir$u" | grep -iE 'HTTP/|content-length|content-encoding|cache-control|date:' ; done
+          echo '== downloads timed =='
+          curl -sS -m 90 -o /dev/null -w 'DATAENC code=%{http_code} size=%{size_download} time=%{time_total}s speed=%{speed_download}\n' https://shajare.payeshschool.ir/assets/assets/data.enc || echo DATAENC_FAIL
+          curl -sS -m 90 -o /dev/null -w 'WASM code=%{http_code} size=%{size_download} time=%{time_total}s speed=%{speed_download}\n' https://shajare.payeshschool.ir/canvaskit/canvaskit.wasm || echo WASM_FAIL
+          echo '== unauth api timing =='
+          curl -sS -m 20 -o /dev/null -w 'APIDMS code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total}\n' 'https://shajare.payeshschool.ir/api/dms?uid=probe'
+          echo '== websocket ping/pong + hold 35s =='
+          pip install -q websockets 2>&1 | tail -1
+          timeout 90 python3 - <<'PYEOF'
+          import asyncio, json, time
+          import websockets
+          async def main():
+              uri='wss://shajare.payeshschool.ir/ws?uid=probe-diag'
+              t0=time.time()
+              try:
+                  async with websockets.connect(uri, open_timeout=15, close_timeout=5) as ws:
+                      print(f'WS_CONNECTED {time.time()-t0:.3f}s')
+                      for i in range(3):
+                          tt=time.time(); await ws.send(json.dumps({'op':'ping','t':int(tt*1000)}))
+                          msg=await asyncio.wait_for(ws.recv(), timeout=15)
+                          print(f'WS_PONG{i} rtt={time.time()-tt:.3f}s msg={msg[:160]}')
+                      print('WS_HOLD_35s (library auto-pongs server ping frames)...')
+                      await asyncio.sleep(35)
+                      tt=time.time(); await ws.send(json.dumps({'op':'ping','t':int(tt*1000)}))
+                      msg=await asyncio.wait_for(ws.recv(), timeout=15)
+                      print(f'WS_AFTER_HOLD state=open rtt={time.time()-tt:.3f}s msg={msg[:160]}')
+              except Exception as e:
+                  print(f'WS_FAIL {time.time()-t0:.3f}s {type(e).__name__}: {e}')
+          asyncio.run(main())
+          PYEOF
+      - name: VPS deployed state
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set +e
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh; printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHU="${VPS_USER:-root}"
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${SSHU}@${VPS_HOST}" 'bash -s' <<'REMOTE'
+          echo "VPS_TIME=$(date -Is) host=$(hostname)"; uptime; free -m | head -2; df -h / | tail -1
+          echo '--- docker ps ---'; docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+          echo '--- docker stats ---'; docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}' | head -8
+          echo '--- files ---'; ls -la /opt/chat-server/ | head -25; md5sum /opt/chat-server/server.js /opt/chat-server/Caddyfile 2>/dev/null; wc -l /opt/chat-server/server.js
+          echo '--- compose services/ports ---'; grep -nE '^  [a-z]+:|ports:|image:|build:' /opt/chat-server/docker-compose.yml | head -30
+          echo '--- nonsecret env flags ---'; grep -E '^(SESSION_ENFORCE_STRICT|HOST|PORT)=' /opt/chat-server/.env 2>/dev/null || echo '(none of those keys)'
+          echo '--- deployed pwa ---'; docker exec chat-server-caddy-1 sh -c 'ls /srv/pwa 2>/dev/null | head -15; echo VERSIONJSON:; cat /srv/pwa/version.json 2>/dev/null; echo; echo SW_HEAD:; head -c 900 /srv/pwa/sw.js 2>/dev/null; echo; ls -la /srv/pwa/main.dart.js /srv/pwa/assets/assets/data.enc /srv/pwa/canvaskit/canvaskit.wasm 2>/dev/null' 2>&1 | head -60
+          echo '--- ss summary ---'; ss -tn state established | wc -l; ss -tnp 2>/dev/null | grep -E ':(80|443) ' | head -10
+          echo '--- caddy logs tail 25 ---'; docker logs --tail 25 chat-server-caddy-1 2>&1 | tail -25
+          echo '--- chat logs tail 25 ---'; docker logs --tail 25 chat-server-chat-1 2>&1 | tail -25
+          REMOTE
