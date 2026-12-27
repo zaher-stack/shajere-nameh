@@ -2,6 +2,12 @@ name: Deploy Chat Server
 
 on:
   workflow_dispatch:
+  # دیپلوی خودکار سرور همراه تغییرهای chat-server روی master (مثل deploy-web)
+  push:
+    branches: [master]
+    paths:
+      - 'chat-server/**'
+      - '.github/workflows/deploy-server.yml'
 
 permissions:
   contents: read
