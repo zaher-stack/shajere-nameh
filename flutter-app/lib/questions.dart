@@ -48,6 +48,15 @@ List<String> candsOf(Person x) {
   for (final a in extractAliases(x.name)) {
     if (!out.contains(a)) out.add(a);
   }
+  // نام دوکلمه‌ای آغازین/پایانی (مثلاً «محمد کریم» از «محمد کریم احمدی») هم
+  // پاسخ معتبر است تا تفاوت فاصله/نیم‌فاصله («محمدکریم») خطای جعلی ندهد.
+  final toks = strippedTokens(x.name);
+  if (toks.length >= 3) {
+    final first2 = toks.sublist(0, 2).join(' ');
+    if (!out.contains(first2)) out.add(first2);
+    final last2 = toks.sublist(toks.length - 2).join(' ');
+    if (!out.contains(last2)) out.add(last2);
+  }
   return out;
 }
 

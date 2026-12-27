@@ -46,6 +46,16 @@ android {
             storePassword = System.getenv("BAGZADEH_STORE_PASSWORD") ?: ""
             keyAlias = "bagzadeh"
             keyPassword = System.getenv("BAGZADEH_KEY_PASSWORD") ?: ""
+            // امضای V1+V2: نصب روی همهٔ نسخه‌های اندروید + نصب مجدد روی نسخهٔ قبلی
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // کتابخانه‌های بومی داخل APK فشرده می‌مانند: حجم دانلود تقریباً نصف می‌شود
+            useLegacyPackaging = true
         }
     }
 

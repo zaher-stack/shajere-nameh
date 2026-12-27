@@ -311,6 +311,33 @@ Uint8List gzipEncodeWebSafe(List<int> bytes) {
   return Uint8List.fromList(gzip.encode(bytes));
 }
 
+Person _personFromBundleJson(
+    Map<String, dynamic> j, String Function(String) intern) {
+  return Person(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    given: intern(j['given'] as String),
+    surnameNow: intern(j['sn'] as String),
+    surnameAtBirth: intern(j['sab'] as String),
+    nickname: intern(j['nick'] as String),
+    gender: intern(j['g'] as String),
+    deceased: (j['d'] as num) == 1,
+    fatherId: intern(j['f'] as String),
+    motherId: intern(j['m'] as String),
+    partnerId: j['pid'] as String,
+    partnerName: intern(j['pn'] as String),
+    birthYear: intern(j['by'] as String),
+    birthPlace: intern(j['bp'] as String),
+    bio: j['bio'] as String,
+    mobile: j['mob'] as String,
+    address: intern(j['addr'] as String),
+    profession: intern(j['prof'] as String),
+    subClanId: (j['sc'] as num?)?.toInt(),
+    rootDistance: (j['rd'] as num?)?.toInt(),
+    importRd: (j['ird'] as num?)?.toInt() ?? (j['rd'] as num?)?.toInt(),
+  );
+}
+
 _ParsedBundle _parseBundle(Uint8List gz) {
   final jsonBytes = _isGzip(gz) ? gzipDecodeWebSafe(gz) : gz;
   final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
@@ -321,31 +348,26 @@ _ParsedBundle _parseBundle(Uint8List gz) {
   String intern(String s) => s.isEmpty ? '' : (pool[s] ??= s);
   final persons = <String, Person>{};
   for (final raw in map['persons'] as List) {
-    final j = raw as Map<String, dynamic>;
-    final per = Person(
-      id: j['id'] as String,
-      name: j['name'] as String,
-      given: intern(j['given'] as String),
-      surnameNow: intern(j['sn'] as String),
-      surnameAtBirth: intern(j['sab'] as String),
-      nickname: intern(j['nick'] as String),
-      gender: intern(j['g'] as String),
-      deceased: (j['d'] as num) == 1,
-      fatherId: intern(j['f'] as String),
-      motherId: intern(j['m'] as String),
-      partnerId: j['pid'] as String,
-      partnerName: intern(j['pn'] as String),
-      birthYear: intern(j['by'] as String),
-      birthPlace: intern(j['bp'] as String),
-      bio: j['bio'] as String,
-      mobile: j['mob'] as String,
-      address: intern(j['addr'] as String),
-      profession: intern(j['prof'] as String),
-      subClanId: (j['sc'] as num?)?.toInt(),
-      rootDistance: (j['rd'] as num?)?.toInt(),
-      importRd: (j['ird'] as num?)?.toInt() ?? (j['rd'] as num?)?.toInt(),
-    );
+    final per = _personFromBundleJson(raw as Map<String, dynamic>, intern);
     persons[per.id] = per;
+  }
+  return _ParsedBundle(persons, map['clans'] as List, map['events'] as List);
+}
+
+/// نسخهٔ وب: ساخت Personها در برش‌های کوچک با تنفس به نخ رویداد تا روی
+/// گوشی‌های ضعیف صفحه هنگام لود قفل نشود (بازکردن gzip/JSON همچنان یک‌جا است).
+Future<_ParsedBundle> _parseBundleWebChunked(Uint8List gz) async {
+  final jsonBytes = _isGzip(gz) ? gzipDecodeWebSafe(gz) : gz;
+  final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
+  final pool = <String, String>{};
+  String intern(String s) => s.isEmpty ? '' : (pool[s] ??= s);
+  final persons = <String, Person>{};
+  final rawList = map['persons'] as List;
+  for (var i = 0; i < rawList.length; i++) {
+    final per =
+        _personFromBundleJson(rawList[i] as Map<String, dynamic>, intern);
+    persons[per.id] = per;
+    if (i % 2000 == 1999) await Future<void>.delayed(Duration.zero);
   }
   return _ParsedBundle(persons, map['clans'] as List, map['events'] as List);
 }
@@ -582,13 +604,16 @@ class AppData {
   }
 
   Future<void> _populate(Uint8List gz) async {
-    final parsed =
-        kIsWeb ? _parseBundle(gz) : await Isolate.run(() => _parseBundle(gz));
+    final parsed = kIsWeb
+        ? await _parseBundleWebChunked(gz)
+        : await Isolate.run(() => _parseBundle(gz));
     if (kIsWeb) await Future<void>.delayed(Duration.zero);
     persons = parsed.persons;
     // اصلاح جابه‌جایی پدر/مادر پیش از ساخت فرزندان، شاخه‌ها و نسل‌ها
     fixSwappedParentsPure(persons);
+    if (kIsWeb) await Future<void>.delayed(Duration.zero);
     children = {};
+    var childIdx = 0;
     for (final per in persons.values) {
       if (per.fatherId.isNotEmpty) {
         children.putIfAbsent(per.fatherId, () => []).add(per.id);
@@ -596,12 +621,17 @@ class AppData {
       if (per.motherId.isNotEmpty) {
         children.putIfAbsent(per.motherId, () => []).add(per.id);
       }
+      if (kIsWeb && (++childIdx % 8000 == 0)) {
+        await Future<void>.delayed(Duration.zero);
+      }
     }
+    if (kIsWeb) await Future<void>.delayed(Duration.zero);
     sortChildrenByBirth(children, persons);
     final rawClans = parsed.clansJson
         .map((c) => SubClan.fromJson(c as Map<String, dynamic>))
         .toList();
     clans = canonicalBranchesPure(persons, children, rawClans);
+    if (kIsWeb) await Future<void>.delayed(Duration.zero);
     events = parsed.eventsJson
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();

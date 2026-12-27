@@ -165,10 +165,8 @@ class _SplashGateState extends State<SplashGate> {
         }
         final checkedMember = isLineageMember(AppData.instance.byId(Session.myId));
         await prefs.setBool('cached_member_ok', checkedMember);
-        if (!checkedMember && mounted) {
-          await prefs.setBool('unlocked', false);
-          setState(() => unlocked = false);
-        }
+        // ورودِ قبلاً تأییدشده با چک عضویت روی دادهٔ محلی پس گرفته نمی‌شود؛
+        // دادهٔ محلی ممکن است ناقص/قدیمی باشد و نباید باعث خروج خودکار شود.
       });
       blockedFuture.then((blk) async {
         if (blk && mounted) {
@@ -192,9 +190,9 @@ class _SplashGateState extends State<SplashGate> {
         await prefs.setBool('unlocked', false);
         await prefs.setBool('cached_member_ok', false);
       }
-      if (storedUnlock && !member) {
-        await prefs.setBool('unlocked', false);
-      }
+      // احراز هویتِ قبلاً انجام‌شده هرگز بر اساس دادهٔ محلی باطل نمی‌شود؛
+      // فقط مسدودسازی قطعی سرور (بالا) می‌تواند قفل کند.
+      if (storedUnlock && Session.myId.isNotEmpty) member = true;
       appVersionFuture.then((_) {
         if (mounted) Updater.dataVersionNotifier.value++;
       });

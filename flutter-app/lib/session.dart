@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
+import 'web_blob_store.dart';
 
 class Session {
   static String myId = '';
@@ -7,6 +12,11 @@ class Session {
 
   static String sessionId = '';
   static String authToken = '';
+
+  /// وقتی نشست از بک‌آپ IndexedDB برگردانده شد true می‌شود (وب/iOS).
+  static bool restoredFromBackup = false;
+
+  static const String _backupKey = 'session_backup_v1';
 
   static Map<String, String> authHeaders({bool jsonContent = false}) => {
         if (jsonContent) 'Content-Type': 'application/json',
@@ -20,6 +30,57 @@ class Session {
     isAdmin = kAdminPersonIds.contains(myId);
     sessionId = prefs.getString('session_id') ?? '';
     authToken = prefs.getString('user_session_token') ?? '';
+    if (myId.isEmpty && kIsWeb) {
+      // روی وب (به‌خصوص آیفون/PWA) ممکن است localStorage پاک شود؛ بک‌آپ نشست
+      // در IndexedDB آن را برمی‌گرداند تا کاربر بی‌خودی به صفحهٔ ورود برنگردد.
+      try {
+        final raw = await WebBlobStore.getBytes(_backupKey);
+        if (raw != null && raw.isNotEmpty) {
+          final m = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+          final mid = (m['my_id'] as String? ?? '').trim();
+          if (mid.isNotEmpty) {
+            myId = mid;
+            isAdmin = kAdminPersonIds.contains(myId);
+            sessionId = (m['session_id'] as String? ?? '').trim();
+            authToken = (m['token'] as String? ?? '').trim();
+            restoredFromBackup = true;
+            await prefs.setString('my_id', myId);
+            if (sessionId.isNotEmpty) {
+              await prefs.setString('session_id', sessionId);
+            }
+            if (authToken.isNotEmpty) {
+              await prefs.setString('user_session_token', authToken);
+            }
+            await prefs.setBool('unlocked', true);
+          }
+        }
+      } catch (_) {}
+    }
+    if (myId.isNotEmpty && kIsWeb) {
+      await _saveWebBackup(prefs);
+    }
+  }
+
+  static Future<void> _saveWebBackup(SharedPreferences prefs) async {
+    if (!kIsWeb || myId.isEmpty) return;
+    try {
+      final payload = jsonEncode({
+        'my_id': myId,
+        'session_id': sessionId,
+        'token': authToken,
+        'unlocked': prefs.getBool('unlocked') ?? false,
+      });
+      await WebBlobStore.putBytes(
+          _backupKey, Uint8List.fromList(utf8.encode(payload)));
+    } catch (_) {}
+  }
+
+  /// حذف بک‌آپ وب؛ فقط هنگام خروج صریح کاربر صدا زده می‌شود.
+  static Future<void> clearWebBackup() async {
+    if (!kIsWeb) return;
+    try {
+      await WebBlobStore.deleteKey(_backupKey);
+    } catch (_) {}
   }
 
   static Future<void> setAuthToken(String token) async {
@@ -30,6 +91,7 @@ class Session {
     } else {
       await prefs.setString('user_session_token', authToken);
     }
+    if (authToken.isNotEmpty) await _saveWebBackup(prefs);
   }
 
   static void reset() {
@@ -37,5 +99,6 @@ class Session {
     isAdmin = false;
     sessionId = '';
     authToken = '';
+    restoredFromBackup = false;
   }
 }

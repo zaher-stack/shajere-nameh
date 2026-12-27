@@ -198,6 +198,7 @@ class MoreScreen extends StatelessWidget {
                 await prefs.remove('unlocked');
                 await prefs.remove('my_id');
                 await prefs.remove('user_session_token');
+                await Session.clearWebBackup();
                 Session.reset();
                 if (!context.mounted) return;
                 Navigator.of(context).pushAndRemoveUntil(

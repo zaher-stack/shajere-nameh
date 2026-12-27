@@ -102,6 +102,8 @@ double scoreMatchStrict(String answer, String expected) {
   final aSorted = aToks.toList()..sort();
   final eSorted = eToks.toList()..sort();
   if (aSorted.join('|') == eSorted.join('|')) return 1.0;
+  // فاصله/نیم‌فاصله نادیده گرفته می‌شود: «محمدکریم» = «محمد کریم»
+  if (aToks.join() == eToks.join()) return 1.0;
   // فقط اگر همهٔ کلمات ورودی، دقیقاً (حرف‌به‌حرف) برابر یک کلمهٔ کامل در نام مرجع باشند
   final eSet = eToks.toSet();
   if (aToks.every(eSet.contains)) return 0.95;
@@ -126,6 +128,8 @@ bool matchFirstNameStrict(String answer, Person p) {
         (aToks.length == 1 ? givenToks.first == aToks.first : aToks.length == givenToks.length)) {
       return true;
     }
+    // «محمدکریم» با «محمد کریم» (بدون حساسیت به فاصله/نیم‌فاصله) یکی است
+    if (aToks.join() == givenToks.join()) return true;
     // نام‌های مستعار داخل گیومه (مثل «...»)
     for (final alias in extractAliases(p.name)) {
       if (scoreMatchStrict(answer, alias) >= 0.95) return true;
@@ -139,12 +143,15 @@ bool matchFirstNameStrict(String answer, Person p) {
   if (nameToks.isEmpty) return false;
   // اگر فقط یک کلمه وارد شده، باید دقیقاً برابر نام اول (توکن نخست) یا کل نام باشد
   if (aToks.length == 1) {
+    final joinedFirst2 =
+        nameToks.length >= 2 ? '${nameToks[0]}${nameToks[1]}' : '';
     return nameToks.first == aToks.first ||
+        aToks.first == joinedFirst2 ||
         extractAliases(p.name).any((al) => scoreMatchStrict(answer, al) >= 0.95) ||
         (p.nickname.isNotEmpty && scoreMatchStrict(answer, p.nickname) >= 0.95);
   }
   final nSet = nameToks.toSet();
-  return aToks.every(nSet.contains);
+  return aToks.every(nSet.contains) || aToks.join() == nameToks.join();
 }
 
 bool matchAnswer(String answer, List<String> candidates, {double threshold = 0.75}) {
