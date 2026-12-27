@@ -1,0 +1,106 @@
+name: Diag Foreign Probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Probe17 intermittent failure root cause
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: External DNS + cert checks
+        run: |
+          set +e
+          echo "PROBE17_TIME=$(date -Is)"
+          echo '--- cert expiry ---'
+          echo | openssl s_client -connect shajare.payeshschool.ir:443 -servername shajare.payeshschool.ir 2>/dev/null | openssl x509 -noout -dates -subject -issuer 2>/dev/null
+          echo | openssl s_client -connect bridge.payeshschool.ir:443 -servername bridge.payeshschool.ir 2>/dev/null | openssl x509 -noout -dates -subject 2>/dev/null
+          echo '--- DoH google shajare ---'
+          curl -sS -m 20 'https://dns.google/resolve?name=shajare.payeshschool.ir&type=A'
+          echo
+          echo '--- DoH google bridge ---'
+          curl -sS -m 20 'https://dns.google/resolve?name=bridge.payeshschool.ir&type=A'
+          echo
+          echo '--- DoH cloudflare shajare A+AAAA ---'
+          curl -sS -m 20 -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=shajare.payeshschool.ir&type=A'; echo
+          curl -sS -m 20 -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=shajare.payeshschool.ir&type=AAAA'; echo
+          echo '--- dig TTL ---'
+          dig +short shajare.payeshschool.ir A; dig shajare.payeshschool.ir A | grep -E 'TTL|IN\s+A' | head -3
+          dig +short bridge.payeshschool.ir A
+          echo '--- http2 vs http1.1 health ---'
+          curl -sS -m 20 --http2 -o /dev/null -w 'H2 code=%{http_code} time=%{time_total} ver=%{http_version}\n' https://shajare.payeshschool.ir/health
+          curl -sS -m 20 --http1.1 -o /dev/null -w 'H11 code=%{http_code} time=%{time_total} ver=%{http_version}\n' https://shajare.payeshschool.ir/health
+      - name: VPS deep log analysis
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set +e
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh; printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHU="${VPS_USER:-root}"
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${SSHU}@${VPS_HOST}" 'bash -s' <<'REMOTE'
+          echo "VPS_TIME=$(date -Is)"
+          echo '--- docker stats ---'; docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'
+          echo '--- ss summary ---'; ss -s | head -8
+          echo '--- netstat drops/retrans ---'; netstat -s 2>/dev/null | grep -iE 'retransmit|timeout|dropped|overflow|reset' | head -14 || cat /proc/net/snmp | head -5
+          docker cp chat-server-caddy-1:/data/access.log /tmp/al.jsonl 2>/dev/null
+          python3 - <<'PY'
+          import json, collections, time
+          from datetime import datetime, timezone
+          rows = []
+          keys_sample = None
+          for line in open('/tmp/al.jsonl', errors='ignore'):
+              try: j = json.loads(line)
+              except Exception: continue
+              if keys_sample is None: keys_sample = sorted(j.keys())
+              req = j.get('request') or {}; hdrs = req.get('headers') or {}
+              ua = hdrs.get('User-Agent') or ''
+              if isinstance(ua, list): ua = ua[0] if ua else ''
+              rows.append({'ts': j.get('ts', 0), 'ip': req.get('remote_ip') or '?', 'uri': (req.get('uri') or '')[:70], 'status': j.get('status'), 'dur': j.get('duration'), 'size': j.get('size'), 'err': j.get('error', ''), 'ua': ua[:60]})
+          print('ACCESS_KEYS', keys_sample)
+          print('ACCESS_TOTAL', len(rows), 'SPAN_HOURS', round((max(r['ts'] for r in rows) - min(r['ts'] for r in rows))/3600, 1) if rows else 0)
+          err_rows = [r for r in rows if r['err']]
+          print('ROWS_WITH_ERROR_FIELD', len(err_rows))
+          for r in err_rows[:10]: print('ERRROW', datetime.fromtimestamp(r['ts'], timezone.utc).strftime('%dT%H:%M') if r['ts'] else '?', r['ip'], r['status'], r['uri'], str(r['err'])[:80])
+          def is_ir(ip):
+              return ip.split('.')[0] in ('5','81','185','178','194','95','151','45','37','91','109','93','2','5')
+          ir = [r for r in rows if r['ip'].startswith(('5.','81.','185.','178.','194.','95.','151.','45.','37.','91.','109.','93.'))]
+          print('IR_PREFIX_ROWS', len(ir))
+          print('--- top IPs detail ---')
+          for ip, n in collections.Counter(r['ip'] for r in rows).most_common(8):
+              sub = [r for r in rows if r['ip'] == ip]
+              sts = dict(collections.Counter(r['status'] for r in sub).most_common(4))
+              uris = collections.Counter(r['uri'].split('?')[0] for r in sub).most_common(3)
+              last = datetime.fromtimestamp(max(r['ts'] for r in sub), timezone.utc).strftime('%dT%H:%M:%S') if sub else '?'
+              print('IPDETAIL', ip, 'n=', n, 'status=', sts, 'last=', last, 'top=', uris)
+          print('--- IP 5.121.19.71 timeline (first5+last12) ---')
+          sub = sorted([r for r in rows if r['ip'] == '5.121.19.71'])
+          for r in sub[:5] + sub[-12:]:
+              print('IR71', datetime.fromtimestamp(r['ts'], timezone.utc).strftime('%dT%H:%M:%S') if r['ts'] else '?', r['status'], 'dur=', r['dur'], 'size=', r['size'], r['uri'], '|', r['ua'][:45])
+          print('--- tree/chat paths by status ---')
+          for pat in ['/api/tree', '/api/tree/chunk', '/api/channels', '/ws', '/health', '/main.dart.js']:
+              sub = [r for r in rows if r['uri'].startswith(pat)]
+              print('PATHSTAT', pat, 'n=', len(sub), dict(collections.Counter(r['status'] for r in sub).most_common(5)), 'errs=', sum(1 for r in sub if r['err']))
+          print('--- per-hour counts (UTC, last 14h) ---')
+          now = time.time()
+          for h in range(13, -1, -1):
+              lo = now - (h+1)*3600; hi = now - h*3600
+              sub = [r for r in rows if lo <= r['ts'] < hi]
+              print('HOUR', datetime.fromtimestamp(lo, timezone.utc).strftime('%dT%H'), 'n=', len(sub), 'err=', sum(1 for r in sub if r['err']), 'st=', dict(collections.Counter(r['status'] for r in sub).most_common(3)))
+          print('--- last 15 rows ---')
+          for r in sorted(rows)[-15:]:
+              print('LAST15', datetime.fromtimestamp(r['ts'], timezone.utc).strftime('%dT%H:%M:%S') if r['ts'] else '?', r['ip'], r['status'], r['uri'], r['ua'][:40])
+          PY
+          rm -f /tmp/al.jsonl
+          echo '--- caddy non-access errors 12h (count+sample) ---'
+          docker logs --since 12h chat-server-caddy-1 2>&1 | grep '"level":"error"' | grep -v 'access.log' | cut -c1-240 | head -6
+          echo "CADDY_ERR_COUNT=$(docker logs --since 12h chat-server-caddy-1 2>&1 | grep -c '"level":"error"')"
+          echo '--- chat errors 12h (count+sample) ---'
+          docker logs --since 12h chat-server-chat-1 2>&1 | grep -iE 'error|ECONNRESET|ETIMEDOUT|EPIPE|crash' | cut -c1-220 | head -10
+          echo "CHAT_ERR_COUNT=$(docker logs --since 12h chat-server-chat-1 2>&1 | grep -ciE 'error|ECONNRESET|EPIPE')"
+          echo '--- journal err 6h sample ---'
+          journalctl -p err --since '6 hours ago' --no-pager 2>/dev/null | tail -6
+          REMOTE
