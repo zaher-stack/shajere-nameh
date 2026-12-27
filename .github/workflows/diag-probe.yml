@@ -5,54 +5,41 @@ permissions:
   contents: read
 jobs:
   probe:
-    name: Probe5 caddy log forensics
+    name: Probe6 msg breakdown
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Runner HTTP1.1 tree test
-        run: |
-          set +e
-          echo "PROBE5_TIME=$(date -Is) EGRESS=$(curl -s -4 -m 10 https://api.ipify.org)"
-          for i in 1 2; do curl -sS --http1.1 -A 'Dart/3.14 (dart:io)' -m 90 --compressed -o /tmp/t$i.json -w "H11_$i code=%{http_code} size=%{size_download} ttfb=%{time_starttransfer} total=%{time_total}s\n" 'https://shajare.payeshschool.ir/api/tree?v=3951330' || echo "H11_${i}_FAIL"; done
-          wc -c /tmp/t1.json /tmp/t2.json
-          curl -sS --http1.1 -A 'Dart/3.14 (dart:io)' -m 30 -o /tmp/td.json -w 'H11_DELTA code=%{http_code} size=%{size_download} total=%{time_total}s\n' 'https://shajare.payeshschool.ir/api/tree/delta?since=3951330'; cat /tmp/td.json; echo
-      - name: VPS caddy log forensics
+      - name: VPS caddy msg breakdown
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           set +e
+          echo "PROBE6_TIME=$(date -Is)"
           mkdir -p ~/.ssh; chmod 700 ~/.ssh; printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
           SSHU="${VPS_USER:-root}"
           ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${SSHU}@${VPS_HOST}" 'bash -s' <<'REMOTE'
           echo "VPS_TIME=$(date -Is)"
           docker logs --since 24h chat-server-caddy-1 > /tmp/c24.log 2>&1
-          echo "caddy24_lines=$(wc -l < /tmp/c24.log)"
-          echo "abort_total=$(grep -c 'aborting with incomplete response' /tmp/c24.log)"
-          echo '--- abort by uri top ---'
-          grep 'aborting with incomplete response' /tmp/c24.log | grep -oE '"uri":"[^"]*"' | sort | uniq -c | sort -rn | head -12
-          echo '--- abort by remote_ip top ---'
-          grep 'aborting with incomplete response' /tmp/c24.log | grep -oE '"remote_ip":"[^"]*"' | sort | uniq -c | sort -rn | head -12
-          echo '--- tree3951330 lines by ip ---'
-          grep '/api/tree?v=3951330' /tmp/c24.log | grep -oE '"remote_ip":"[^"]*"' | sort | uniq -c | sort -rn | head -12
-          echo '--- tree3951330 msgs ---'
-          grep '/api/tree?v=3951330' /tmp/c24.log | grep -oE '"msg":"[^"]*"' | sort | uniq -c | sort -rn
-          echo '--- IP 172.239.240.43 by uri (all lines) ---'
-          grep '172.239.240.43' /tmp/c24.log | grep -oE '"uri":"[^"]*"' | sort | uniq -c | sort -rn | head -12
-          echo '--- IP errors ---'
-          grep '172.239.240.43' /tmp/c24.log | grep -oE '"error":"[^"]{0,80}' | sort | uniq -c | sort -rn | head -8
-          echo '--- IP+tree durations (min..max samples) ---'
-          grep '172.239.240.43' /tmp/c24.log | grep '/api/tree?v=3951330' | grep -oE '"duration":[0-9.]+' | sort -t: -k2 -n | sed -n '1p;2p;3p;$p'
-          echo '--- IP+tree sample line ---'
-          grep '172.239.240.43' /tmp/c24.log | grep '/api/tree?v=3951330' | head -1 | cut -c1-700
-          echo '--- IP first/last ts (unix) ---'
-          grep '172.239.240.43' /tmp/c24.log | grep -oE '"ts":[0-9.]+' | sed -n '1p;$p'
-          echo '--- ws abort samples ---'
-          grep 'aborting with incomplete response' /tmp/c24.log | grep '"uri":"/ws' | head -2 | cut -c1-500
-          echo '--- chat logs tail 15 ---'
-          docker logs --since 24h chat-server-chat-1 2>&1 | tail -15
-          echo "chat_tree_refresh_24h=$(docker logs --since 24h chat-server-chat-1 2>&1 | grep -c '\[tree\] refreshed')"
+          echo '--- IP msgs ---'
+          grep '172.239.240.43' /tmp/c24.log | grep -oE '"msg":"[^"]*"' | sort | uniq -c | sort -rn
+          echo '--- IP levels ---'
+          grep '172.239.240.43' /tmp/c24.log | grep -oE '"level":"[^"]*"' | sort | uniq -c
+          echo '--- presence sample ---'
+          grep '172.239.240.43' /tmp/c24.log | grep '"uri":"/api/presence"' | head -1 | cut -c1-900
+          echo '--- presence durations min/max ---'
+          grep '172.239.240.43' /tmp/c24.log | grep '"uri":"/api/presence"' | grep -oE '"duration":[0-9.]+' | sort -t: -k2 -n | sed -n '1p;$p'
+          echo '--- push sample ---'
+          grep '172.239.240.43' /tmp/c24.log | grep 'push/subscribe' | head -1 | cut -c1-700
+          echo '--- top remote IPs all caddy lines ---'
+          grep -oE '"remote_ip":"[^"]*"' /tmp/c24.log | sort | uniq -c | sort -rn | head -15
+          echo '--- full abort line ---'
+          grep 'aborting with incomplete response' /tmp/c24.log | grep 'tree?v=3951330' | head -1 | cut -c1-2000
+          echo '--- other IP 163.123.193.6 sample ---'
+          grep '163.123.193.6' /tmp/c24.log | head -1 | cut -c1-900
+          echo "chat_ws_lines=$(docker logs --since 24h chat-server-chat-1 2>&1 | grep -ic 'websocket')"
+          docker logs --since 24h chat-server-chat-1 2>&1 | grep -i 'websocket' | tail -3 | cut -c1-300
           rm -f /tmp/c24.log
           REMOTE
