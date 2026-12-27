@@ -5,6 +5,7 @@ import 'app_secret.dart';
 import 'chat_transport.dart';
 import 'data.dart';
 import 'crypto.dart';
+import 'tree_resume.dart';
 import 'package:http/http.dart' as http;
 
 class FamilyEchoConfig {
@@ -152,8 +153,8 @@ class FamilyEchoSync {
 
   static Future<Map<String, dynamic>?> _fetchChunk(
       String apiBase, int offset) async {
-    const chunkLen = 65536;
-    for (var attempt = 0; attempt < 6; attempt++) {
+    const chunkLen = 32768;
+    for (var attempt = 0; attempt < 8; attempt++) {
       try {
         final resp = await _chunkClient
             .get(Uri.parse('$apiBase/tree/chunk?offset=$offset&len=$chunkLen'))
@@ -176,33 +177,70 @@ class FamilyEchoSync {
     return null;
   }
 
+  static Future<void> _persistResume(String? passphrase) async {
+    if (passphrase == null || _resumeV <= 0 || _resumeData.length == 0) return;
+    try {
+      final bd = ByteData(16);
+      bd.setInt64(0, _resumeV);
+      bd.setInt64(8, _resumeTotal);
+      final payload = Uint8List.fromList(
+          <int>[...bd.buffer.asUint8List(), ..._resumeData.toBytes()]);
+      await saveTreeResume(payload, passphrase);
+    } catch (_) {}
+  }
+
   /// دانلود کامل شجره‌نامه به‌صورت تکه‌تکه؛ در صورت قطع، از همان‌جا ادامه می‌دهد.
   /// اگر سرور endpoint تکه‌ای نداشته باشد null برمی‌گرداند تا caller به روش کامل برگردد.
-  static Future<Map<String, dynamic>?> _readFamilyChunked() async {
+  static Future<Map<String, dynamic>?> _readFamilyChunked({String? passphrase}) async {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) {
       lastError = 'no_api_base';
       return null;
     }
+    // بازیابی پیشرفت دانلود از دیسک (بسته‌شدن برنامه روی VPN ضعیف نباید دانلود را صفر کند)
+    if (_resumeV == 0 && passphrase != null) {
+      try {
+        final saved = await loadTreeResume(passphrase);
+        if (saved != null && saved.length > 16) {
+          final bd = ByteData.sublistView(saved, 0, 16);
+          final sv = bd.getInt64(0);
+          final st = bd.getInt64(8);
+          final sdata = saved.sublist(16);
+          if (sv > 0 && st > 0 && sdata.isNotEmpty && sdata.length <= st) {
+            _resumeV = sv;
+            _resumeTotal = st;
+            _resumeData.add(sdata);
+          }
+        }
+      } catch (_) {
+        _resetResume();
+      }
+    }
     var iterations = 0;
-    while (iterations++ < 600) {
+    var fetchedChunks = 0;
+    while (iterations++ < 1200) {
       if (_resumeV > 0 &&
           _resumeTotal > 0 &&
           _resumeData.length >= _resumeTotal) {
         final v = _resumeV;
         final t = utf8.decode(_resumeData.takeBytes());
+        await clearTreeResume();
         _resetResume();
         lastError = '';
         return {'ok': true, 'v': v, 't': t};
       }
       final offset = _resumeData.length;
       final chunk = await _fetchChunk(apiBase, offset);
-      if (chunk == null) return null; // پیشرفت نگه داشته می‌شود؛ تلاش بعدی ادامه می‌دهد
+      if (chunk == null) {
+        await _persistResume(passphrase);
+        return null; // پیشرفت نگه داشته می‌شود؛ تلاش بعدی ادامه می‌دهد
+      }
       final v = (chunk['v'] as num).toInt();
       if (_resumeV == 0) {
         _resetResume(v);
       } else if (v != _resumeV) {
         // نسخه سرور وسط دانلود عوض شد؛ از صفر با نسخه جدید شروع می‌کنیم
+        await clearTreeResume();
         _resetResume(v);
         continue;
       }
@@ -216,8 +254,10 @@ class FamilyEchoSync {
         return null;
       }
       _resumeData.add(bytes);
+      if (++fetchedChunks % 32 == 0) await _persistResume(passphrase);
       if (chunk['done'] == true || _resumeData.length >= total) {
         final t = utf8.decode(_resumeData.takeBytes());
+        await clearTreeResume();
         _resetResume();
         lastError = '';
         return {'ok': true, 'v': v, 't': t};
@@ -324,7 +364,7 @@ class FamilyEchoSync {
     }
 
     // fallback: فقط اگر اولین بار باشد یا زنجیره دلتا قطع شده باشد
-    Map<String, dynamic>? full = await _readFamilyChunked();
+    Map<String, dynamic>? full = await _readFamilyChunked(passphrase: passphrase);
     full ??= await _readFamily(null, knownVersion: since, retries: 1);
     if (full == null) {
       return TreeSyncResult(ok: false, mode: 'error', version: serverV, error: lastError);
