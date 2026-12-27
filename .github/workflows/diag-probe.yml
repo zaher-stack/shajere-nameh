@@ -1,0 +1,54 @@
+name: Diag Foreign Probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Probe14 verify stuck clients unstuck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: VPS access log sequence for candidate IPs
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set +e
+          echo "PROBE14_TIME=$(date -Is)"
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh; printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHU="${VPS_USER:-root}"
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${SSHU}@${VPS_HOST}" 'bash -s' <<'REMOTE'
+          echo "VPS_TIME=$(date -Is)"
+          docker cp chat-server-caddy-1:/data/access.log /tmp/al.jsonl 2>/dev/null
+          python3 - <<'PY'
+          import json, collections
+          from datetime import datetime, timezone
+          IPS = {'172.239.240.43', '23.23.253.54', '3.224.234.70'}
+          per = {ip: [] for ip in IPS}
+          v3951330 = collections.Counter()
+          for line in open('/tmp/al.jsonl', errors='ignore'):
+              try: j = json.loads(line)
+              except Exception: continue
+              req = j.get('request') or {}; ip = req.get('remote_ip') or ''; uri = req.get('uri') or ''
+              if 'v=3951330' in uri: v3951330[ip] += 1
+              if ip in IPS:
+                  hdrs = req.get('headers') or {}; ua = hdrs.get('User-Agent') or hdrs.get('user-agent') or ''
+                  if isinstance(ua, list): ua = ua[0] if ua else ''
+                  per[ip].append((j.get('ts', 0), uri, j.get('status'), ua))
+          print('V3951330_BY_IP', dict(v3951330.most_common(10)))
+          for ip in sorted(IPS):
+              rows = sorted(per[ip])
+              print('== IP', ip, 'rows=', len(rows))
+              if not rows: continue
+              print(' LAST=', datetime.fromtimestamp(rows[-1][0], timezone.utc).isoformat() if rows[-1][0] else None)
+              print(' UA=', rows[-1][3][:90])
+              tree_rows = [(t, u, s) for t, u, s, _ in rows if u.startswith('/api/tree')]
+              print(' TREE_ROWS=', len(tree_rows))
+              for t, u, s in tree_rows[:40]:
+                  print('  ', datetime.fromtimestamp(t, timezone.utc).strftime('%H:%M:%S') if t else '?', s, u[:110])
+          PY
+          rm -f /tmp/al.jsonl
+          REMOTE
