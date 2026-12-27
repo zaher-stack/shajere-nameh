@@ -5,29 +5,18 @@ permissions:
   contents: read
 jobs:
   probe:
-    name: Probe4 tree endpoints + log window
+    name: Probe5 caddy log forensics
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Runner tree endpoints timing
+      - name: Runner HTTP1.1 tree test
         run: |
           set +e
-          echo "PROBE4_TIME=$(date -Is) EGRESS=$(curl -s -4 -m 10 https://api.ipify.org)"
-          echo '== identity of log IP 172.239.240.43 =='
-          curl -sS -m 20 http://ip-api.com/json/172.239.240.43; echo
-          echo '== /api/tree/version =='
-          curl -sS -m 30 --compressed -o /tmp/tv.json -w 'code=%{http_code} size=%{size_download} ttfb=%{time_starttransfer} total=%{time_total}s\n' https://shajare.payeshschool.ir/api/tree/version; cat /tmp/tv.json; echo
-          echo '== /api/tree/delta since=current-ish 3951330 =='
-          curl -sS -m 30 --compressed -o /tmp/td.json -w 'code=%{http_code} size=%{size_download} ttfb=%{time_starttransfer} total=%{time_total}s\n' 'https://shajare.payeshschool.ir/api/tree/delta?since=3951330'; head -c 400 /tmp/td.json; echo
-          echo '== /api/tree/delta since=0 =='
-          curl -sS -m 30 --compressed -o /tmp/td0.json -w 'code=%{http_code} size=%{size_download} ttfb=%{time_starttransfer} total=%{time_total}s\n' 'https://shajare.payeshschool.ir/api/tree/delta?since=0'; head -c 300 /tmp/td0.json; echo
-          echo '== /api/tree?v=3951330 full download (gzip) =='
-          curl -sS -m 90 --compressed -o /tmp/tree_full.json -w 'code=%{http_code} size_wire=%{size_download} ttfb=%{time_starttransfer} total=%{time_total}s speed=%{speed_download}\n' 'https://shajare.payeshschool.ir/api/tree?v=3951330' || echo TREE_FAIL
-          wc -c /tmp/tree_full.json 2>/dev/null; head -c 250 /tmp/tree_full.json; echo
-          echo '== /api/tree?v=current (unchanged shortcut) =='
-          CURV=$(python3 -c "import json;print(json.load(open('/tmp/tv.json')).get('v',0))" 2>/dev/null); echo "CURV=$CURV"
-          curl -sS -m 30 --compressed -o /tmp/tu.json -w 'code=%{http_code} size=%{size_download} total=%{time_total}s\n' "https://shajare.payeshschool.ir/api/tree?v=$CURV"; cat /tmp/tu.json; echo
-      - name: VPS log window for 172.239.240.43
+          echo "PROBE5_TIME=$(date -Is) EGRESS=$(curl -s -4 -m 10 https://api.ipify.org)"
+          for i in 1 2; do curl -sS --http1.1 -A 'Dart/3.14 (dart:io)' -m 90 --compressed -o /tmp/t$i.json -w "H11_$i code=%{http_code} size=%{size_download} ttfb=%{time_starttransfer} total=%{time_total}s\n" 'https://shajare.payeshschool.ir/api/tree?v=3951330' || echo "H11_${i}_FAIL"; done
+          wc -c /tmp/t1.json /tmp/t2.json
+          curl -sS --http1.1 -A 'Dart/3.14 (dart:io)' -m 30 -o /tmp/td.json -w 'H11_DELTA code=%{http_code} size=%{size_download} total=%{time_total}s\n' 'https://shajare.payeshschool.ir/api/tree/delta?since=3951330'; cat /tmp/td.json; echo
+      - name: VPS caddy log forensics
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -39,14 +28,31 @@ jobs:
           SSHU="${VPS_USER:-root}"
           ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${SSHU}@${VPS_HOST}" 'bash -s' <<'REMOTE'
           echo "VPS_TIME=$(date -Is)"
-          echo '--- chat logs 02:40-03:15Z ---'
-          docker logs --since 2026-12-27T02:40:00Z --until 2026-12-27T03:15:00Z chat-server-chat-1 2>&1 | head -60
-          echo '--- caddy logs count for 172.239.240.43 in window ---'
-          docker logs --since 2026-12-27T02:40:00Z --until 2026-12-27T03:15:00Z chat-server-caddy-1 2>&1 | grep -c '172.239.240.43' || true
-          echo '--- caddy warns count last 24h by uri (top) ---'
-          docker logs --since 24h chat-server-caddy-1 2>&1 | grep -oE '"uri":"[^"]*"' | sort | uniq -c | sort -rn | head -15
-          echo '--- tcp retrans counters ---'
-          nstat -az TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPSynRetrans 2>/dev/null | head -10 || grep -A1 '^TcpExt' /proc/net/netstat | head -c 600; echo
-          echo '--- established by remote ip top ---'
-          ss -tn state established 2>/dev/null | awk 'NR>1{split($5,a,":"); print a[1]}' | sort | uniq -c | sort -rn | head -10
+          docker logs --since 24h chat-server-caddy-1 > /tmp/c24.log 2>&1
+          echo "caddy24_lines=$(wc -l < /tmp/c24.log)"
+          echo "abort_total=$(grep -c 'aborting with incomplete response' /tmp/c24.log)"
+          echo '--- abort by uri top ---'
+          grep 'aborting with incomplete response' /tmp/c24.log | grep -oE '"uri":"[^"]*"' | sort | uniq -c | sort -rn | head -12
+          echo '--- abort by remote_ip top ---'
+          grep 'aborting with incomplete response' /tmp/c24.log | grep -oE '"remote_ip":"[^"]*"' | sort | uniq -c | sort -rn | head -12
+          echo '--- tree3951330 lines by ip ---'
+          grep '/api/tree?v=3951330' /tmp/c24.log | grep -oE '"remote_ip":"[^"]*"' | sort | uniq -c | sort -rn | head -12
+          echo '--- tree3951330 msgs ---'
+          grep '/api/tree?v=3951330' /tmp/c24.log | grep -oE '"msg":"[^"]*"' | sort | uniq -c | sort -rn
+          echo '--- IP 172.239.240.43 by uri (all lines) ---'
+          grep '172.239.240.43' /tmp/c24.log | grep -oE '"uri":"[^"]*"' | sort | uniq -c | sort -rn | head -12
+          echo '--- IP errors ---'
+          grep '172.239.240.43' /tmp/c24.log | grep -oE '"error":"[^"]{0,80}' | sort | uniq -c | sort -rn | head -8
+          echo '--- IP+tree durations (min..max samples) ---'
+          grep '172.239.240.43' /tmp/c24.log | grep '/api/tree?v=3951330' | grep -oE '"duration":[0-9.]+' | sort -t: -k2 -n | sed -n '1p;2p;3p;$p'
+          echo '--- IP+tree sample line ---'
+          grep '172.239.240.43' /tmp/c24.log | grep '/api/tree?v=3951330' | head -1 | cut -c1-700
+          echo '--- IP first/last ts (unix) ---'
+          grep '172.239.240.43' /tmp/c24.log | grep -oE '"ts":[0-9.]+' | sed -n '1p;$p'
+          echo '--- ws abort samples ---'
+          grep 'aborting with incomplete response' /tmp/c24.log | grep '"uri":"/ws' | head -2 | cut -c1-500
+          echo '--- chat logs tail 15 ---'
+          docker logs --since 24h chat-server-chat-1 2>&1 | tail -15
+          echo "chat_tree_refresh_24h=$(docker logs --since 24h chat-server-chat-1 2>&1 | grep -c '\[tree\] refreshed')"
+          rm -f /tmp/c24.log
           REMOTE
