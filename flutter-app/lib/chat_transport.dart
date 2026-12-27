@@ -336,7 +336,15 @@ class WsChatTransport {
     final delaySec = min(20, 1 << min(_retryAttempt, 4));
     _retryAttempt++;
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(Duration(seconds: delaySec), () => _connect(url));
+    _reconnectTimer = Timer(Duration(seconds: delaySec), () async {
+      // میزبان فعلی شاید روی این شبکه مرده باشد؛ پیش از تلاش بعدی،
+      // سالم‌ترین میزبان (اصلی/آینه) را از نو انتخاب کن.
+      try {
+        await ChatBackendConfig.refreshReachable();
+      } catch (_) {}
+      final next = ChatBackendConfig.wsUrl;
+      if (next != null) _connect(next);
+    });
   }
 
   void subscribe(String channel) {
