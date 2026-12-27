@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Frozen connection-config guard (see chat-server/CONNECTION-FREEZE.md).
+
+Fails (exit 1) if any frozen connection invariant drifts. Stdlib only.
+Run from repo root:  python3 scripts/check-connection-config.py
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FAILURES = []
+
+
+def check(name, ok, detail=""):
+    status = "PASS" if ok else "FAIL"
+    print(f"[{status}] {name}" + (f" — {detail}" if detail and not ok else ""))
+    if not ok:
+        FAILURES.append(name)
+
+
+def read(rel):
+    p = ROOT / rel
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+# ---------- Caddyfile ----------
+cf = read("chat-server/Caddyfile")
+check("Caddyfile exists", bool(cf))
+first_line = cf.splitlines()[0] if cf else ""
+for host in ("shajare.payeshschool.ir", "bagzadeh.payeshschool.ir", "85.133.145.228"):
+    check(f"Caddyfile site address contains {host}", host in first_line, first_line[:120])
+check("Caddyfile uses public ACME issuer", "issuer acme" in cf)
+check("Caddyfile uses LE prod directory",
+      "dir https://acme-v02.api.letsencrypt.org/directory" in cf)
+check("Caddyfile LE profile is exactly 'shortlived'",
+      re.search(r"profile\s+shortlived\b", cf) is not None)
+check("Caddyfile must NOT contain 'profile short-lived'",
+      "profile short-lived" not in cf)
+check("Caddyfile must NOT use internal issuer",
+      "issuer internal" not in cf and "tls internal" not in cf)
+n_loop = cf.count("reverse_proxy 127.0.0.1:8080")
+check("Caddyfile loopback upstreams count == 5", n_loop == 5, f"found {n_loop}")
+check("Caddyfile must NOT proxy to chat:8080", "reverse_proxy chat:8080" not in cf)
+
+# ---------- docker-compose.yml ----------
+dc = read("chat-server/docker-compose.yml")
+check("compose exists", bool(dc))
+check("Caddy pinned to tested image caddy:2.11.9-alpine",
+      "image: caddy:2.11.9-alpine" in dc)
+check("Caddy uses network_mode: host", "network_mode: host" in dc)
+check("Caddy must NOT publish 80/443 ports (host mode)",
+      '"80:80"' not in dc and '"443:443"' not in dc)
+check("chat published on loopback only",
+      '"127.0.0.1:8080:8080"' in dc)
+
+# ---------- chat_transport.dart ----------
+ct = read("flutter-app/lib/chat_transport.dart")
+m = re.search(r"candidateHosts\s*=\s*\[(.*?)\];", ct, re.S)
+hosts = re.findall(r"'([^']+)'", m.group(1)) if m else []
+check("candidateHosts order = domain, mirror, IP",
+      hosts == ["shajare.payeshschool.ir",
+                "bagzadeh.payeshschool.ir",
+                "85.133.145.228"], f"found {hosts}")
+check("probe uses /health", "https://$host/health" in ct)
+check("chosen host pref key api_host_chosen_v1", "api_host_chosen_v1" in ct)
+
+# ---------- updater.dart ----------
+up = read("flutter-app/lib/updater.dart")
+check("updater checks version via IP too",
+      "https://85.133.145.228/appmeta/version.json" in up and "kIpVersionUrl" in up)
+
+# ---------- family_echo.dart (parallel chunk download) ----------
+fe = read("flutter-app/lib/family_echo.dart")
+check("chunk size constant 32768", "_chunkLen = 32768" in fe)
+check("parallel window (Future.wait)", "Future.wait" in fe)
+check("parallel window size 4", "chunksLeft < 4" in fe)
+
+print()
+if FAILURES:
+    print(f"CONNECTION GUARD FAILED: {len(FAILURES)} invariant(s) broken:")
+    for f in FAILURES:
+        print(f"  - {f}")
+    print("See chat-server/CONNECTION-FREEZE.md — revert the change or update")
+    print("the freeze doc + this guard in the same commit after full testing.")
+    sys.exit(1)
+print("CONNECTION GUARD PASSED: all frozen invariants intact.")

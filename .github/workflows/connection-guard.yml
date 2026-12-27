@@ -1,0 +1,46 @@
+name: Connection Config Guard (FROZEN 1.17.11)
+
+# Freezes the proven connection setup (see chat-server/CONNECTION-FREEZE.md).
+# Any change to the listed files must keep the invariants in
+# scripts/check-connection-config.py green, otherwise CI fails here.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'chat-server/Caddyfile'
+      - 'chat-server/docker-compose.yml'
+      - 'chat-server/CONNECTION-FREEZE.md'
+      - 'scripts/check-connection-config.py'
+      - '.github/workflows/connection-guard.yml'
+      - 'flutter-app/lib/chat_transport.dart'
+      - 'flutter-app/lib/updater.dart'
+      - 'flutter-app/lib/family_echo.dart'
+  pull_request:
+    paths:
+      - 'chat-server/Caddyfile'
+      - 'chat-server/docker-compose.yml'
+      - 'chat-server/CONNECTION-FREEZE.md'
+      - 'scripts/check-connection-config.py'
+      - '.github/workflows/connection-guard.yml'
+      - 'flutter-app/lib/chat_transport.dart'
+      - 'flutter-app/lib/updater.dart'
+      - 'flutter-app/lib/family_echo.dart'
+  workflow_dispatch:
+  schedule:
+    # Re-verify the frozen config weekly (Mondays 06:00 UTC)
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Frozen connection invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Verify frozen connection config
+        run: python3 scripts/check-connection-config.py
