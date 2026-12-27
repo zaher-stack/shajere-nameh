@@ -122,7 +122,7 @@ async function fetchRangeOnce(input, start, end, timeoutMs) {
 async function fetchChunked(input, stallMs) {
   var CHUNK = 65536;
   var MAX_TOTAL = 25165824; // 24MB
-  var chunkTimeout = Math.max(12000, stallMs + 5000);
+  var chunkTimeout = 8000; // تکهٔ ۶۴KB سالم زیر ۱ ثانیه می‌آید؛ روی رلهٔ بد سریع قرعهٔ تازه بکش
   var first = null, lastErr = null;
   for (var t = 0; t < 4 && !first; t++) {
     try { first = await fetchRangeOnce(input, 0, CHUNK - 1, chunkTimeout); }
