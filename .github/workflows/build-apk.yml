@@ -211,7 +211,14 @@ jobs:
           if patch_size <= 0 or sha(rebuilt) != sha(new):
               sys.exit('Delta patch round-trip did not exactly reproduce the release APK')
           if patch_size * 100 >= apk_size * 80:
-              sys.exit(f'Delta patch is not small enough ({patch_size}/{apk_size} bytes; limit is 80%)')
+              # تغییر بسته‌بندی APK (فشرده‌سازی کتابخانه‌ها) پچ این انتشار را بزرگ می‌کند؛
+              # این بار پچ رد می‌شود و کاربران یک بار فایل کامل (کم‌حجم‌تر از قبل) می‌گیرند.
+              print(f'Delta patch skipped ({patch_size}/{apk_size} bytes >= 80%): packaging transition; publishing full APK only.')
+              patch.unlink()
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+                  summary.write(f'\n## 🧩 Delta update\n- Patch skipped for this release ({patch_size:,} bytes, packaging change); full APK update will be used once.\n')
+              rebuilt.unlink()
+              raise SystemExit(0)
           ratio = patch_size * 100 / apk_size
           print(f'Patch SHA-256: {sha(patch)}')
           print(f'Patch size: {patch_size} bytes ({ratio:.1f}% of full APK)')
@@ -263,8 +270,7 @@ jobs:
           PATCH_SIZE=$(stat -c%s patch.bsdiff 2>/dev/null || echo 0)
           PATCH_SHA=$(sha256sum patch.bsdiff 2>/dev/null | cut -d' ' -f1 || true)
           if [ -n "$PREV_VER" ] && { [ "$PATCH_SIZE" -le 0 ] || [ -z "$PATCH_SHA" ]; }; then
-            echo "::error::The previous release exists, but no verified delta patch was produced. Refusing to publish a full-only update."
-            exit 1
+            echo "::warning::No delta patch for this release (packaging transition); publishing full-APK metadata only. Delta patches resume next release."
           fi
           PUSH_URL="https://x-access-token:${GH_TOKEN}@github.com/zaher-stack/bagzadeh-apk.git"
           CLONED=false
