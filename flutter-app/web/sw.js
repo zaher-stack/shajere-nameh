@@ -204,7 +204,10 @@ self.addEventListener('install', function (e) {
   e.waitUntil((async function () {
     // نام کش موتور از روی engineRevision داخل bootstrap (جلوگیری از ناهماهنگی موتور و باندل)
     try {
-      var bResp = await fetch('/flutter_bootstrap.js', { cache: 'no-store' });
+      var bResp = await Promise.race([
+        fetch('/flutter_bootstrap.js', { cache: 'no-store' }),
+        swSleep(3000).then(function () { return null; })
+      ]);
       if (bResp && bResp.ok) {
         var bText = await bResp.text();
         var m2 = /"engineRevision"\s*:\s*"([0-9a-f]{8,})/.exec(bText);
