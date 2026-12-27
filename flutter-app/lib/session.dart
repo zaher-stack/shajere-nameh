@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
+import 'session_cookie.dart';
 import 'web_blob_store.dart';
 
 class Session {
@@ -56,8 +57,34 @@ class Session {
         }
       } catch (_) {}
     }
+    if (myId.isEmpty && kIsWeb) {
+      // لایهٔ سوم ماندگاری نشست: کوکی. سرور آن را ست می‌کند؛ در آیفون هنگام
+      // «افزودن به صفحه اصلی» از سافاری به PWA کپی می‌شود و پاک‌سازی
+      // localStorage/IndexedDB (قانون هفت‌روزهٔ سافاری یا فشار حافظه) آن را
+      // لمس نمی‌کند — پس ورود کاربر آیفون بی‌خودی از دست نمی‌رود.
+      try {
+        final parsed = parseSessionCookie(await readSessionCookieRaw());
+        if (parsed != null) {
+          myId = parsed.uid;
+          isAdmin = kAdminPersonIds.contains(myId);
+          authToken = parsed.token;
+          restoredFromBackup = true;
+          await prefs.setString('my_id', myId);
+          await prefs.setString('user_session_token', authToken);
+          await prefs.setBool('unlocked', true);
+        }
+      } catch (_) {}
+    }
     if (myId.isNotEmpty && kIsWeb) {
       await _saveWebBackup(prefs);
+      // آینهٔ کوکی (تمدید کشویی عمر) + درخواست «ذخیرهٔ پایدار» از مرورگر تا
+      // iOS این origin را در شرایط فشار حافظه پاک نکند.
+      if (authToken.isNotEmpty) {
+        try {
+          await writeSessionCookieRaw(formatSessionCookie(myId, authToken));
+        } catch (_) {}
+      }
+      await requestPersistentStorage();
     }
   }
 
@@ -81,6 +108,9 @@ class Session {
     try {
       await WebBlobStore.deleteKey(_backupKey);
     } catch (_) {}
+    try {
+      await clearSessionCookieRaw();
+    } catch (_) {}
   }
 
   static Future<void> setAuthToken(String token) async {
@@ -91,7 +121,20 @@ class Session {
     } else {
       await prefs.setString('user_session_token', authToken);
     }
-    if (authToken.isNotEmpty) await _saveWebBackup(prefs);
+    if (authToken.isNotEmpty) {
+      await _saveWebBackup(prefs);
+      // آینهٔ کوکی + درخواست ذخیرهٔ پایدار؛ لحظهٔ ورود بهترین زمان تعامل
+      // کاربر برای اعطای حالت پایدار در WebKit است.
+      final cookieUid =
+          myId.isNotEmpty ? myId : (prefs.getString('my_id') ?? '').trim();
+      if (cookieUid.isNotEmpty) {
+        try {
+          await writeSessionCookieRaw(
+              formatSessionCookie(cookieUid, authToken));
+        } catch (_) {}
+      }
+      await requestPersistentStorage();
+    }
   }
 
   static void reset() {

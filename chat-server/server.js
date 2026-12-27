@@ -735,8 +735,59 @@ function extractSessionToken(req, url = null) {
     const qp = String(url.searchParams.get('st') || '').trim();
     if (qp) return qp;
   }
+  // لایهٔ آخر: توکن از کوکی ماندگاری (مثلاً وقتی storage در iOS پاک شده)
+  return sessionTokenFromCookie(req);
+}
+
+// ===== کوکی ماندگاری نشست (لایهٔ سوم ورود ماندگار روی وب/آیفون) =====
+// کوکی‌ها برخلاف localStorage/IndexedDB در پاک‌سازی دوره‌ای iOS/Safari لمس
+// نمی‌شوند و هنگام «افزودن به صفحه اصلی» در iOS 17.2+ از سافاری به PWA
+// کپی می‌شوند؛ برای همین نشست علاوه بر حافظهٔ برنامه و IndexedDB در کوکی
+// هم آینه می‌شود تا آیفون کاربر را بی‌خودی بیرون نکند.
+const SESSION_COOKIE_NAME = 'bzb_session';
+const SESSION_COOKIE_MAX_AGE = 90 * 24 * 60 * 60; // ۹۰ روز؛ هم‌مدت نشست سرور
+
+function sessionCookieHeader(req, uid, token, maxAgeSec) {
+  const host = String((req && req.headers && req.headers.host) || '').split(':')[0].toLowerCase();
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${uid}:${token}`,
+    'Path=/',
+    `Max-Age=${maxAgeSec}`,
+    'SameSite=Lax',
+    'Secure',
+  ];
+  if (host === 'payeshschool.ir' || host.endsWith('.payeshschool.ir')) {
+    parts.push('Domain=.payeshschool.ir');
+  }
+  return parts.join('; ');
+}
+
+function setSessionCookie(res, req, uid, token) {
+  try {
+    res.setHeader('Set-Cookie', sessionCookieHeader(req, uid, token, SESSION_COOKIE_MAX_AGE));
+  } catch (_) {}
+}
+
+function clearSessionCookie(res, req) {
+  try {
+    res.setHeader('Set-Cookie', sessionCookieHeader(req, '', '', 0));
+  } catch (_) {}
+}
+
+function sessionTokenFromCookie(req) {
+  const raw = String((req && req.headers && req.headers.cookie) || '');
+  if (!raw) return '';
+  for (const part of raw.split(';')) {
+    const p = part.trim();
+    if (p.startsWith(SESSION_COOKIE_NAME + '=')) {
+      const v = p.slice(SESSION_COOKIE_NAME.length + 1).trim();
+      const i = v.indexOf(':');
+      return (i >= 0 ? v.slice(i + 1) : v).trim();
+    }
+  }
   return '';
 }
+
 
 const userSessionCache = new Map(); // tokenHash -> { user_id, expires_ms, revoked, cached_at }
 const localUserSessions = new Map();
@@ -3240,6 +3291,7 @@ const server = http.createServer(async (req, res) => {
         entryMethod: 'invite_code',
         ip: getClientIp(req),
       });
+      setSessionCookie(res, req, row.person_id, sess.token);
       return sendJson(res, 200, {
         ok: true,
         person_id: row.person_id,
@@ -3265,6 +3317,7 @@ const server = http.createServer(async (req, res) => {
         entryMethod: String(b.entry_method || 'verified_identity'),
         ip: getClientIp(req),
       });
+      setSessionCookie(res, req, sess.user_id, sess.token);
       return sendJson(res, 201, { ok: true, user_id: sess.user_id, token: sess.token, expires_ms: sess.expires_ms });
     } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });
@@ -3277,6 +3330,7 @@ const server = http.createServer(async (req, res) => {
     if (!tok) return sendJson(res, 401, { ok: false, error: 'missing_token' });
     const sv = await validateUserSession(tok, uid);
     if (!sv.ok) return sendJson(res, 401, { ok: false, error: sv.error });
+    setSessionCookie(res, req, sv.user_id, tok);
     return sendJson(res, 200, { ok: true, user_id: sv.user_id });
   }
 
@@ -3293,6 +3347,7 @@ const server = http.createServer(async (req, res) => {
       }
       userSessionCache.delete(h);
     }
+    clearSessionCookie(res, req);
     return sendJson(res, 200, { ok: true });
   }
 

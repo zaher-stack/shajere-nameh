@@ -141,7 +141,7 @@
       if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream && !standalone) {
         setTimeout(function () {
           if (dismissed || deferred) return;
-          h.textContent = 'در سافاری: دکمه اشتراک ⬆ سپس «افزودن به صفحه اصلی».'; btn.textContent = 'بستن';
+          h.textContent = 'در سافاری: دکمه اشتراک ⬆ سپس «افزودن به صفحه اصلی»؛ بعد از نصب از داخل برنامه وارد شوید تا ورودتان همیشه بماند.'; btn.textContent = 'بستن';
           btn.onclick = function () { hide(); dismissed = true; try { localStorage.setItem('pwa_banner_dismissed', '1'); } catch (_) {} };
           show();
         }, 2500);

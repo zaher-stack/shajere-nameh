@@ -76,6 +76,16 @@ check("chunk size constant 32768", "_chunkLen = 32768" in fe)
 check("parallel window (Future.wait)", "Future.wait" in fe)
 check("parallel window size 4", "chunksLeft < 4" in fe)
 
+# ---------- session cookie layer (iPhone login persistence) ----------
+srv = read("chat-server/server.js")
+check("server sets session cookie bzb_session", "bzb_session" in srv)
+check("server reads token from cookie fallback", "sessionTokenFromCookie" in srv)
+check("server clears cookie on logout", "clearSessionCookie" in srv)
+sess_dart = read("flutter-app/lib/session.dart")
+check("client restores session from cookie", "parseSessionCookie" in sess_dart)
+check("client requests persistent storage",
+      "requestPersistentStorage" in sess_dart)
+
 print()
 if FAILURES:
     print(f"CONNECTION GUARD FAILED: {len(FAILURES)} invariant(s) broken:")
