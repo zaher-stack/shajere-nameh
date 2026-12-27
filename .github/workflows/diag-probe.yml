@@ -1,0 +1,69 @@
+name: Diag Foreign Probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Probe12 stuck client status post-fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: VPS access log analysis for stuck client
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set +e
+          echo "PROBE12_TIME=$(date -Is)"
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh; printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHU="${VPS_USER:-root}"
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${SSHU}@${VPS_HOST}" 'bash -s' <<'REMOTE'
+          echo "VPS_TIME=$(date -Is)"
+          docker cp chat-server-caddy-1:/data/access.log /tmp/al.jsonl 2>/dev/null
+          echo "access_log_lines=$(wc -l < /tmp/al.jsonl 2>/dev/null)"
+          python3 - <<'PY'
+          import json, collections
+          from datetime import datetime, timezone
+          IP = '172.239.240.43'
+          rows = []; total = 0; gchunk200 = 0; gtree200 = 0
+          for line in open('/tmp/al.jsonl', errors='ignore'):
+              line = line.strip()
+              if not line: continue
+              try: j = json.loads(line)
+              except Exception: continue
+              req = j.get('request') or {}; uri = req.get('uri') or ''; st = j.get('status')
+              total += 1
+              if uri.startswith('/api/tree/chunk') and st == 200: gchunk200 += 1
+              if uri.startswith('/api/tree?') and st == 200: gtree200 += 1
+              if req.get('remote_ip') == IP:
+                  hdrs = req.get('headers') or {}; ua = hdrs.get('User-Agent') or hdrs.get('user-agent') or ''
+                  if isinstance(ua, list): ua = ua[0] if ua else ''
+                  rows.append((j.get('ts', 0), uri, st, ua))
+          print('GLOBAL rows=', total, 'chunk200=', gchunk200, 'tree_full200=', gtree200)
+          print('IP_TOTAL_ROWS=', len(rows))
+          if rows:
+              for k, c in collections.Counter((u.split('?')[0], s) for _, u, s, _ in rows).most_common(20): print('IP_STAT', c, k)
+              for ua, c in collections.Counter(ua for *_, ua in rows).most_common(5): print('IP_UA', c, ua[:80])
+              rows.sort()
+              print('IP_FIRST=', datetime.fromtimestamp(rows[0][0], timezone.utc).isoformat() if rows[0][0] else None)
+              print('IP_LAST=', datetime.fromtimestamp(rows[-1][0], timezone.utc).isoformat() if rows[-1][0] else None)
+              chunks = [u for _, u, _, _ in rows if u.startswith('/api/tree/chunk')]
+              print('IP_CHUNK_REQS=', len(chunks))
+              for u in chunks[:3]: print('CHUNK_EARLY', u[:130])
+              for u in chunks[-3:]: print('CHUNK_LATE', u[:130])
+              trees = [(u, s) for _, u, s, _ in rows if u.startswith('/api/tree?')]
+              print('IP_FULLTREE_REQS=', len(trees), 'statuses=', dict(collections.Counter(s for _, s in trees)))
+              for u, s in trees[:3]: print('FULL_EARLY', s, u[:90])
+              for u, s in trees[-3:]: print('FULL_LATE', s, u[:90])
+              deltas = [(u, s) for _, u, s, _ in rows if u.startswith('/api/tree/delta')]
+              print('IP_DELTA_REQS=', len(deltas), 'statuses=', dict(collections.Counter(s for _, s in deltas)))
+              for u, s in deltas[:2]: print('DELTA_EARLY', s, u[:130])
+              for u, s in deltas[-2:]: print('DELTA_LATE', s, u[:130])
+          PY
+          rm -f /tmp/al.jsonl
+          echo "caddy_aborts_since_deploy=$(docker logs --since 2026-12-27T07:57:00Z chat-server-caddy-1 2>&1 | grep -c 'aborting with incomplete response')"
+          echo "caddy_aborts_today_predeploy=$(docker logs --since 2026-12-27T00:00:00Z --until 2026-12-27T07:57:00Z chat-server-caddy-1 2>&1 | grep -c 'aborting with incomplete response')"
+          REMOTE
