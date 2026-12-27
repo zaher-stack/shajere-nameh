@@ -50,6 +50,43 @@ function putIfOk(cache, key, resp) {
   return resp;
 }
 
+// دانلود هوشمند دارایی‌ها: روی تونل‌های VPN ناپایدار (مثل Lantern) ممکن است
+// وسط دانلود چند مگابایتی جریان کاملاً بایستد (بدون خطا) و صفحه دقیقه‌ها
+// روی اسپلش بماند؛ اگر {stall} ثانیه هیچ بایتی نیامد دانلود قطع و از نو
+// تلاش می‌شود. دانلود کندِ ولی در حال پیشرفت دست نمی‌خورد (سقف کلی ۱۲۰ث).
+async function fetchAssetSmart(input, stallMs) {
+  stallMs = stallMs || 15000;
+  var lastErr = null;
+  for (var attempt = 0; attempt < 3; attempt++) {
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    try {
+      var resp = await fetch(input, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' });
+      if (!resp || !resp.body || !ctrl) return resp;
+      var reader = resp.body.getReader();
+      var chunks = [], lastAt = Date.now(), startedAt = Date.now();
+      var timer = setInterval(function () {
+        var now = Date.now();
+        if (now - lastAt > stallMs || now - startedAt > 120000) {
+          try { ctrl.abort(); } catch (_) {}
+        }
+      }, 1000);
+      try {
+        while (true) {
+          var step = await reader.read();
+          if (step.done) break;
+          if (step.value) { chunks.push(step.value); lastAt = Date.now(); }
+        }
+      } finally { clearInterval(timer); }
+      return new Response(chunks, { status: resp.status, statusText: resp.statusText, headers: new Headers(resp.headers) });
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise(function (r) { setTimeout(r, 700 * (attempt + 1)); });
+    }
+  }
+  throw lastErr;
+}
+
+
 self.addEventListener('install', function (e) {
   e.waitUntil((async function () {
     // ۱) پوسته (index.html) و باندل‌های نسخه‌دار را از روی نسخهٔ زندهٔ index پرکن
@@ -68,7 +105,7 @@ self.addEventListener('install', function (e) {
         if (urls.length) {
           var jc = await caches.open(JS_CACHE);
           await Promise.all(urls.map(function (u) {
-            return fetch(u, { cache: 'no-store' }).then(function (r) {
+            return fetchAssetSmart(u).then(function (r) {
               if (r && r.ok && r.status === 200) return jc.put(u, r);
             }).catch(function () {});
           }));
@@ -96,7 +133,7 @@ self.addEventListener('install', function (e) {
         '/icons/Icon-192.png'
       ];
       await Promise.all(assets.map(function (u) {
-        return fetch(u).then(function (r) {
+        return fetchAssetSmart(u).then(function (r) {
           if (r && r.ok && r.status === 200) return ec.put(u, r);
         }).catch(function () {});
       }));
@@ -149,7 +186,7 @@ self.addEventListener('fetch', function (e) {
       caches.open(ENGINE_CACHE).then(function (cache) {
         return cache.match(req).then(function (hit) {
           if (hit) return hit;
-          return fetch(req).then(function (resp) { return putIfOk(cache, req, resp); });
+          return fetchAssetSmart(req).then(function (resp) { return putIfOk(cache, req, resp); });
         });
       })
     );
@@ -162,7 +199,7 @@ self.addEventListener('fetch', function (e) {
       caches.open(JS_CACHE).then(function (cache) {
         return cache.match(req).then(function (hit) {
           if (hit) return hit;
-          return fetch(req).then(function (resp) {
+          return fetchAssetSmart(req).then(function (resp) {
             if (resp && resp.ok && resp.status === 200) {
               var clone = resp.clone();
               cache.put(req, clone).then(function () { return pruneJsCache(cache); }).catch(function () {});

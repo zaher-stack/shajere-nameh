@@ -85,6 +85,8 @@ sess_dart = read("flutter-app/lib/session.dart")
 check("client restores session from cookie", "parseSessionCookie" in sess_dart)
 check("client requests persistent storage",
       "requestPersistentStorage" in sess_dart)
+sw = read("flutter-app/web/sw.js")
+check("SW asset fetch has stall timeout+retry", "fetchAssetSmart" in sw)
 
 print()
 if FAILURES:
