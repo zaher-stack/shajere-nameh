@@ -1,6 +1,9 @@
-/* Service Worker: Push notifications + E2EE preview + immutable engine/asset cache */
-var ENGINE_CACHE = 'bgb-engine-v1';
+/* Service Worker: Push notifications + E2EE preview + instant shell (SWR) + versioned bundle/engine cache */
+var ENGINE_CACHE_PREFIX = 'bgb-engine-';
+var ENGINE_CACHE = ENGINE_CACHE_PREFIX + 'v1';
 var JS_CACHE = 'bgb-bundle-v1';
+var SHELL_CACHE = 'bgb-shell-v1';
+var VERSIONED_JS_PATHS = { '/main.dart.js': 1, '/flutter_bootstrap.js': 1, '/flutter.js': 1 };
 
 function isImmutableEngineAsset(pathname) {
   return pathname.indexOf('/canvaskit/') === 0 ||
@@ -9,17 +12,107 @@ function isImmutableEngineAsset(pathname) {
     pathname === '/favicon.png';
 }
 
-function isVersionedMainJs(url) {
-  return url.pathname === '/main.dart.js' && url.searchParams.has('v');
+function isVersionedJs(url) {
+  return !!VERSIONED_JS_PATHS[url.pathname] && url.searchParams.has('v');
 }
 
-self.addEventListener('install', function () { self.skipWaiting(); });
+function verTuple(v) {
+  var m = /^(\d+)\.(\d+)\.(\d+)-(\d+)$/.exec(v || '');
+  return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0];
+}
+
+// نگه‌داشتن فقط ۳ نسخهٔ اخیر از هر باندل نسخه‌دار (پوستهٔ SWR برای نسخهٔ قبلی هم باندل لازم دارد)
+function pruneJsCache(cache) {
+  return cache.keys().then(function (keys) {
+    var byPath = {};
+    keys.forEach(function (k) {
+      var u;
+      try { u = new URL(k.url); } catch (_) { return; }
+      if (!byPath[u.pathname]) byPath[u.pathname] = [];
+      byPath[u.pathname].push({ k: k, t: verTuple(u.searchParams.get('v')) });
+    });
+    var dels = [];
+    Object.keys(byPath).forEach(function (p) {
+      var arr = byPath[p].slice().sort(function (a, b) {
+        for (var i = 0; i < 4; i++) { if (b.t[i] !== a.t[i]) return b.t[i] - a.t[i]; }
+        return 0;
+      });
+      arr.slice(3).forEach(function (x) { dels.push(cache.delete(x.k)); });
+    });
+    return Promise.all(dels);
+  }).catch(function () {});
+}
+
+function putIfOk(cache, key, resp) {
+  if (resp && resp.ok && resp.status === 200) {
+    try { cache.put(key, resp.clone()); } catch (_) {}
+  }
+  return resp;
+}
+
+self.addEventListener('install', function (e) {
+  e.waitUntil((async function () {
+    // ۱) پوسته (index.html) و باندل‌های نسخه‌دار را از روی نسخهٔ زندهٔ index پرکن
+    try {
+      var idxResp = await fetch('/index.html', { cache: 'no-store' });
+      if (idxResp && idxResp.ok) {
+        var idxText = await idxResp.text();
+        try {
+          var sc = await caches.open(SHELL_CACHE);
+          await sc.put('/index.html', new Response(idxText, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+        } catch (_) {}
+        var urls = [];
+        var re = /(?:src|href)="(flutter_bootstrap\.js\?v=[^"]+|main\.dart\.js\?v=[^"]+)"/g;
+        var mm;
+        while ((mm = re.exec(idxText)) !== null) urls.push('/' + mm[1]);
+        if (urls.length) {
+          var jc = await caches.open(JS_CACHE);
+          await Promise.all(urls.map(function (u) {
+            return fetch(u, { cache: 'no-store' }).then(function (r) {
+              if (r && r.ok && r.status === 200) return jc.put(u, r);
+            }).catch(function () {});
+          }));
+          await pruneJsCache(jc);
+        }
+      }
+    } catch (_) {}
+    // ۲) نام کش موتور از روی engineRevision داخل bootstrap (جلوگیری از ناهماهنگی موتور و باندل)
+    try {
+      var bResp = await fetch('/flutter_bootstrap.js', { cache: 'no-store' });
+      if (bResp && bResp.ok) {
+        var bText = await bResp.text();
+        var m2 = /"engineRevision"\s*:\s*"([0-9a-f]{8,})/.exec(bText);
+        if (m2) ENGINE_CACHE = ENGINE_CACHE_PREFIX + m2[1].slice(0, 12);
+      }
+    } catch (_) {}
+    // ۳) precache موتور و دارایی‌های ثابت تا بازدید بعدی با یک کلیک و فوری بیاید
+    try {
+      var ec = await caches.open(ENGINE_CACHE);
+      var assets = [
+        '/canvaskit/chromium/canvaskit.js',
+        '/canvaskit/chromium/canvaskit.wasm',
+        '/assets/fonts/MaterialIcons-Regular.otf',
+        '/favicon.png',
+        '/icons/Icon-192.png'
+      ];
+      await Promise.all(assets.map(function (u) {
+        return fetch(u).then(function (r) {
+          if (r && r.ok && r.status === 200) return ec.put(u, r);
+        }).catch(function () {});
+      }));
+    } catch (_) {}
+    try { await self.skipWaiting(); } catch (_) {}
+  })());
+});
+
 self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (ks) {
       return Promise.all(
         ks.filter(function (k) {
-          return k.indexOf('bgb-static-') === 0 || k.indexOf('flutter-') === 0;
+          return k.indexOf('bgb-static-') === 0 || k.indexOf('flutter-') === 0 ||
+            (k.indexOf(ENGINE_CACHE_PREFIX) === 0 && k !== ENGINE_CACHE) ||
+            (k.indexOf('bgb-shell-') === 0 && k !== SHELL_CACHE);
         }).map(function (k) { return caches.delete(k); })
       );
     }).then(function () { return self.clients.claim(); })
@@ -33,26 +126,38 @@ self.addEventListener('fetch', function (e) {
   try { url = new URL(req.url); } catch (_) { return; }
   if (url.origin !== self.location.origin) return;
 
-  // هرگز HTML، کنترل نسخه، API یا WebSocket را کش نکن
-  if (isImmutableEngineAsset(url.pathname)) {
+  // پوستهٔ برنامه: پاسخ فوری از کش + به‌روزرسانی پس‌زمینه (SWR)
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     e.respondWith(
-      caches.open(ENGINE_CACHE).then(function (cache) {
-        return cache.match(req).then(function (hit) {
-          if (hit) return hit;
-          return fetch(req).then(function (resp) {
+      caches.open(SHELL_CACHE).then(function (cache) {
+        return cache.match('/index.html').then(function (cached) {
+          var network = fetch('/index.html', { cache: 'no-store' }).then(function (resp) {
             if (resp && resp.ok && resp.status === 200) {
-              try { cache.put(req, resp.clone()); } catch (_) {}
+              try { cache.put('/index.html', resp.clone()); } catch (_) {}
             }
             return resp;
-          });
+          }).catch(function () { return cached; });
+          return cached || network;
         });
       })
     );
     return;
   }
 
-  // کش هوشمند برای باندل نسخه‌دار main.dart.js?v=... (فقط آخرین نسخه نگه داشته می‌شود)
-  if (isVersionedMainJs(url)) {
+  if (isImmutableEngineAsset(url.pathname)) {
+    e.respondWith(
+      caches.open(ENGINE_CACHE).then(function (cache) {
+        return cache.match(req).then(function (hit) {
+          if (hit) return hit;
+          return fetch(req).then(function (resp) { return putIfOk(cache, req, resp); });
+        });
+      })
+    );
+    return;
+  }
+
+  // باندل‌های نسخه‌دار (main/bootstrap/flutter.js با ?v=...) — ۳ نسخهٔ اخیر نگه داشته می‌شود
+  if (isVersionedJs(url)) {
     e.respondWith(
       caches.open(JS_CACHE).then(function (cache) {
         return cache.match(req).then(function (hit) {
@@ -60,12 +165,7 @@ self.addEventListener('fetch', function (e) {
           return fetch(req).then(function (resp) {
             if (resp && resp.ok && resp.status === 200) {
               var clone = resp.clone();
-              cache.keys().then(function (keys) {
-                keys.forEach(function (k) {
-                  if (k.url !== req.url) cache.delete(k);
-                });
-                cache.put(req, clone);
-              }).catch(function () {});
+              cache.put(req, clone).then(function () { return pruneJsCache(cache); }).catch(function () {});
             }
             return resp;
           });

@@ -16,7 +16,9 @@
   <title>بگ‌زاده‌های بانه</title>
   <link rel="manifest" href="manifest.json">
   <link rel="preload" href="flutter_bootstrap.js?v=1.17.7-175" as="script">
-  <link rel="preload" href="main.dart.js?v=1.17.7-175" as="script">
+  <link rel="preload" href="main.dart.js?v=1.17.7-175" as="script" fetchpriority="high">
+  <link rel="preload" href="canvaskit/chromium/canvaskit.js" as="script" fetchpriority="high">
+  <link rel="preload" href="canvaskit/chromium/canvaskit.wasm" as="fetch" crossorigin="anonymous" fetchpriority="high">
   <style>
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
