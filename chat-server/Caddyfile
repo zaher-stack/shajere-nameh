@@ -1,4 +1,9 @@
-shajare.payeshschool.ir, bagzadeh.payeshschool.ir {
+shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+		}
+	}
 	encode zstd gzip
 
 	header {

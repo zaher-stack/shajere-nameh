@@ -145,6 +145,8 @@ class FamilyEchoSync {
   static final BytesBuilder _resumeData = BytesBuilder();
   static final http.Client _chunkClient = http.Client();
 
+  static const int _chunkLen = 32768;
+
   static void _resetResume([int v = 0]) {
     _resumeV = v;
     _resumeTotal = 0;
@@ -153,11 +155,10 @@ class FamilyEchoSync {
 
   static Future<Map<String, dynamic>?> _fetchChunk(
       String apiBase, int offset) async {
-    const chunkLen = 32768;
     for (var attempt = 0; attempt < 8; attempt++) {
       try {
         final resp = await _chunkClient
-            .get(Uri.parse('$apiBase/tree/chunk?offset=$offset&len=$chunkLen'))
+            .get(Uri.parse('$apiBase/tree/chunk?offset=$offset&len=$_chunkLen'))
             .timeout(const Duration(seconds: 25));
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -217,7 +218,7 @@ class FamilyEchoSync {
       }
     }
     var iterations = 0;
-    var fetchedChunks = 0;
+    var lastPersistLen = _resumeData.length;
     while (iterations++ < 1200) {
       if (_resumeV > 0 &&
           _resumeTotal > 0 &&
@@ -230,38 +231,75 @@ class FamilyEchoSync {
         return {'ok': true, 'v': v, 't': t};
       }
       final offset = _resumeData.length;
-      final chunk = await _fetchChunk(apiBase, offset);
-      if (chunk == null) {
-        await _persistResume(passphrase);
-        return null; // پیشرفت نگه داشته می‌شود؛ تلاش بعدی ادامه می‌دهد
+      // دانلود موازی با پنجرهٔ ۴ تکه‌ای: روی VPN ضعیف (مثل Lantern روی PC)
+      // دانلود کاملاً ترتیبی تکه‌تکه خیلی طول می‌کشد و برنامه مدت‌ها روی
+      // «در حال دریافت…» با دادهٔ کهنهٔ کش می‌ماند. تکه‌ها هم‌زمان گرفته
+      // می‌شوند ولی فقط به‌ترتیب به ادامهٔ دانلود اضافه می‌شوند تا مسیر
+      // ادامه (resume) و کنترل نسخهٔ سرور دقیقاً مثل قبل سالم بماند.
+      var window = 1;
+      if (_resumeTotal > offset) {
+        final chunksLeft =
+            ((_resumeTotal - offset) + _chunkLen - 1) ~/ _chunkLen;
+        window = chunksLeft < 4 ? chunksLeft : 4;
       }
-      final v = (chunk['v'] as num).toInt();
-      if (_resumeV == 0) {
-        _resetResume(v);
-      } else if (v != _resumeV) {
-        // نسخه سرور وسط دانلود عوض شد؛ از صفر با نسخه جدید شروع می‌کنیم
-        await clearTreeResume();
-        _resetResume(v);
-        continue;
+      final results =
+          await Future.wait(List<Future<Map<String, dynamic>?>>.generate(
+              window, (i) => _fetchChunk(apiBase, offset + i * _chunkLen)));
+      var restarted = false;
+      for (final chunk in results) {
+        if (chunk == null) {
+          await _persistResume(passphrase);
+          return null; // پیشرفت نگه داشته می‌شود؛ تلاش بعدی ادامه می‌دهد
+        }
+        final vNum = chunk['v'];
+        final v = vNum is num ? vNum.toInt() : 0;
+        if (v <= 0) {
+          lastError = 'invalid_chunk';
+          await _persistResume(passphrase);
+          return null;
+        }
+        if (_resumeV == 0) {
+          _resetResume(v);
+          lastPersistLen = 0;
+        } else if (v != _resumeV) {
+          // نسخه سرور وسط دانلود عوض شد؛ از صفر با نسخه جدید شروع می‌کنیم
+          await clearTreeResume();
+          _resetResume(v);
+          lastPersistLen = 0;
+          restarted = true;
+          break;
+        }
+        final totalNum = chunk['total'];
+        final total = totalNum is num ? totalNum.toInt() : 0;
+        if (total > 0) _resumeTotal = total;
+        final List<int> bytes;
+        try {
+          bytes = base64.decode(chunk['data'] as String);
+        } catch (_) {
+          lastError = 'invalid_chunk';
+          await _persistResume(passphrase);
+          return null;
+        }
+        if (bytes.isEmpty && _resumeData.length < _resumeTotal) {
+          lastError = 'invalid_chunk';
+          await _persistResume(passphrase);
+          return null;
+        }
+        _resumeData.add(bytes);
+        if (_resumeData.length - lastPersistLen >= 32 * _chunkLen) {
+          await _persistResume(passphrase);
+          lastPersistLen = _resumeData.length;
+        }
+        if (chunk['done'] == true ||
+            (_resumeTotal > 0 && _resumeData.length >= _resumeTotal)) {
+          final t = utf8.decode(_resumeData.takeBytes());
+          await clearTreeResume();
+          _resetResume();
+          lastError = '';
+          return {'ok': true, 'v': v, 't': t};
+        }
       }
-      final total = (chunk['total'] as num).toInt();
-      _resumeTotal = total;
-      final List<int> bytes;
-      try {
-        bytes = base64.decode(chunk['data'] as String);
-      } catch (_) {
-        lastError = 'invalid_chunk';
-        return null;
-      }
-      _resumeData.add(bytes);
-      if (++fetchedChunks % 32 == 0) await _persistResume(passphrase);
-      if (chunk['done'] == true || _resumeData.length >= total) {
-        final t = utf8.decode(_resumeData.takeBytes());
-        await clearTreeResume();
-        _resetResume();
-        lastError = '';
-        return {'ok': true, 'v': v, 't': t};
-      }
+      if (restarted) continue;
     }
     lastError = 'chunk_too_many';
     return null;

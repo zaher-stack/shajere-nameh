@@ -35,6 +35,10 @@ class ChatBackendConfig {
   static const List<String> candidateHosts = [
     'shajare.payeshschool.ir',
     'bagzadeh.payeshschool.ir',
+    // مسیر آخر: IP مستقیم سرور (بدون دامنه و بدون SNI دامنه)؛ روی بعضی
+    // شبکه‌ها و VPNها اتصال به هر دو دامنه reset می‌شود ولی مسیر IP سالم است
+    // (روی گوشی واقعی با Lantern روشن دقیقاً همین اتفاق می‌افتاد).
+    '85.133.145.228',
   ];
   static const String _kHostPref = 'api_host_chosen_v1';
   static String? _chosenHost;

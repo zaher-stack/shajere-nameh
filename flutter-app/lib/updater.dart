@@ -27,6 +27,8 @@ const String kPrimaryVersionUrl =
 /// کاربر فیلتر/مختل باشد، بررسی نسخه از این مسیر هم انجام می‌شود.
 const String kMirrorVersionUrl =
     'https://bagzadeh.payeshschool.ir/appmeta/version.json';
+/// مسیر IP مستقیم سرور — وقتی هر دو دامنه روی شبکه/VPN کاربر مختل‌اند.
+const String kIpVersionUrl = 'https://85.133.145.228/appmeta/version.json';
 const String _compileTimeAppVersion =
     String.fromEnvironment('APP_VERSION', defaultValue: '0.0.0');
 
@@ -160,8 +162,8 @@ class Updater {
     // روی وب هیچ فایل APK نصب نمی‌شود؛ تماس با ۶ آینهٔ گیت‌هاب/jsDelivr
     // فقط ۲۶ ثانیه بارگذاری اولیه را کند و خطای شبکه ایجاد می‌کرد.
     final urls = kIsWeb
-        ? const [kPrimaryVersionUrl, kMirrorVersionUrl]
-        : [kPrimaryVersionUrl, kMirrorVersionUrl, ...kVersionMirrorUrls];
+        ? const [kPrimaryVersionUrl, kMirrorVersionUrl, kIpVersionUrl]
+        : [kPrimaryVersionUrl, kMirrorVersionUrl, kIpVersionUrl, ...kVersionMirrorUrls];
     final maxAttempts = kIsWeb ? 1 : 2;
     final reqTimeout = Duration(seconds: kIsWeb ? 8 : 10);
     Map<String, dynamic>? best;
