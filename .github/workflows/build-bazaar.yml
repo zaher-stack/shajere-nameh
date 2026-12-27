@@ -36,8 +36,18 @@ jobs:
           EOF
           echo "app_secret.dart generated from secrets"
 
+      - name: Prepare release keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > flutter-app/android/keystore.jks
+          test -s flutter-app/android/keystore.jks && echo "keystore ready"
+
       - name: Build Bazaar APK (no in-app updater)
         working-directory: flutter-app
+        env:
+          BAGZADEH_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BAGZADEH_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_KEY_PASSWORD }}
         run: |
           flutter pub get
           APP_VERSION=$(grep -E '^version:' pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
