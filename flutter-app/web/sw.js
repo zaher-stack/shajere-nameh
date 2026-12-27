@@ -50,40 +50,149 @@ function putIfOk(cache, key, resp) {
   return resp;
 }
 
-// دانلود هوشمند دارایی‌ها: روی تونل‌های VPN ناپایدار (مثل Lantern) ممکن است
-// وسط دانلود چند مگابایتی جریان کاملاً بایستد (بدون خطا) و صفحه دقیقه‌ها
-// روی اسپلش بماند؛ اگر {stall} ثانیه هیچ بایتی نیامد دانلود قطع و از نو
-// تلاش می‌شود. دانلود کندِ ولی در حال پیشرفت دست نمی‌خورد (سقف کلی ۱۲۰ث).
+// دانلود هوشمند دارایی‌ها: روی تونل‌های VPN ناپایدار (مثل Lantern) دو خرابی دیده شده:
+// ۱) وسط دانلود چند مگابایتی جریان کاملاً می‌ایستد (بدون خطا)؛
+// ۲) جریان فقط «چکه» می‌کند (چند KB در ثانیه) و ساعت‌ها طول می‌کشد.
+// راه‌حل اصلی: دانلود تکه‌ای با Range (هر تکه ۶۴KB، تا ۴ تلاش برای هر تکه) —
+// درخواست‌های کوچک روی همان تونل سالم رد می‌شوند و تکهٔ گرفتار فقط خودش retry می‌شود.
+// اگر سرور Range ندهد یا بایت‌ها فشرده (gzip/zstd/…) باشند، خروجی اسمبل و با
+// DecompressionStream باز می‌شود؛ در نبود آن دانلود جریانی با پایش پیشرفت اجرا می‌شود:
+// قطع پس از ۱۰ث بی‌بایتی یا چکهٔ کندتر از ۲۴KB/s، حداکثر ۳ تلاش (سقف تلاش ۹۰ث).
 async function fetchAssetSmart(input, stallMs) {
-  stallMs = stallMs || 15000;
+  stallMs = stallMs || 10000;
+  try {
+    var chunked = await fetchChunked(input, stallMs);
+    if (chunked) return chunked;
+  } catch (e) {}
   var lastErr = null;
   for (var attempt = 0; attempt < 3; attempt++) {
-    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     try {
-      var resp = await fetch(input, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' });
-      if (!resp || !resp.body || !ctrl) return resp;
-      var reader = resp.body.getReader();
-      var chunks = [], lastAt = Date.now(), startedAt = Date.now();
-      var timer = setInterval(function () {
-        var now = Date.now();
-        if (now - lastAt > stallMs || now - startedAt > 120000) {
-          try { ctrl.abort(); } catch (_) {}
-        }
-      }, 1000);
-      try {
-        while (true) {
-          var step = await reader.read();
-          if (step.done) break;
-          if (step.value) { chunks.push(step.value); lastAt = Date.now(); }
-        }
-      } finally { clearInterval(timer); }
-      return new Response(chunks, { status: resp.status, statusText: resp.statusText, headers: new Headers(resp.headers) });
+      return await fetchStreamed(input, stallMs);
     } catch (e) {
       lastErr = e;
       if (attempt < 2) await new Promise(function (r) { setTimeout(r, 700 * (attempt + 1)); });
     }
   }
   throw lastErr;
+}
+
+function swSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+function cleanChunkHeaders(resp, len) {
+  var h = new Headers();
+  try {
+    resp.headers.forEach(function (v, k) {
+      var lk = k.toLowerCase();
+      if (lk === 'content-range' || lk === 'content-length' || lk === 'content-encoding') return;
+      h.set(k, v);
+    });
+  } catch (_) {}
+  h.set('Content-Length', String(len));
+  return h;
+}
+
+async function tryDecodeBytes(bytes, ce) {
+  var fmt = null;
+  if (ce.indexOf('gzip') >= 0) fmt = 'gzip';
+  else if (ce.indexOf('deflate') >= 0) fmt = 'deflate';
+  else if (ce.indexOf('zstd') >= 0) fmt = 'zstd';
+  else if (ce.indexOf('br') >= 0) fmt = 'br';
+  if (!fmt || typeof DecompressionStream === 'undefined') return null;
+  try {
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(fmt));
+    var buf = await new Response(stream).arrayBuffer();
+    return new Uint8Array(buf);
+  } catch (_) { return null; }
+}
+
+async function fetchRangeOnce(input, start, end, timeoutMs) {
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
+  try {
+    var resp = await fetch(input, {
+      signal: ctrl ? ctrl.signal : undefined,
+      cache: 'no-store',
+      headers: { 'Range': 'bytes=' + start + '-' + end }
+    });
+    var buf = await resp.arrayBuffer();
+    return { resp: resp, buf: new Uint8Array(buf) };
+  } finally { if (timer) clearTimeout(timer); }
+}
+
+async function fetchChunked(input, stallMs) {
+  var CHUNK = 65536;
+  var MAX_TOTAL = 25165824; // 24MB
+  var chunkTimeout = Math.max(12000, stallMs + 5000);
+  var first = null, lastErr = null;
+  for (var t = 0; t < 4 && !first; t++) {
+    try { first = await fetchRangeOnce(input, 0, CHUNK - 1, chunkTimeout); }
+    catch (e) {
+      lastErr = e;
+      if (t < 3) await swSleep(300 * (t + 1));
+    }
+  }
+  if (!first) throw lastErr;
+  var resp0 = first.resp;
+  if (resp0.status === 200) {
+    // سرور Range را نادیده گرفت و کل فایل را در همین پاسخ داد
+    return new Response(first.buf, { status: 200, statusText: 'OK', headers: cleanChunkHeaders(resp0, first.buf.byteLength) });
+  }
+  if (resp0.status !== 206) return null;
+  var m = /\/(\d+)\s*$/.exec(resp0.headers.get('content-range') || '');
+  if (!m) return null;
+  var total = parseInt(m[1], 10);
+  if (!total || total > MAX_TOTAL || first.buf.byteLength === 0) return null;
+  if (first.buf.byteLength !== Math.min(CHUNK, total)) return null;
+  var out = new Uint8Array(total);
+  out.set(first.buf, 0);
+  var got = first.buf.byteLength;
+  while (got < total) {
+    var end = Math.min(got + CHUNK - 1, total - 1);
+    var part = null;
+    for (var t2 = 0; t2 < 4 && !part; t2++) {
+      try {
+        var r = await fetchRangeOnce(input, got, end, chunkTimeout);
+        if (r.resp.status === 206 && r.buf.byteLength === end - got + 1) part = r;
+        else if (t2 === 3) return null; // بایت ناسازگار: امن به دانلود جریانی برگرد
+      } catch (e) { lastErr = e; }
+      if (!part && t2 < 3) await swSleep(300 * (t2 + 1));
+    }
+    if (!part) throw lastErr || new Error('chunk failed');
+    out.set(part.buf, got);
+    got += part.buf.byteLength;
+  }
+  var ce = (resp0.headers.get('content-encoding') || '').toLowerCase();
+  if (ce && ce !== 'identity') {
+    var decoded = await tryDecodeBytes(out, ce);
+    if (!decoded) return null;
+    out = decoded;
+  }
+  return new Response(out, { status: 200, statusText: 'OK', headers: cleanChunkHeaders(resp0, out.byteLength) });
+}
+
+async function fetchStreamed(input, stallMs) {
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var resp = await fetch(input, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' });
+  if (!resp || !resp.body || !ctrl) return resp;
+  var reader = resp.body.getReader();
+  var chunks = [], lastAt = Date.now(), startedAt = Date.now(), bytesGot = 0;
+  var timer = setInterval(function () {
+    var now = Date.now();
+    var elapsed = now - startedAt;
+    var slowTrickle = elapsed > 12000 && bytesGot < 1048576 &&
+      bytesGot > 0 && (bytesGot / (elapsed / 1000)) < 24576;
+    if (now - lastAt > stallMs || slowTrickle || elapsed > 90000) {
+      try { ctrl.abort(); } catch (_) {}
+    }
+  }, 1000);
+  try {
+    while (true) {
+      var step = await reader.read();
+      if (step.done) break;
+      if (step.value) { chunks.push(step.value); lastAt = Date.now(); bytesGot += step.value.byteLength || 0; }
+    }
+  } finally { clearInterval(timer); }
+  return new Response(chunks, { status: resp.status, statusText: resp.statusText, headers: new Headers(resp.headers) });
 }
 
 

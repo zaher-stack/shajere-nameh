@@ -87,6 +87,9 @@ check("client requests persistent storage",
       "requestPersistentStorage" in sess_dart)
 sw = read("flutter-app/web/sw.js")
 check("SW asset fetch has stall timeout+retry", "fetchAssetSmart" in sw)
+check("SW asset fetch uses chunked Range download",
+      "fetchChunked" in sw and "content-range" in sw)
+check("SW decodes encoded chunked responses", "DecompressionStream" in sw)
 
 print()
 if FAILURES:
