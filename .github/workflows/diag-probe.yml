@@ -82,3 +82,33 @@ jobs:
           echo "waiting for tcpdump window to close..."
           sleep 35
           $SSH 'echo ===TCPDUMP_LINES===; wc -l /root/diag_tcpdump.txt; echo ===SYN_FROM_CLIENTS===; grep -E "Flags \[S\]," /root/diag_tcpdump.txt | head -50; echo ===SYNACK_FROM_VPS===; grep -E "Flags \[S\.\]" /root/diag_tcpdump.txt | head -30; echo ===FIRST_120_LINES===; head -120 /root/diag_tcpdump.txt; echo ===CADDY_LOGS_5M===; docker logs --since 5m chat-server-caddy-1 2>&1 | tail -50; echo ===CHAT_LOGS_5M===; docker logs --since 5m chat-server-chat-1 2>&1 | tail -30; echo ===LOCAL_HEALTH_FROM_VM===; docker exec chat-server-caddy-1 wget -qO- http://chat:8080/health 2>&1 | head -c 400; echo; echo ===IPTABLES_INPUT===; iptables -S INPUT; echo ===SS_80_443===; ss -tnp | grep -E ":(80|443) " | head -20'
+
+      - name: Throughput, repeat health, websocket, VPS IPv6 outbound
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set +e
+          echo "PROBE2_TIME=$(date -Is) EGRESS=$(curl -s -4 -m 10 https://api.ipify.org) EGRESS6=$(curl -s -6 -m 10 https://api6.ipify.org || echo none)"
+          python3 - <<'PYEOF'
+          import socket
+          for fam,label in [(socket.AF_INET,'A'),(socket.AF_INET6,'AAAA')]:
+              try:
+                  print(label, sorted({i[4][0] for i in socket.getaddrinfo('shajare.payeshschool.ir',443,fam,socket.SOCK_STREAM)}))
+              except Exception as e:
+                  print(label, 'NONE', type(e).__name__)
+          PYEOF
+          echo '== 20x health latency =='
+          for i in $(seq 1 20); do curl -s -m 15 -o /dev/null -w "%{http_code} %{time_total}\n" https://shajare.payeshschool.ir/health; done
+          echo '== websocket upgrade probe =='
+          curl -sS -i -m 12 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' https://shajare.payeshschool.ir/ws 2>&1 | head -15
+          echo '== main.dart.js headers + download test =='
+          curl -sS -I -m 20 https://shajare.payeshschool.ir/main.dart.js | head -20
+          curl -sS -m 90 -o /dev/null -w 'MAINJS code=%{http_code} size=%{size_download} time=%{time_total}s speed_Bps=%{speed_download}\n' https://shajare.payeshschool.ir/main.dart.js || echo MAINJS_FAIL
+          curl -sS -m 60 -o /dev/null -w 'RANGE2MB code=%{http_code} size=%{size_download} time=%{time_total}s speed_Bps=%{speed_download}\n' -H 'Range: bytes=0-2097151' https://shajare.payeshschool.ir/main.dart.js || echo RANGE_FAIL
+          echo '== VPS outbound v4/v6 =='
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh; printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHU="${VPS_USER:-root}"
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${SSHU}@${VPS_HOST}" 'echo VPS_TIME=$(date -Is); ip -6 route | head -5; echo V6_EGRESS=$(curl -6 -s -m 10 https://api6.ipify.org || echo FAIL6); echo V4_EGRESS=$(curl -4 -s -m 10 https://api.ipify.org || echo FAIL4); (ping6 -c 2 -W 3 2606:4700:4700::1111 || ping -6 -c 2 -W 3 2606:4700:4700::1111 || echo ping6_unavailable) 2>&1 | head -6; echo VPS_DOWN_CF_5MB:; curl -4 -sS -m 60 -o /dev/null -w "code=%{http_code} size=%{size_download} time=%{time_total}s speed_Bps=%{speed_download}\n" "https://speed.cloudflare.com/__down?bytes=5000000" || echo VPS_DOWN_FAIL'
