@@ -2,6 +2,12 @@ name: Deploy Web PWA
 
 on:
   workflow_dispatch:
+  # انتشار خودکار وب همراه هر پوشِ کد برنامه روی master (همزمان با build-apk)
+  push:
+    branches: [master]
+    paths:
+      - 'flutter-app/**'
+      - '.github/workflows/deploy-web.yml'
 
 jobs:
   build-and-deploy:

@@ -45,9 +45,19 @@ class ChatScreen extends StatefulWidget {
   static bool consumeBack() =>
       _instances.isEmpty ? false : _instances.last._consumeBack();
 
-  /// وقتی کاربر داخل یک مکالمهٔ باز است، HomeShell نوار پایین را پنهان می‌کند
-  /// تا هنگام بازشدن کیبورد تنها یک لایهٔ سبک جابه‌جا شود (مثل تلگرام اندروید).
+  /// سابقهٔ «داخل مکالمه بودن» — از نسخهٔ ۱.۱۷.۶ نوار منوی پایین هنگام باز
+  /// بودن گفتگو دیگر پنهان نمی‌شود (گزارش کاربر: «باکس منو پایین» دیده
+  /// نمی‌شد)؛ این ناتیفایر برای سازگاری باقی مانده و HomeShell دیگر از آن
+  /// برای پنهان‌کردن نوار استفاده نمی‌کند.
   static final ValueNotifier<bool> inConversation = ValueNotifier<bool>(false);
+
+  /// ارتفاع واقعی نوار ناوبری پایینِ HomeShell که پس از هر فریم اندازه‌گیری
+  /// می‌شود؛ _ImeBottomSpacer هنگام بازشدن کیبورد این ارتفاع را از inset
+  /// کیبورد کم می‌کند تا باکس پیام درست روی کیبورد بنشیند و فاصله‌ی خالیِ
+  /// معادل ارتفاع نوار بین آن‌ها نیفتد. در صفحه‌ی تمام‌صفحه‌ی چت (خارج از
+  /// HomeShell) صفر در نظر گرفته می‌شود.
+  static final ValueNotifier<double> bottomBarHeight =
+      ValueNotifier<double>(0);
 
   static void _syncInConversation() {
     final open = _instances.isNotEmpty && _instances.last.activeChatId != null;
@@ -3566,9 +3576,30 @@ class _ImeBottomSpacer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ime = MediaQuery.viewInsetsOf(context).bottom;
-    final sysBottom = MediaQuery.paddingOf(context).bottom;
-    return SizedBox(height: ime > 0 ? ime : sysBottom);
+    // فقط وقتی داخل HomeShell هستیم (تب گفتگو یا صفحه‌ی push‌شده با openView)
+    // نوار ناوبری پایین زیر بدنه قرار دارد؛ در روت تمام‌صفحه‌ی چت (مثل
+    // «پیام به مدیر» با Navigator.push) نوار پایینی وجود ندارد و ارتفاع آن
+    // نباید از inset کیبورد کم شود، وگرنه باکس پیام زیر کیبورد می‌ماند.
+    final inShell = ViewScope.maybeOf(context) != null;
+    return ValueListenableBuilder<double>(
+      valueListenable: ChatScreen.bottomBarHeight,
+      builder: (ctx, barHeight, _) {
+        final viewPadBottom = MediaQuery.viewPaddingOf(ctx).bottom;
+        final ime = MediaQuery.viewInsetsOf(ctx).bottom;
+        // ارتفاع نوار پایین: مقدار اندازه‌گیری‌شده‌ی واقعی، یا برآورد فلاتر
+        // (kBottomNavigationBarHeight = 56 + پدینگ پایین سیستم) تا پیش از
+        // اولین اندازه‌گیری هم فاصله‌ی کیبورد درست باشد.
+        final effectiveBar = inShell
+            ? (barHeight > 0 ? barHeight : 56.0 + viewPadBottom)
+            : 0.0;
+        var h = viewPadBottom;
+        if (ime > 0) {
+          final needed = ime - effectiveBar;
+          if (needed > h) h = needed;
+        }
+        return SizedBox(height: h);
+      },
+    );
   }
 }
 

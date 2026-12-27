@@ -339,6 +339,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   StreamSubscription<RealtimeEvent>? _rtSub;
   DateTime _lastUpdateCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
+  final GlobalKey _bottomBarKey = GlobalKey();
+
+  /// ارتفاع واقعی نوار ناوبری پایین را پس از هر فریم اندازه می‌گیرد و به
+  /// ChatScreen می‌دهد تا هنگام بازشدن کیبورد، بین باکس پیام و کیبورد
+  /// فاصله‌ی خالیِ معادل ارتفاع نوار نیفتد (و باکس پیام زیر کیبورد نماند).
+  void _measureBottomBar() {
+    final ro = _bottomBarKey.currentContext?.findRenderObject();
+    var h = 0.0;
+    if (ro is RenderBox && ro.hasSize) h = ro.size.height;
+    if ((ChatScreen.bottomBarHeight.value - h).abs() > 0.5) {
+      ChatScreen.bottomBarHeight.value = h;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -570,6 +584,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         (content is AdminPanelScreen ||
             (content is DeferredPage && content.fullScreen));
     final chatActive = (index == 1 && _stack.isEmpty) || content is ChatScreen;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureBottomBar());
     return PopScope(
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, result) {
@@ -584,58 +599,58 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         child: Scaffold(
           resizeToAvoidBottomInset: !chatActive,
           body: content,
+          // نوار منوی پایین همیشه — حتی وقتی یک گفتگو باز است — دیده می‌شود.
+          // پنهان‌کردن آن هنگام بازکردن مکالمه (از نسخهٔ ۱.۱۶.۸۷) کاربر را
+          // به‌خصوص در وب دسکتاپ بدون راه برگشت به بقیهٔ تب‌ها گیر می‌انداخت و
+          // «باکس منو پایین» دیده نمی‌شد. جابه‌جایی باکس پیام هنگام بازشدن
+          // کیبورد در _ImeBottomSpacer با کسر ارتفاع واقعی همین نوار جبران
+          // می‌شود تا نه فاصله‌ی خالی بیفتد و نه باکس پیام زیر کیبورد بماند.
           bottomNavigationBar: fullScreen
               ? null
               : ValueListenableBuilder<bool>(
-                  valueListenable: ChatScreen.inConversation,
-                  builder: (c, inConv, _) {
-                    if (chatActive && inConv) return const SizedBox.shrink();
-                    return ValueListenableBuilder<bool>(
                   valueListenable: TreeStore.complete,
-                  builder: (c, done, _) =>
-                      ValueListenableBuilder<bool>(
+                  builder: (c, done, _) => ValueListenableBuilder<bool>(
                     valueListenable: ChatThemeStore.darkMode,
                     builder: (c, chatDarkRaw, _) {
                       // نوار ناوبری فقط وقتی تب «گفتگو» و حالت تاریک چت فعال است تاریک می‌شود
                       final chatDark = chatDarkRaw && index == 1;
                       return BottomNavigationBar(
-                    currentIndex: index,
-                    onTap: _selectTab,
-                    backgroundColor:
-                        chatDark ? const Color(0xFF17212B) : null,
-                    selectedItemColor:
-                        chatDark ? Colors.white : null,
-                    unselectedItemColor:
-                        chatDark ? const Color(0xFF7F91A4) : null,
-                    items: [
-                      BottomNavigationBarItem(
-                          icon: Icon(Icons.home_rounded), label: 'خانه'),
-                      BottomNavigationBarItem(
-                          icon: ValueListenableBuilder<int>(
-                            // با هر پیام تازه (در هر صفحه‌ای از برنامه) نشان گفتگو بدون ساخت Future تازه می‌شود
-                            valueListenable: Unread.totalCount,
-                            builder: (c, n, _) => Badge(
-                              isLabelVisible: n > 0,
-                              label: Text('$n'),
-                              child: const Icon(Icons.forum_rounded),
-                            ),
-                          ),
-                          label: 'گفتگو'),
-                      BottomNavigationBarItem(
-                          icon: Icon(Icons.search_rounded), label: 'جستجو'),
-                      BottomNavigationBarItem(
-                          icon: Icon(done
-                              ? Icons.link_rounded
-                              : Icons.account_tree_rounded),
-                          label: done ? 'نسبت' : 'شجره‌نامه'),
-                      BottomNavigationBarItem(
-                          icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
-                    ],
-                  );
+                        key: _bottomBarKey,
+                        currentIndex: index,
+                        onTap: _selectTab,
+                        backgroundColor:
+                            chatDark ? const Color(0xFF17212B) : null,
+                        selectedItemColor:
+                            chatDark ? Colors.white : null,
+                        unselectedItemColor:
+                            chatDark ? const Color(0xFF7F91A4) : null,
+                        items: [
+                          BottomNavigationBarItem(
+                              icon: Icon(Icons.home_rounded), label: 'خانه'),
+                          BottomNavigationBarItem(
+                              icon: ValueListenableBuilder<int>(
+                                // با هر پیام تازه (در هر صفحه‌ای از برنامه) نشان گفتگو بدون ساخت Future تازه می‌شود
+                                valueListenable: Unread.totalCount,
+                                builder: (c, n, _) => Badge(
+                                  isLabelVisible: n > 0,
+                                  label: Text('$n'),
+                                  child: const Icon(Icons.forum_rounded),
+                                ),
+                              ),
+                              label: 'گفتگو'),
+                          BottomNavigationBarItem(
+                              icon: Icon(Icons.search_rounded), label: 'جستجو'),
+                          BottomNavigationBarItem(
+                              icon: Icon(done
+                                  ? Icons.link_rounded
+                                  : Icons.account_tree_rounded),
+                              label: done ? 'نسبت' : 'شجره‌نامه'),
+                          BottomNavigationBarItem(
+                              icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
+                        ],
+                      );
                     },
                   ),
-                );
-                  },
                 ),
         ),
       ),
