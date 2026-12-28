@@ -114,8 +114,83 @@ jobs:
               fi
             fi
           done
-          docker exec chat-server-caddy-1 sh -c 'rm -f /srv/pwa/main.dart.js_*.part.js*'
-          docker cp "$STAGE/." chat-server-caddy-1:/srv/pwa/
-          docker exec chat-server-caddy-1 sh -c 'rm -f /srv/pwa/assets/assets/data.enc.gz /srv/pwa/assets/assets/data.enc.zst 2>/dev/null || true; cat /srv/pwa/version.json'
+          # ===== انتشار اتمیک نسخه‌دار (فعال‌سازی با یک rename روی symlink) =====
+          # هر نسخه در releases/<VER> کامل ساخته و با checksum راستی‌آزمایی
+          # می‌شود؛ بعد «current» با یک mv اتمیک روی آن قرار می‌گیرد و smoke
+          # test اجرا می‌شود. در صورت شکست، symlink به انتشار قبلی برمی‌گردد.
+          # فایل‌های تختِ ریشهٔ حجم دست‌نخورده می‌مانند (مسیر بازگشت اضطراری).
+          PWA_DIR="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/srv/pwa"}}{{.Source}}{{end}}{{end}}' chat-server-caddy-1)"
+          if [ -z "${PWA_DIR:-}" ] || [ ! -d "$PWA_DIR" ]; then
+            echo "::error::pwa volume mount not found via docker inspect"
+            exit 1
+          fi
+          REL_NAME="$VER"
+          REL_DIR="$PWA_DIR/releases/$REL_NAME"
+          mkdir -p "$REL_DIR"
+          cp -a "$STAGE/." "$REL_DIR/"
+          rm -f "$REL_DIR/assets/assets/data.enc.gz" "$REL_DIR/assets/assets/data.enc.zst" 2>/dev/null || true
+          rm -f "$REL_DIR"/main.dart.js_*.part.js* 2>/dev/null || true
+          # دارایی‌های مشترک بین انتشارها (در باندل slim نیستند) با لینک نسبی
+          if [ -d "$PWA_DIR/canvaskit" ] && [ ! -e "$REL_DIR/canvaskit" ]; then
+            ln -s ../../canvaskit "$REL_DIR/canvaskit"
+          fi
+          for extra in icons favicon.png manifest.json; do
+            if [ -e "$PWA_DIR/$extra" ] && [ ! -e "$REL_DIR/$extra" ]; then
+              ln -s "../../$extra" "$REL_DIR/$extra"
+            fi
+          done
+          (cd "$REL_DIR" && sha256sum index.html sw.js main.dart.js flutter.js flutter_bootstrap.js version.json > SHA256SUMS.txt)
+          (cd "$REL_DIR" && sha256sum -c SHA256SUMS.txt >/dev/null) || { echo "::error::checksum verification failed for $REL_NAME"; exit 1; }
+
+          PREV_TARGET="$(readlink "$PWA_DIR/current" || true)"
+          if [ -z "$PREV_TARGET" ]; then
+            # مهاجرت نخست به انتشار اتمیک: اسنپ‌شات فایل‌های تخت فعلی = انتشار قبلی
+            OLD_VER="$(python3 -c "import json;print(json.load(open('$PWA_DIR/version.json')).get('version','legacy'))" 2>/dev/null || echo legacy)"
+            OLD_DIR="$PWA_DIR/releases/legacy-$OLD_VER"
+            if [ ! -d "$OLD_DIR" ]; then
+              mkdir -p "$OLD_DIR"
+              for f in index.html sw.js main.dart.js flutter.js flutter_bootstrap.js version.json index.html.gz index.html.zst sw.js.gz sw.js.zst main.dart.js.gz main.dart.js.zst flutter.js.gz flutter.js.zst flutter_bootstrap.js.gz flutter_bootstrap.js.zst; do
+                if [ -f "$PWA_DIR/$f" ]; then cp -a "$PWA_DIR/$f" "$OLD_DIR/"; fi
+              done
+              if [ -d "$PWA_DIR/assets" ]; then cp -a "$PWA_DIR/assets" "$OLD_DIR/"; fi
+              if [ -d "$PWA_DIR/canvaskit" ]; then ln -s ../../canvaskit "$OLD_DIR/canvaskit"; fi
+            fi
+            PREV_TARGET="releases/legacy-$OLD_VER"
+            echo "legacy snapshot -> $PREV_TARGET"
+          fi
+
+          # فعال‌سازی اتمیک: لینک موقت + rename (یک syscall، بدون پنجرهٔ ناسازگار)
+          ln -sfn "releases/$REL_NAME" "$PWA_DIR/.current.tmp"
+          mv -Tf "$PWA_DIR/.current.tmp" "$PWA_DIR/current"
+
+          # آزمون دود پس از فعال‌سازی؛ شکست یعنی بازگشت خودکار به انتشار قبلی
+          smoke_ok=1
+          for host in shajare.payeshschool.ir bagzadeh.payeshschool.ir; do
+            SV="$(curl -sk --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host/version.json" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
+            if [ "$SV" != "$VER_SHORT" ]; then
+              echo "::error::smoke version mismatch on $host: got '$SV' want '$VER_SHORT'"
+              smoke_ok=0
+            fi
+          done
+          CODE="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 20 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/main.dart.js?v=$VER")"
+          if [ "$CODE" != "200" ]; then echo "::error::smoke main.dart.js HTTP $CODE"; smoke_ok=0; fi
+          ICODE="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/index.html")"
+          if [ "$ICODE" != "200" ]; then echo "::error::smoke index.html HTTP $ICODE"; smoke_ok=0; fi
+          if [ "$smoke_ok" != "1" ]; then
+            echo "::error::activation smoke failed; rolling back to $PREV_TARGET"
+            ln -sfn "$PREV_TARGET" "$PWA_DIR/.current.tmp" && mv -Tf "$PWA_DIR/.current.tmp" "$PWA_DIR/current"
+            exit 1
+          fi
+
+          # نگه‌داری ۳ انتشار اخیر؛ جاری و قبلیِ فعال هرگز حذف نمی‌شوند
+          KEEP="$(ls -1dt "$PWA_DIR"/releases/*/ 2>/dev/null | head -n 3)"
+          for d in "$PWA_DIR"/releases/*/; do
+            case "$KEEP" in
+              *"$d"*) ;;
+              *) rm -rf "$d" ;;
+            esac
+          done
+          echo "WEB_DEPLOY_ATOMIC_OK ver=$VER prev=$PREV_TARGET"
+          cat "$REL_DIR/version.json"
           rm -rf "$STAGE"
           REMOTE

@@ -96,7 +96,9 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 	}
 
 	handle {
-		root * /srv/pwa
+		# انتشار وب اتمیک: ریشه همیشه لینک نمادین «current» است که به
+# releases/<version> اشاره می‌کند و هنگام انتشار با rename جابه‌جا می‌شود.
+		root * /srv/pwa/current
 		try_files {path} /index.html
 		file_server {
 			precompressed zstd gzip

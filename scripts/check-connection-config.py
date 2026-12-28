@@ -124,6 +124,12 @@ check("deploy-server passes changed-area flags into remote shell",
       "SERVER_CHANGED='" in dsy and "COMPOSE_CHANGED='" in dsy)
 check("deploy copies Caddyfile in place (bind-mount inode preserved)",
       "cat /tmp/Caddyfile.new > Caddyfile" in dsy and "mv /tmp/Caddyfile.new" not in dsy)
+dw = read(".github/workflows/deploy-web.yml")
+check("Caddy serves the atomically-activated release (root current)",
+      "root * /srv/pwa/current" in cf)
+check("web deploy activates versioned release atomically + smoke rollback",
+      "mv -Tf" in dw and "SHA256SUMS" in dw and "WEB_DEPLOY_ATOMIC_OK" in dw
+      and "activation smoke failed; rolling back" in dw)
 check("SW fails over chunks across known hosts like Android",
       "bagzadeh.payeshschool.ir" in sw and "85.133.145.228" in sw and "stickyOrigin" in sw)
 check("SW races alternate hosts when preferred host stalls", "firstSuccess" in sw)
