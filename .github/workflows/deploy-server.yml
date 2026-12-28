@@ -172,10 +172,17 @@ jobs:
           fi
 
           # صبر برای بالا آمدن chat روی لوپ‌بک هاست
-          for i in $(seq 1 20); do
-            if curl -sf http://127.0.0.1:8080/health >/dev/null 2>&1; then echo "CHAT_HEALTH_OK after ${i}s"; break; fi
-            sleep 1
+          CHAT_HEALTH_OK=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/health >/dev/null 2>&1; then echo "CHAT_HEALTH_OK after ${i}s"; CHAT_HEALTH_OK=1; break; fi
+            sleep 2
           done
+          if [ "$CHAT_HEALTH_OK" != "1" ]; then
+            echo "CHAT_HEALTH_FAILED: chat not healthy on 127.0.0.1:8080 after 60s - aborting deploy"
+            docker compose ps || true
+            docker logs --tail 50 chat-server-chat-1 2>&1 | tail -50 || true
+            exit 1
+          fi
           sleep 6
           echo "=== CONTAINER ULIMIT CHECK ==="
           echo -n "CHAT_SOFT_NOFILE=" && docker exec chat-server-chat-1 sh -c 'ulimit -n'
@@ -184,11 +191,11 @@ jobs:
           echo -n "CADDY_HARD_NOFILE=" && docker exec chat-server-caddy-1 sh -c 'ulimit -Hn'
 
           echo "=== LIVE HEALTH ==="
-          curl -s https://shajare.payeshschool.ir/health && echo ""
+          curl -sf https://shajare.payeshschool.ir/health && echo ""
           echo "=== LIVE PWA VERSION ==="
-          curl -s https://shajare.payeshschool.ir/version.json && echo ""
+          curl -sf https://shajare.payeshschool.ir/version.json && echo ""
           echo "=== LIVE TREE CHUNK ENDPOINT ==="
-          curl -s "https://shajare.payeshschool.ir/api/tree/chunk?offset=0&len=1024" | head -c 300; echo ""
+          curl -sf "https://shajare.payeshschool.ir/api/tree/chunk?offset=0&len=1024" | head -c 300; echo ""
           echo "=== CHAT MOUNTS ==="
           docker inspect chat-server-chat-1 --format '{{range .Mounts}}{{.Destination}} {{end}}'
           echo ""
@@ -202,7 +209,7 @@ jobs:
 
           echo "=== 20x CONCURRENT /health CHECK ==="
           python3 - <<'PYP'
-          import time, urllib.request, concurrent.futures
+          import sys, time, urllib.request, concurrent.futures
           t0 = time.time()
           def hit(_):
               s = time.time()
@@ -216,5 +223,9 @@ jobs:
           ms = sorted(x[1] for x in r)
           ok = sum(1 for x in r if x[0] == 200)
           print(f"CONCURRENT_20_HEALTH ok={ok}/20 total_ms={(time.time()-t0)*1000:.0f} min={ms[0]:.1f}ms p50={ms[9]:.1f}ms p95={ms[18]:.1f}ms max={ms[19]:.1f}ms")
+          if ok < 18:
+              print(f"CONCURRENT_20_HEALTH FAILED ok={ok}/20 below threshold 18/20 - aborting deploy")
+              sys.exit(1)
+          print("CONCURRENT_20_HEALTH OK")
           PYP
           REMOTE
