@@ -2139,8 +2139,11 @@ function sendJson(res, status, obj) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Admin-Token, X-Session-Token',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Admin-Token, X-Session-Token, Cache-Control',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    // کش preflight مرورگر: بدون این هدر مرورگر فقط ۵ ثانیه نگه می‌دارد و هر
+    // درخواست روی وب cross-origin یک OPTIONS اضافه می‌سازد (۱۵۶۳ تا از ۱۹۸۶ خط لاگ!)
+    'Access-Control-Max-Age': '86400',
   });
   res.end(JSON.stringify(obj));
 }
@@ -2678,6 +2681,7 @@ const server = http.createServer(async (req, res) => {
         'Content-Type': mime,
         'Cache-Control': 'public, max-age=31536000, immutable',
         'Access-Control-Allow-Origin': '*',
+        'Access-Control-Max-Age': '86400',
       });
       if (req.method === 'HEAD') return res.end();
       return fs.createReadStream(full, { start, end }).pipe(res);
@@ -2688,6 +2692,7 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': mime,
       'Cache-Control': 'public, max-age=31536000, immutable',
       'Access-Control-Allow-Origin': '*',
+      'Access-Control-Max-Age': '86400',
     });
     if (req.method === 'HEAD') return res.end();
     return fs.createReadStream(full).pipe(res);

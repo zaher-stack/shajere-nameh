@@ -113,6 +113,7 @@ check("deploy-server never force-recreates caddy", "--force-recreate caddy" not 
 check("deploy-server never restarts chat separately", "docker compose restart chat" not in dsy)
 check("deploy-server passes changed-area flags into remote shell",
       "SERVER_CHANGED='" in dsy and "COMPOSE_CHANGED='" in dsy)
+check("server sends CORS preflight cache max-age", "Access-Control-Max-Age" in srv)
 
 print()
 if FAILURES:

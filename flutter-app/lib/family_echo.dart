@@ -342,10 +342,12 @@ class FamilyEchoSync {
     Map<String, dynamic>? payload;
     for (var attempt = 0; attempt <= retries; attempt++) {
       try {
+        // هدر Cache-Control روی درخواست = non-simple = preflight اجباری روی وب؛
+        // به‌جایش cache-buster روی URL (سرور روی delta خودش no-store می‌فرستد)
         final resp = await http
             .get(
-              Uri.parse('$apiBase/tree/delta?since=$since'),
-              headers: const {'Cache-Control': 'no-cache'},
+              Uri.parse(
+                  '$apiBase/tree/delta?since=$since&_=${DateTime.now().millisecondsSinceEpoch}'),
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {
