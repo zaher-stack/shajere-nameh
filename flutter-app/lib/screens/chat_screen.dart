@@ -537,7 +537,7 @@ class _ChatScreenState extends State<ChatScreen> {
           await ChatService.mergeAndSaveLocal('chat_${e.id}', 'k', [last]);
           if (!mounted) return;
           setState(() {
-            e.preview = _previewOf(last!);
+            e.preview = _previewOf(last);
             e.lastTs = ((last['t'] ?? 0) as num).toInt();
             entries.sort((a, b) {
               if (a.pinned != b.pinned) return a.pinned ? -1 : 1;

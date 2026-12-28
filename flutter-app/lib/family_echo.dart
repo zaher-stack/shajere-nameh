@@ -314,10 +314,10 @@ class FamilyEchoSync {
       // فقط وقتی config نسبت به دفعهٔ قبل عوض شده به سرور بفرست (هر checkAll
       // یک POST config و یک refresh سروری می‌ساخت)؛ اثر انگشت FNV روی f|p|c
       final fpRaw = '${cfg.familyId}|${cfg.personId}|${cfg.key}';
-      var h = 0xcbf29ce484222325;
+      // هش ۳۱بیتی: literal شصت‌وچهاربیتی در کامپایل وب (dart2js) خطاست
+      var h = 5381;
       for (final u in fpRaw.codeUnits) {
-        h ^= u;
-        h = (h * 0x100000001b3) & 0xffffffffffffffff;
+        h = ((h * 33) + u) & 0x7fffffff;
       }
       final fp = h.toRadixString(16);
       final prefs = await SharedPreferences.getInstance();
