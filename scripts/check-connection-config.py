@@ -64,6 +64,9 @@ check("candidateHosts order = domain, mirror, IP",
                 "85.133.145.228"], f"found {hosts}")
 check("probe uses /health", "https://$host/health" in ct)
 check("chosen host pref key api_host_chosen_v1", "api_host_chosen_v1" in ct)
+check("parallel host probing with latency choice",
+      "Future.wait" in ct and "pickProbeWinner" in ct)
+check("ws reconnect exponential backoff with jitter", "reconnectBackoff" in ct)
 
 # ---------- updater.dart ----------
 up = read("flutter-app/lib/updater.dart")

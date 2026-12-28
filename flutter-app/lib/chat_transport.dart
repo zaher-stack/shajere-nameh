@@ -10,6 +10,7 @@ import 'app_secret.dart';
 import 'crypto.dart';
 import 'server_clock.dart';
 import 'session.dart';
+import 'net_resilience.dart';
 
 /// تنظیمات اتصال سرور چت لحظه‌ای (WebSocket).
 /// اگر خالی باشد، فقط اتصال لحظه‌ای غیرفعال می‌شود و برنامه روی
@@ -45,6 +46,8 @@ class ChatBackendConfig {
   static bool _adminOverride = false;
   static Future<void>? _probeFuture;
   static DateTime? _lastProbeAt;
+  // کش پروب هوشمند: بعد از موفقیت ۱۲۰ ثانیه (شبکه پایدار)، بعد از ناکامی کامل ۱۰ ثانیه.
+  static Duration _probeCacheTtl = const Duration(seconds: 45);
 
   /// اگر هنگام بیلد، آدرس سفارشی غیر از پیش‌فرض داده شده باشد (تست/سرور دیگر)،
   /// جست‌وجوی خودکار میزبان خاموش می‌شود.
@@ -75,29 +78,43 @@ class ChatBackendConfig {
     _wsUrl = 'wss://$host/ws';
   }
 
-  static Future<bool> _probeHost(String host) async {
+  static Future<int?> _probeHostMs(String host) async {
+    final sw = Stopwatch()..start();
     try {
       final resp = await http
           .get(Uri.parse('https://$host/health'))
           .timeout(const Duration(seconds: 3));
-      return resp.statusCode >= 200 && resp.statusCode < 300;
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        return sw.elapsedMilliseconds;
+      }
+      return null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
   static Future<void> _runProbe(SharedPreferences prefs) async {
-    for (final host in _orderedHosts()) {
-      if (await _probeHost(host)) {
-        _applyHost(host);
-        _lastProbeAt = DateTime.now();
-        try {
-          await prefs.setString(_kHostPref, host);
-        } catch (_) {}
-        return;
-      }
+    final ordered = _orderedHosts();
+    // پروب موازی هر سه میزبان (Happy Eyeballs): منتظر پاسخ ترتیبی نمی‌مانیم؛
+    // سریع‌ترین میزبان سالم برنده است و میزبان مقدم‌تر در صورت نزدیکی زمانی
+    // (تا ۲۵۰ms) ترجیح دارد تا انتخاب بین میزبان‌های هم‌سرعت نوسان نکند.
+    final results = await Future.wait(ordered.map(_probeHostMs));
+    final latencyByHost = <String, int>{};
+    for (var i = 0; i < ordered.length; i++) {
+      final ms = results[i];
+      if (ms != null) latencyByHost[ordered[i]] = ms;
     }
+    final winner = pickProbeWinner(latencyByHost, ordered);
     _lastProbeAt = DateTime.now();
+    if (winner != null) {
+      _applyHost(winner);
+      _probeCacheTtl = const Duration(seconds: 120);
+      try {
+        await prefs.setString(_kHostPref, winner);
+      } catch (_) {}
+      return;
+    }
+    _probeCacheTtl = const Duration(seconds: 10);
     // هیچ میزبانی جواب نداد: انتخاب قبلی (یا اصلی) می‌ماند تا تلاش بعدی
     final keep = _chosenHost;
     if (keep == null || !candidateHosts.contains(keep)) {
@@ -127,11 +144,11 @@ class ChatBackendConfig {
       _chosenHost = savedHost;
     }
     if (_chosenHost != null) _applyHost(_chosenHost!);
-    // سنجش زندهٔ میزبان‌ها (کش ۴۵ ثانیه‌ای؛ با reprobe همیشه تازه)
+    // سنجش زندهٔ میزبان‌ها (کش هوشمند پروب؛ با reprobe همیشه تازه)
     final now = DateTime.now();
     final fresh = _lastProbeAt != null &&
         _chosenHost != null &&
-        now.difference(_lastProbeAt!) < const Duration(seconds: 45);
+        now.difference(_lastProbeAt!) < _probeCacheTtl;
     if (reprobe || !fresh) {
       _probeFuture ??=
           _runProbe(prefs).whenComplete(() => _probeFuture = null);
@@ -287,7 +304,7 @@ class WsChatTransport {
       await OutboxQueue.flush((ch, p) => sendEncrypted(ch, p));
 
       _pingTimer?.cancel();
-      _pingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
         if (!isConnected) return;
         final now = DateTime.now().millisecondsSinceEpoch;
         // watchdog: اگر مدتی هیچ پاسخی نیامد، سوکت «زنده‌نما» مرده است؛ قطع و وصل مجدد
@@ -337,10 +354,10 @@ class WsChatTransport {
       return;
     }
     state.value = RealtimeState.disconnected;
-    final delaySec = min(20, 1 << min(_retryAttempt, 4));
+    final delay = reconnectBackoff(_retryAttempt);
     _retryAttempt++;
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(Duration(seconds: delaySec), () async {
+    _reconnectTimer = Timer(delay, () async {
       // میزبان فعلی شاید روی این شبکه مرده باشد؛ پیش از تلاش بعدی،
       // سالم‌ترین میزبان (اصلی/آینه) را از نو انتخاب کن.
       try {
