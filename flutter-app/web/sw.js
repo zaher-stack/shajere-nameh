@@ -48,6 +48,21 @@ function firstSuccess(promises) {
   });
 }
 
+// پیشرفت واقعی دانلود به صفحه (اسپلش درصدِ بایتی نشان می‌دهد، نه فقط تایمر)
+function notifyProgress(path, got, total) {
+  try {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+      cs.forEach(function (c) { try { c.postMessage({ type: 'bgb-progress', path: path, got: got, total: total }); } catch (_) {} });
+    }).catch(function () {});
+  } catch (_) {}
+}
+
+// بودجهٔ زمانی مشترک هر دارایی بین فاز تکه‌ای و جریانی
+function budgetLeft(ctx) { return ctx ? (ctx.deadline - Date.now()) : 1e12; }
+function extendBudget(ctx) {
+  if (ctx) ctx.deadline = Math.min(ctx.hardCap, Math.max(ctx.deadline, Date.now() + 30000));
+}
+
 
 function isImmutableEngineAsset(pathname) {
   return pathname.indexOf('/canvaskit/') === 0 ||
@@ -104,21 +119,26 @@ function putIfOk(cache, key, resp) {
 // قطع پس از ۱۰ث بی‌بایتی یا چکهٔ کندتر از ۲۴KB/s، حداکثر ۳ تلاش (سقف تلاش ۹۰ث).
 async function fetchAssetSmart(input, stallMs) {
   stallMs = stallMs || 10000;
+  // یک بودجهٔ زمانی سراسری برای این دارایی: فاز تکه‌ای و جریانی از یک سقف مشترک
+  // کم می‌کنند تا چرخهٔ تلاشِ ناموفق دقایق کش نیاید؛ پیشرفت واقعی (تکهٔ کامل)
+  // سقف را تمدید می‌کند ولی سقف سخت ۵ دقیقه هر تلاشی را بالاخره می‌بندد.
+  var ctx = { deadline: Date.now() + 150000, hardCap: Date.now() + 300000 };
   try {
-    var chunked = await fetchChunked(input, stallMs);
+    var chunked = await fetchChunked(input, stallMs, ctx);
     if (chunked) return chunked;
   } catch (e) {}
   var urls = candidateUrls(input);
   var lastErr = null;
   for (var attempt = 0; attempt < 3; attempt++) {
+    if (budgetLeft(ctx) < 2000) break;
     try {
-      return await fetchStreamed(urls[attempt % urls.length], stallMs);
+      return await fetchStreamed(urls[attempt % urls.length], stallMs, ctx);
     } catch (e) {
       lastErr = e;
       if (attempt < 2) await new Promise(function (r) { setTimeout(r, 700 * (attempt + 1)); });
     }
   }
-  throw lastErr;
+  throw lastErr || new Error('asset budget exhausted');
 }
 
 function swSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -164,9 +184,12 @@ async function tryDecodeBytes(bytes, ce) {
   } catch (_) { return null; }
 }
 
-async function fetchRangeOnce(input, start, end, timeoutMs) {
+async function fetchRangeOnce(input, start, end, timeoutMs, ctx) {
+  var left = budgetLeft(ctx);
+  if (left < 300) throw new Error('asset budget exhausted');
+  var effTimeout = Math.min(timeoutMs, left);
   var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-  var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
+  var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, effTimeout) : null;
   try {
     var resp = await fetch(input, {
       signal: ctrl ? ctrl.signal : undefined,
@@ -180,7 +203,7 @@ async function fetchRangeOnce(input, start, end, timeoutMs) {
   } finally { if (timer) clearTimeout(timer); }
 }
 
-async function fetchChunked(input, stallMs) {
+async function fetchChunked(input, stallMs, ctx) {
   var CHUNK = 131072;
   var MAX_TOTAL = 25165824; // 24MB
   var chunkTimeout = 10000; // تکهٔ ۱۲۸KB سالم زیر ۱ ثانیه می‌آید؛ روی رلهٔ بد سریع قرعهٔ تازه بکش
@@ -190,8 +213,8 @@ async function fetchChunked(input, stallMs) {
   var curUrl = urls[0];
   var first = null, lastErr = null;
   // تلاش روی میزبان ترجیحی (برندهٔ چسبنده یا مبدأ درخواست): حداکثر ۲ تلاش برای گیرهای گذرا
-  for (var t = 0; t < 2 && !first; t++) {
-    try { first = await fetchRangeOnce(curUrl, 0, CHUNK - 1, chunkTimeout); }
+  for (var t = 0; t < 2 && !first && budgetLeft(ctx) > 300; t++) {
+    try { first = await fetchRangeOnce(curUrl, 0, CHUNK - 1, chunkTimeout, ctx); }
     catch (e) {
       lastErr = e;
       if (t < 1) await swSleep(300);
@@ -199,16 +222,16 @@ async function fetchChunked(input, stallMs) {
   }
   // میزبان ترجیحی گیر کرد: race موازی تکهٔ اول روی بقیهٔ میزبان‌ها (سقف ۴ ثانیه،
   // مثل پروب اندروید)؛ اولین موفقیت می‌برد و همان میزبان چسبنده می‌شود.
-  if (!first && urls.length > 1) {
+  if (!first && urls.length > 1 && budgetLeft(ctx) > 4500) {
     var raced = await firstSuccess(urls.slice(1).map(function (u) {
-      return fetchRangeOnce(u, 0, CHUNK - 1, 4000).then(function (r) { return { url: u, r: r }; });
+      return fetchRangeOnce(u, 0, CHUNK - 1, 4000, ctx).then(function (r) { return { url: u, r: r }; });
     }));
     if (raced) { first = raced.r; curUrl = raced.url; }
   }
   // دور دوم ترتیبی روی همهٔ میزبان‌ها (اگر پروب‌ها هم گذرا مرده بودند)
-  for (var t3 = 0; !first && t3 < urls.length; t3++) {
+  for (var t3 = 0; !first && t3 < urls.length && budgetLeft(ctx) > 300; t3++) {
     try {
-      var r3 = await fetchRangeOnce(urls[t3], 0, CHUNK - 1, chunkTimeout);
+      var r3 = await fetchRangeOnce(urls[t3], 0, CHUNK - 1, chunkTimeout, ctx);
       first = r3; curUrl = urls[t3];
     } catch (e) { lastErr = e; }
   }
@@ -231,17 +254,19 @@ async function fetchChunked(input, stallMs) {
   var out = new Uint8Array(total);
   out.set(first.buf, 0);
   var got = first.buf.byteLength;
+  extendBudget(ctx);
+  notifyProgress(firstUrl.pathname, got, total);
   while (got < total) {
     var end = Math.min(got + CHUNK - 1, total - 1);
     var part = null, mismatch = false;
     // از میزبان فعلی شروع کن؛ تکهٔ گیرکرده با همان بازهٔ بایتی از میزبان دیگر ادامه می‌یابد
     var order = orderedOrigins(originOf(curUrl));
-    for (var ci = 0; ci < order.length && !part; ci++) {
+    for (var ci = 0; ci < order.length && !part && budgetLeft(ctx) > 300; ci++) {
       var tryUrl = order[ci] + pathQ;
       var tries = (ci === 0) ? 2 : 1;
       for (var t2 = 0; t2 < tries && !part; t2++) {
         try {
-          var r = await fetchRangeOnce(tryUrl, got, end, chunkTimeout);
+          var r = await fetchRangeOnce(tryUrl, got, end, chunkTimeout, ctx);
           var tm = /\/(\d+)\s*$/.exec(r.resp.headers.get('content-range') || '');
           var tTot = tm ? parseInt(tm[1], 10) : 0;
           if (r.resp.status === 206 && r.buf.byteLength === end - got + 1 && (!tTot || tTot === total)) {
@@ -260,6 +285,8 @@ async function fetchChunked(input, stallMs) {
     stickyOrigin = originOf(curUrl) || stickyOrigin;
     out.set(part.buf, got);
     got += part.buf.byteLength;
+    extendBudget(ctx);
+    notifyProgress(firstUrl.pathname, got, total);
   }
   var ce = (resp0.headers.get('content-encoding') || '').toLowerCase();
   if (ce && ce !== 'identity') {
@@ -270,18 +297,22 @@ async function fetchChunked(input, stallMs) {
   return new Response(out, { status: 200, statusText: 'OK', headers: cleanChunkHeaders(resp0, out.byteLength) });
 }
 
-async function fetchStreamed(input, stallMs) {
+async function fetchStreamed(input, stallMs, ctx) {
   var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   var resp = await fetch(input, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' });
   if (!resp || !resp.body || !ctrl) return resp;
   var reader = resp.body.getReader();
-  var chunks = [], lastAt = Date.now(), startedAt = Date.now(), bytesGot = 0;
+  var chunks = [], lastAt = Date.now(), startedAt = Date.now(), bytesGot = 0, lastNotify = 0;
+  var _u = null;
+  try { _u = new URL(typeof input === 'string' ? input : input.url); } catch (_) {}
+  var _path = _u ? _u.pathname : '';
+  var _total = parseInt(resp.headers.get('content-length') || '0', 10) || 0;
   var timer = setInterval(function () {
     var now = Date.now();
     var elapsed = now - startedAt;
     var slowTrickle = elapsed > 12000 && bytesGot < 1048576 &&
       bytesGot > 0 && (bytesGot / (elapsed / 1000)) < 24576;
-    if (now - lastAt > stallMs || slowTrickle || elapsed > 90000) {
+    if (now - lastAt > stallMs || slowTrickle || elapsed > 90000 || (ctx && now > ctx.deadline)) {
       try { ctrl.abort(); } catch (_) {}
     }
   }, 1000);
@@ -289,7 +320,10 @@ async function fetchStreamed(input, stallMs) {
     while (true) {
       var step = await reader.read();
       if (step.done) break;
-      if (step.value) { chunks.push(step.value); lastAt = Date.now(); bytesGot += step.value.byteLength || 0; }
+      if (step.value) {
+        chunks.push(step.value); lastAt = Date.now(); bytesGot += step.value.byteLength || 0;
+        if (_path && _total && bytesGot - lastNotify >= 262144) { lastNotify = bytesGot; notifyProgress(_path, bytesGot, _total); }
+      }
     }
   } finally { clearInterval(timer); }
   return new Response(chunks, { status: resp.status, statusText: resp.statusText, headers: new Headers(resp.headers) });

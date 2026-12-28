@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
   <title>بگ‌زاده‌های بانه</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="flutter_bootstrap.js?v=1.17.7-175" as="script">
+  <link rel="preload" href="flutter_bootstrap.js?v=1.17.16-184" as="script">
   <style>
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
@@ -91,7 +91,7 @@
     <div class="sp-bar-wrap"><div class="sp-bar" id="sp-bar"></div></div>
     <div class="sp-stage" id="sp-stage">در حال بارگذاری…</div>
     <button class="sp-retry" id="sp-retry" onclick="location.reload()">تلاش مجدد</button>
-    <div class="sp-ver">v1.17.7</div>
+    <div class="sp-ver">v1.17.16</div>
   </div>
   <div id="pwa-install-banner">
     <div class="pwa-ico">📥</div>
@@ -104,7 +104,7 @@
       var bar = document.getElementById('sp-bar'), stage = document.getElementById('sp-stage'),
           splash = document.getElementById('app-splash'), retry = document.getElementById('sp-retry'),
           pct = 18, closed = false;
-      function setProgress(p, t) { if (closed) return; if (p > pct) { pct = p; if (bar) bar.style.width = pct + '%'; } if (t && stage) stage.textContent = t; }
+      function setProgress(p, t) { if (closed) return; if (p > pct) { pct = p; if (bar) bar.style.width = pct + '%'; } if (t && stage && (typeof lastProgressAt === 'undefined' || Date.now() - lastProgressAt > 3000)) stage.textContent = t; }
       function dismiss() {
         if (closed) return; closed = true;
         if (bar) bar.style.width = '100%'; if (stage) stage.textContent = 'آماده شد ✓';
@@ -125,6 +125,16 @@
           if (retry) retry.classList.add('show');
         }
       }, 55000);
+      var lastProgressAt = 0;
+      if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (ev) {
+        var d = ev.data || {};
+        if (d.type !== 'bgb-progress' || closed || !d.total) return;
+        lastProgressAt = Date.now();
+        var pa = Math.min(100, Math.round(d.got / d.total * 100));
+        var nm = d.path === '/main.dart.js' ? 'هسته برنامه' : (d.path.indexOf('canvaskit') >= 0 ? 'موتور گرافیکی' : 'دارایی‌ها');
+        if (stage) stage.textContent = 'در حال دریافت ' + nm + '… ' + pa + '%';
+        setProgress(18 + Math.round(72 * pa / 100), null);
+      });
       window.addEventListener('flutter-first-frame', function () { clearTimeout(hint); dismiss(); }, { once: true });
       var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
       var dismissed = false; try { dismissed = localStorage.getItem('pwa_banner_dismissed') === '1'; } catch (_) {}
@@ -164,10 +174,16 @@
         push('https://85.133.145.228');
         return out;
       }
-      function booted() {
-        return !!window._flutter || !!window.__bgbBooted ||
+      // «آماده» یعنی رندر واقعی (first-frame/glass-pane) — نه صرفِ بالا آمدن لودر.
+      function rendered() {
+        return !!window.__bgbBooted ||
           !!document.querySelector('flt-glass-pane') || !!document.querySelector('flutter-view');
       }
+      // اجرای bootstrap فقط یعنی لودر بالا آمده و دانلود دارایی‌ها دست SW است؛
+      // واچ‌داگ فقط وقتی bootstrap اصلاً اجرا نشده سوییچ می‌کند تا روی لودِ کندِ
+      // سالم، bootstrap دوم تزریق و بوت دوباره راه نیفتد.
+      function bootstrapExecuted() { return !!window._flutter; }
+      function booted() { return rendered(); }
       function note(t) {
         try {
           var el = document.getElementById('sp-stage');
@@ -183,16 +199,16 @@
         if (booted()) return;
         dropPending();
         var s = document.createElement('script');
-        s.src = origin + '/flutter_bootstrap.js?v=1.17.7-175';
+        s.src = origin + '/flutter_bootstrap.js?v=1.17.16-184';
         s.async = true;
         s.onerror = function () { nextBootstrap(); };
         pending.push(s);
         document.body.appendChild(s);
         clearTimeout(bootTimer);
-        bootTimer = setTimeout(function () { if (!booted()) nextBootstrap(); }, 15000);
+        bootTimer = setTimeout(function () { if (!booted() && !bootstrapExecuted()) nextBootstrap(); }, 15000);
       }
       function nextBootstrap() {
-        if (booted()) return;
+        if (booted() || bootstrapExecuted()) return;
         var hosts = bootHosts();
         for (var i = 0; i < hosts.length; i++) {
           if (!tried[hosts[i]]) {

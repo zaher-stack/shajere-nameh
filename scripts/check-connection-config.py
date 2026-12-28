@@ -130,6 +130,17 @@ check("SW races alternate hosts when preferred host stalls", "firstSuccess" in s
 _idx = read("flutter-app/web/index.html")
 check("web boot watchdog falls back to alternate bootstrap hosts",
       "bagzadeh.payeshschool.ir" in _idx and "nextBootstrap" in _idx)
+check("SW uses one shared per-asset time budget (chunked+streamed)",
+      "hardCap" in sw and "budgetLeft" in sw and "asset budget exhausted" in sw)
+check("SW reports real byte progress to the splash", "bgb-progress" in sw and "notifyProgress" in sw)
+check("boot watchdog keys on real render, not _flutter presence",
+      "bootstrapExecuted" in _idx and "function rendered()" in _idx)
+_pub = read("flutter-app/pubspec.yaml")
+_pm = re.search(r"^version:\s*(\d+\.\d+\.\d+)\+(\d+)", _pub, re.M)
+_pub_tok = f"{_pm.group(1)}-{_pm.group(2)}" if _pm else ""
+_pub_short = _pm.group(1) if _pm else ""
+check("web version placeholders match pubspec (repo == live)",
+      bool(_pm) and _pub_tok in _idx and ("v" + _pub_short + "<") in _idx)
 check("server sends CORS preflight cache max-age", "Access-Control-Max-Age" in srv)
 nr = read("flutter-app/lib/net_resilience.dart")
 check("ws reconnect backoff capped at 20s", "min(20," in nr)
