@@ -252,6 +252,7 @@ class WsChatTransport {
   // محل ساخت کانال WS؛ در تست واحد با کانال جعلی جایگزین می‌شود
   WebSocketChannel Function(Uri) wsConnector = WebSocketChannel.connect;
   int _lastSeenMs = 0;
+  int _connectedAtMs = 0;
   final Map<String, Completer<bool>> _pendingAcks = {};
   String lastSendError = '';
   // سقف انتظار تأیید سرور (ack) برای هر پیام؛ بیشتر شود به REST پشتیبان یا صف آفلاین می‌رود
@@ -314,8 +315,8 @@ class WsChatTransport {
       }
       _ws = ws;
       _open = true;
-      _retryAttempt = 0;
-      _lastSeenMs = DateTime.now().millisecondsSinceEpoch;
+      _connectedAtMs = DateTime.now().millisecondsSinceEpoch;
+      _lastSeenMs = _connectedAtMs;
       state.value = RealtimeState.connected;
       _events.add(RealtimeEvent(
         type: 'state',
@@ -537,6 +538,13 @@ class WsChatTransport {
       final ts = ((j['t'] ?? DateTime.now().millisecondsSinceEpoch) as num).toInt();
 
       _lastSeenMs = DateTime.now().millisecondsSinceEpoch;
+      // ریست شمارندهٔ بک‌آف فقط بعد از ۳۰ ثانیه اتصال پایدار با فریم واقعی؛
+      // ریست روی open باعث حلقهٔ flap (وصل‌قطع هر چند ثانیه) می‌شد.
+      if (_retryAttempt > 0 &&
+          _connectedAtMs > 0 &&
+          _lastSeenMs - _connectedAtMs >= 30000) {
+        _retryAttempt = 0;
+      }
       final fid = '${j['id'] ?? ''}';
       if (op == 'ack') {
         ServerClock.applyServerMs(ts);

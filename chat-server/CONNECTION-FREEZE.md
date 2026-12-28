@@ -33,7 +33,9 @@
    (`raceProbeWinner` در `net_resilience.dart`، پنجرهٔ grace ‏۲۵۰ms و
    قاعدهٔ `pickProbeWinner`)؛ کش پروب پس از موفقیت ۳۰۰ ثانیه و پس از
    ناکامی کامل ۵ ثانیه. بک‌آف تلاش مجدد WebSocket نمایی با jitter و سقف
-   ۲۰ ثانیه (`reconnectBackoff`). کلاینت HTTP در همهٔ صفحه‌ها `Net.client`
+   ۲۰ ثانیه (`reconnectBackoff`)؛ ریست شمارندهٔ بک‌آف فقط پس از ۳۰ ثانیه
+   اتصال پایدار با فریم واقعی انجام می‌شود تا اتصالِ مدام قطع‌وصلی حلقه نزند.
+   کلاینت HTTP در همهٔ صفحه‌ها `Net.client`
    مشترک است (`net_client.dart`) — ساخت `http.Client` تازه ممنوع.
    سرویس پس‌زمینهٔ اندروید (`keepalive_io.dart`) از میزبان برندهٔ ذخیره‌شده
    در `api_host_chosen_v1` پول می‌کند، نه از دامنهٔ ثابت.

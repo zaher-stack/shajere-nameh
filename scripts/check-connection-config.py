@@ -122,6 +122,11 @@ check("deploy-server passes changed-area flags into remote shell",
 check("server sends CORS preflight cache max-age", "Access-Control-Max-Age" in srv)
 nr = read("flutter-app/lib/net_resilience.dart")
 check("ws reconnect backoff capped at 20s", "min(20," in nr)
+nd = read("flutter-app/lib/notif.dart")
+check("read-state sync floors (force 60s / normal 120s)",
+      "force ? 60 * 1000 : 120 * 1000" in nd)
+check("ws backoff resets only after stable connection",
+      "_connectedAtMs" in ct and "_retryAttempt = 0" in ct)
 check("ws connect is mutex-guarded with socket close on timeout",
       "_connecting" in ct and "ws.sink.close()" in ct)
 _fr = sw.split("async function fetchRangeOnce", 1)
