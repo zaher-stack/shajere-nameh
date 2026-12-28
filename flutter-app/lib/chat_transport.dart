@@ -320,6 +320,9 @@ class WsChatTransport {
   Future<String> _fetchWsTicket() async {
     try {
       final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (Session.authToken.isEmpty) {
+        await Session.refreshTokenFromPrefs();
+      }
       if (apiBase == null || Session.authToken.isEmpty) return '';
       final resp = await Net.client
           .post(Uri.parse('$apiBase/ws-ticket'),
@@ -343,7 +346,11 @@ class WsChatTransport {
       // پروکسی فقط یک بلیت ۶۰ ثانیه‌ای دیده می‌شود، نه نشست کاربر.
       // صدور بلیت شکست بخورد (سرور قدیمی/شبکه)، مسیر توکن قبلی حفظ می‌شود.
       final ticket = await _fetchWsTicket();
-      final cred = ticket.isNotEmpty ? ticket : Session.authToken;
+      var cred = ticket.isNotEmpty ? ticket : Session.authToken;
+      if (cred.isEmpty) {
+        await Session.refreshTokenFromPrefs();
+        cred = Session.authToken;
+      }
       final tokQ =
           cred.isNotEmpty ? '&st=${Uri.encodeComponent(cred)}' : '';
       final uri = Uri.parse('$url${sep}uid=${Uri.encodeComponent(_userId)}$tokQ');

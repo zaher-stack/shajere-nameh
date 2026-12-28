@@ -99,6 +99,10 @@ check("server issues short-lived single-use ws tickets",
       "/api/ws-ticket" in srv and "consumeWsTicket" in srv and "wsTickets" in srv)
 check("client prefers ws ticket over session token in ws url",
       "_fetchWsTicket" in ct and "ws-ticket" in ct)
+check("client refreshes persisted token before ws connect",
+      "refreshTokenFromPrefs" in ct and "refreshTokenFromPrefs" in sess_dart)
+check("server counts legacy no-credential accepts in health",
+      "noteLegacyAuth" in srv and "legacy_auth_accepts" in srv)
 check("client requests persistent storage",
       "requestPersistentStorage" in sess_dart)
 sw = read("flutter-app/web/sw.js")

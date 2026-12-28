@@ -113,6 +113,20 @@ class Session {
     } catch (_) {}
   }
 
+  /// خواندن دوبارهٔ توکن از ذخیره‌سازی وقتی نسخهٔ حافظه‌ای خالی است
+  /// (ایزولهٔ پس‌زمینه یا مسیری که load کامل را ندیده). بدون اثر جانبی.
+  static Future<void> refreshTokenFromPrefs() async {
+    if (authToken.isNotEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final t = (prefs.getString('user_session_token') ?? '').trim();
+      if (t.isNotEmpty) authToken = t;
+      if (myId.isEmpty) {
+        myId = (prefs.getString('my_id') ?? '').trim();
+      }
+    } catch (_) {}
+  }
+
   static Future<void> setAuthToken(String token) async {
     authToken = token.trim();
     final prefs = await SharedPreferences.getInstance();

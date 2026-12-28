@@ -513,6 +513,18 @@ const GOOGLE_REDIRECT_URI = String(process.env.GOOGLE_REDIRECT_URI || `${PUBLIC_
 const adminOAuthStates = new Map();
 // بلیت‌های یک‌بارمصرف و کوتاه‌عمر اتصال WebSocket: کلاینت به‌جای توکن
 // نشست در URL (که در لاگ‌های Caddy می‌ماند) بلیت ۶۰ ثانیه‌ای می‌گیرد.
+// شمارندهٔ پذیرش بدون اعتبارنامه (حالت legacy): قبل از سخت‌گیری کامل
+// (SESSION_ENFORCE_STRICT) باید صفرشدن آن از کلاینت‌های جدید دیده شود.
+let legacyAuthAccepts = 0;
+let legacyAuthLastLogMs = 0;
+function noteLegacyAuth(kind) {
+  legacyAuthAccepts++;
+  const now = Date.now();
+  if (now - legacyAuthLastLogMs > 60000) {
+    legacyAuthLastLogMs = now;
+    console.log(`[legacy-auth] accept kind=${kind} total=${legacyAuthAccepts} strict=${SESSION_ENFORCE_STRICT}`);
+  }
+}
 const wsTickets = new Map(); // ticket -> {uid, exp}
 const WS_TICKET_TTL_MS = 60000;
 function consumeWsTicket(ticket) {
@@ -877,7 +889,9 @@ async function issueUserSession({ userId, deviceId = '', deviceLabel = '', entry
 async function validateUserSession(token, expectedUid = '') {
   const raw = String(token || '').trim();
   if (!raw) {
-    return SESSION_ENFORCE_STRICT ? { ok: false, error: 'session_required' } : { ok: true, legacy: true };
+    if (SESSION_ENFORCE_STRICT) return { ok: false, error: 'session_required' };
+    noteLegacyAuth('session');
+    return { ok: true, legacy: true };
   }
   const h = hashToken(raw);
   const now = Date.now();
@@ -2240,6 +2254,7 @@ const server = http.createServer(async (req, res) => {
       rooms: rooms.size,
       online_users: countForegroundUsers(),
       connected_sockets: clients.size,
+      legacy_auth_accepts: legacyAuthAccepts,
       active_conferences: confRooms.size,
       fcm_enabled: !!fcmCreds,
       fcm_project: fcmCreds ? fcmCreds.project_id : null,
@@ -3576,6 +3591,8 @@ wss.on('connection', async (ws, req) => {
         try { ws.close(4401, sv.error || 'unauthorized'); } catch (_) {}
         return;
       }
+    } else {
+      noteLegacyAuth('ws');
     }
   }
   ws._rooms = new Set();
