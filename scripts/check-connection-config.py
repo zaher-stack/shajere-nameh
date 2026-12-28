@@ -124,7 +124,10 @@ nr = read("flutter-app/lib/net_resilience.dart")
 check("ws reconnect backoff capped at 20s", "min(20," in nr)
 check("ws connect is mutex-guarded with socket close on timeout",
       "_connecting" in ct and "ws.sink.close()" in ct)
-check("SW range fetches ask for identity encoding", "'Accept-Encoding': 'identity'" in sw)
+_fr = sw.split("async function fetchRangeOnce", 1)
+_fr_body = _fr[1].split("async function fetchChunked", 1)[0] if len(_fr) > 1 else ""
+check("SW range fetches ask for identity encoding (in fetchRangeOnce)",
+      "'Accept-Encoding': 'identity'" in _fr_body)
 check("SW chunked download early-exits when format undecodable", "canDecodeFormat" in sw)
 
 print()

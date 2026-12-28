@@ -1,4 +1,4 @@
-# تنظیمات اتصال فریز‌شده — مرجع نسخهٔ 1.17.11
+# تنظیمات اتصال فریز‌شده — مرجع نسخهٔ 1.17.15
 
 > این فایل **قرارداد اتصال** سیستم است. تنظیمات زیر روی گوشی واقعی،
 > مرورگرهای PC و شبکه‌های مختلف با موفقیت تست شده‌اند و **نباید بدون
@@ -9,11 +9,13 @@
 ## زنجیرهٔ اتصال (نحوهٔ کار فعلی)
 
 1. برنامه/وب هنگام بالا آمدن، هر سه میزبان را **هم‌زمان** با `GET /health`
-   ‏(timeout سه ثانیه) پروب می‌کند (Happy Eyeballs)؛ سریع‌ترین میزبان
-   سالم برنده است و میزبان مقدم‌تر تا اختلاف ۲۵۰ms ترجیح دارد
-   (`pickProbeWinner` در `lib/net_resilience.dart`) و در
+   ‏(timeout چهار ثانیه) پروب می‌کند (Happy Eyeballs)؛ **اولین پاسخ موفق**
+   برنده است و بقیهٔ پروب‌ها رها می‌شوند (`raceProbeWinner` در
+   `lib/net_resilience.dart` — race دستی با completer، چون `Future.any`
+   خام نالِ سریعِ یک میزبان قطع را برنده می‌کند) و میزبان مقدم‌تر تا
+   اختلاف ۲۵۰ms ترجیح دارد (`pickProbeWinner`) و در
    ‏`api_host_chosen_v1` ذخیره می‌شود. کش پروب هوشمند است: پس از موفقیت
-   ۱۲۰ ثانیه، پس از ناکامی کامل ۱۰ ثانیه. تلاش مجدد WebSocket بک‌آف
+   ۳۰۰ ثانیه، پس از ناکامی کامل ۵ ثانیه. تلاش مجدد WebSocket بک‌آف
    نمایی با jitter دارد (۲ تا سقف ۲۰ ثانیه، `reconnectBackoff`).
    - روی وب: میزبانی که صفحه از آن باز شده اولویت دارد.
    - هنگام قطع‌وصلی WebSocket، ‏`refreshReachable()` پروب را از نو اجرا می‌کند.
@@ -27,6 +29,14 @@
 1. **میزبان‌ها و ترتیب آن‌ها** (`flutter-app/lib/chat_transport.dart`):
    `shajare.payeshschool.ir` ← `bagzadeh.payeshschool.ir` ← `85.133.145.228`
    (IP همیشه **آخر** است؛ مسیر بدون دامنه و بدون وابستگی DNS/SNI دامنه).
+   پروب موازی Happy Eyeballs با timeout چهار ثانیه و race اولین موفقیت
+   (`raceProbeWinner` در `net_resilience.dart`، پنجرهٔ grace ‏۲۵۰ms و
+   قاعدهٔ `pickProbeWinner`)؛ کش پروب پس از موفقیت ۳۰۰ ثانیه و پس از
+   ناکامی کامل ۵ ثانیه. بک‌آف تلاش مجدد WebSocket نمایی با jitter و سقف
+   ۲۰ ثانیه (`reconnectBackoff`). کلاینت HTTP در همهٔ صفحه‌ها `Net.client`
+   مشترک است (`net_client.dart`) — ساخت `http.Client` تازه ممنوع.
+   سرویس پس‌زمینهٔ اندروید (`keepalive_io.dart`) از میزبان برندهٔ ذخیره‌شده
+   در `api_host_chosen_v1` پول می‌کند، نه از دامنهٔ ثابت.
 2. **گواهی‌ها** (`chat-server/Caddyfile`): هر سه نام در یک site block با
    issuer عمومی Let's Encrypt ‏(`dir https://acme-v02.api.letsencrypt.org/directory`)
    و پروفایل **`shortlived`** (بدون خط تیره!). گواهی IP شش‌روزه است و
@@ -103,6 +113,17 @@
     در compose سوارند (`/srv/pwa`) تا recreate کدی وب را پاک نکند.
     علت: لاگ واقعی ۲۸ دسامبر — ۱۱ درخواست 502 پشت‌سرهم برای کاربر آنلاین
     وسط دیپلوی؛ سرور به SIGTERM جواب نمی‌داد و dockerd با force می‌کشتش.
+
+12. **همگام‌سازی کم‌درخواست و CORS کش‌شونده**: وضعیت خوانده‌شدن وقتی WS
+   وصل است فقط از `read_sync` روی WS می‌آید؛ کلاینت REST ‏`/api/read-state`
+   را فقط وقتی WS قطع است و با کف ۶۰ ثانیه می‌فرستد (`Unread.syncFromServer`
+   در `notif.dart`). سرور روی ‏`/api/tree/config` اگر بدنهٔ کانفیگ با قبلی
+   یکسان باشد (`sameCfg` در `server.js`) درخت را refresh نمی‌کند و کلاینت
+   `pushConfig` را فقط با تغییر اثر انگشت (`fe_cfg_hash` در
+   `family_echo.dart`) می‌فرستد. preflightهای CORS با
+   ‏`Access-Control-Max-Age: 86400` کش می‌شوند و پاسخ ‏`/api/tree/delta`
+   سرور ‏`Cache-Control: no-store` دارد، پس URL ـهای delta ثابت‌اند و
+   cache-buster روی آن‌ها ممنوع است (کش preflight مرورگر را بی‌اثر می‌کرد).
 
 ## هشدارهای تاریخی (این‌ها را دوباره خراب نکنید)
 
