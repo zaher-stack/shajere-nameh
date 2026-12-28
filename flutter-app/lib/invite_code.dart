@@ -180,12 +180,18 @@ Future<String?> issueServerSession(
     if (AppData.instance.byId(uid)?.deceased == true) return null;
     final resp = await Net.client.post(
           Uri.parse('$api/auth/session'),
-          headers: {'Content-Type': 'application/json'},
+          headers: {
+            'Content-Type': 'application/json',
+            if (Session.authToken.isNotEmpty)
+              'X-Session-Token': Session.authToken,
+          },
           body: jsonEncode({
             'user_id': uid,
             'entry_method': entryMethod,
             'device_id': deviceId,
             'device_label': deviceLabel,
+            if (Session.deviceCredential.isNotEmpty)
+              'device_credential': Session.deviceCredential,
           }),
         )
         .timeout(const Duration(seconds: 8));
@@ -194,6 +200,8 @@ Future<String?> issueServerSession(
       final tok = '${j['token'] ?? ''}';
       if (tok.isNotEmpty) {
         await Session.setAuthToken(tok);
+        final dc = '${j['device_credential'] ?? ''}'.trim();
+        if (dc.isNotEmpty) await Session.setDeviceCredential(dc);
         return tok;
       }
     }
@@ -210,9 +218,14 @@ Future<void> revokeServerSession() async {
       await Net.client.post(
             Uri.parse('$api/auth/logout'),
             headers: Session.authHeaders(jsonContent: true),
+            body: jsonEncode({
+              if (Session.deviceCredential.isNotEmpty)
+                'device_credential': Session.deviceCredential,
+            }),
           )
           .timeout(const Duration(seconds: 5));
     }
+    await Session.setDeviceCredential('');
   } catch (_) {}
 }
 

@@ -36,4 +36,25 @@ void main() {
     await Session.refreshTokenFromPrefs();
     expect(Session.authToken, isEmpty);
   });
+
+  test('device credential persists and refreshes from storage', () async {
+    await Session.setDeviceCredential('bgdc_test_cred_1');
+    expect(Session.deviceCredential, 'bgdc_test_cred_1');
+    Session.deviceCredential = '';
+    await Session.refreshTokenFromPrefs();
+    expect(Session.deviceCredential, 'bgdc_test_cred_1');
+  });
+
+  test('setDeviceCredential empty removes stored credential', () async {
+    await Session.setDeviceCredential('bgdc_x');
+    await Session.setDeviceCredential('');
+    await Session.refreshTokenFromPrefs();
+    expect(Session.deviceCredential, isEmpty);
+  });
+
+  test('reset clears device credential', () async {
+    Session.deviceCredential = 'bgdc_y';
+    Session.reset();
+    expect(Session.deviceCredential, isEmpty);
+  });
 }

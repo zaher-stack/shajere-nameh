@@ -156,12 +156,15 @@ class _SplashGateState extends State<SplashGate> {
     // خودترمیمی نشست سرور: ورود سریع از کش توکن سرور نمی‌گیرد و کاربرِ
     // شناخته‌شده بدون توکن می‌ماند (اتصال WS بدون اعتبارنامه). اگر هویت
     // معلوم است ولی توکن خالی، یک‌بار نشست سرور صادر و ذخیره می‌شود.
-    if (Session.myId.isNotEmpty && Session.authToken.isEmpty) {
+    if (Session.myId.isNotEmpty &&
+        (Session.authToken.isEmpty || Session.deviceCredential.isEmpty)) {
       unawaited(
         Sessions.deviceId()
             .then((du) => issueServerSession(
                   Session.myId,
-                  entryMethod: 'session_refresh',
+                  entryMethod: Session.authToken.isEmpty
+                      ? 'session_refresh'
+                      : 'device_bootstrap',
                   deviceId: du,
                   deviceLabel: Sessions.deviceLabel(),
                 ))

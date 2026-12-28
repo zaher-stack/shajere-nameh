@@ -14,6 +14,9 @@ class Session {
   static String sessionId = '';
   static String authToken = '';
 
+  /// اعتبارنامهٔ ماندگار دستگاه: اثبات بازیابی نشست پس از انقضای توکن کوتاه‌مدت.
+  static String deviceCredential = '';
+
   /// وقتی نشست از بک‌آپ IndexedDB برگردانده شد true می‌شود (وب/iOS).
   static bool restoredFromBackup = false;
 
@@ -31,6 +34,7 @@ class Session {
     isAdmin = kAdminPersonIds.contains(myId);
     sessionId = prefs.getString('session_id') ?? '';
     authToken = prefs.getString('user_session_token') ?? '';
+    deviceCredential = prefs.getString('device_credential') ?? '';
     if (myId.isEmpty && kIsWeb) {
       // روی وب (به‌خصوص آیفون/PWA) ممکن است localStorage پاک شود؛ بک‌آپ نشست
       // در IndexedDB آن را برمی‌گرداند تا کاربر بی‌خودی به صفحهٔ ورود برنگردد.
@@ -121,6 +125,10 @@ class Session {
       final prefs = await SharedPreferences.getInstance();
       final t = (prefs.getString('user_session_token') ?? '').trim();
       if (t.isNotEmpty) authToken = t;
+      if (deviceCredential.isEmpty) {
+        final dc = (prefs.getString('device_credential') ?? '').trim();
+        if (dc.isNotEmpty) deviceCredential = dc;
+      }
       if (myId.isEmpty) {
         myId = (prefs.getString('my_id') ?? '').trim();
       }
@@ -151,11 +159,24 @@ class Session {
     }
   }
 
+  static Future<void> setDeviceCredential(String cred) async {
+    deviceCredential = cred.trim();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (deviceCredential.isEmpty) {
+        await prefs.remove('device_credential');
+      } else {
+        await prefs.setString('device_credential', deviceCredential);
+      }
+    } catch (_) {}
+  }
+
   static void reset() {
     myId = '';
     isAdmin = false;
     sessionId = '';
     authToken = '';
+    deviceCredential = '';
     restoredFromBackup = false;
   }
 }
