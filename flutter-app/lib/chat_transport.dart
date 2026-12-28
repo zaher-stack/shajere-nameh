@@ -315,15 +315,37 @@ class WsChatTransport {
     _connecting = _connectNow(url).whenComplete(() => _connecting = null);
   }
 
+  /// بلیت کوتاه‌عمر اتصال WS از سرور انتخاب‌شده؛ هر خطایی رشتهٔ خالی
+  /// برمی‌گرداند تا فراخواننده به رفتار قبلی (توکن نشست) برگردد.
+  Future<String> _fetchWsTicket() async {
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase == null || Session.authToken.isEmpty) return '';
+      final resp = await Net.client
+          .post(Uri.parse('$apiBase/ws-ticket'),
+              headers: Session.authHeaders())
+          .timeout(const Duration(seconds: 4));
+      if (resp.statusCode != 200) return '';
+      final j = jsonDecode(resp.body);
+      return j is Map ? '${j['ticket'] ?? ''}' : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   Future<void> _connectNow(String url) async {
     if (_disposed || isConnected) return;
     _reconnectTimer?.cancel();
     state.value = RealtimeState.connecting;
     try {
       final sep = url.contains('?') ? '&' : '?';
-      final tokQ = Session.authToken.isNotEmpty
-          ? '&st=${Uri.encodeComponent(Session.authToken)}'
-          : '';
+      // بلیت کوتاه‌عمر یک‌بارمصرف به‌جای توکن نشست در URL: در لاگ‌های
+      // پروکسی فقط یک بلیت ۶۰ ثانیه‌ای دیده می‌شود، نه نشست کاربر.
+      // صدور بلیت شکست بخورد (سرور قدیمی/شبکه)، مسیر توکن قبلی حفظ می‌شود.
+      final ticket = await _fetchWsTicket();
+      final cred = ticket.isNotEmpty ? ticket : Session.authToken;
+      final tokQ =
+          cred.isNotEmpty ? '&st=${Uri.encodeComponent(cred)}' : '';
       final uri = Uri.parse('$url${sep}uid=${Uri.encodeComponent(_userId)}$tokQ');
       final ws = wsConnector(uri);
       try {

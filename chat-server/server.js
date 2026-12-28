@@ -511,6 +511,19 @@ const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const GOOGLE_REDIRECT_URI = String(process.env.GOOGLE_REDIRECT_URI || `${PUBLIC_BASE_URL}/api/admin/auth/google/callback`).trim();
 const adminOAuthStates = new Map();
+// بلیت‌های یک‌بارمصرف و کوتاه‌عمر اتصال WebSocket: کلاینت به‌جای توکن
+// نشست در URL (که در لاگ‌های Caddy می‌ماند) بلیت ۶۰ ثانیه‌ای می‌گیرد.
+const wsTickets = new Map(); // ticket -> {uid, exp}
+const WS_TICKET_TTL_MS = 60000;
+function consumeWsTicket(ticket) {
+  const t = String(ticket || '').trim();
+  if (!t) return null;
+  const rec = wsTickets.get(t);
+  if (!rec) return null;
+  wsTickets.delete(t); // یک‌بارمصرف: حتی در صورت انقضا هم پاک می‌شود
+  if (!rec.exp || rec.exp < Date.now()) return null;
+  return rec.uid;
+}
 const adminSessionTokens = new Map(); // token -> expiresAt (backed by PostgreSQL admin_sessions)
 const adminLoginFails = new Map(); // ip -> { count, lockUntil }
 const ADMIN_AUTH_FILE = process.env.ADMIN_AUTH_FILE || path.join(process.env.DATA_DIR || '/data', 'admin_auth.json');
@@ -3373,6 +3386,18 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, user_id: sv.user_id });
   }
 
+  if (url.pathname === '/api/ws-ticket' && req.method === 'POST') {
+    if (!checkIpRate('ws_ticket', req, 30)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    const uid = reqUserId(req, url);
+    const tok = extractSessionToken(req); // فقط هدر/کوکی — هرگز از URL
+    if (!tok || !uid) return sendJson(res, 401, { ok: false, error: 'missing_token' });
+    const sv = await validateUserSession(tok, uid);
+    if (!sv.ok) return sendJson(res, 401, { ok: false, error: sv.error });
+    const ticket = crypto.randomBytes(24).toString('hex');
+    wsTickets.set(ticket, { uid: sv.user_id, exp: Date.now() + WS_TICKET_TTL_MS });
+    return sendJson(res, 200, { ok: true, ticket, expires_in: WS_TICKET_TTL_MS / 1000 });
+  }
+
   if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
     const tok = extractSessionToken(req, url);
     if (tok) {
@@ -3534,12 +3559,23 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 })
 wss.on('connection', async (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   ws._uid = String(url.searchParams.get('uid') || '').slice(0, 64);
-  const wsTok = extractSessionToken(req, url);
-  if (wsTok || SESSION_ENFORCE_STRICT) {
-    const sv = await validateUserSession(wsTok, ws._uid);
-    if (!sv.ok) {
-      try { ws.close(4401, sv.error || 'unauthorized'); } catch (_) {}
+  const ticketUid = consumeWsTicket(url.searchParams.get('st'));
+  if (ticketUid) {
+    if (ws._uid && ticketUid !== ws._uid) {
+      try { ws.close(4401, 'ticket_uid_mismatch'); } catch (_) {}
       return;
+    }
+    ws._uid = ticketUid; // هویت از بلیت می‌آید، نه از پارامتر uid
+    ws._viaTicket = true;
+  } else {
+    // مسیر سازگاری: کلاینت‌های قدیمی توکن نشست را در st می‌فرستند.
+    const wsTok = extractSessionToken(req, url);
+    if (wsTok || SESSION_ENFORCE_STRICT) {
+      const sv = await validateUserSession(wsTok, ws._uid);
+      if (!sv.ok) {
+        try { ws.close(4401, sv.error || 'unauthorized'); } catch (_) {}
+        return;
+      }
     }
   }
   ws._rooms = new Set();
@@ -3848,6 +3884,9 @@ function pruneServerMaps() {
   }
   for (const [k, v] of adminOAuthStates) {
     if (!v || v.exp < now) adminOAuthStates.delete(k);
+  }
+  for (const [k, v] of wsTickets) {
+    if (!v || v.exp < now) wsTickets.delete(k);
   }
   for (const [k, v] of adminLoginFails) {
     if (!v || (v.lockUntil < now && now - (v.lastAt || v.lockUntil || 0) > 15 * 60 * 1000)) {

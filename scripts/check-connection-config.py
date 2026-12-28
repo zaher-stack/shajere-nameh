@@ -95,6 +95,10 @@ check("server reads token from cookie fallback", "sessionTokenFromCookie" in srv
 check("server clears cookie on logout", "clearSessionCookie" in srv)
 sess_dart = read("flutter-app/lib/session.dart")
 check("client restores session from cookie", "parseSessionCookie" in sess_dart)
+check("server issues short-lived single-use ws tickets",
+      "/api/ws-ticket" in srv and "consumeWsTicket" in srv and "wsTickets" in srv)
+check("client prefers ws ticket over session token in ws url",
+      "_fetchWsTicket" in ct and "ws-ticket" in ct)
 check("client requests persistent storage",
       "requestPersistentStorage" in sess_dart)
 sw = read("flutter-app/web/sw.js")
