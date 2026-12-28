@@ -64,8 +64,14 @@ check("candidateHosts order = domain, mirror, IP",
                 "85.133.145.228"], f"found {hosts}")
 check("probe uses /health", "https://$host/health" in ct)
 check("chosen host pref key api_host_chosen_v1", "api_host_chosen_v1" in ct)
-check("parallel host probing with latency choice",
-      "Future.wait" in ct and "pickProbeWinner" in ct)
+nr = read("flutter-app/lib/net_resilience.dart")
+check("host probe races (first success wins, rest abandoned)",
+      "raceProbeWinner(ordered, _probeHostMs)" in ct
+      and "Future.wait(ordered" not in ct
+      and "raceProbeWinner" in nr and "pickProbeWinner" in nr)
+check("probe timeout 4s", ".timeout(const Duration(seconds: 4))" in ct)
+check("probe TTL success 300s / failure 5s",
+      "Duration(seconds: 300)" in ct and "Duration(seconds: 5)" in ct)
 check("ws reconnect exponential backoff with jitter", "reconnectBackoff" in ct)
 
 # ---------- updater.dart ----------

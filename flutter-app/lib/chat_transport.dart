@@ -45,7 +45,7 @@ class ChatBackendConfig {
   static bool _adminOverride = false;
   static Future<void>? _probeFuture;
   static DateTime? _lastProbeAt;
-  // کش پروب هوشمند: بعد از موفقیت ۱۲۰ ثانیه (شبکه پایدار)، بعد از ناکامی کامل ۱۰ ثانیه.
+  // کش پروب هوشمند: بعد از موفقیت ۳۰۰ ثانیه (شبکه پایدار)، بعد از ناکامی کامل ۵ ثانیه.
   static Duration _probeCacheTtl = const Duration(seconds: 45);
 
   /// اگر هنگام بیلد، آدرس سفارشی غیر از پیش‌فرض داده شده باشد (تست/سرور دیگر)،
@@ -81,7 +81,7 @@ class ChatBackendConfig {
     final sw = Stopwatch()..start();
     try {
       final resp = await Net.client.get(Uri.parse('https://$host/health'))
-          .timeout(const Duration(seconds: 3));
+          .timeout(const Duration(seconds: 4));
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         return sw.elapsedMilliseconds;
       }
@@ -93,26 +93,20 @@ class ChatBackendConfig {
 
   static Future<void> _runProbe(SharedPreferences prefs) async {
     final ordered = _orderedHosts();
-    // پروب موازی هر سه میزبان (Happy Eyeballs): منتظر پاسخ ترتیبی نمی‌مانیم؛
-    // سریع‌ترین میزبان سالم برنده است و میزبان مقدم‌تر در صورت نزدیکی زمانی
-    // (تا ۲۵۰ms) ترجیح دارد تا انتخاب بین میزبان‌های هم‌سرعت نوسان نکند.
-    final results = await Future.wait(ordered.map(_probeHostMs));
-    final latencyByHost = <String, int>{};
-    for (var i = 0; i < ordered.length; i++) {
-      final ms = results[i];
-      if (ms != null) latencyByHost[ordered[i]] = ms;
-    }
-    final winner = pickProbeWinner(latencyByHost, ordered);
+    // پروب موازی هر سه میزبان (Happy Eyeballs): اولین موفقیت برنده است و
+    // بقیه رها می‌شوند (raceProbeWinner)؛ میزبان مقدم‌تر در صورت نزدیکی
+    // زمانی (تا ۲۵۰ms) ترجیح دارد تا انتخاب بین میزبان‌های هم‌سرعت نوسان نکند.
+    final winner = await raceProbeWinner(ordered, _probeHostMs);
     _lastProbeAt = DateTime.now();
     if (winner != null) {
       _applyHost(winner);
-      _probeCacheTtl = const Duration(seconds: 120);
+      _probeCacheTtl = const Duration(seconds: 300);
       try {
         await prefs.setString(_kHostPref, winner);
       } catch (_) {}
       return;
     }
-    _probeCacheTtl = const Duration(seconds: 10);
+    _probeCacheTtl = const Duration(seconds: 5);
     // هیچ میزبانی جواب نداد: انتخاب قبلی (یا اصلی) می‌ماند تا تلاش بعدی
     final keep = _chosenHost;
     if (keep == null || !candidateHosts.contains(keep)) {

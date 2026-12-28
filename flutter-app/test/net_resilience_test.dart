@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:bagzadeh_baneh/net_resilience.dart';
@@ -31,6 +32,59 @@ void main() {
 
     test('no healthy host -> null', () {
       expect(pickProbeWinner(const {}, order), isNull);
+    });
+  });
+
+
+  group('raceProbeWinner', () {
+    const order = ['a.example', 'b.example', 'c.example'];
+
+    test('only one host answers -> it wins without waiting for stragglers',
+        () async {
+      final winner = await raceProbeWinner(order, (host) async {
+        if (host == 'c.example') {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return 180;
+        }
+        return Completer<int?>().future; // هرگز جواب نمی‌دهند
+      }).timeout(const Duration(seconds: 2));
+      expect(winner, 'c.example');
+    });
+
+    test('fast failure does not beat a slower success', () async {
+      final winner = await raceProbeWinner(order, (host) async {
+        switch (host) {
+          case 'a.example':
+            return null; // قطع فوری
+          case 'b.example':
+            await Future<void>.delayed(const Duration(milliseconds: 60));
+            return 300;
+          default:
+            return Completer<int?>().future;
+        }
+      }).timeout(const Duration(seconds: 2));
+      expect(winner, 'b.example');
+    });
+
+    test('all hosts fail -> null', () async {
+      final winner = await raceProbeWinner(order, (host) async => null);
+      expect(winner, isNull);
+    });
+
+    test('near-simultaneous answers keep preference order (250ms rule)',
+        () async {
+      final winner = await raceProbeWinner(order, (host) async {
+        switch (host) {
+          case 'a.example':
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+            return 400;
+          case 'b.example':
+            return 200; // فقط ۲۰۰ms سریع‌تر
+          default:
+            return null;
+        }
+      }).timeout(const Duration(seconds: 2));
+      expect(winner, 'a.example');
     });
   });
 
