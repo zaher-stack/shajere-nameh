@@ -647,6 +647,7 @@ class Unread {
     final me = Session.myId;
     if (me.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
+    // force (بعد از اتصال مجدد WS): حداقل ۶۰s فاصله؛ عادی (WS قطع): کف ۱۲۰s
     final floorMs = force ? 60 * 1000 : 120 * 1000;
     if (now - _lastSyncFromServerMs < floorMs) return;
     _lastSyncFromServerMs = now;
