@@ -100,7 +100,10 @@ jobs:
           # Verify backup and replace server.js cleanly
           mv /tmp/server.js.new server.js
           mv /tmp/docker-compose.yml.new docker-compose.yml
-          mv /tmp/Caddyfile.new Caddyfile
+          # کپی درجا روی همان inode (نه mv): مانت bind کانتینر Caddy به inode فعلی
+          # گره خورده؛ mv فقط مسیر هاست را عوض می‌کند و داخل کانتینر همان فایل
+          # قدیمی می‌ماند و caddy reload بی‌اثر می‌شود (با چشم دیده شد).
+          cat /tmp/Caddyfile.new > Caddyfile
 
           # Check if live compose mounts server.js or builds image, and safely inject ulimits.nofile=65536 on chat & caddy only
           python3 - <<'PY'
