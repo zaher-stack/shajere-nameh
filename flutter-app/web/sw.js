@@ -121,8 +121,17 @@ async function fetchAssetSmart(input, stallMs) {
   stallMs = stallMs || 10000;
   // یک بودجهٔ زمانی سراسری برای این دارایی: فاز تکه‌ای و جریانی از یک سقف مشترک
   // کم می‌کنند تا چرخهٔ تلاشِ ناموفق دقایق کش نیاید؛ پیشرفت واقعی (تکهٔ کامل)
-  // سقف را تمدید می‌کند ولی سقف سخت ۵ دقیقه هر تلاشی را بالاخره می‌بندد.
-  var ctx = { deadline: Date.now() + 150000, hardCap: Date.now() + 300000 };
+  // سقف را تمدید می‌کند ولی سقف سخت هر تلاشی را بالاخره می‌بندد.
+  // تفکیک «بارگذاری اولیه» از «بازیابی»: دارایی‌های حیاتی بوت سقف کوتاه‌تری دارند
+  // (کاربر نباید دقیقه‌ها پشت اسپلش بماند؛ شکستِ زودهنگام یعنی دکمهٔ تلاش مجدد و
+  // شانس سوییچ میزبان)، دارایی‌های زمان اجرا (فونت/آیکون و…) صبورانه‌ترند چون
+  // برنامه آن‌وقت usable است و بازیابی در پس‌زمینه معنا دارد.
+  var _u0 = null;
+  try { _u0 = new URL(typeof input === 'string' ? input : input.url); } catch (_) {}
+  var _p0 = _u0 ? _u0.pathname : '';
+  var _boot = _p0 === '/main.dart.js' || _p0 === '/flutter.js' || _p0 === '/flutter_bootstrap.js' || _p0.indexOf('/canvaskit/') === 0;
+  var ctx = _boot ? { deadline: Date.now() + 90000, hardCap: Date.now() + 180000 }
+                  : { deadline: Date.now() + 150000, hardCap: Date.now() + 300000 };
   try {
     var chunked = await fetchChunked(input, stallMs, ctx);
     if (chunked) return chunked;
