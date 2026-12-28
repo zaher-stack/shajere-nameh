@@ -107,4 +107,46 @@ void main() {
       expect(v, inInclusiveRange(2000, 2999));
     });
   });
+
+  group('decideConnRecovery', () {
+    ConnRecovery decide({
+      bool connected = false,
+      bool connecting = false,
+      bool reconnectPending = false,
+      bool hasUser = true,
+      int lastSeenMs = 0,
+      int nowMs = 100000,
+    }) =>
+        decideConnRecovery(
+          connected: connected,
+          connecting: connecting,
+          reconnectPending: reconnectPending,
+          hasUser: hasUser,
+          lastSeenMs: lastSeenMs,
+          nowMs: nowMs,
+        );
+
+    test('stale connected socket is declared dead', () {
+      expect(decide(connected: true, lastSeenMs: 80000),
+          ConnRecovery.deadSocket);
+    });
+
+    test('fresh connected socket is left alone', () {
+      expect(decide(connected: true, lastSeenMs: 95000), ConnRecovery.none);
+      expect(decide(connected: true, lastSeenMs: 0), ConnRecovery.none);
+    });
+
+    test('idle disconnected with user starts connecting', () {
+      expect(decide(), ConnRecovery.ensureConnected);
+    });
+
+    test('connecting or reconnect-pending stays hands-off', () {
+      expect(decide(connecting: true), ConnRecovery.none);
+      expect(decide(reconnectPending: true), ConnRecovery.none);
+    });
+
+    test('no user yet -> nothing to connect', () {
+      expect(decide(hasUser: false), ConnRecovery.none);
+    });
+  });
 }

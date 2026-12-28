@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'app_secret.dart';
 import 'privacy.dart';
 import 'profile_photo.dart';
@@ -335,6 +336,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final List<int> _tabHistory = [0];
   Timer? _updateTimer;
   StreamSubscription<RealtimeEvent>? _rtSub;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
   DateTime _lastUpdateCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
   final GlobalKey _bottomBarKey = GlobalKey();
@@ -358,6 +360,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     unawaited(_setForegroundFlag(true));
     unawaited(Unread.refreshTotal());
     _rtSub = WsChatTransport.instance.events.listen(_handleGlobalRealtime);
+    // تغییر شبکه (Wi-Fi↔موبایل/VPN): بازیابی فوری اتصال به‌جای انتظار واچ‌داگ
+    _connSub = Connectivity().onConnectivityChanged.listen((_) {
+      WsChatTransport.instance.onConnectivityChanged();
+    }, onError: (_) {});
     _updateTimer =
         Timer.periodic(const Duration(minutes: 15), (_) => _maybeCheckUpdate());
   }
@@ -455,6 +461,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _updateTimer?.cancel();
     _rtSub?.cancel();
+    _connSub?.cancel();
     super.dispose();
   }
 

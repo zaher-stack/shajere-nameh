@@ -634,6 +634,34 @@ class WsChatTransport {
     } catch (_) {}
   }
 
+  // تغییر شبکه/رابط از بیرون اعلام شد (Wi-Fi↔موبایل، VPN بالا/پایین):
+  // سوکت زنده‌نمای بی‌فریم را همان‌جا قطع کن و بازیابی را راه بینداز، یا اگر
+  // بیکارانه قطع هستیم وصل مجدد را شروع کن. بدون این هوک، تغییرِ رابطی که
+  // سوکت را تمیز نمی‌بندد (مثلاً برداشته‌شدن tun0 فیلترشکن) تا واچ‌داگ ۴۵
+  // ثانیه‌ای — و در عملِ اندازه‌گیری‌شده روی گوشی حتی تا بازکردن دستی
+  // برنامه — بی‌اتصال می‌ماند.
+  void onConnectivityChanged() {
+    if (_disposed) return;
+    final action = decideConnRecovery(
+      connected: isConnected,
+      connecting: _connecting != null,
+      reconnectPending: _reconnectTimer != null,
+      hasUser: _userId.isNotEmpty,
+      lastSeenMs: _lastSeenMs,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    switch (action) {
+      case ConnRecovery.deadSocket:
+        _handleDeadSocket();
+        break;
+      case ConnRecovery.ensureConnected:
+        unawaited(ensureConnected(_userId));
+        break;
+      case ConnRecovery.none:
+        break;
+    }
+  }
+
   Future<void> reconnectNow() async {
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();

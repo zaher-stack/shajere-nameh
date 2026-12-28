@@ -143,6 +143,11 @@ _pub_tok = f"{_pm.group(1)}-{_pm.group(2)}" if _pm else ""
 _pub_short = _pm.group(1) if _pm else ""
 check("web version placeholders match pubspec (repo == live)",
       bool(_pm) and _pub_tok in _idx and ("v" + _pub_short + "<") in _idx)
+check("app listens to connectivity changes and kicks recovery",
+      "onConnectivityChanged" in read("flutter-app/lib/chat_transport.dart")
+      and "decideConnRecovery" in read("flutter-app/lib/net_resilience.dart")
+      and "connectivity_plus" in read("flutter-app/lib/main.dart")
+      and "connectivity_plus" in read("flutter-app/pubspec.yaml"))
 check("server sends CORS preflight cache max-age", "Access-Control-Max-Age" in srv)
 nr = read("flutter-app/lib/net_resilience.dart")
 check("ws reconnect backoff capped at 20s", "min(20," in nr)

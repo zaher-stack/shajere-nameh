@@ -92,3 +92,31 @@ Duration reconnectBackoff(int attempt, {Random? random}) {
   final jitterMs = (random ?? Random()).nextInt(1000);
   return Duration(milliseconds: baseSec * 1000 + jitterMs);
 }
+
+/// اقدام بازیابی لازم هنگام تغییر شبکه/رابط (Wi-Fi↔موبایل، VPN بالا/پایین).
+enum ConnRecovery { none, deadSocket, ensureConnected }
+
+/// تصمیم خالص برای هوک تغییر شبکه:
+/// - سوکت «زنده‌نما» (وصل است ولی بیش از ۱۰ ثانیه فریمی نیامده) روی مسیر تازه
+///   مرده است → قطع و بازیابی از مسیر معمول (پروب/میزبان بعدی).
+/// - قطعِ بیکار (نه تلاش جاری، نه تایمر بازیابی) با کاربر معلوم → وصل را شروع کن.
+/// - در غیر این صورت دست نزن (جلوگیری از قطعِ بی‌مورد هنگام جابه‌جایی سالم شبکه).
+ConnRecovery decideConnRecovery({
+  required bool connected,
+  required bool connecting,
+  required bool reconnectPending,
+  required bool hasUser,
+  required int lastSeenMs,
+  required int nowMs,
+}) {
+  if (connected) {
+    if (lastSeenMs > 0 && nowMs - lastSeenMs > 10000) {
+      return ConnRecovery.deadSocket;
+    }
+    return ConnRecovery.none;
+  }
+  if (!connecting && !reconnectPending && hasUser) {
+    return ConnRecovery.ensureConnected;
+  }
+  return ConnRecovery.none;
+}
