@@ -42,6 +42,9 @@ check("Caddyfile must NOT use internal issuer",
 n_loop = cf.count("reverse_proxy 127.0.0.1:8080")
 check("Caddyfile loopback upstreams count == 5", n_loop == 5, f"found {n_loop}")
 check("Caddyfile must NOT proxy to chat:8080", "reverse_proxy chat:8080" not in cf)
+check("static assets send CORS headers (SW cross-origin chunks)",
+      "Access-Control-Allow-Origin" in cf and "Access-Control-Expose-Headers" in cf)
+check("static asset OPTIONS preflight answered 204", "method OPTIONS" in cf and "respond" in cf and "204" in cf)
 
 # ---------- docker-compose.yml ----------
 dc = read("chat-server/docker-compose.yml")

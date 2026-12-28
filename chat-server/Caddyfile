@@ -76,6 +76,25 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		reverse_proxy 127.0.0.1:8080
 	}
 
+	# CORS دارایی‌های استاتیک: Service Worker تکه‌های فایل را می‌تواند از
+	# میزبان جایگزین (آینه/IP) هم بگیرد (failover بین‌میزبانی مثل اندروید).
+	# بدون این هدرها، fetch تکه‌ایِ (Range) بین‌مبدأیی در مرورگر رد می‌شود.
+	@static_assets path /main.dart.js /flutter_bootstrap.js /flutter.js /canvaskit/* /icons/* /favicon.png /assets/* /manifest.json
+	header @static_assets {
+		Access-Control-Allow-Origin "*"
+		Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+		Access-Control-Allow-Headers "Range"
+		Access-Control-Expose-Headers "Content-Range, Content-Length, Content-Encoding, ETag"
+		Access-Control-Max-Age "86400"
+	}
+	@static_options {
+		path /main.dart.js /flutter_bootstrap.js /flutter.js /canvaskit/* /icons/* /favicon.png /assets/*
+		method OPTIONS
+	}
+	handle @static_options {
+		respond "" 204
+	}
+
 	handle {
 		root * /srv/pwa
 		try_files {path} /index.html
