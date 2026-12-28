@@ -101,6 +101,8 @@ check("client prefers ws ticket over session token in ws url",
       "_fetchWsTicket" in ct and "ws-ticket" in ct)
 check("client refreshes persisted token before ws connect",
       "refreshTokenFromPrefs" in ct and "refreshTokenFromPrefs" in sess_dart)
+check("boot self-heals a missing server session token",
+      "session_refresh" in read("flutter-app/lib/main.dart"))
 check("server counts legacy no-credential accepts in health",
       "noteLegacyAuth" in srv and "legacy_auth_accepts" in srv)
 check("client requests persistent storage",

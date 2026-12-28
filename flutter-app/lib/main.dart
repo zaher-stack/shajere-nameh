@@ -20,6 +20,7 @@ import 'presence_service.dart';
 import 'server_clock.dart';
 import 'call_launcher.dart';
 import 'incoming_call.dart';
+import 'invite_code.dart';
 import 'contacts.dart';
 import 'funds.dart';
 import 'payment_gateway.dart';
@@ -152,6 +153,21 @@ class _SplashGateState extends State<SplashGate> {
         .timeout(const Duration(seconds: 3), onTimeout: () => false);
     final prefs = await prefsFuture;
     await sessionFuture;
+    // خودترمیمی نشست سرور: ورود سریع از کش توکن سرور نمی‌گیرد و کاربرِ
+    // شناخته‌شده بدون توکن می‌ماند (اتصال WS بدون اعتبارنامه). اگر هویت
+    // معلوم است ولی توکن خالی، یک‌بار نشست سرور صادر و ذخیره می‌شود.
+    if (Session.myId.isNotEmpty && Session.authToken.isEmpty) {
+      unawaited(
+        Sessions.deviceId()
+            .then((du) => issueServerSession(
+                  Session.myId,
+                  entryMethod: 'session_refresh',
+                  deviceId: du,
+                  deviceLabel: Sessions.deviceLabel(),
+                ))
+            .catchError((_) => null),
+      );
+    }
     var storedUnlock = prefs.getBool('unlocked') ?? false;
     final cachedMemberOk = prefs.getBool('cached_member_ok') ?? false;
     // بازشدن آنی برای کاربران واردشده در هر دو نسخه اندروید و وب!
