@@ -47,6 +47,8 @@ class ChatBackendConfig {
   static DateTime? _lastProbeAt;
   // کش پروب هوشمند: بعد از موفقیت ۳۰۰ ثانیه (شبکه پایدار)، بعد از ناکامی کامل ۵ ثانیه.
   static Duration _probeCacheTtl = const Duration(seconds: 45);
+  // سلامت تاریخی میزبان‌ها (شکست‌های متوالی → دورهٔ استراحت ۶۰ ثانیه‌ای).
+  static final HostHealthTracker _hostHealth = HostHealthTracker();
 
   /// اگر هنگام بیلد، آدرس سفارشی غیر از پیش‌فرض داده شده باشد (تست/سرور دیگر)،
   /// جست‌وجوی خودکار میزبان خاموش می‌شود.
@@ -55,20 +57,22 @@ class ChatBackendConfig {
       _compiledApi != 'https://shajare.payeshschool.ir/api';
 
   static List<String> _orderedHosts() {
-    final ordered = <String>[];
-    // وب: میزبانی که صفحه از آن باز شده اولویت دارد (مثلاً کاربر با لینک آینه آمده)
-    final baseHost = Uri.base.host;
-    if (candidateHosts.contains(baseHost)) ordered.add(baseHost);
+    final preferred = <String>[];
+    // چسبندگی: میزبانِ انتخاب‌شدهٔ فعلی مقدم است تا انتخاب بین میزبان‌های
+    // سالم بی‌جهت نوسان نکند؛ وب: میزبانِ صفحهٔ بازشده دوم است.
     final chosen = _chosenHost;
-    if (chosen != null &&
-        candidateHosts.contains(chosen) &&
-        !ordered.contains(chosen)) {
-      ordered.add(chosen);
+    if (chosen != null && candidateHosts.contains(chosen)) {
+      preferred.add(chosen);
+    }
+    final baseHost = Uri.base.host;
+    if (candidateHosts.contains(baseHost) && !preferred.contains(baseHost)) {
+      preferred.add(baseHost);
     }
     for (final h in candidateHosts) {
-      if (!ordered.contains(h)) ordered.add(h);
+      if (!preferred.contains(h)) preferred.add(h);
     }
-    return ordered;
+    return orderHostsForProbe(
+        preferred, _hostHealth, DateTime.now().millisecondsSinceEpoch);
   }
 
   static void _applyHost(String host) {
@@ -82,11 +86,16 @@ class ChatBackendConfig {
     try {
       final resp = await Net.client.get(Uri.parse('https://$host/health'))
           .timeout(const Duration(seconds: 4));
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        return sw.elapsedMilliseconds;
+        final ms = sw.elapsedMilliseconds;
+        _hostHealth.recordSuccess(host, ms, nowMs);
+        return ms;
       }
+      _hostHealth.recordFailure(host, nowMs);
       return null;
     } catch (_) {
+      _hostHealth.recordFailure(host, DateTime.now().millisecondsSinceEpoch);
       return null;
     }
   }
@@ -266,6 +275,17 @@ class WsChatTransport {
 
   Stream<RealtimeEvent> get events => _events.stream;
   bool get isConnected => _ws != null && _open;
+
+  /// فاز اتصال مشتق‌شده (UI/مانیتورینگ) — تصمیم خالص در [deriveConnPhase].
+  ConnPhase get connPhase => deriveConnPhase(
+        connected: isConnected,
+        connecting: _connecting != null,
+        reconnectPending:
+            _reconnectTimer != null && _reconnectTimer!.isActive,
+        lastSeenMs: _lastSeenMs,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+        pendingOutbox: OutboxQueue.pendingNotifier.value,
+      );
 
   Future<void> ensureConnected(String userId) async {
     _userId = userId;
@@ -687,47 +707,172 @@ class WsChatTransport {
 /// صف ارسال آفلاین (Outbox) — پیام هنگام قطعی اینترنت از بین نمی‌رود
 class OutboxQueue {
   static const String _kKey = 'chat_outbox_v2';
+  static const String _kCorruptKey = 'chat_outbox_v2_corrupt';
 
-  static Future<List<Map<String, dynamic>>> load() async {
+  /// سقف صریح ظرفیت صف. پر شدن صف هرگز پیام تأییدنشده را بی‌صدا حذف
+  /// نمی‌کند: در این حالت enqueue مقدار false برمی‌گرداند.
+  static const int maxItems = 500;
+
+  static Future<void> _lockChain = Future<void>.value();
+  static bool _flushing = false;
+  static int _uidCounter = 0;
+
+  /// تعداد پیام‌های در انتظار ارسال (برای نمایش وضعیت و فاز اتصال).
+  static final ValueNotifier<int> pendingNotifier = ValueNotifier<int>(0);
+
+  /// همهٔ خواندن/نوشتن‌های صف پشت یک زنجیرهٔ قفل سریال می‌شوند تا
+  /// enqueue و flush هم‌زمان روی یک اسنپ‌شات بازنویسی نکنند و ورودی گم نشود.
+  static Future<T> _serialized<T>(Future<T> Function() fn) {
+    final prev = _lockChain;
+    final done = Completer<void>();
+    _lockChain = done.future;
+    return prev.then((_) => fn()).whenComplete(() {
+      if (!done.isCompleted) done.complete();
+    });
+  }
+
+  static bool _sameItem(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final ua = '${a['uid'] ?? ''}';
+    final ub = '${b['uid'] ?? ''}';
+    if (ua.isNotEmpty && ub.isNotEmpty) return ua == ub;
+    return '${a['ch']}' == '${b['ch']}' &&
+        '${a['cid'] ?? (a['p'] as Map?)?['k'] ?? ''}' ==
+            '${b['cid'] ?? (b['p'] as Map?)?['k'] ?? ''}' &&
+        '${a['queuedAt'] ?? ''}' == '${b['queuedAt'] ?? ''}';
+  }
+
+  /// فقط زیر قفل صدا شود. دادهٔ خراب دور ریخته نمی‌شود: متن خام آن یک‌بار
+  /// در کلید پشتیبان حفظ می‌شود تا گم‌شدن بی‌صدای کل صف رخ ندهد.
+  static Future<List<Map<String, dynamic>>> _loadLocked() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kKey);
     if (raw == null || raw.isEmpty) return [];
     try {
-      return (jsonDecode(raw) as List)
+      final list = (jsonDecode(raw) as List)
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      for (final e in list) {
+        e['cid'] ??= '${(e['p'] as Map?)?['k'] ?? ''}';
+        // «sending»ِ مانده از اجرای قبلی یعنی برنامه وسط ارسال بسته شده؛
+        // پیام به صف برمی‌گردد و دوباره فرستاده می‌شود (سرور ایدمپوتنت است).
+        if (e['st'] == 'sending') e['st'] = 'queued';
+        e['attempts'] ??= 0;
+      }
+      return list;
     } catch (_) {
+      try {
+        if ((prefs.getString(_kCorruptKey) ?? '').isEmpty) {
+          await prefs.setString(_kCorruptKey, raw);
+        }
+      } catch (_) {}
       return [];
     }
   }
 
-  static Future<void> enqueue(String channel, Map<String, dynamic> payload) async {
-    final list = await load();
-    final id = '${payload['k'] ?? ''}';
-    list.removeWhere((e) => '${e['ch']}' == channel && '${(e['p'] as Map?)?['k']}' == id);
-    list.add({'ch': channel, 'p': payload, 'queuedAt': DateTime.now().millisecondsSinceEpoch});
+  static Future<void> _saveLocked(List<Map<String, dynamic>> list) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kKey, jsonEncode(list.take(150).toList()));
+    await prefs.setString(_kKey, jsonEncode(list));
+    pendingNotifier.value = list.length;
   }
 
+  static Future<List<Map<String, dynamic>>> load() => _serialized(_loadLocked);
+
+  /// افزودن پیام به صف. برگشت false یعنی صف پر است (maxItems) و پیام
+  /// پذیرفته نشده — هیچ پیام دیگری هم حذف نمی‌شود.
+  static Future<bool> enqueue(String channel, Map<String, dynamic> payload) {
+    return _serialized(() async {
+      final list = await _loadLocked();
+      final id = '${payload['k'] ?? ''}';
+      // همان پیام قبلاً در صف است (شناسهٔ کلاینت یکتا) — دوباره اضافه نشود.
+      final dup = id.isNotEmpty &&
+          list.any((e) => '${e['ch']}' == channel && '${e['cid']}' == id);
+      if (dup) return true;
+      if (list.length >= maxItems) return false;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      list.add({
+        'ch': channel,
+        'p': payload,
+        'cid': id,
+        'uid': '${now.toRadixString(16)}_${_uidCounter++}',
+        'st': 'queued',
+        'attempts': 0,
+        'queuedAt': now,
+        'lastTryAt': 0,
+        'lastError': '',
+      });
+      await _saveLocked(list);
+      return true;
+    });
+  }
+
+  /// تلاش برای ارسال همهٔ پیام‌های صف. هر پیام فقط پس از تأیید ارسال
+  /// (sender==true) و بلافاصله از صف پایدار حذف می‌شود؛ enqueueِ حین
+  /// flush با قفل سریال حفظ می‌شود و گم نمی‌شود.
   static Future<void> flush(
     Future<bool> Function(String channel, Map<String, dynamic> payload) sender,
   ) async {
-    final list = await load();
-    if (list.isEmpty) return;
-    final remaining = <Map<String, dynamic>>[];
-    for (final item in list) {
-      final ch = '${item['ch'] ?? ''}';
-      final p = item['p'] is Map ? Map<String, dynamic>.from(item['p'] as Map) : null;
-      if (ch.isEmpty || p == null) continue;
-      final ok = await sender(ch, p);
-      if (!ok) remaining.add(item);
+    if (_flushing) return;
+    _flushing = true;
+    try {
+      final snapshot = await _serialized(_loadLocked);
+      for (final item in snapshot) {
+        final ch = '${item['ch'] ?? ''}';
+        final p = item['p'] is Map
+            ? Map<String, dynamic>.from(item['p'] as Map)
+            : null;
+        if (ch.isEmpty || p == null) {
+          await _serialized(() async {
+            final list = await _loadLocked();
+            list.removeWhere((e) => _sameItem(e, item));
+            await _saveLocked(list);
+          });
+          continue;
+        }
+        // پیش از ارسال: وضعیت و شمارندهٔ تلاش پایدار ذخیره می‌شود تا
+        // بسته‌شدن برنامه وسط ارسال، پیام را گم نکند.
+        final attemptStart = DateTime.now().millisecondsSinceEpoch;
+        await _serialized(() async {
+          final list = await _loadLocked();
+          for (final e in list) {
+            if (_sameItem(e, item)) {
+              e['st'] = 'sending';
+              e['attempts'] = ((e['attempts'] as int?) ?? 0) + 1;
+              e['lastTryAt'] = attemptStart;
+            }
+          }
+          await _saveLocked(list);
+        });
+        bool ok;
+        try {
+          ok = await sender(ch, p);
+        } catch (_) {
+          ok = false;
+        }
+        await _serialized(() async {
+          final list = await _loadLocked();
+          if (ok) {
+            list.removeWhere((e) => _sameItem(e, item));
+          } else {
+            for (final e in list) {
+              if (_sameItem(e, item)) {
+                e['st'] = 'queued';
+                e['lastError'] = 'send_failed';
+              }
+            }
+          }
+          await _saveLocked(list);
+        });
+      }
+    } finally {
+      _flushing = false;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kKey, jsonEncode(remaining));
   }
 
-  static Future<int> pendingCount() async => (await load()).length;
+  static Future<int> pendingCount() async {
+    final list = await load();
+    pendingNotifier.value = list.length;
+    return list.length;
+  }
 }
 
 /// ذخیره خودکار پیش‌نویس (Draft) برای هر چت و هر گفتگوی شخصی

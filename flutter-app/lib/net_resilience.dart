@@ -120,3 +120,77 @@ ConnRecovery decideConnRecovery({
   }
   return ConnRecovery.none;
 }
+
+/// رکورد سلامت یک میزبان بر اساس نتایج واقعی پروب‌ها (موفقیت/شکست و RTT اخیر).
+class HostHealth {
+  int consecutiveFailures = 0;
+  int lastSuccessMs = 0;
+  int lastFailureMs = 0;
+  int lastLatencyMs = -1;
+
+  void recordSuccess(int latencyMs, int nowMs) {
+    consecutiveFailures = 0;
+    lastSuccessMs = nowMs;
+    lastLatencyMs = latencyMs;
+  }
+
+  void recordFailure(int nowMs) {
+    consecutiveFailures++;
+    lastFailureMs = nowMs;
+  }
+
+  /// میزبان پس از ۳ شکست متوالی به مدت ۶۰ ثانیه از پروب کنار گذاشته می‌شود
+  /// (بازگشت خودکار بعد از دورهٔ استراحت، بدون قفل دائمی).
+  bool inCooldown(int nowMs) =>
+      consecutiveFailures >= 3 && nowMs - lastFailureMs < 60000;
+}
+
+/// ردیابی سلامت همهٔ میزبان‌ها در یک جا (حافظه‌ای؛ با راه‌اندازی تازه صفر می‌شود).
+class HostHealthTracker {
+  final Map<String, HostHealth> _byHost = <String, HostHealth>{};
+
+  HostHealth of(String host) => _byHost.putIfAbsent(host, () => HostHealth());
+
+  void recordSuccess(String host, int latencyMs, int nowMs) =>
+      of(host).recordSuccess(latencyMs, nowMs);
+
+  void recordFailure(String host, int nowMs) => of(host).recordFailure(nowMs);
+
+  bool inCooldown(String host, int nowMs) => of(host).inCooldown(nowMs);
+}
+
+/// ترتیب پروب: ترتیب ترجیح داده‌شده حفظ می‌شود (میزبان فعلیِ سالم مقدم است)
+/// و فقط میزبان‌های وارد دورهٔ استراحت حذف می‌شوند. اگر همه در استراحت
+/// باشند ترتیب دست‌نخورده برمی‌گردد — پروب‌نشدن بدتر از تلاش‌کردن است.
+List<String> orderHostsForProbe(
+  List<String> preferredOrder,
+  HostHealthTracker health,
+  int nowMs,
+) {
+  final usable =
+      preferredOrder.where((h) => !health.inCooldown(h, nowMs)).toList();
+  return usable.isEmpty ? List<String>.from(preferredOrder) : usable;
+}
+
+/// فاز مشتق‌شدهٔ اتصال برای UI و مانیتورینگ. «فقط سوکت باز» با «عملیات
+/// موفق» قاطی نمی‌شود: صف ارسالِ پر یعنی syncing و سکوت طولانی روی
+/// سوکتِ باز یعنی degraded.
+enum ConnPhase { offline, connecting, reconnecting, online, degraded, syncing }
+
+ConnPhase deriveConnPhase({
+  required bool connected,
+  required bool connecting,
+  required bool reconnectPending,
+  required int lastSeenMs,
+  required int nowMs,
+  required int pendingOutbox,
+}) {
+  if (!connected) {
+    if (connecting) return ConnPhase.connecting;
+    if (reconnectPending) return ConnPhase.reconnecting;
+    return ConnPhase.offline;
+  }
+  if (pendingOutbox > 0) return ConnPhase.syncing;
+  if (lastSeenMs > 0 && nowMs - lastSeenMs > 15000) return ConnPhase.degraded;
+  return ConnPhase.online;
+}
