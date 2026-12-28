@@ -647,7 +647,7 @@ class Unread {
     final me = Session.myId;
     if (me.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!force && now - _lastSyncFromServerMs < 60 * 1000) return;
+    if (!force && now - _lastSyncFromServerMs < 120 * 1000) return;
     _lastSyncFromServerMs = now;
     try {
       final apiBase = ChatBackendConfig.resolvedApiBase();

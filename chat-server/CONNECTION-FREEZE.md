@@ -116,7 +116,7 @@
 
 12. **همگام‌سازی کم‌درخواست و CORS کش‌شونده**: وضعیت خوانده‌شدن وقتی WS
    وصل است فقط از `read_sync` روی WS می‌آید؛ کلاینت REST ‏`/api/read-state`
-   را فقط وقتی WS قطع است و با کف ۶۰ ثانیه می‌فرستد (`Unread.syncFromServer`
+   را فقط وقتی WS قطع است و با کف ۱۲۰ ثانیه می‌فرستد (`Unread.syncFromServer`
    در `notif.dart`). سرور روی ‏`/api/tree/config` اگر بدنهٔ کانفیگ با قبلی
    یکسان باشد (`sameCfg` در `server.js`) درخت را refresh نمی‌کند و کلاینت
    `pushConfig` را فقط با تغییر اثر انگشت (`fe_cfg_hash` در
