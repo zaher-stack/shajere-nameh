@@ -3228,9 +3228,11 @@ const server = http.createServer(async (req, res) => {
       }
       const f = String(b.f || ''), p = String(b.p || ''), c = String(b.c || '');
       if (!f || !c) return sendJson(res, 400, { error: 'bad_config' });
+      // config تکراری از کلاینت‌ها refresh کامل (fetch از Family Echo) نمی‌خواهد
+      const sameCfg = treeCfg && treeCfg.f === f && treeCfg.p === p && treeCfg.c === c;
       treeCfg = { f, p, c };
       await saveTreeCache();
-      refreshTree('config').catch(() => {});
+      if (!sameCfg) refreshTree('config').catch(() => {});
       return sendJson(res, 200, { ok: true });
     } catch (_) {
       return sendJson(res, 500, { error: 'bad_request' });

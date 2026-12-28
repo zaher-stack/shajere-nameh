@@ -329,10 +329,13 @@ class NotifService {
       try {
         await _ensureGlobalSubs();
       } catch (_) {}
-      // همگام‌سازی وضعیت خوانده‌شدن از سرور (اگر از دستگاه دیگری خوانده شده باشد)
-      try {
-        await Unread.syncFromServer();
-      } catch (_) {}
+      // همگام‌سازی وضعیت خوانده‌شدن از سرور فقط وقتی WS قطع است (وقتی متصل است
+      // read_sync از طریق WS می‌آید)؛ قبلاً هر ۱۲ ثانیه یک read-state اضافه بود
+      if (!wsUp) {
+        try {
+          await Unread.syncFromServer();
+        } catch (_) {}
+      }
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       var changed = false;
       // کشف چت‌های شخصی تازه: وقتی WS متصل است op:'dms' آنی می‌رسد، پس فقط هر ۵ دقیقه پشتیبان؛
@@ -644,7 +647,7 @@ class Unread {
     final me = Session.myId;
     if (me.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!force && now - _lastSyncFromServerMs < 15 * 1000) return;
+    if (!force && now - _lastSyncFromServerMs < 60 * 1000) return;
     _lastSyncFromServerMs = now;
     try {
       final apiBase = ChatBackendConfig.resolvedApiBase();

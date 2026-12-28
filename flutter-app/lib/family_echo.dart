@@ -8,6 +8,7 @@ import 'crypto.dart';
 import 'tree_resume.dart';
 import 'package:http/http.dart' as http;
 import 'net_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FamilyEchoConfig {
   final String familyId, personId, key;
@@ -310,6 +311,17 @@ class FamilyEchoSync {
     try {
       final apiBase = ChatBackendConfig.resolvedApiBase();
       if (apiBase == null) return;
+      // فقط وقتی config نسبت به دفعهٔ قبل عوض شده به سرور بفرست (هر checkAll
+      // یک POST config و یک refresh سروری می‌ساخت)؛ اثر انگشت FNV روی f|p|c
+      final fpRaw = '${cfg.familyId}|${cfg.personId}|${cfg.key}';
+      var h = 0xcbf29ce484222325;
+      for (final u in fpRaw.codeUnits) {
+        h ^= u;
+        h = (h * 0x100000001b3) & 0xffffffffffffffff;
+      }
+      final fp = h.toRadixString(16);
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString('fe_cfg_hash') == fp) return;
       await Net.client.post(Uri.parse('$apiBase/tree/config'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
@@ -319,6 +331,7 @@ class FamilyEchoSync {
                 'token': kAppSecret,
               }))
           .timeout(const Duration(seconds: 15));
+      await prefs.setString('fe_cfg_hash', fp);
     } catch (_) {}
   }
 
@@ -340,11 +353,11 @@ class FamilyEchoSync {
     Map<String, dynamic>? payload;
     for (var attempt = 0; attempt <= retries; attempt++) {
       try {
-        // هدر Cache-Control روی درخواست = non-simple = preflight اجباری روی وب؛
-        // به‌جایش cache-buster روی URL (سرور روی delta خودش no-store می‌فرستد)
+        // بدون هدر Cache-Control روی درخواست (non-simple = preflight اجباری) و
+        // بدون cache-buster روی URL (URL ثابت می‌ماند تا کش preflight مرورگر با
+        // Max-Age کار کند)؛ سرور روی delta خودش no-store می‌فرستد پس پاسخ کش نمی‌شود
         final resp = await Net.client.get(
-              Uri.parse(
-                  '$apiBase/tree/delta?since=$since&_=${DateTime.now().millisecondsSinceEpoch}'),
+              Uri.parse('$apiBase/tree/delta?since=$since'),
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {

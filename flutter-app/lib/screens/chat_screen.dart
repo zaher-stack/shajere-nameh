@@ -530,10 +530,9 @@ class _ChatScreenState extends State<ChatScreen> {
       for (final e in targets) {
         if (!mounted) return;
         _previewFilled.add(e.id);
-        var last = _newestForMe(await ChatService.poll(e.id, sinceHours: 24));
-        if (last == null) {
-          last = _newestForMe(await ChatService.poll(e.id, sinceHours: 24 * 30));
-        }
+        // یک درخواست به‌جای دو poll پشت‌سرهم (۲۴ ساعته + ۳۰ روزه)
+        final last = _newestForMe(
+            await ChatService.syncLatest(e.id, 'chat_${e.id}', 'k'));
         if (last != null && mounted) {
           await ChatService.mergeAndSaveLocal('chat_${e.id}', 'k', [last]);
           if (!mounted) return;
