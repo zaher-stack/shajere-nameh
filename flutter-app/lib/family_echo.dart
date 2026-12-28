@@ -7,6 +7,7 @@ import 'data.dart';
 import 'crypto.dart';
 import 'tree_resume.dart';
 import 'package:http/http.dart' as http;
+import 'net_client.dart';
 
 class FamilyEchoConfig {
   final String familyId, personId, key;
@@ -67,8 +68,7 @@ class FamilyEchoSync {
       try {
         // فقط استعلام فوق‌سبک نسخه (~99 بایت) — هرگز کل شجره‌نامه (3MB)
         // صرفاً برای چک‌کردن نسخه دانلود نمی‌شود تا روی VPN/اینترنت ضعیف تایم‌اوت نخورد.
-        final resp = await http
-            .get(Uri.parse('$apiBase/tree/version'))
+        final resp = await Net.client.get(Uri.parse('$apiBase/tree/version'))
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -104,8 +104,7 @@ class FamilyEchoSync {
         final q = knownVersion != null && knownVersion > 0
             ? '?v=$knownVersion'
             : '';
-        final resp = await http
-            .get(Uri.parse('$apiBase/tree$q'))
+        final resp = await Net.client.get(Uri.parse('$apiBase/tree$q'))
             .timeout(const Duration(seconds: 60));
         if (resp.statusCode == 304) {
           lastError = '';
@@ -311,8 +310,7 @@ class FamilyEchoSync {
     try {
       final apiBase = ChatBackendConfig.resolvedApiBase();
       if (apiBase == null) return;
-      await http
-          .post(Uri.parse('$apiBase/tree/config'),
+      await Net.client.post(Uri.parse('$apiBase/tree/config'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
                 'f': cfg.familyId,
@@ -344,8 +342,7 @@ class FamilyEchoSync {
       try {
         // هدر Cache-Control روی درخواست = non-simple = preflight اجباری روی وب؛
         // به‌جایش cache-buster روی URL (سرور روی delta خودش no-store می‌فرستد)
-        final resp = await http
-            .get(
+        final resp = await Net.client.get(
               Uri.parse(
                   '$apiBase/tree/delta?since=$since&_=${DateTime.now().millisecondsSinceEpoch}'),
             )

@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'chat_transport.dart';
@@ -132,8 +132,7 @@ class SecuritySettings {
     try {
       final apiBase = ChatBackendConfig.resolvedApiBase();
       if (apiBase != null) {
-        final resp = await http
-            .get(Uri.parse('$apiBase/security-policy'))
+        final resp = await Net.client.get(Uri.parse('$apiBase/security-policy'))
             .timeout(const Duration(seconds: 6));
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -182,8 +181,7 @@ class SecuritySettings {
       if (apiBase != null) {
         final prefs = await SharedPreferences.getInstance();
         final tok = (adminToken ?? prefs.getString('admin_email_token') ?? '').trim();
-        final resp = await http
-            .post(
+        final resp = await Net.client.post(
               Uri.parse('$apiBase/admin/security-policy'),
               headers: {
                 'Content-Type': 'application/json',

@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'package:path_provider/path_provider.dart';
 
 class MediaDownloadResult {
@@ -22,7 +22,7 @@ Future<MediaDownloadResult> saveMediaFile({
   try {
     List<int>? bytes;
     if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
-      final resp = await http.get(Uri.parse(pathOrUrl)).timeout(const Duration(seconds: 60));
+      final resp = await Net.client.get(Uri.parse(pathOrUrl)).timeout(const Duration(seconds: 60));
       if (resp.statusCode == 200) bytes = resp.bodyBytes;
     } else {
       final src = File(pathOrUrl);

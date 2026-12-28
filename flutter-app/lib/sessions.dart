@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
@@ -85,8 +85,7 @@ class Sessions {
 
   static Future<Map<String, String>> _geo() async {
     try {
-      final resp = await http
-          .get(Uri.parse('https://ipapi.co/json/'))
+      final resp = await Net.client.get(Uri.parse('https://ipapi.co/json/'))
           .timeout(const Duration(seconds: 8));
       final body = resp.body;
       final j = jsonDecode(body) as Map<String, dynamic>;

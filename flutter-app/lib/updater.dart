@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'bspatch_stub.dart'
     if (dart.library.io) 'bspatch_io.dart';
 import 'package:path_provider/path_provider.dart';
@@ -62,7 +62,7 @@ class Updater {
       if (kIsWeb) {
         final uri = Uri.base.resolve(
             'version.json?t=${DateTime.now().millisecondsSinceEpoch}');
-        final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+        final resp = await Net.client.get(uri).timeout(const Duration(seconds: 6));
         if (resp.statusCode == 200) {
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
           final v = '${j['version'] ?? ''}'.trim();
@@ -174,7 +174,7 @@ class Updater {
             try {
               final uri =
                   Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
-              final resp = await http.get(uri).timeout(reqTimeout);
+              final resp = await Net.client.get(uri).timeout(reqTimeout);
               if (resp.statusCode != 200) return null;
               return jsonDecode(resp.body);
             } catch (_) {
@@ -341,8 +341,7 @@ class Updater {
         // دیگر برای همیشه «در حال بررسی…» نمی‌ماند.
         final ok = await Future(() async {
           try {
-            final resp = await http
-                .get(Uri.parse(u))
+            final resp = await Net.client.get(Uri.parse(u))
                 .timeout(const Duration(seconds: 60));
             if (resp.statusCode != 200) return false;
             return await AppData.instance.swapData(resp.bodyBytes);

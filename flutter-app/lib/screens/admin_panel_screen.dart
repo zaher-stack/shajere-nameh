@@ -24,7 +24,7 @@ import '../notify_admin.dart';
 import '../person_report.dart' show reportPersonProblem;
 import '../theme.dart';
 import '../server_clock.dart';
-import 'package:http/http.dart' as http;
+import '../net_client.dart';
 import '../updater.dart';
 import '../search/advanced_search_field.dart';
 import '../search/search_options.dart';
@@ -90,8 +90,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) return;
     try {
-      final resp = await http
-          .get(Uri.parse('$apiBase/admin/auth/config'))
+      final resp = await Net.client.get(Uri.parse('$apiBase/admin/auth/config'))
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode == 200 && mounted) {
         final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -120,8 +119,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       message = '';
     });
     try {
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/admin/auth/verify-token'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'token': token}),
@@ -159,8 +157,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       message = '';
     });
     try {
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/admin/auth/password-login'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'password': pw}),
@@ -301,8 +298,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       message = '';
     });
     try {
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/admin/auth/request-otp'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'email': email}),
@@ -354,8 +350,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       message = '';
     });
     try {
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/admin/auth/verify-otp'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'email': email, 'code': code}),
@@ -735,7 +730,7 @@ class _AdminShellState extends State<_AdminShell> {
       if (apiBase != null) {
         final prefs = await SharedPreferences.getInstance();
         final tok = prefs.getString('admin_email_token') ?? '';
-        final resp = await http.get(
+        final resp = await Net.client.get(
           Uri.parse('$apiBase/admin/verify-alerts'),
           headers: {'x-admin-token': tok},
         ).timeout(const Duration(seconds: 8));
@@ -1029,7 +1024,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
       if (apiBase == null) throw Exception('no server');
       final prefs = await SharedPreferences.getInstance();
       final tok = prefs.getString('admin_email_token') ?? '';
-      final resp = await http.get(
+      final resp = await Net.client.get(
         Uri.parse('$apiBase/admin/verify-alerts'),
         headers: {'x-admin-token': tok},
       ).timeout(const Duration(seconds: 10));
@@ -1055,7 +1050,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
       if (apiBase == null) return;
       final prefs = await SharedPreferences.getInstance();
       final tok = prefs.getString('admin_email_token') ?? '';
-      await http.post(
+      await Net.client.post(
         Uri.parse('$apiBase/admin/verify-alerts/resolve'),
         headers: {'Content-Type': 'application/json', 'x-admin-token': tok},
         body: jsonEncode({'id': id, 'resolved': resolved, 'token': tok}),
@@ -4610,7 +4605,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                           return;
                         }
                         try {
-                          final resp = await http.post(
+                          final resp = await Net.client.post(
                             Uri.parse('$apiBase/admin/auth/change-password'),
                             headers: {'Content-Type': 'application/json', 'x-admin-token': tok},
                             body: jsonEncode({'new_password': p1, 'token': tok}),

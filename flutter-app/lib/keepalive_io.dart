@@ -5,9 +5,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'crypto.dart';
+
+// isolate پس‌زمینه کلاینت مشترک isolate اصلی (Net) را ندارد؛ کلاینت محلی خودش:
+final http.Client _bgClient = http.Client();
 
 bool get _android => Platform.isAndroid;
 
@@ -133,8 +137,7 @@ class _BgNotifTaskHandler extends TaskHandler {
       // هر ~۴۵ ثانیه (هر ۳ تیک) کشف چت‌های شخصی تازه از سرور
       if (_tick % 3 == 1) {
         try {
-          final resp = await http
-              .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: authHdrs)
+          final resp = await _bgClient.get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: authHdrs)
               .timeout(const Duration(seconds: 8));
           if (resp.statusCode == 200) {
             final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -151,8 +154,7 @@ class _BgNotifTaskHandler extends TaskHandler {
       var changed = false;
       final serverRead = <String, int>{};
       try {
-        final rs = await http
-            .get(Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
+        final rs = await _bgClient.get(Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
                 headers: authHdrs)
             .timeout(const Duration(seconds: 6));
         if (rs.statusCode == 200) {
@@ -167,8 +169,7 @@ class _BgNotifTaskHandler extends TaskHandler {
       for (final ch in chans) {
         if (muted.contains(ch)) continue;
         try {
-          final resp = await http
-              .get(
+          final resp = await _bgClient.get(
                 Uri.parse(
                     '$apiBase/channels/${Uri.encodeComponent(ch)}/messages?since=$sinceMs&limit=40'),
                 headers: {'X-User-Id': me},

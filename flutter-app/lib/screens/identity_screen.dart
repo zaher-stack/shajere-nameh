@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import '../net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../invite_code.dart';
@@ -357,8 +357,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
       final apiBase = ChatBackendConfig.resolvedApiBase();
       if (apiBase == null) return;
       final devId = await Sessions.deviceId();
-      await http
-          .post(
+      await Net.client.post(
             Uri.parse('$apiBase/security/verify-fail'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({

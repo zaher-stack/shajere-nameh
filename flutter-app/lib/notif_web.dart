@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'chat_transport.dart';
 import 'session.dart';
 
@@ -133,8 +133,7 @@ Future<void> ensureWebPushSubscribed(String uid) async {
         .timeout(const Duration(seconds: 3));
 
     if (sub == null || sub.isUndefinedOrNull) {
-      final keyResp = await http
-          .get(Uri.parse('$apiBase/push/vapid-public-key'))
+      final keyResp = await Net.client.get(Uri.parse('$apiBase/push/vapid-public-key'))
           .timeout(const Duration(seconds: 6));
       if (keyResp.statusCode != 200) return;
       final kj = jsonDecode(keyResp.body) as Map<String, dynamic>;
@@ -159,8 +158,7 @@ Future<void> ensureWebPushSubscribed(String uid) async {
         .toDart;
     final subMap = jsonDecode(jsonStr);
 
-    final postResp = await http
-        .post(
+    final postResp = await Net.client.post(
           Uri.parse('$apiBase/push/subscribe'),
           headers: {'Content-Type': 'application/json', 'X-User-Id': cleanUid, if (Session.authToken.isNotEmpty) 'X-Session-Token': Session.authToken},
           body: jsonEncode({'uid': cleanUid, 'subscription': subMap}),

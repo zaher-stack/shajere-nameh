@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -80,8 +80,7 @@ class ChatBackendConfig {
   static Future<int?> _probeHostMs(String host) async {
     final sw = Stopwatch()..start();
     try {
-      final resp = await http
-          .get(Uri.parse('https://$host/health'))
+      final resp = await Net.client.get(Uri.parse('https://$host/health'))
           .timeout(const Duration(seconds: 3));
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         return sw.elapsedMilliseconds;

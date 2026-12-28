@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'app_secret.dart';
 import 'chat_transport.dart';
 import 'data.dart';
@@ -57,8 +57,7 @@ Future<int> _serverTodayDays() async {
   try {
     final api = ChatBackendConfig.resolvedApiBase();
     if (api == null) return _todayDays();
-    final resp = await http
-        .get(Uri.parse('$api/health'))
+    final resp = await Net.client.get(Uri.parse('$api/health'))
         .timeout(const Duration(seconds: 4));
     if (resp.statusCode == 200) {
       final j = jsonDecode(resp.body);
@@ -114,8 +113,7 @@ Future<bool> registerInviteOnServer({
   try {
     final api = ChatBackendConfig.resolvedApiBase();
     if (api == null) return false;
-    final resp = await http
-        .post(
+    final resp = await Net.client.post(
           Uri.parse('$api/invites/issue'),
           headers: Session.authHeaders(jsonContent: true),
           body: jsonEncode({
@@ -148,8 +146,7 @@ Future<InviteRedeemResult> redeemInviteOnServer(
   try {
     final api = ChatBackendConfig.resolvedApiBase();
     if (api == null) return const InviteRedeemResult(ok: false, error: 'offline');
-    final resp = await http
-        .post(
+    final resp = await Net.client.post(
           Uri.parse('$api/invites/redeem'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
@@ -181,8 +178,7 @@ Future<String?> issueServerSession(
     if (api == null || uid.isEmpty) return null;
     // ورود قدم‌به‌قدم/ویزارد هرگز برای پروفایل فوت‌شده نشست نمی‌خواهد (سرور هم رد می‌کند).
     if (AppData.instance.byId(uid)?.deceased == true) return null;
-    final resp = await http
-        .post(
+    final resp = await Net.client.post(
           Uri.parse('$api/auth/session'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
@@ -211,8 +207,7 @@ Future<void> revokeServerSession() async {
     final tok = Session.authToken;
     final api = ChatBackendConfig.resolvedApiBase();
     if (api != null && tok.isNotEmpty) {
-      await http
-          .post(
+      await Net.client.post(
             Uri.parse('$api/auth/logout'),
             headers: Session.authHeaders(jsonContent: true),
           )

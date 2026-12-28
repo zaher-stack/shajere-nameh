@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import '../net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../chat_transport.dart';
 import '../server_clock.dart';
@@ -69,8 +69,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
       _error = null;
     });
     try {
-      final res = await http
-          .get(Uri.parse('${_apiBase()}/admin/storage'), headers: await _headers())
+      final res = await Net.client.get(Uri.parse('${_apiBase()}/admin/storage'), headers: await _headers())
           .timeout(const Duration(seconds: 12));
       if (res.statusCode != 200) throw Exception('http_${res.statusCode}');
       final j = jsonDecode(res.body) as Map<String, dynamic>;
@@ -112,8 +111,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
         'allow_files': _allowFiles,
         'auto_compress': _autoCompress,
       };
-      final res = await http
-          .post(Uri.parse('${_apiBase()}/admin/settings'),
+      final res = await Net.client.post(Uri.parse('${_apiBase()}/admin/settings'),
               headers: await _headers(), body: jsonEncode(body))
           .timeout(const Duration(seconds: 12));
       if (res.statusCode != 200) throw Exception('http_${res.statusCode}');
@@ -137,8 +135,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
   Future<void> _runCompress() async {
     setState(() => _busy = true);
     try {
-      final res = await http
-          .post(Uri.parse('${_apiBase()}/admin/compress'), headers: await _headers())
+      final res = await Net.client.post(Uri.parse('${_apiBase()}/admin/compress'), headers: await _headers())
           .timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) throw Exception('http_${res.statusCode}');
       final j = jsonDecode(res.body) as Map<String, dynamic>;
@@ -165,7 +162,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
 
   Future<void> _ackAlert(String id) async {
     try {
-      await http.post(Uri.parse('${_apiBase()}/admin/alerts/$id/ack'), headers: await _headers());
+      await Net.client.post(Uri.parse('${_apiBase()}/admin/alerts/$id/ack'), headers: await _headers());
       await _load();
     } catch (_) {}
   }

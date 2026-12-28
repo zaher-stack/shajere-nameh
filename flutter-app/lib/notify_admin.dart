@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'chat.dart';
@@ -193,8 +193,7 @@ Future<({bool ok, String reason})> replyToUserDetailed(
       final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
       final enc = await encryptBundle(clear, kAppSecret);
       final body = 'BGB1:${base64Encode(enc)}';
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/channels/${Uri.encodeComponent(dmCh)}/messages'),
             headers: {
               ...Session.authHeaders(jsonContent: true),

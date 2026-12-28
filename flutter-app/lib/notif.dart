@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'channels.dart';
 import 'app_secret.dart';
@@ -342,8 +343,7 @@ class NotifService {
         try {
           final apiBase = ChatBackendConfig.resolvedApiBase();
           if (apiBase != null) {
-            final resp = await http
-                .get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: Session.authHeaders())
+            final resp = await Net.client.get(Uri.parse('$apiBase/dms?uid=${Uri.encodeComponent(me)}'), headers: Session.authHeaders())
                 .timeout(const Duration(seconds: 10));
             if (resp.statusCode == 200) {
               final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -649,8 +649,7 @@ class Unread {
     try {
       final apiBase = ChatBackendConfig.resolvedApiBase();
       if (apiBase == null) return;
-      final resp = await http
-          .get(
+      final resp = await Net.client.get(
             Uri.parse('$apiBase/read-state?uid=${Uri.encodeComponent(me)}'),
             headers: Session.authHeaders(),
           )
@@ -701,8 +700,7 @@ class Unread {
       try {
         final apiBase = ChatBackendConfig.resolvedApiBase();
         if (apiBase != null) {
-          http
-              .post(
+          Net.client.post(
                 Uri.parse('$apiBase/read-state'),
                 headers: Session.authHeaders(jsonContent: true),
                 body: jsonEncode({'uid': me, 'ch': chanId, 't': ts}),

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_transport.dart';
 import 'jalali.dart';
@@ -55,8 +55,7 @@ class ServerClock {
     final clean = base.endsWith('/api') ? base : '$base/api';
     try {
       final t0 = DateTime.now().toUtc().millisecondsSinceEpoch;
-      final res = await http
-          .get(Uri.parse('$clean/time'))
+      final res = await Net.client.get(Uri.parse('$clean/time'))
           .timeout(const Duration(seconds: 6));
       if (res.statusCode != 200) return false;
       final t1 = DateTime.now().toUtc().millisecondsSinceEpoch;

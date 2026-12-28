@@ -7,7 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_transport.dart';
 import 'notif.dart';
@@ -162,8 +162,7 @@ class FcmService {
       final apiBase = ChatBackendConfig.resolvedApiBase();
       if (uid.isEmpty || token.isEmpty || apiBase == null) return;
       final deviceId = await _deviceId();
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/push/register'),
             headers: Session.authHeaders(jsonContent: true),
             body: jsonEncode({
@@ -190,8 +189,7 @@ class FcmService {
       final uid = Session.myId.trim();
       final deviceId = await _deviceId();
       if (apiBase != null && (uid.isNotEmpty || (_token?.isNotEmpty ?? false))) {
-        await http
-            .post(
+        await Net.client.post(
               Uri.parse('$apiBase/push/unregister'),
               headers: Session.authHeaders(jsonContent: true),
               body: jsonEncode({

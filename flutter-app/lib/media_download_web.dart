@@ -1,7 +1,7 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 
 class MediaDownloadResult {
   final bool ok;
@@ -52,7 +52,7 @@ Future<MediaDownloadResult> saveMediaFile({
   final safe = _safeName(fileName);
   try {
     final uri = Uri.parse(pathOrUrl);
-    final resp = await http.get(uri).timeout(const Duration(seconds: 60));
+    final resp = await Net.client.get(uri).timeout(const Duration(seconds: 60));
     if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
       final bytes = Uint8List.fromList(resp.bodyBytes);
       final jsParts = <JSAny>[bytes.toJS].toJS;

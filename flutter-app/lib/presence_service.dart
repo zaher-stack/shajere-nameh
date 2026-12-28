@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'chat_transport.dart';
@@ -446,8 +446,7 @@ class PresenceService {
     if (apiBase != null && (forceHttp || !WsChatTransport.instance.isConnected)) {
       unawaited(() async {
         try {
-          await http
-              .post(
+          await Net.client.post(
                 Uri.parse('$apiBase/presence'),
                 headers: Session.authHeaders(jsonContent: true),
                 body: jsonEncode(payload),
@@ -492,8 +491,7 @@ class PresenceService {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final resp = await http
-            .get(
+        final resp = await Net.client.get(
               Uri.parse('$apiBase/presence'),
               headers: Session.authHeaders(),
             )

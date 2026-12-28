@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+import 'net_client.dart';
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:path_provider/path_provider.dart';
@@ -53,8 +53,7 @@ class ChatService {
         final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
         final enc = await encryptBundle(clear, kAppSecret);
         final body = 'BGB1:${base64Encode(enc)}';
-        final resp = await http
-            .post(
+        final resp = await Net.client.post(
               Uri.parse(
                   '$apiBase/channels/${Uri.encodeComponent(channel)}/messages'),
               headers: Session.authHeaders(jsonContent: true),
@@ -110,8 +109,7 @@ class ChatService {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final resp = await http
-            .delete(
+        final resp = await Net.client.delete(
               Uri.parse(
                   '$apiBase/channels/${Uri.encodeComponent(channel)}/messages/${Uri.encodeComponent(msgKey)}'),
               headers: Session.authHeaders(),
@@ -187,8 +185,7 @@ class ChatService {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase != null) {
       try {
-        final resp = await http
-            .post(
+        final resp = await Net.client.post(
               Uri.parse(
                   '$apiBase/media?ch=${Uri.encodeComponent(channel)}&name=${Uri.encodeComponent(filename)}'),
               body: bytes,
@@ -234,8 +231,7 @@ class ChatService {
     if (File(path).existsSync()) return path;
     if (url == null || url.isEmpty) return null;
     try {
-      final resp = await http
-          .get(Uri.parse(url))
+      final resp = await Net.client.get(Uri.parse(url))
           .timeout(const Duration(seconds: 30));
       if (resp.statusCode != 200) return null;
       await File(path).writeAsBytes(resp.bodyBytes);
@@ -253,8 +249,7 @@ class ChatService {
       try {
         final sinceMs = sinceMsOverride ??
             (ServerClock.nowMs() - Duration(hours: sinceHours).inMilliseconds);
-        final resp = await http
-            .get(
+        final resp = await Net.client.get(
               Uri.parse(
                   '$apiBase/channels/${Uri.encodeComponent(channel)}/messages?since=$sinceMs&limit=$limit'),
               headers: Session.authHeaders(),

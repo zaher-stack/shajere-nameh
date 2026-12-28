@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import '../net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../chat_transport.dart';
 import '../data.dart';
@@ -162,8 +162,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
         final apiBase = ChatBackendConfig.resolvedApiBase();
         if (apiBase != null && Session.myId.isNotEmpty) {
           final headers = Session.authHeaders();
-          final resp = await http
-              .get(Uri.parse('$apiBase/my/sessions'), headers: headers)
+          final resp = await Net.client.get(Uri.parse('$apiBase/my/sessions'), headers: headers)
               .timeout(const Duration(seconds: 8));
           if (resp.statusCode == 200) {
             final j = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -193,8 +192,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
       final apiBase = ChatBackendConfig.resolvedApiBase();
       if (apiBase == null) return;
       final headers = Session.authHeaders(jsonContent: true);
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/my/sessions/revoke'),
             headers: headers,
             body: jsonEncode({'token_hash': tokenHash}),
@@ -589,8 +587,7 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
         });
         return;
       }
-      final resp = await http
-          .get(
+      final resp = await Net.client.get(
             Uri.parse('$apiBase/admin/sessions'),
             headers: {'x-admin-token': tok},
           )
@@ -626,8 +623,7 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
       final prefs = await SharedPreferences.getInstance();
       final tok = prefs.getString('admin_email_token') ?? '';
       if (apiBase == null || tok.isEmpty) return;
-      final resp = await http
-          .post(
+      final resp = await Net.client.post(
             Uri.parse('$apiBase/admin/sessions/revoke'),
             headers: {
               'Content-Type': 'application/json',
