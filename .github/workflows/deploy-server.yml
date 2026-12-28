@@ -89,7 +89,7 @@ jobs:
           scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no \
             chat-server/Caddyfile "${SSH_USER}@${VPS_HOST}:/tmp/Caddyfile.new"
 
-          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no "${SSH_USER}@${VPS_HOST}" bash -s <<'REMOTE'
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no "${SSH_USER}@${VPS_HOST}" "SERVER_CHANGED='${SERVER_CHANGED:-false}' CADDYFILE_CHANGED='${CADDYFILE_CHANGED:-false}' COMPOSE_CHANGED='${COMPOSE_CHANGED:-false}' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/chat-server
           TS=$(date +%s)

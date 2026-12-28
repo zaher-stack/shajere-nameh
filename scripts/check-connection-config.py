@@ -111,6 +111,8 @@ check("server has graceful SIGTERM shutdown", "process.on('SIGTERM'" in srv)
 dsy = read(".github/workflows/deploy-server.yml")
 check("deploy-server never force-recreates caddy", "--force-recreate caddy" not in dsy)
 check("deploy-server never restarts chat separately", "docker compose restart chat" not in dsy)
+check("deploy-server passes changed-area flags into remote shell",
+      "SERVER_CHANGED='" in dsy and "COMPOSE_CHANGED='" in dsy)
 
 print()
 if FAILURES:
