@@ -684,6 +684,34 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     _applyRawItems(list);
+
+    // پیام‌های صف خروجی (ارسال‌شده در حالت آفلاین) در فهرست سرور/کش
+    // نیستند؛ بدون این ادغام، هر بارگذاری مجدد — مثل تایمر ۱۵ ثانیه‌ای
+    // هنگام قطع اتصال — آن‌ها را از رابط حذف می‌کرد، هرچند در صف پایدار
+    // مانده بودند و پس از وصل‌شدن ارسال می‌شدند.
+    final outbox = await OutboxQueue.load();
+    if (!mounted || activeChatId != cid || outbox.isEmpty) return;
+    final seenKeys = items.map((m) => '${m['k'] ?? ''}').toSet();
+    final extras = <Map<String, dynamic>>[];
+    for (final e in outbox) {
+      if ('${e['ch'] ?? ''}' != cid) continue;
+      final p = e['p'] is Map
+          ? Map<String, dynamic>.from(e['p'] as Map)
+          : null;
+      if (p == null) continue;
+      final k = '${p['k'] ?? ''}';
+      if (k.isEmpty || seenKeys.contains(k)) continue;
+      extras.add({
+        ...p,
+        if ('${e['st'] ?? ''}' == 'failed') '_failed': true else '_queued': true,
+      });
+    }
+    if (extras.isEmpty) return;
+    extras.sort(
+        (a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
+    if (mounted && activeChatId == cid) {
+      setState(() => items = [...extras, ...items]);
+    }
   }
 
   void _applyRawItems(List<Map<String, dynamic>> list) {
