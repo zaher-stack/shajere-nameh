@@ -516,6 +516,8 @@ const adminOAuthStates = new Map();
 // شمارندهٔ پذیرش بدون اعتبارنامه (حالت legacy): قبل از سخت‌گیری کامل
 // (SESSION_ENFORCE_STRICT) باید صفرشدن آن از کلاینت‌های جدید دیده شود.
 let legacyAuthAccepts = 0;
+let legacySessionIssues = 0;
+const SESSION_ISSUE_REQUIRE_PROOF = String(process.env.SESSION_ISSUE_REQUIRE_PROOF || '').toLowerCase() === 'true';
 let legacyAuthLastLogMs = 0;
 function noteLegacyAuth(kind) {
   legacyAuthAccepts++;
@@ -816,6 +818,7 @@ function sessionTokenFromCookie(req) {
 
 const userSessionCache = new Map(); // tokenHash -> { user_id, expires_ms, revoked, cached_at }
 const localUserSessions = new Map();
+const localDeviceCredentials = new Map();
 const localInviteCodes = new Map();
 
 async function ensureAuthTables() {
@@ -850,6 +853,16 @@ async function ensureAuthTables() {
       revoked_ms BIGINT NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_invite_codes_person ON invite_codes(person_id, revoked);
+    CREATE TABLE IF NOT EXISTS device_credentials (
+      cred_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL DEFAULT '',
+      created_ms BIGINT NOT NULL DEFAULT 0,
+      expires_ms BIGINT NOT NULL DEFAULT 0,
+      revoked BOOLEAN NOT NULL DEFAULT FALSE,
+      revoked_ms BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_credentials_uid ON device_credentials(user_id, revoked);
   `);
 }
 
@@ -924,6 +937,59 @@ async function validateUserSession(token, expectedUid = '') {
   if (personDeceasedServer(rec.user_id)) return { ok: false, error: 'person_deceased' };
   if (expectedUid && rec.user_id !== expectedUid) return { ok: false, error: 'session_uid_mismatch' };
   return { ok: true, user_id: rec.user_id, token_hash: h };
+}
+
+
+const DEVICE_CREDENTIAL_TTL_MS = 365 * 86400000;
+async function issueDeviceCredential({ userId, deviceId = '' }) {
+  const credential = `bgdc_${crypto.randomBytes(32).toString('base64url')}`;
+  const credHash = hashToken(credential);
+  const now = Date.now();
+  const expiresMs = now + DEVICE_CREDENTIAL_TTL_MS;
+  const uid = String(userId).slice(0, 64);
+  if (pool) {
+    await ensureAuthTables();
+    await pool.query(
+      `INSERT INTO device_credentials (cred_hash, user_id, device_id, created_ms, expires_ms, revoked)
+       VALUES ($1,$2,$3,$4,$5,FALSE)`,
+      [credHash, uid, String(deviceId || '').slice(0, 96), now, expiresMs]
+    );
+  } else {
+    localDeviceCredentials.set(credHash, { user_id: uid, device_id: String(deviceId || ''), created_ms: now, expires_ms: expiresMs, revoked: false, revoked_ms: 0 });
+  }
+  return { credential, cred_hash: credHash, expires_ms: expiresMs };
+}
+
+async function revokeDeviceCredential(credHash) {
+  if (!credHash) return;
+  const lr = localDeviceCredentials.get(credHash);
+  if (lr) { lr.revoked = true; lr.revoked_ms = Date.now(); }
+  if (pool) {
+    try {
+      await ensureAuthTables();
+      await pool.query('UPDATE device_credentials SET revoked = TRUE, revoked_ms = $2 WHERE cred_hash = $1', [credHash, Date.now()]);
+    } catch (_) {}
+  }
+}
+
+async function validateDeviceCredential(raw, expectedUid = '') {
+  const cred = String(raw || '').trim();
+  if (!cred) return { ok: false, error: 'missing_credential' };
+  const h = hashToken(cred);
+  let rec = null;
+  if (pool) {
+    await ensureAuthTables();
+    const r = await pool.query('SELECT user_id, expires_ms, revoked FROM device_credentials WHERE cred_hash = $1 LIMIT 1', [h]);
+    if (!r.rows.length) return { ok: false, error: 'invalid_credential' };
+    rec = r.rows[0];
+  } else {
+    rec = localDeviceCredentials.get(h);
+    if (!rec) return { ok: false, error: 'invalid_credential' };
+  }
+  if (rec.revoked) return { ok: false, error: 'credential_revoked' };
+  if (rec.expires_ms > 0 && Date.now() > rec.expires_ms) return { ok: false, error: 'credential_expired' };
+  if (expectedUid && rec.user_id !== expectedUid) return { ok: false, error: 'credential_uid_mismatch' };
+  return { ok: true, user_id: String(rec.user_id), cred_hash: h };
 }
 
 // ===== بررسی محرمیت و محدودیت گفتگوی مستقیم روی سرور =====
@@ -2255,6 +2321,7 @@ const server = http.createServer(async (req, res) => {
       online_users: countForegroundUsers(),
       connected_sockets: clients.size,
       legacy_auth_accepts: legacyAuthAccepts,
+      legacy_session_issues: legacySessionIssues,
       active_conferences: confRooms.size,
       fcm_enabled: !!fcmCreds,
       fcm_project: fcmCreds ? fcmCreds.project_id : null,
@@ -3373,10 +3440,67 @@ const server = http.createServer(async (req, res) => {
     if (!checkIpRate('auth_sess', req, 15)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
     try {
       const b = await readJsonBody(req);
-      const uid = String(b.user_id || reqUserId(req, url) || '').trim().slice(0, 64);
+      const bodyUid = String(b.user_id || '').trim().slice(0, 64);
+      const hdrUid = String(reqUserId(req, url) || '').trim().slice(0, 64);
+      const presentedCred = String(b.device_credential || '').trim();
+      // مسیر اثبات‌محور ۱: اعتبارنامهٔ دستگاه — بازیابی نشست پس از انقضا/پاک‌شدن توکن.
+      // اعتبارنامه پس از مصرف می‌چرخد (حملهٔ بازپخش بی‌اثر می‌شود).
+      if (presentedCred) {
+        const expectation = bodyUid || hdrUid;
+        const cv = await validateDeviceCredential(presentedCred, expectation);
+        if (!cv.ok) {
+          if (SESSION_ISSUE_REQUIRE_PROOF) return sendJson(res, 401, { ok: false, error: cv.error });
+          console.log(`[device-credential] invalid presented error=${cv.error} require_proof=false`);
+        } else {
+          const uid = cv.user_id;
+          const blockedCred = loginBlockedReasonServer(uid);
+          if (blockedCred) return sendJson(res, 403, { ok: false, error: blockedCred });
+          await revokeDeviceCredential(cv.cred_hash);
+          const sess = await issueUserSession({
+            userId: uid,
+            deviceId: String(b.device_id || ''),
+            deviceLabel: String(b.device_label || ''),
+            entryMethod: String(b.entry_method || 'device_credential'),
+            ip: getClientIp(req),
+          });
+          const cred = await issueDeviceCredential({ userId: uid, deviceId: String(b.device_id || '') });
+          setSessionCookie(res, req, sess.user_id, sess.token);
+          console.log(`[device-credential] exchange ok uid=${uid}`);
+          return sendJson(res, 201, { ok: true, user_id: sess.user_id, token: sess.token, expires_ms: sess.expires_ms, device_credential: cred.credential, device_credential_expires_ms: cred.expires_ms, proof: 'device_credential' });
+        }
+      }
+      // مسیر اثبات‌محور ۲: نشست معتبر موجود — چرخش توکن و صدور اعتبارنامهٔ دستگاه (مهاجرت نصب‌های فعلی).
+      const existingTok = extractSessionToken(req);
+      const uidForToken = bodyUid || hdrUid;
+      if (existingTok) {
+        const sv = await validateUserSession(existingTok, uidForToken);
+        if (sv.ok) {
+          const uid = sv.user_id;
+          const blockedTok = loginBlockedReasonServer(uid);
+          if (blockedTok) return sendJson(res, 403, { ok: false, error: blockedTok });
+          const sess = await issueUserSession({
+            userId: uid,
+            deviceId: String(b.device_id || ''),
+            deviceLabel: String(b.device_label || ''),
+            entryMethod: String(b.entry_method || 'session_rotation'),
+            ip: getClientIp(req),
+          });
+          const cred = await issueDeviceCredential({ userId: uid, deviceId: String(b.device_id || '') });
+          setSessionCookie(res, req, sess.user_id, sess.token);
+          console.log(`[device-credential] bootstrap via session uid=${uid}`);
+          return sendJson(res, 201, { ok: true, user_id: sess.user_id, token: sess.token, expires_ms: sess.expires_ms, device_credential: cred.credential, device_credential_expires_ms: cred.expires_ms, proof: 'session_token' });
+        }
+        if (SESSION_ISSUE_REQUIRE_PROOF) return sendJson(res, 401, { ok: false, error: sv.error });
+        // در حالت گذار: توکن نامعتبر/منقضی به مسیر legacy می‌افتد تا کاربر قفل نشود.
+      }
+      // بدون اثبات: فقط در حالت گذار (مشاهده‌ای) پذیرفته و شمارش می‌شود.
+      const uid = bodyUid || hdrUid;
       if (!uid) return sendJson(res, 400, { ok: false, error: 'missing_uid' });
+      if (SESSION_ISSUE_REQUIRE_PROOF) return sendJson(res, 401, { ok: false, error: 'proof_required' });
       const blockedSess = loginBlockedReasonServer(uid);
       if (blockedSess) return sendJson(res, 403, { ok: false, error: blockedSess });
+      legacySessionIssues++;
+      console.log(`[legacy-session-issue] uid=${uid} entry=${String(b.entry_method || 'verified_identity').slice(0, 32)} total=${legacySessionIssues} require_proof=false`);
       const sess = await issueUserSession({
         userId: uid,
         deviceId: String(b.device_id || ''),
@@ -3385,7 +3509,7 @@ const server = http.createServer(async (req, res) => {
         ip: getClientIp(req),
       });
       setSessionCookie(res, req, sess.user_id, sess.token);
-      return sendJson(res, 201, { ok: true, user_id: sess.user_id, token: sess.token, expires_ms: sess.expires_ms });
+      return sendJson(res, 201, { ok: true, user_id: sess.user_id, token: sess.token, expires_ms: sess.expires_ms, proof: 'none_legacy' });
     } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });
     }
@@ -3426,6 +3550,11 @@ const server = http.createServer(async (req, res) => {
       }
       userSessionCache.delete(h);
     }
+    try {
+      const lb = await readJsonBody(req).catch(() => null);
+      const credRaw = lb ? String(lb.device_credential || '').trim() : '';
+      if (credRaw) await revokeDeviceCredential(hashToken(credRaw));
+    } catch (_) {}
     clearSessionCookie(res, req);
     return sendJson(res, 200, { ok: true });
   }
