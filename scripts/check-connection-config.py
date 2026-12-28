@@ -114,6 +114,10 @@ check("deploy-server never restarts chat separately", "docker compose restart ch
 check("deploy-server passes changed-area flags into remote shell",
       "SERVER_CHANGED='" in dsy and "COMPOSE_CHANGED='" in dsy)
 check("server sends CORS preflight cache max-age", "Access-Control-Max-Age" in srv)
+nr = read("flutter-app/lib/net_resilience.dart")
+check("ws reconnect backoff capped at 20s", "min(20," in nr)
+check("ws connect is mutex-guarded with socket close on timeout",
+      "_connecting" in ct and "ws.sink.close()" in ct)
 
 print()
 if FAILURES:

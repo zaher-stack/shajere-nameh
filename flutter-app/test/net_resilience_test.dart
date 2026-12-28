@@ -35,16 +35,16 @@ void main() {
   });
 
   group('reconnectBackoff', () {
-    test('exponential base with bounded jitter and 60s cap', () {
+    test('exponential base with bounded jitter and 20s cap', () {
       final r = Random(7);
       int ms(int attempt) => reconnectBackoff(attempt, random: r).inMilliseconds;
       expect(ms(0), inInclusiveRange(2000, 2999));
       expect(ms(1), inInclusiveRange(4000, 4999));
       expect(ms(2), inInclusiveRange(8000, 8999));
       expect(ms(3), inInclusiveRange(16000, 16999));
-      expect(ms(4), inInclusiveRange(32000, 32999));
-      expect(ms(5), inInclusiveRange(60000, 60999));
-      expect(ms(12), inInclusiveRange(60000, 60999));
+      expect(ms(4), inInclusiveRange(20000, 20999));
+      expect(ms(5), inInclusiveRange(20000, 20999));
+      expect(ms(12), inInclusiveRange(20000, 20999));
     });
 
     test('negative attempt behaves like first attempt', () {

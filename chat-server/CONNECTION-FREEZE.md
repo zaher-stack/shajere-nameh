@@ -14,7 +14,7 @@
    (`pickProbeWinner` در `lib/net_resilience.dart`) و در
    ‏`api_host_chosen_v1` ذخیره می‌شود. کش پروب هوشمند است: پس از موفقیت
    ۱۲۰ ثانیه، پس از ناکامی کامل ۱۰ ثانیه. تلاش مجدد WebSocket بک‌آف
-   نمایی با jitter دارد (۲ تا سقف ۶۰ ثانیه، `reconnectBackoff`).
+   نمایی با jitter دارد (۲ تا سقف ۲۰ ثانیه، `reconnectBackoff`).
    - روی وب: میزبانی که صفحه از آن باز شده اولویت دارد.
    - هنگام قطع‌وصلی WebSocket، ‏`refreshReachable()` پروب را از نو اجرا می‌کند.
 2. API روی `https://<host>/api` و چت لحظه‌ای روی `wss://<host>/ws` همان میزبان است.

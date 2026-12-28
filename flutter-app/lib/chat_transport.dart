@@ -158,6 +158,28 @@ class ChatBackendConfig {
   /// تا اگر میزبان فعلی روی این شبکه مرده باشد، روی آینه ادامه دهیم.
   static Future<void> refreshReachable() => load(reprobe: true);
 
+  /// رفتن مستقیم به میزبان بعدی کاندیدها (بدون پروب)؛ failover سریع
+  /// WebSocket وقتی میزبان فعلی روی این شبکه مرده است. null یعنی مسیر
+  /// سفارشی/دستی فعال است و میزبان نباید عوض شود.
+  static String? advanceToNextHost() {
+    if (_adminOverride || _explicitCustom) return null;
+    final list = candidateHosts;
+    if (list.isEmpty) return null;
+    final cur = _chosenHost;
+    final idx = cur == null ? -1 : list.indexOf(cur);
+    final next = list[(idx + 1) % list.length];
+    _applyHost(next);
+    _lastProbeAt = DateTime.now();
+    _probeFuture = null;
+    () async {
+      try {
+        final p = await SharedPreferences.getInstance();
+        await p.setString(_kHostPref, next);
+      } catch (_) {}
+    }();
+    return next;
+  }
+
   static String? get wsUrl => (_wsUrl != null && _wsUrl!.isNotEmpty)
       ? _wsUrl
       : (_compiledWs.isNotEmpty ? _compiledWs : null);
@@ -232,13 +254,16 @@ class WsChatTransport {
   bool _disposed = false;
   int _retryAttempt = 0;
   String _userId = '';
+  Future<void>? _connecting;
+  // محل ساخت کانال WS؛ در تست واحد با کانال جعلی جایگزین می‌شود
+  WebSocketChannel Function(Uri) wsConnector = WebSocketChannel.connect;
   int _lastSeenMs = 0;
   final Map<String, Completer<bool>> _pendingAcks = {};
   String lastSendError = '';
   // سقف انتظار تأیید سرور (ack) برای هر پیام؛ بیشتر شود به REST پشتیبان یا صف آفلاین می‌رود
   static const Duration _ackTimeout = Duration(seconds: 6);
   // اگر به این مدت هیچ فریمی (حتی pong) نرسد، سوکت مرده (زنده‌نما) حساب می‌شود و وصل مجدد انجام می‌شود
-  static const int _deadAfterMs = 75000;
+  static const int _deadAfterMs = 45000;
   final Set<String> _subscriptions = {};
   final _events = StreamController<RealtimeEvent>.broadcast();
   final ValueNotifier<RealtimeState> state =
@@ -249,18 +274,34 @@ class WsChatTransport {
 
   Future<void> ensureConnected(String userId) async {
     _userId = userId;
+    if (_disposed) return;
+    if (isConnected) return;
+    // قفل اتصال: چند فراخوانندهٔ هم‌زمان (حضور، اعلان، صفحهٔ چت) روی یک
+    // تلاش سوار می‌شوند؛ قبلاً هر کدام یک WebSocket جدا می‌ساخت و یکی leak می‌شد.
+    if (_connecting != null) return _connecting!;
+    _connecting = _doConnect().whenComplete(() => _connecting = null);
+    return _connecting!;
+  }
+
+  Future<void> _doConnect() async {
     await ChatBackendConfig.load();
     final url = ChatBackendConfig.wsUrl;
     if (url == null) {
       state.value = RealtimeState.fallback;
       return;
     }
-    if (isConnected) return;
-    await _connect(url);
+    await _connectNow(url);
   }
 
-  Future<void> _connect(String url) async {
-    if (_disposed) return;
+  // پرتاب اتصال از مسیر تایمر reconnect: اگر تلاش دیگری در جریان است،
+  // سوکت دوم نساز (دوباره همان قفل _connecting).
+  void _launchConnectNow(String url) {
+    if (_disposed || isConnected || _connecting != null) return;
+    _connecting = _connectNow(url).whenComplete(() => _connecting = null);
+  }
+
+  Future<void> _connectNow(String url) async {
+    if (_disposed || isConnected) return;
     _reconnectTimer?.cancel();
     state.value = RealtimeState.connecting;
     try {
@@ -269,8 +310,14 @@ class WsChatTransport {
           ? '&st=${Uri.encodeComponent(Session.authToken)}'
           : '';
       final uri = Uri.parse('$url${sep}uid=${Uri.encodeComponent(_userId)}$tokQ');
-      final ws = WebSocketChannel.connect(uri);
-      await ws.ready.timeout(const Duration(seconds: 10));
+      final ws = wsConnector(uri);
+      try {
+        await ws.ready.timeout(const Duration(seconds: 10));
+      } catch (_) {
+        // سوکت timeout‌شده را رها نکن (leak)؛ ببند و به reconnect بسپار
+        try { await ws.sink.close(); } catch (_) {}
+        rethrow;
+      }
       _ws = ws;
       _open = true;
       _retryAttempt = 0;
@@ -285,8 +332,10 @@ class WsChatTransport {
 
       ws.stream.listen(
         _onFrame,
-        onError: (_) => _scheduleReconnect(),
-        onDone: _scheduleReconnect,
+        // فقط رویداد سوکتی که هنوز «فعلی» است reconnect می‌سازد؛ onDone یک
+        // سوکت قدیمی/نشتی نباید وضعیت اتصال سالم فعلی را خراب کند
+        onError: (_) { if (identical(_ws, ws)) _scheduleReconnect(); },
+        onDone: () { if (identical(_ws, ws)) _scheduleReconnect(); },
         cancelOnError: true,
       );
 
@@ -302,7 +351,7 @@ class WsChatTransport {
       await OutboxQueue.flush((ch, p) => sendEncrypted(ch, p));
 
       _pingTimer?.cancel();
-      _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      _pingTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!isConnected) return;
         final now = DateTime.now().millisecondsSinceEpoch;
         // watchdog: اگر مدتی هیچ پاسخی نیامد، سوکت «زنده‌نما» مرده است؛ قطع و وصل مجدد
@@ -356,13 +405,24 @@ class WsChatTransport {
     _retryAttempt++;
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () async {
-      // میزبان فعلی شاید روی این شبکه مرده باشد؛ پیش از تلاش بعدی،
-      // سالم‌ترین میزبان (اصلی/آینه) را از نو انتخاب کن.
+      // میزبان فعلی شاید روی این شبکه مرده باشد. تلاش‌های زوج (از تلاش دوم):
+      // مستقیم میزبان بعدی کاندیدها — failover فوری بدون انتظار پروب.
+      // تلاش‌های فرد: پروب کامل برای انتخاب سالم‌ترین میزبان.
+      final failCount = _retryAttempt;
+      if (failCount >= 2 &&
+          failCount.isEven &&
+          ChatBackendConfig.advanceToNextHost() != null) {
+        final direct = ChatBackendConfig.wsUrl;
+        if (direct != null) {
+          _launchConnectNow(direct);
+          return;
+        }
+      }
       try {
         await ChatBackendConfig.refreshReachable();
       } catch (_) {}
       final next = ChatBackendConfig.wsUrl;
-      if (next != null) _connect(next);
+      if (next != null) _launchConnectNow(next);
     });
   }
 
