@@ -104,6 +104,14 @@ check("invite issue+auth session gated by deceased check",
 check("client refuses deceased profile entry",
       "deceased" in read("flutter-app/lib/screens/identity_screen.dart"))
 
+# ---------- deploy without downtime (invariant 11) ----------
+check("compose gives chat stop_grace_period", "stop_grace_period" in dc)
+check("compose mounts pwa volume at /srv/pwa", "pwa:/srv/pwa" in dc)
+check("server has graceful SIGTERM shutdown", "process.on('SIGTERM'" in srv)
+dsy = read(".github/workflows/deploy-server.yml")
+check("deploy-server never force-recreates caddy", "--force-recreate caddy" not in dsy)
+check("deploy-server never restarts chat separately", "docker compose restart chat" not in dsy)
+
 print()
 if FAILURES:
     print(f"CONNECTION GUARD FAILED: {len(FAILURES)} invariant(s) broken:")

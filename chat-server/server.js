@@ -3871,6 +3871,21 @@ function pruneServerMaps() {
   }
 }
 
+// graceful shutdown: هنگام دیپلوی، اتصال‌های باز به‌آرامی بسته می‌شوند
+// (WS با کد 1001 = Go Away) تا کلاینت فوراً reconnect بزند و کاربر قطعی نبیند.
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return; shuttingDown = true;
+  console.log(`[shutdown] ${signal} — draining`);
+  try { server.close(() => process.exit(0)); } catch (_) { process.exit(0); }
+  try {
+    wss.clients.forEach((ws) => { try { ws.close(1001, 'server_restart'); } catch (_) {} });
+  } catch (_) {}
+  setTimeout(() => process.exit(0), 4000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
 initStore().then(() => {
   server.listen(PORT, HOST, () => {
     console.log(`[chat-server v2] Listening on http://${HOST}:${PORT} (WS: /ws, Call UI: /call)`);

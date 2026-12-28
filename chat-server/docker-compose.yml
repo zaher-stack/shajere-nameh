@@ -11,12 +11,14 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+      - pwa:/srv/pwa
     depends_on:
       - chat
 
   chat:
     build: .
     restart: unless-stopped
+    stop_grace_period: 8s
     ports:
       - "127.0.0.1:8080:8080"
     ulimits:
@@ -58,3 +60,4 @@ volumes:
   chat_data:
   caddy_data:
   caddy_config:
+  pwa:

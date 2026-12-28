@@ -90,6 +90,19 @@
    تکه‌های کوچک راه عبورند. حذف این لایه یعنی برگشت آن هنگ‌ها.
 
 
+11. **دیپلوی بدون قطعی** (سرور): دیپلوی خودکار فقط وقتی اجرا می‌شود که
+    `server.js`/`package.json`/`schema.sql`/`Dockerfile` (بازسازی chat با
+    graceful shutdown و `stop_grace_period: 8s` در compose، هندلر
+    SIGTERM/SIGINT در `server.js` با بستن WSها با کد 1001)، یا
+    `Caddyfile` (فقط `caddy reload`، هرگز recreate) یا
+    `docker-compose.yml` (تنها مورد مجاز recreate کدی، برای volumeها)
+    عوض شده باشد. `--force-recreate caddy` و `docker compose restart chat`
+    در workflow دیپلوی **ممنوع**‌اند (هر deploy قبلاً سه بار همهٔ
+    کاربران آنلاین را قطع می‌کرد). فایل‌های وب PWA روی volume بنام `pwa`
+    در compose سوارند (`/srv/pwa`) تا recreate کدی وب را پاک نکند.
+    علت: لاگ واقعی ۲۸ دسامبر — ۱۱ درخواست 502 پشت‌سرهم برای کاربر آنلاین
+    وسط دیپلوی؛ سرور به SIGTERM جواب نمی‌داد و dockerd با force می‌کشتش.
+
 ## هشدارهای تاریخی (این‌ها را دوباره خراب نکنید)
 
 - نام پروفایل در متادیتای ACME ‏Let's Encrypt مقدار `shortlived` است؛
