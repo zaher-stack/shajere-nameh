@@ -1191,6 +1191,11 @@ async function initStore() {
   if (DATABASE_URL) {
     const { Pool } = require('pg');
     pool = new Pool({ connectionString: DATABASE_URL, max: 20 });
+    // بدون این هندلر، خطای اتصال idle (مثلاً قطع هنگام ری‌استارت Postgres
+    // یا shutdown) رویداد 'error' حل‌نشده پرتاب می‌کرد و پروسس Node کرش می‌کرد.
+    pool.on('error', (err) => {
+      console.error('[pg-pool] idle client error:', err && err.message ? err.message : err);
+    });
     const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
     await pool.query(schema);
     // بازسازی ایندکس سریع dm_index برای پیام‌های قدیمی موجود
