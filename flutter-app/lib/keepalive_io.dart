@@ -80,9 +80,21 @@ class _BgNotifTaskHandler extends TaskHandler {
       final sound = prefs.getBool('notif_sound') ?? true;
       final me = (prefs.getString('my_id') ?? '').trim();
       if (me.isEmpty) return;
+      // میزبان برندهٔ پروب (isolate اصلی در api_host_chosen_v1 می‌نویسد؛
+      // prefs.reload() ابتدای همین تابع آن را تازه می‌کند) — روی شبکه‌ای که
+      // دامنه فیلتر است پس‌زمینه باید روی IP/آینه کار کند نه دامنهٔ ثابت.
+      // این فهرست باید با ChatBackendConfig.candidateHosts هم‌گام بماند.
+      final chosenHost = (prefs.getString('api_host_chosen_v1') ?? '').trim();
+      const candidateHosts = [
+        'shajare.payeshschool.ir',
+        'bagzadeh.payeshschool.ir',
+        '85.133.145.228'
+      ];
+      final host =
+          candidateHosts.contains(chosenHost) ? chosenHost : candidateHosts.first;
       final apiBase = (prefs.getString('chat_api_url') ?? '').trim().isNotEmpty
           ? (prefs.getString('chat_api_url') ?? '').trim().replaceAll(RegExp(r'/+$'), '')
-          : 'https://shajare.payeshschool.ir/api';
+          : 'https://$host/api';
 
       Set<String> muted = {};
       try {
