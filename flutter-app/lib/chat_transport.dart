@@ -246,6 +246,38 @@ class RealtimeEvent {
 }
 
 /// لایهٔ انتقال بلادرنگ با رمزنگاری سرتاسری (E2EE) و اتصال مجدد خودکار
+/// نتیجهٔ یک تلاش ارسال: موفق / شکست گذرا (retry مجاز با همان شناسه) /
+/// شکست دائمی سرور (سیاست/قالب). خطای سراسری مشترک بین پیام‌ها وجود ندارد؛
+/// هر پیام نتیجهٔ خودش را از طریق ACK هم‌شناسه می‌گیرد.
+class SendOutcome {
+  final bool ok;
+  final String errorCode;
+  final bool permanent;
+  const SendOutcome.ok()
+      : ok = true,
+        errorCode = '',
+        permanent = false;
+  const SendOutcome.transportFail()
+      : ok = false,
+        errorCode = '',
+        permanent = false;
+  const SendOutcome.permanentFail(this.errorCode)
+      : ok = false,
+        permanent = true;
+}
+
+/// کدهای خطای صریح سرور که «دائمی» نیستند و retry با همان شناسه مجاز است.
+SendOutcome sendOutcomeForErrorCode(String code) {
+  const transient = {
+    'rate_limited',
+    'server_error',
+    'temporarily_unavailable',
+    'service_unavailable',
+  };
+  if (transient.contains(code)) return const SendOutcome.transportFail();
+  return SendOutcome.permanentFail(code);
+}
+
 class WsChatTransport {
   static final WsChatTransport instance = WsChatTransport._();
   WsChatTransport._();
@@ -262,10 +294,18 @@ class WsChatTransport {
   WebSocketChannel Function(Uri) wsConnector = WebSocketChannel.connect;
   int _lastSeenMs = 0;
   int _connectedAtMs = 0;
-  final Map<String, Completer<bool>> _pendingAcks = {};
-  String lastSendError = '';
+  final Map<String, Completer<SendOutcome>> _pendingAcks = {};
   // سقف انتظار تأیید سرور (ack) برای هر پیام؛ بیشتر شود به REST پشتیبان یا صف آفلاین می‌رود
   static const Duration _ackTimeout = Duration(seconds: 6);
+
+  /// نسل اتصال فعلی؛ فریم‌ها و رویدادهای سوکت نسل‌های قبلی نادیده گرفته می‌شوند.
+  int _gen = 0;
+
+  /// ارسال‌کنندهٔ flush صف آفلاین؛ ChatService آن را ثبت می‌کند (مسیر WS→REST).
+  Future<SendOutcome> Function(String, Map<String, dynamic>)? flushSender;
+
+  Future<SendOutcome> Function(String, Map<String, dynamic>) _flushSender() =>
+      flushSender ?? ((ch, p) => sendEncrypted(ch, p));
   // اگر به این مدت هیچ فریمی (حتی pong) نرسد، سوکت مرده (زنده‌نما) حساب می‌شود و وصل مجدد انجام می‌شود
   static const int _deadAfterMs = 45000;
   final Set<String> _subscriptions = {};
@@ -338,6 +378,7 @@ class WsChatTransport {
 
   Future<void> _connectNow(String url) async {
     if (_disposed || isConnected) return;
+    final gen = ++_gen;
     _reconnectTimer?.cancel();
     state.value = RealtimeState.connecting;
     try {
@@ -375,11 +416,17 @@ class WsChatTransport {
       ));
 
       ws.stream.listen(
-        _onFrame,
-        // فقط رویداد سوکتی که هنوز «فعلی» است reconnect می‌سازد؛ onDone یک
+        (f) {
+          if (gen == _gen) _onFrame(f);
+        },
+        // فقط رویداد سوکت نسل فعلی reconnect می‌سازد؛ onDone یک
         // سوکت قدیمی/نشتی نباید وضعیت اتصال سالم فعلی را خراب کند
-        onError: (_) { if (identical(_ws, ws)) _scheduleReconnect(); },
-        onDone: () { if (identical(_ws, ws)) _scheduleReconnect(); },
+        onError: (_) {
+          if (gen == _gen && identical(_ws, ws)) _scheduleReconnect();
+        },
+        onDone: () {
+          if (gen == _gen && identical(_ws, ws)) _scheduleReconnect();
+        },
         cancelOnError: true,
       );
 
@@ -392,7 +439,7 @@ class WsChatTransport {
       }
 
       // خالی کردن خودکار صف آفلاین
-      await OutboxQueue.flush((ch, p) => sendEncrypted(ch, p));
+      await OutboxQueue.flush(_flushSender());
 
       _pingTimer?.cancel();
       _pingTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -404,6 +451,11 @@ class WsChatTransport {
           return;
         }
         _sendRaw({'op': 'ping', 't': now});
+        // تلاش دوره‌ای برای صف: اگر اتصال تازه برقرار شده ولی flush قبلی
+        // روی سوکت زامبی شکست خورده، پیام در صف می‌ماند و دوباره تلاش می‌شود.
+        if (OutboxQueue.pendingNotifier.value > 0) {
+          unawaited(OutboxQueue.flush(_flushSender()));
+        }
       });
 
     } catch (_) {
@@ -419,18 +471,19 @@ class WsChatTransport {
     _scheduleReconnect();
   }
 
-  void _failPendingAcks() {
+  void _failPendingAcks(
+      [SendOutcome outcome = const SendOutcome.transportFail()]) {
     if (_pendingAcks.isEmpty) return;
     final pending = _pendingAcks.values.toList();
     _pendingAcks.clear();
     for (final c in pending) {
-      if (!c.isCompleted) c.complete(false);
+      if (!c.isCompleted) c.complete(outcome);
     }
   }
 
-  void _completeAck(String id, {bool ok = true}) {
+  void _completeAck(String id, SendOutcome outcome) {
     final c = _pendingAcks.remove(id);
-    if (c != null && !c.isCompleted) c.complete(ok);
+    if (c != null && !c.isCompleted) c.complete(outcome);
   }
 
   void _scheduleReconnect() {
@@ -438,6 +491,7 @@ class WsChatTransport {
     _failPendingAcks();
     _open = false;
     _ws = null;
+    _gen++;
     if (_disposed) return;
     final url = ChatBackendConfig.wsUrl;
     if (url == null) {
@@ -484,21 +538,24 @@ class WsChatTransport {
     }
   }
 
-  Future<bool> sendEncrypted(String channel, Map<String, dynamic> payload, {bool noPush = false}) async {
-    lastSendError = '';
-    if (!isConnected) return false;
+  Future<SendOutcome> sendEncrypted(String channel,
+      Map<String, dynamic> payload,
+      {bool noPush = false}) async {
+    if (!isConnected) return const SendOutcome.transportFail();
+    // شناسهٔ پایدار: اول k (پیام)، بعد id (رسید/حضور/…) — سرور با ON CONFLICT همان ردیف را به‌روزرسانی می‌کند
+    final id = '${payload['k'] ?? payload['id'] ?? ''}';
+    // completer قبل از هر await ثبت می‌شود تا ack دیررسِ در حال رمزنگاری گم نشود.
+    Completer<SendOutcome>? ack;
+    if (id.isNotEmpty) {
+      ack = Completer<SendOutcome>();
+      _pendingAcks[id] = ack;
+    }
     try {
       final clear = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
       final enc = await encryptBundle(clear, kAppSecret);
       final body = 'BGB1:${base64Encode(enc)}';
-      // شناسهٔ پایدار: اول k (پیام)، بعد id (رسید/حضور/…) — سرور با ON CONFLICT همان ردیف را به‌روزرسانی می‌کند
-      final id = '${payload['k'] ?? payload['id'] ?? ''}';
-      // فقط وقتی «ارسال موفق» حساب می‌شود که سرور ack بدهد؛ وگرنه false → پیام در صف آفلاین می‌ماند
-      Completer<bool>? ack;
-      if (id.isNotEmpty) {
-        ack = Completer<bool>();
-        _pendingAcks[id] = ack;
-      }
+      // فقط وقتی «ارسال موفق» حساب می‌شود که سرور ack بدهد؛ وگرنه شکست گذرا
+      // برمی‌گردد و پیام در صف آفلاین می‌ماند (هرگز بی‌صدا حذف نمی‌شود).
       _sendRaw({
         'op': 'msg',
         'ch': channel,
@@ -509,12 +566,14 @@ class WsChatTransport {
           'aurl': '${payload['aurl']}',
         if (noPush) 'no_push': true,
       });
-      if (ack == null) return true;
-      final ok = await ack.future.timeout(_ackTimeout, onTimeout: () => false);
+      if (ack == null) return const SendOutcome.ok();
+      final outcome = await ack.future.timeout(_ackTimeout,
+          onTimeout: () => const SendOutcome.transportFail());
       _pendingAcks.remove(id);
-      return ok;
+      return outcome;
     } catch (_) {
-      return false;
+      if (id.isNotEmpty) _pendingAcks.remove(id);
+      return const SendOutcome.transportFail();
     }
   }
 
@@ -597,15 +656,16 @@ class WsChatTransport {
       final fid = '${j['id'] ?? ''}';
       if (op == 'ack') {
         ServerClock.applyServerMs(ts);
-        if (fid.isNotEmpty) _completeAck(fid, ok: true);
+        if (fid.isNotEmpty) _completeAck(fid, const SendOutcome.ok());
         return;
       }
       if (op == 'error') {
-        lastSendError = '${j['code'] ?? 'server_error'}';
+        final code = '${j['code'] ?? 'server_error'}';
+        final outcome = sendOutcomeForErrorCode(code);
         if (fid.isNotEmpty) {
-          _completeAck(fid, ok: false);
+          _completeAck(fid, outcome);
         } else {
-          _failPendingAcks();
+          _failPendingAcks(outcome);
         }
         return;
       }
@@ -657,7 +717,7 @@ class WsChatTransport {
       }
       if (op == 'msg') {
         // echo سرور به فرستنده هم تأیید دریافت حساب می‌شود
-        if (fid.isNotEmpty) _completeAck(fid);
+        if (fid.isNotEmpty) _completeAck(fid, const SendOutcome.ok());
         final body = '${j['body'] ?? ''}';
         if (!body.startsWith('BGB1:')) return;
         final blob = base64Decode(body.substring(5));
@@ -806,23 +866,39 @@ class OutboxQueue {
 
   static Future<List<Map<String, dynamic>>> load() => _serialized(_loadLocked);
 
-  /// افزودن پیام به صف. برگشت false یعنی صف پر است (maxItems) و پیام
-  /// پذیرفته نشده — هیچ پیام دیگری هم حذف نمی‌شود.
-  static Future<bool> enqueue(String channel, Map<String, dynamic> payload) {
+  /// افزودن پیام به صف. برمی‌گرداند uid رکورد صف یا '' اگر صف پر است.
+  /// اگر همین شناسهٔ پایدار از قبل در صف بود (مثل ویرایش پیام)، نسخهٔ جدید
+  /// جای قبلی را می‌گیرد و uid تازه می‌شود تا flush در جریان، نسخهٔ جدید را حذف نکند.
+  static Future<String> enqueue(String channel, Map<String, dynamic> payload) {
     return _serialized(() async {
-      final list = await _loadLocked();
       final id = '${payload['k'] ?? ''}';
-      // همان پیام قبلاً در صف است (شناسهٔ کلاینت یکتا) — دوباره اضافه نشود.
-      final dup = id.isNotEmpty &&
-          list.any((e) => '${e['ch']}' == channel && '${e['cid']}' == id);
-      if (dup) return true;
-      if (list.length >= maxItems) return false;
+      if (id.isEmpty) return '';
+      final list = await _loadLocked();
+      final idx = list.indexWhere(
+          (e) => '${e['ch']}' == channel && '${e['cid']}' == id);
+      if (idx >= 0) {
+        final uid =
+            '${DateTime.now().millisecondsSinceEpoch.toRadixString(16)}_${_uidCounter++}';
+        final old = list[idx];
+        list[idx] = {
+          ...old,
+          'p': payload,
+          'cid': id,
+          'uid': uid,
+          'st': 'queued',
+          'lastError': '',
+        };
+        await _saveLocked(list);
+        return uid;
+      }
+      if (list.length >= maxItems) return '';
       final now = DateTime.now().millisecondsSinceEpoch;
+      final uid = '${now.toRadixString(16)}_${_uidCounter++}';
       list.add({
         'ch': channel,
         'p': payload,
         'cid': id,
-        'uid': '${now.toRadixString(16)}_${_uidCounter++}',
+        'uid': uid,
         'st': 'queued',
         'attempts': 0,
         'queuedAt': now,
@@ -830,15 +906,46 @@ class OutboxQueue {
         'lastError': '',
       });
       await _saveLocked(list);
-      return true;
+      return uid;
+    });
+  }
+
+  /// حذف رکورد صف با uid (فقط پس از تأیید معتبر ارسال).
+  static Future<void> removeByUid(String uid) async {
+    if (uid.isEmpty) return;
+    await _serialized(() async {
+      final list = await _loadLocked();
+      final before = list.length;
+      list.removeWhere((e) => '${e['uid'] ?? ''}' == uid);
+      if (list.length != before) await _saveLocked(list);
+    });
+  }
+
+  /// علامت‌گذاری رکورد به‌عنوان خطای دائمی سرور: در صف می‌ماند (با خطا)
+  /// ولی flush دوباره تلاشش نمی‌کند تا کاربر خودش تصمیم بگیرد.
+  static Future<void> markFailedByUid(String uid, String errorCode) async {
+    if (uid.isEmpty) return;
+    await _serialized(() async {
+      final list = await _loadLocked();
+      var changed = false;
+      for (final e in list) {
+        if ('${e['uid'] ?? ''}' == uid) {
+          e['st'] = 'failed';
+          e['lastError'] = errorCode;
+          changed = true;
+        }
+      }
+      if (changed) await _saveLocked(list);
     });
   }
 
   /// تلاش برای ارسال همهٔ پیام‌های صف. هر پیام فقط پس از تأیید ارسال
-  /// (sender==true) و بلافاصله از صف پایدار حذف می‌شود؛ enqueueِ حین
-  /// flush با قفل سریال حفظ می‌شود و گم نمی‌شود.
+  /// (outcome.ok) و بلافاصله از صف پایدار حذف می‌شود؛ enqueueِ حین
+  /// flush با قفل سریال حفظ می‌شود و گم نمی‌شود. خطای دائمی سرور =
+  /// ماندن در صف با وضعیت failed (بدون retry خودکار).
   static Future<void> flush(
-    Future<bool> Function(String channel, Map<String, dynamic> payload) sender,
+    Future<SendOutcome> Function(String channel, Map<String, dynamic> payload)
+        sender,
   ) async {
     if (_flushing) return;
     _flushing = true;
@@ -857,8 +964,9 @@ class OutboxQueue {
           });
           continue;
         }
-        // پیش از ارسال: وضعیت و شمارندهٔ تلاش پایدار ذخیره می‌شود تا
-        // بسته‌شدن برنامه وسط ارسال، پیام را گم نکند.
+        if (item['st'] == 'failed') continue;
+        // «sending» پیش از ارسال روی دیسک ثبت می‌شود تا اگر برنامه وسط
+        // ارسال بسته شود، پیام گم نشود (در بارگذاری بعدی queued می‌شود).
         final attemptStart = DateTime.now().millisecondsSinceEpoch;
         await _serialized(() async {
           final list = await _loadLocked();
@@ -871,16 +979,23 @@ class OutboxQueue {
           }
           await _saveLocked(list);
         });
-        bool ok;
+        SendOutcome outcome;
         try {
-          ok = await sender(ch, p);
+          outcome = await sender(ch, p);
         } catch (_) {
-          ok = false;
+          outcome = const SendOutcome.transportFail();
         }
         await _serialized(() async {
           final list = await _loadLocked();
-          if (ok) {
+          if (outcome.ok) {
             list.removeWhere((e) => _sameItem(e, item));
+          } else if (outcome.permanent) {
+            for (final e in list) {
+              if (_sameItem(e, item)) {
+                e['st'] = 'failed';
+                e['lastError'] = outcome.errorCode;
+              }
+            }
           } else {
             for (final e in list) {
               if (_sameItem(e, item)) {

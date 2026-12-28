@@ -26,6 +26,27 @@ Future<String> chatTopic(String channel) async {
   return 'bgb2-$hex';
 }
 
+typedef SendAttempt = Future<SendOutcome> Function(
+    String channel, Map<String, dynamic> payload);
+
+enum PersistSendStatus {
+  confirmed,
+  retryPending,
+  permanentlyFailed,
+  persistFailed,
+}
+
+class PersistSendResult {
+  final PersistSendStatus status;
+  final String errorCode;
+  const PersistSendResult(this.status, this.errorCode);
+  bool get confirmed => status == PersistSendStatus.confirmed;
+  bool get retryPending => status == PersistSendStatus.retryPending;
+  bool get permanentlyFailed =>
+      status == PersistSendStatus.permanentlyFailed;
+  bool get persistFailed => status == PersistSendStatus.persistFailed;
+}
+
 class ChatService {
   /// ارسال پیام با اولویت WebSocket بلادرنگ از سرور خودمان؛
   /// در صورت قطعی، در صف آفلاین (Outbox) می‌ماند.
@@ -34,17 +55,27 @@ class ChatService {
     'fund', 'req', 'pay', 'election', 'ch', 'crq', 'contact', 'blk', 'prof',
   };
 
-  static Future<bool> post(String channel, Map<String, dynamic> payload,
+  static bool _flushSenderRegistered = false;
+
+  /// مسیر flush صف: همان postOutcome (WS با fallback به REST) تا پیام روی
+  /// سوکت زامبی هم از مسیر REST تحویل شود، نه فقط WebSocket.
+  static void _ensureFlushSender() {
+    if (_flushSenderRegistered) return;
+    _flushSenderRegistered = true;
+    WsChatTransport.instance.flushSender = postOutcome;
+  }
+
+  static Future<SendOutcome> postOutcome(
+      String channel, Map<String, dynamic> payload,
       {bool noPush = false}) async {
     final ty = '${payload['ty'] ?? ''}';
     final silent = noPush || (ty.isNotEmpty && _silentTypes.contains(ty));
     // ۱) اتصال مستقیم WebSocket
     if (WsChatTransport.instance.isConnected) {
-      final wsOk = await WsChatTransport.instance
+      final r = await WsChatTransport.instance
           .sendEncrypted(channel, payload, noPush: silent);
-      if (wsOk) return true;
-      // اگر سرور با خطای مجوز/سیاست رد کرد، به REST یا صف آفلاین نرو
-      if (WsChatTransport.instance.lastSendError.isNotEmpty) return false;
+      if (r.ok || r.permanent) return r;
+      // شکست گذرا (timeout/سوکت زامبی) → مسیر REST پشتیبان
     }
     // ۲) مسیر REST پشتیبان (اگر WS وصل نبود یا ack نرسید)
     final apiBase = ChatBackendConfig.resolvedApiBase();
@@ -68,33 +99,89 @@ class ChatService {
               }),
             )
             .timeout(const Duration(seconds: 12));
-        if (resp.statusCode == 200 || resp.statusCode == 201) return true;
+        if (resp.statusCode == 200 || resp.statusCode == 201) {
+          return const SendOutcome.ok();
+        }
         if (resp.statusCode == 401 || resp.statusCode == 403) {
+          var code = 'forbidden_${resp.statusCode}';
           try {
             final j = jsonDecode(resp.body);
-            WsChatTransport.instance.lastSendError =
-                '${j['error'] ?? 'forbidden_${resp.statusCode}'}';
-          } catch (_) {
-            WsChatTransport.instance.lastSendError =
-                'forbidden_${resp.statusCode}';
-          }
-          return false;
+            code = '${j['error'] ?? code}';
+          } catch (_) {}
+          return sendOutcomeForErrorCode(code);
         }
+        return const SendOutcome.transportFail();
       } catch (_) {}
     }
-    // آفلاین واقعی → در صف Outbox می‌ماند و با اتصال بعدی ارسال می‌شود
-    return false;
+    // شکست گذرا: فراخواننده پیام را در صف نگه می‌دارد و retry می‌شود
+    return const SendOutcome.transportFail();
   }
 
-  /// ارسال Optimistic: در صورت شکست موقت شبکه، در صف آفلاین قرار می‌گیرد
-  /// و به محض اتصال مجدد به‌صورت خودکار ارسال می‌شود.
+  static Future<bool> post(String channel, Map<String, dynamic> payload,
+      {bool noPush = false}) async {
+    return (await postOutcome(channel, payload, noPush: noPush)).ok;
+  }
+
+  /// گام ۱ از persist-before-send: ذخیرهٔ پایدار پیام در Outbox، پیش از
+  /// هر تلاش ارسال. برمی‌گرداند uid رکورد صف، '' اگر صف پر است (پیام
+  /// پذیرفته نمی‌شود و فراخواننده باید متن کاربر را حفظ کند)، یا null اگر
+  /// payload شناسهٔ پایدار (k) ندارد و ذاتاً صف‌پذیر نیست.
+  static Future<String?> persistForSend(
+      String channel, Map<String, dynamic> payload) async {
+    _ensureFlushSender();
+    final cid = '${payload['k'] ?? ''}';
+    if (cid.isEmpty) return null;
+    return OutboxQueue.enqueue(channel, payload);
+  }
+
+  /// گام ۲: تلاش ارسال پس از persist. حذف از صف فقط پس از تأیید سرور؛
+  /// خطای دائمی → وضعیت failed در صف؛ شکست گذرا → ماندن در صف برای retry.
+  static Future<PersistSendResult> deliverAfterPersisted(
+      String channel, Map<String, dynamic> payload,
+      {String? queueUid, SendAttempt? sender}) async {
+    _ensureFlushSender();
+    final attempt = sender ?? postOutcome;
+    SendOutcome outcome;
+    try {
+      outcome = await attempt(channel, payload);
+    } catch (_) {
+      outcome = const SendOutcome.transportFail();
+    }
+    if (outcome.ok) {
+      if (queueUid != null && queueUid.isNotEmpty) {
+        await OutboxQueue.removeByUid(queueUid);
+      }
+      return const PersistSendResult(PersistSendStatus.confirmed, '');
+    }
+    if (outcome.permanent) {
+      if (queueUid != null && queueUid.isNotEmpty) {
+        await OutboxQueue.markFailedByUid(queueUid, outcome.errorCode);
+      }
+      return PersistSendResult(
+          PersistSendStatus.permanentlyFailed, outcome.errorCode);
+    }
+    return PersistSendResult(PersistSendStatus.retryPending, outcome.errorCode);
+  }
+
+  /// persist-before-send کامل: اول ذخیرهٔ پایدار، بعد تلاش ارسال.
+  /// در هیچ مسیر خطایی پیامِ پذیرفته‌شده بی‌صدا حذف نمی‌شود.
+  static Future<PersistSendResult> postOrQueuePersisted(
+      String channel, Map<String, dynamic> payload,
+      {SendAttempt? sender}) async {
+    final queueUid = await persistForSend(channel, payload);
+    if (queueUid == '') {
+      return const PersistSendResult(
+          PersistSendStatus.persistFailed, 'outbox_full');
+    }
+    return deliverAfterPersisted(channel, payload,
+        queueUid: queueUid, sender: sender);
+  }
+
+  /// سازگاری با فراخواننده‌های قبلی: true فقط یعنی «سرور تأیید کرد».
+  /// در شکست گذرا پیام در صف می‌ماند؛ در خطای دائمی با وضعیت failed می‌ماند.
   static Future<bool> postOrQueue(
       String channel, Map<String, dynamic> payload) async {
-    final ok = await post(channel, payload);
-    if (!ok && WsChatTransport.instance.lastSendError.isEmpty) {
-      await OutboxQueue.enqueue(channel, payload);
-    }
-    return ok;
+    return (await postOrQueuePersisted(channel, payload)).confirmed;
   }
 
   /// حذف واقعی پیام روی سرور — برای همهٔ دستگاه‌ها محو می‌شود و هیچ ردی نمی‌ماند

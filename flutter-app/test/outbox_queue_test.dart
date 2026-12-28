@@ -31,8 +31,8 @@ void main() {
   });
 
   test('enqueue persists and de-duplicates by client id', () async {
-    expect(await OutboxQueue.enqueue('public', _payload('m1')), isTrue);
-    expect(await OutboxQueue.enqueue('public', _payload('m1')), isTrue);
+    expect(await OutboxQueue.enqueue('public', _payload('m1')), isNotEmpty);
+    expect(await OutboxQueue.enqueue('public', _payload('m1')), isNotEmpty);
     expect(await OutboxQueue.pendingCount(), 1);
     final stored = await _stored();
     expect(stored.single['cid'], 'm1');
@@ -55,7 +55,7 @@ void main() {
     final flushFuture = OutboxQueue.flush((ch, p) async {
       if (!senderEntered.isCompleted) senderEntered.complete();
       await gate.future;
-      return true;
+      return const SendOutcome.ok();
     });
     await senderEntered.future.timeout(const Duration(seconds: 5));
     await OutboxQueue.enqueue('public', _payload('second'));
@@ -67,7 +67,7 @@ void main() {
 
   test('failed send keeps item with attempts incremented', () async {
     await OutboxQueue.enqueue('public', _payload('keep'));
-    await OutboxQueue.flush((ch, p) async => false);
+    await OutboxQueue.flush((ch, p) async => const SendOutcome.transportFail());
     final stored = await _stored();
     expect(stored.single['cid'], 'keep');
     expect(stored.single['st'], 'queued');
@@ -79,16 +79,16 @@ void main() {
   test('successful send removes only that item', () async {
     await OutboxQueue.enqueue('public', _payload('a'));
     await OutboxQueue.enqueue('public', _payload('b'));
-    await OutboxQueue.flush((ch, p) async => p['k'] == 'a');
+    await OutboxQueue.flush((ch, p) async => p['k'] == 'a' ? const SendOutcome.ok() : const SendOutcome.transportFail());
     final stored = await _stored();
     expect(stored.map((e) => e['cid']).toList(), ['b']);
   });
 
   test('capacity is explicit: 501st is rejected, nothing dropped', () async {
     for (var i = 0; i < OutboxQueue.maxItems; i++) {
-      expect(await OutboxQueue.enqueue('public', _payload('k$i')), isTrue);
+      expect(await OutboxQueue.enqueue('public', _payload('k$i')), isNotEmpty);
     }
-    expect(await OutboxQueue.enqueue('public', _payload('overflow')), isFalse);
+    expect(await OutboxQueue.enqueue('public', _payload('overflow')), isEmpty);
     expect(await OutboxQueue.pendingCount(), OutboxQueue.maxItems);
     final stored = await _stored();
     expect(stored.first['cid'], 'k0');
@@ -99,7 +99,7 @@ void main() {
     await prefs.setString('chat_outbox_v2', 'broken{{json');
     expect(await OutboxQueue.load(), isEmpty);
     expect(prefs.getString('chat_outbox_v2_corrupt'), 'broken{{json');
-    expect(await OutboxQueue.enqueue('public', _payload('after')), isTrue);
+    expect(await OutboxQueue.enqueue('public', _payload('after')), isNotEmpty);
     expect(prefs.getString('chat_outbox_v2_corrupt'), 'broken{{json');
     expect(await OutboxQueue.pendingCount(), 1);
   });
@@ -122,7 +122,7 @@ void main() {
     final sent = <String>[];
     await OutboxQueue.flush((ch, p) async {
       sent.add('${p['k']}');
-      return true;
+      return const SendOutcome.ok();
     });
     expect(sent, ['stuck']);
     expect(await OutboxQueue.pendingCount(), 0);
@@ -132,10 +132,10 @@ void main() {
     await OutboxQueue.enqueue('public', _payload('one'));
     await OutboxQueue.enqueue('public', _payload('two'));
     final calls = <String>[];
-    Future<bool> sender(String ch, Map<String, dynamic> p) async {
+    Future<SendOutcome> sender(String ch, Map<String, dynamic> p) async {
       calls.add('${p['k']}');
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      return true;
+      return const SendOutcome.ok();
     }
 
     await Future.wait([OutboxQueue.flush(sender), OutboxQueue.flush(sender)]);

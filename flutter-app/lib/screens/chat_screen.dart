@@ -789,7 +789,13 @@ class _ChatScreenState extends State<ChatScreen> {
         items = items.map((e) => '${e['k']}' == id ? updated : e).toList();
         await ChatService.saveLocal('local_notes', items);
       } else {
-        await ChatService.postOrQueue(cid, updated);
+        final editRes =
+            await ChatService.postOrQueuePersisted(cid, updated);
+        if (editRes.persistFailed && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('صف ارسال پر است؛ ویرایش ذخیره نشد. دوباره تلاش کنید.'),
+          ));
+        }
         if (dmWith != null) await DmStore.add(dmWith!);
       }
       if (mounted) {
@@ -813,6 +819,34 @@ class _ChatScreenState extends State<ChatScreen> {
       },
     };
 
+    final sendPayload =
+        Map<String, dynamic>.from(payload)..remove('_pending');
+
+    if (cid == 'local') {
+      input.clear();
+      _hasText.value = false;
+      setState(() {
+        replyTarget = null;
+        payload.remove('_pending');
+        items = [payload, ...items];
+      });
+      unawaited(DraftStore.setDraft(cid, ''));
+      unawaited(ChatService.saveLocal('local_notes', items));
+      return;
+    }
+
+    // Persist-before-send: اول ذخیرهٔ پایدار در Outbox؛ فقط اگر ذخیره شد
+    // ورودی پاک و پیام در رابط نشان داده می‌شود. اگر صف پر بود متن کاربر
+    // در کادر می‌ماند تا دوباره تلاش کند و هیچ پیامی بی‌صدا گم نمی‌شود.
+    final queueUid = await ChatService.persistForSend(cid, sendPayload);
+    if (queueUid == '') {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            'صف ارسال پر است؛ پیام شما حفظ نشد و در کادر نوشته باقی ماند.'),
+      ));
+      return;
+    }
     input.clear();
     _hasText.value = false;
     setState(() {
@@ -821,34 +855,35 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     unawaited(DraftStore.setDraft(cid, ''));
 
-    if (cid == 'local') {
-      payload.remove('_pending');
-      unawaited(ChatService.saveLocal('local_notes', items));
-      return;
+    final res = await ChatService.deliverAfterPersisted(cid, sendPayload,
+        queueUid: queueUid);
+    final sendErr = res.errorCode;
+    if (dmWith != null && !res.permanentlyFailed) {
+      unawaited(DmStore.add(dmWith!));
     }
-
-    final ok = await ChatService.postOrQueue(cid, Map<String, dynamic>.from(payload)..remove('_pending'));
-    final sendErr = WsChatTransport.instance.lastSendError;
-    if (dmWith != null && sendErr.isEmpty) unawaited(DmStore.add(dmWith!));
     if (!mounted) return;
     setState(() {
       payload.remove('_pending');
-      if (!ok && sendErr.isEmpty) payload['_queued'] = true;
-      if (!ok && sendErr.isNotEmpty) payload['_failed'] = true;
+      if (res.retryPending) payload['_queued'] = true;
+      if (res.permanentlyFailed) payload['_failed'] = true;
     });
-    if (!ok) {
+    if (!res.confirmed) {
       final msg = switch (sendErr) {
-        'not_mahram' || 'mahram_only' || 'chat_restricted_mahram' => 'ارسال پیام مجاز نیست (محدودیت چت محارم)',
-        'chat_restricted_degree' => 'ارسال پیام مجاز نیست (محدودیت درجه فامیلی)',
+        'not_mahram' || 'mahram_only' || 'chat_restricted_mahram' =>
+          'ارسال پیام مجاز نیست (محدودیت چت محارم)',
+        'chat_restricted_degree' =>
+          'ارسال پیام مجاز نیست (محدودیت درجه فامیلی)',
         'female_closed' => 'گفتگوی خصوصی برای این پروفایل بسته است',
-        'forbidden_channel' || 'forbidden_private_dm' => 'دسترسی ارسال در این گفتگو مجاز نیست',
+        'forbidden_channel' || 'forbidden_private_dm' =>
+          'دسترسی ارسال در این گفتگو مجاز نیست',
         'bad_body' => 'قالب پیام نامعتبر است؛ لطفاً دوباره تلاش کنید',
         '' => WsChatTransport.instance.isConnected
             ? 'سرور پاسخ نداد؛ پیام در صف ذخیره شد و دوباره ارسال می‌شود'
             : 'آفلاین: پیام در صف ذخیره شد و با اتصال اینترنت ارسال می‌شود',
         _ => 'ارسال پیام توسط سرور رد شد ($sendErr)',
       };
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(msg)));
     }
     _loadEntries(silent: true);
   }
