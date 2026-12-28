@@ -118,6 +118,8 @@ nr = read("flutter-app/lib/net_resilience.dart")
 check("ws reconnect backoff capped at 20s", "min(20," in nr)
 check("ws connect is mutex-guarded with socket close on timeout",
       "_connecting" in ct and "ws.sink.close()" in ct)
+check("SW range fetches ask for identity encoding", "'Accept-Encoding': 'identity'" in sw)
+check("SW chunked download early-exits when format undecodable", "canDecodeFormat" in sw)
 
 print()
 if FAILURES:

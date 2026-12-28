@@ -53,7 +53,7 @@ function putIfOk(cache, key, resp) {
 // دانلود هوشمند دارایی‌ها: روی تونل‌های VPN ناپایدار (مثل Lantern) دو خرابی دیده شده:
 // ۱) وسط دانلود چند مگابایتی جریان کاملاً می‌ایستد (بدون خطا)؛
 // ۲) جریان فقط «چکه» می‌کند (چند KB در ثانیه) و ساعت‌ها طول می‌کشد.
-// راه‌حل اصلی: دانلود تکه‌ای با Range (هر تکه ۶۴KB، تا ۴ تلاش برای هر تکه) —
+// راه‌حل اصلی: دانلود تکه‌ای با Range (هر تکه ۱۲۸KB، تا ۴ تلاش برای هر تکه) —
 // درخواست‌های کوچک روی همان تونل سالم رد می‌شوند و تکهٔ گرفتار فقط خودش retry می‌شود.
 // اگر سرور Range ندهد یا بایت‌ها فشرده (gzip/zstd/…) باشند، خروجی اسمبل و با
 // DecompressionStream باز می‌شود؛ در نبود آن دانلود جریانی با پایش پیشرفت اجرا می‌شود:
@@ -91,6 +91,20 @@ function cleanChunkHeaders(resp, len) {
   return h;
 }
 
+// آیا این مرورگر می‌تواند این قالب فشرده‌سازی را با DecompressionStream باز کند؟
+// (zstd در Firefox و Safariهای قدیمی نیست — در این صورت تکه‌ای را همان تکهٔ
+// اول قطع می‌کنیم تا پهنای باند اسمبلِ بی‌سرانجام هدر نرود و سریع به مسیر
+// جریانی (که مرورگر خودش دیکود می‌کند) برگردیم.)
+function canDecodeFormat(ce) {
+  var fmt = null;
+  if (ce.indexOf('gzip') >= 0) fmt = 'gzip';
+  else if (ce.indexOf('deflate') >= 0) fmt = 'deflate';
+  else if (ce.indexOf('zstd') >= 0) fmt = 'zstd';
+  else if (ce.indexOf('br') >= 0) fmt = 'br';
+  if (!fmt || typeof DecompressionStream === 'undefined') return false;
+  try { new DecompressionStream(fmt); return true; } catch (_) { return false; }
+}
+
 async function tryDecodeBytes(bytes, ce) {
   var fmt = null;
   if (ce.indexOf('gzip') >= 0) fmt = 'gzip';
@@ -112,7 +126,9 @@ async function fetchRangeOnce(input, start, end, timeoutMs) {
     var resp = await fetch(input, {
       signal: ctrl ? ctrl.signal : undefined,
       cache: 'no-store',
-      headers: { 'Range': 'bytes=' + start + '-' + end }
+      // بایت خام را با Range واقعی بگیر تا نیازی به دیکود نباشد؛ اگر مرورگر
+      // این هدر را نپذیرفت (fetch آن را forbidden می‌داند)، خروج زودهنگام پایین کار می‌کند
+      headers: { 'Range': 'bytes=' + start + '-' + end, 'Accept-Encoding': 'identity' }
     });
     var buf = await resp.arrayBuffer();
     return { resp: resp, buf: new Uint8Array(buf) };
@@ -120,9 +136,9 @@ async function fetchRangeOnce(input, start, end, timeoutMs) {
 }
 
 async function fetchChunked(input, stallMs) {
-  var CHUNK = 65536;
+  var CHUNK = 131072;
   var MAX_TOTAL = 25165824; // 24MB
-  var chunkTimeout = 8000; // تکهٔ ۶۴KB سالم زیر ۱ ثانیه می‌آید؛ روی رلهٔ بد سریع قرعهٔ تازه بکش
+  var chunkTimeout = 10000; // تکهٔ ۱۲۸KB سالم زیر ۱ ثانیه می‌آید؛ روی رلهٔ بد سریع قرعهٔ تازه بکش
   var first = null, lastErr = null;
   for (var t = 0; t < 4 && !first; t++) {
     try { first = await fetchRangeOnce(input, 0, CHUNK - 1, chunkTimeout); }
@@ -143,6 +159,8 @@ async function fetchChunked(input, stallMs) {
   var total = parseInt(m[1], 10);
   if (!total || total > MAX_TOTAL || first.buf.byteLength === 0) return null;
   if (first.buf.byteLength !== Math.min(CHUNK, total)) return null;
+  var firstCe = (resp0.headers.get('content-encoding') || '').toLowerCase();
+  if (firstCe && firstCe !== 'identity' && !canDecodeFormat(firstCe)) return null;
   var out = new Uint8Array(total);
   out.set(first.buf, 0);
   var got = first.buf.byteLength;
