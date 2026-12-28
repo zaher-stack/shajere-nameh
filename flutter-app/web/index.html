@@ -108,7 +108,7 @@
       function dismiss() {
         if (closed) return; closed = true;
         if (bar) bar.style.width = '100%'; if (stage) stage.textContent = 'آماده شد ✓';
-        if (splash) { splash.classList.add('done'); setTimeout(function () { try { splash.remove(); } catch (_) {} }, 300); }
+        try { window.__bgbBooted = true; } catch (_) {} if (splash) { splash.classList.add('done'); setTimeout(function () { try { splash.remove(); } catch (_) {} }, 300); }
         clearInterval(tick); clearTimeout(slow); clearTimeout(hint);
       }
       var st = [[34,'در حال دریافت موتور گرافیکی (فقط بار اول)…'],[56,'در حال دریافت هسته برنامه…'],[74,'در حال آماده‌سازی رابط کاربری…'],[86,'تقریباً آماده است…']], si = 0;
@@ -149,15 +149,64 @@
     // لود اول هم زیر کنترل Service Worker باشد: تا controlling شدن SW (حداکثر ۴ ثانیه) صبر
     // می‌کنیم و بعد flutter_bootstrap را بار می‌کنیم تا همهٔ دارایی‌ها از مسیر مقاوم تکه‌ای SW
     // رد شوند و هر دارایی فقط یک بار دانلود شود. در نبود/کندی SW همان لود مستقیم قبلی است.
+    // اگر خودِ bootstrap روی مبدأ فعلی گیر کرد (تونل بد)، واچ‌داگ آن را از میزبان جایگزین
+    // (آینه/IP — همان ترتیب سوییچ اندروید) دوباره بار می‌کند؛ دارایی‌ها زیر کنترل SW می‌آیند.
     // بازگشت به برنامه هم فقط یک بررسی سبکِ بایت‌به‌بایتِ sw.js از سرور می‌خواهد (آپدیت سریع).
     (function () {
-      var started = false;
+      var started = false, bootTimer = null, pending = [];
+      var tried = {};
+      function bootHosts() {
+        var out = [];
+        function push(o) { if (o && out.indexOf(o) < 0) out.push(o); }
+        push(location.origin);
+        push('https://shajare.payeshschool.ir');
+        push('https://bagzadeh.payeshschool.ir');
+        push('https://85.133.145.228');
+        return out;
+      }
+      function booted() {
+        return !!window._flutter || !!window.__bgbBooted ||
+          !!document.querySelector('flt-glass-pane') || !!document.querySelector('flutter-view');
+      }
+      function note(t) {
+        try {
+          var el = document.getElementById('sp-stage');
+          if (el && !window.__bgbBooted) el.textContent = t;
+        } catch (_) {}
+      }
+      function dropPending() {
+        // برداشتن تگ در انتظارِ لودِ قبلی تا اجرای دیرهنگامش بوتِ دوم نسازد
+        pending.forEach(function (s) { try { s.remove(); } catch (_) {} });
+        pending = [];
+      }
+      function injectBootstrap(origin) {
+        if (booted()) return;
+        dropPending();
+        var s = document.createElement('script');
+        s.src = origin + '/flutter_bootstrap.js?v=1.17.7-175';
+        s.async = true;
+        s.onerror = function () { nextBootstrap(); };
+        pending.push(s);
+        document.body.appendChild(s);
+        clearTimeout(bootTimer);
+        bootTimer = setTimeout(function () { if (!booted()) nextBootstrap(); }, 15000);
+      }
+      function nextBootstrap() {
+        if (booted()) return;
+        var hosts = bootHosts();
+        for (var i = 0; i < hosts.length; i++) {
+          if (!tried[hosts[i]]) {
+            tried[hosts[i]] = true;
+            note('در حال تلاش از مسیر جایگزین…');
+            injectBootstrap(hosts[i]);
+            return;
+          }
+        }
+      }
       function startApp() {
         if (started) return; started = true;
-        var s = document.createElement('script');
-        s.src = 'flutter_bootstrap.js?v=1.17.7-175';
-        s.async = true;
-        document.body.appendChild(s);
+        tried[location.origin] = true;
+        injectBootstrap(location.origin);
       }
       if (!('serviceWorker' in navigator)) { startApp(); return; }
       var regRef = null, lastUpdateCheck = 0;

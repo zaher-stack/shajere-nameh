@@ -4,6 +4,50 @@ var ENGINE_CACHE = ENGINE_CACHE_PREFIX + 'v1';
 var JS_CACHE = 'bgb-bundle-v1';
 var SHELL_CACHE = 'bgb-shell-v1';
 var VERSIONED_JS_PATHS = { '/main.dart.js': 1, '/flutter_bootstrap.js': 1, '/flutter.js': 1 };
+// failover بین‌میزبان، دقیقاً مثل اندروید (دامنه ← آینه ← IP): اگر مسیر اولیه روی
+// تونل کند گیر کرد، تکه‌ها از میزبانِ در دسترسِ دیگر ادامه پیدا می‌کنند و برنده
+// «چسبنده» می‌شود تا نوسان نکند. استاتیک‌ها در Caddy هدر CORS دارند.
+var HOSTS = [
+  'https://shajare.payeshschool.ir',
+  'https://bagzadeh.payeshschool.ir',
+  'https://85.133.145.228'
+];
+var stickyOrigin = null;
+
+function orderedOrigins(preferred) {
+  var out = [];
+  function push(o) { if (o && HOSTS.indexOf(o) >= 0 && out.indexOf(o) < 0) out.push(o); }
+  push(stickyOrigin);
+  push(preferred);
+  push(self.location.origin);
+  HOSTS.forEach(push);
+  return out;
+}
+
+function candidateUrls(input) {
+  var u = null;
+  try { u = new URL(typeof input === 'string' ? input : input.url); } catch (_) { return [input]; }
+  if (HOSTS.indexOf(u.origin) < 0) return [u.href];
+  var pathQ = u.pathname + u.search;
+  return orderedOrigins(u.origin).map(function (o) { return o + pathQ; });
+}
+
+function originOf(urlStr) {
+  try { return new URL(urlStr).origin; } catch (_) { return null; }
+}
+
+// اولین «موفقیت» در race (نه اولین نتیجه): ردشدن سریعِ یک میزبان نباید race را ببرد
+function firstSuccess(promises) {
+  return new Promise(function (resolve) {
+    var done = false, remaining = promises.length;
+    if (!remaining) { resolve(null); return; }
+    promises.forEach(function (p) {
+      p.then(function (v) { if (!done) { done = true; resolve(v); } },
+        function () { if (--remaining === 0 && !done) { done = true; resolve(null); } });
+    });
+  });
+}
+
 
 function isImmutableEngineAsset(pathname) {
   return pathname.indexOf('/canvaskit/') === 0 ||
@@ -64,10 +108,11 @@ async function fetchAssetSmart(input, stallMs) {
     var chunked = await fetchChunked(input, stallMs);
     if (chunked) return chunked;
   } catch (e) {}
+  var urls = candidateUrls(input);
   var lastErr = null;
   for (var attempt = 0; attempt < 3; attempt++) {
     try {
-      return await fetchStreamed(input, stallMs);
+      return await fetchStreamed(urls[attempt % urls.length], stallMs);
     } catch (e) {
       lastErr = e;
       if (attempt < 2) await new Promise(function (r) { setTimeout(r, 700 * (attempt + 1)); });
@@ -139,17 +184,38 @@ async function fetchChunked(input, stallMs) {
   var CHUNK = 131072;
   var MAX_TOTAL = 25165824; // 24MB
   var chunkTimeout = 10000; // تکهٔ ۱۲۸KB سالم زیر ۱ ثانیه می‌آید؛ روی رلهٔ بد سریع قرعهٔ تازه بکش
+  var urls = candidateUrls(input);
+  var firstUrl = new URL(urls[0]);
+  var pathQ = firstUrl.pathname + firstUrl.search;
+  var curUrl = urls[0];
   var first = null, lastErr = null;
-  for (var t = 0; t < 4 && !first; t++) {
-    try { first = await fetchRangeOnce(input, 0, CHUNK - 1, chunkTimeout); }
+  // تلاش روی میزبان ترجیحی (برندهٔ چسبنده یا مبدأ درخواست): حداکثر ۲ تلاش برای گیرهای گذرا
+  for (var t = 0; t < 2 && !first; t++) {
+    try { first = await fetchRangeOnce(curUrl, 0, CHUNK - 1, chunkTimeout); }
     catch (e) {
       lastErr = e;
-      if (t < 3) await swSleep(300 * (t + 1));
+      if (t < 1) await swSleep(300);
     }
+  }
+  // میزبان ترجیحی گیر کرد: race موازی تکهٔ اول روی بقیهٔ میزبان‌ها (سقف ۴ ثانیه،
+  // مثل پروب اندروید)؛ اولین موفقیت می‌برد و همان میزبان چسبنده می‌شود.
+  if (!first && urls.length > 1) {
+    var raced = await firstSuccess(urls.slice(1).map(function (u) {
+      return fetchRangeOnce(u, 0, CHUNK - 1, 4000).then(function (r) { return { url: u, r: r }; });
+    }));
+    if (raced) { first = raced.r; curUrl = raced.url; }
+  }
+  // دور دوم ترتیبی روی همهٔ میزبان‌ها (اگر پروب‌ها هم گذرا مرده بودند)
+  for (var t3 = 0; !first && t3 < urls.length; t3++) {
+    try {
+      var r3 = await fetchRangeOnce(urls[t3], 0, CHUNK - 1, chunkTimeout);
+      first = r3; curUrl = urls[t3];
+    } catch (e) { lastErr = e; }
   }
   if (!first) throw lastErr;
   var resp0 = first.resp;
   if (resp0.status === 200) {
+    stickyOrigin = originOf(curUrl) || stickyOrigin;
     // سرور Range را نادیده گرفت و کل فایل را در همین پاسخ داد
     return new Response(first.buf, { status: 200, statusText: 'OK', headers: cleanChunkHeaders(resp0, first.buf.byteLength) });
   }
@@ -161,21 +227,37 @@ async function fetchChunked(input, stallMs) {
   if (first.buf.byteLength !== Math.min(CHUNK, total)) return null;
   var firstCe = (resp0.headers.get('content-encoding') || '').toLowerCase();
   if (firstCe && firstCe !== 'identity' && !canDecodeFormat(firstCe)) return null;
+  stickyOrigin = originOf(curUrl) || stickyOrigin;
   var out = new Uint8Array(total);
   out.set(first.buf, 0);
   var got = first.buf.byteLength;
   while (got < total) {
     var end = Math.min(got + CHUNK - 1, total - 1);
-    var part = null;
-    for (var t2 = 0; t2 < 4 && !part; t2++) {
-      try {
-        var r = await fetchRangeOnce(input, got, end, chunkTimeout);
-        if (r.resp.status === 206 && r.buf.byteLength === end - got + 1) part = r;
-        else if (t2 === 3) return null; // بایت ناسازگار: امن به دانلود جریانی برگرد
-      } catch (e) { lastErr = e; }
-      if (!part && t2 < 3) await swSleep(300 * (t2 + 1));
+    var part = null, mismatch = false;
+    // از میزبان فعلی شروع کن؛ تکهٔ گیرکرده با همان بازهٔ بایتی از میزبان دیگر ادامه می‌یابد
+    var order = orderedOrigins(originOf(curUrl));
+    for (var ci = 0; ci < order.length && !part; ci++) {
+      var tryUrl = order[ci] + pathQ;
+      var tries = (ci === 0) ? 2 : 1;
+      for (var t2 = 0; t2 < tries && !part; t2++) {
+        try {
+          var r = await fetchRangeOnce(tryUrl, got, end, chunkTimeout);
+          var tm = /\/(\d+)\s*$/.exec(r.resp.headers.get('content-range') || '');
+          var tTot = tm ? parseInt(tm[1], 10) : 0;
+          if (r.resp.status === 206 && r.buf.byteLength === end - got + 1 && (!tTot || tTot === total)) {
+            part = r; curUrl = tryUrl;
+          } else if (r.resp.status === 206) {
+            mismatch = true; // بایت/سایز ناسازگار: این میزبان فایلِ هم‌نسخه نمی‌دهد
+          }
+        } catch (e) { lastErr = e; }
+        if (!part && t2 < tries - 1) await swSleep(300 * (t2 + 1));
+      }
     }
-    if (!part) throw lastErr || new Error('chunk failed');
+    if (!part) {
+      if (mismatch) return null; // بایت ناسازگار: امن به دانلود جریانی برگرد
+      throw lastErr || new Error('chunk failed');
+    }
+    stickyOrigin = originOf(curUrl) || stickyOrigin;
     out.set(part.buf, got);
     got += part.buf.byteLength;
   }
@@ -255,10 +337,11 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;
   var url;
   try { url = new URL(req.url); } catch (_) { return; }
-  if (url.origin !== self.location.origin) return;
+  var isKnownHost = HOSTS.indexOf(url.origin) >= 0;
+  if (url.origin !== self.location.origin && !isKnownHost) return;
 
   // پوستهٔ برنامه: پاسخ فوری از کش + به‌روزرسانی پس‌زمینه (SWR)
-  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+  if (url.origin === self.location.origin && (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html')) {
     e.respondWith(
       caches.open(SHELL_CACHE).then(function (cache) {
         return cache.match('/index.html').then(function (cached) {

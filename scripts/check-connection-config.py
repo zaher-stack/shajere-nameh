@@ -122,6 +122,14 @@ check("deploy-server never force-recreates caddy", "--force-recreate caddy" not 
 check("deploy-server never restarts chat separately", "docker compose restart chat" not in dsy)
 check("deploy-server passes changed-area flags into remote shell",
       "SERVER_CHANGED='" in dsy and "COMPOSE_CHANGED='" in dsy)
+check("deploy copies Caddyfile in place (bind-mount inode preserved)",
+      "cat /tmp/Caddyfile.new > Caddyfile" in dsy and "mv /tmp/Caddyfile.new" not in dsy)
+check("SW fails over chunks across known hosts like Android",
+      "bagzadeh.payeshschool.ir" in sw and "85.133.145.228" in sw and "stickyOrigin" in sw)
+check("SW races alternate hosts when preferred host stalls", "firstSuccess" in sw)
+_idx = read("flutter-app/web/index.html")
+check("web boot watchdog falls back to alternate bootstrap hosts",
+      "bagzadeh.payeshschool.ir" in _idx and "nextBootstrap" in _idx)
 check("server sends CORS preflight cache max-age", "Access-Control-Max-Age" in srv)
 nr = read("flutter-app/lib/net_resilience.dart")
 check("ws reconnect backoff capped at 20s", "min(20," in nr)
