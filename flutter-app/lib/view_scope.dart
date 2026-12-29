@@ -5,6 +5,9 @@ class ViewScope extends InheritedWidget {
   final VoidCallback pop;
   final VoidCallback? goToHome;
   final VoidCallback? goToMoreMenu;
+  /// رفتن مستقیم به تب گفتگو (index=1) — برای دکمه‌های «گفت گو»
+  /// `uid` غیرخالی یعنی پس از رفتن به تب گفتگو، DM با این کاربر باز شود.
+  final void Function(String? uid)? goToChat;
   final int depth;
 
   const ViewScope({
@@ -13,6 +16,7 @@ class ViewScope extends InheritedWidget {
     required this.pop,
     this.goToHome,
     this.goToMoreMenu,
+    this.goToChat,
     this.depth = 0,
     required super.child,
   });
@@ -31,6 +35,17 @@ void openView(BuildContext context, Widget view) {
     scope.push(view);
   } else {
     Navigator.push(context, MaterialPageRoute(builder: (_) => view));
+  }
+}
+
+/// رفتن به تب گفتگو و بازکردن مستقیم گفتگوی خصوصی با کاربر `uid`.
+/// به‌جای push یک ChatScreen مجزا، تب گفتگوی اصلی را تست می‌کند تا
+/// دکمه «گفت گو» مستقیم و بی‌درنگ وارد مکالمه شود.
+/// NOTE: fallback push مستقیم از call site (person_screen) انجام می‌شود.
+void goToChatDm(BuildContext context, String uid) {
+  final scope = ViewScope.maybeOf(context);
+  if (scope != null && scope.goToChat != null) {
+    scope.goToChat!(uid);
   }
 }
 

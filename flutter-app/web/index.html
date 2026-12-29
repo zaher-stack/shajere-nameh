@@ -223,6 +223,49 @@
         if (started) return; started = true;
         tried[location.origin] = true;
         injectBootstrap(location.origin);
+        // بررسی خودکار نسخه: هر بار که کاربر وارد وب می‌شود، نسخهٔ فعلی
+        // سرور (version.json) با نسخه‌ی کاش‌شدهٔ این صفحه مقایسه می‌شود؛ اگر
+        // سرور نسخهٔ جدیدی داشت، خودکار reload می‌شود و کاربر بلافاصله
+        // نسخهٔ最新 را می‌بیند — نیازی به پاک‌سازی رم و اجرای مجدد نیست.
+        (function () {
+          var pageVer = '';
+          try {
+            var m = document.querySelector('.sp-ver');
+            if (m) pageVer = (m.textContent || '').replace(/[^\d.]/g, '').trim();
+            if (!pageVer) {
+              var bp = document.querySelector('link[rel=preload][href*="flutter_bootstrap.js?v="]');
+              if (bp) {
+                var hm = /flutter_bootstrap\.js\?v=([0-9.]+)/.exec(bp.getAttribute('href') || '');
+                if (hm) pageVer = hm[1].split('-')[0];
+              }
+            }
+          } catch (_) {}
+          if (!pageVer) return;
+          var checked = false;
+          function doCheck() {
+            if (checked) return; checked = true;
+            try {
+              fetch('/version.json', { cache: 'no-store' }).then(function (r) {
+                if (!r || !r.ok) return;
+                return r.json();
+              }).then(function (j) {
+                if (!j || !j.version) return;
+                var sv = String(j.version).split('-')[0];
+                if (sv && sv !== pageVer && /^\d+\.\d+\.\d+/.test(sv)) {
+                  // نسخهٔ جدید در سرور — reload برای دریافت آن
+                  location.reload();
+                }
+              }).catch(function () {});
+            } catch (_) {}
+          }
+          // بررسی پس از ثانیانِ اولیه (تا bootstrap شروع شود) و پس از فعال‌شدن SW
+          setTimeout(doCheck, 1200);
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+              setTimeout(doCheck, 800);
+            });
+          }
+        })();
       }
       if (!('serviceWorker' in navigator)) { startApp(); return; }
       var regRef = null, lastUpdateCheck = 0;

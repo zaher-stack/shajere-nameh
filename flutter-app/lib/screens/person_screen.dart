@@ -1512,7 +1512,7 @@ class _ActionBar extends StatelessWidget {
                   );
                   return;
                 }
-                openView(context, ChatScreen(dmPerson: person.id));
+                goToChatDm(context, person.id);
               }),
               _sep(),
               _action(

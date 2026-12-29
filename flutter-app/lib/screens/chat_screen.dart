@@ -40,6 +40,10 @@ class ChatScreen extends StatefulWidget {
   /// نمونه‌های زندهٔ چت (تب + صفحات push‌شده) — آخرینی که ساخته شده دیده‌شدنی است
   static final List<_ChatScreenState> _instances = [];
 
+  /// uid سیگنال‌داده‌شده از دکمه‌های «گفت گو» برای بازکردن DM پس از
+  /// رفتن به تب گفتگو. توسط HomeShell._goToChat خیزی و پس از استفاده پاک می‌شود.
+  static String? pendingDmUid;
+
   /// برگشت سیستمی: اول وضعیت‌های داخلی چت (انتخاب/جستجوی درون‌چت/مکالمه)
   /// را یکی‌یکی می‌بندد؛ true یعنی مصرف شد و نباید به خانه رفت.
   static bool consumeBack() =>
@@ -63,6 +67,19 @@ class ChatScreen extends StatefulWidget {
     final open = _instances.isNotEmpty && _instances.last.activeChatId != null;
     if (inConversation.value != open) {
       inConversation.value = open;
+    }
+  }
+
+  /// بازکردن مستقیم گفتگوی خصوصی با کاربر `uid` در تب گفتگوی اصلی.
+  /// این راه‌انداز برای دکمه‌های «گفت گو» است تا مستقیم و بی‌درنگ وارد
+  /// مکالمه شود، به‌جای push یک صفحهٔ ChatScreen جداگانه.
+  static void openDmDirect(String uid) {
+    final state = _instances.isEmpty ? null : _instances.last;
+    if (state != null && state.mounted) {
+      state._openDm(uid);
+      pendingDmUid = null;
+    } else {
+      pendingDmUid = uid;
     }
   }
 
@@ -643,6 +660,49 @@ class _ChatScreenState extends State<ChatScreen> {
     _loadEntries(silent: true);
   }
 
+  /// بازکردن مستقیم گفتگوی خصوصی با کاربر `uid` — از
+  /// ChatScreen.openDmDirect (دکمه «گفت گو») استفاده می‌شود.
+  Future<void> _openDm(String uid) async {
+    final peer = AppData.instance.byId(uid);
+    if (peer != null) {
+      final perm = canChatWith(peer, Session.myId, Session.isAdmin);
+      if (!perm.allowed) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 5),
+              content: Text(perm.reason),
+            ),
+          );
+        }
+        return;
+      }
+    }
+    final cid = dmChannelId(Session.myId, uid);
+    if (activeChatId != null && activeChatId != cid) {
+      await DraftStore.setDraft(activeChatId!, input.text);
+      WsChatTransport.instance.unsubscribe(activeChatId!);
+    }
+    setState(() {
+      activeChatId = cid;
+      dmWith = uid;
+      replyTarget = null;
+      editingId = null;
+      typingLabel = null;
+      showInChatSearch = false;
+      inChatSearchCtrl.clear();
+      selectMode = false;
+      selectedIds.clear();
+    });
+    ChatScreen._syncInConversation();
+    final draft = await DraftStore.getDraft(cid);
+    input.text = draft;
+    pinnedMsgId = await ChatPinStore.pinnedMessageId(cid);
+    WsChatTransport.instance.subscribe(cid);
+    await _loadConversation(cid);
+    _loadEntries(silent: true);
+  }
+
   Future<void> _loadConversation(String cid, {bool silent = false}) async {
     NotifService.activeChannel = cid;
     final key = cid == 'local' ? 'local_notes' : 'chat_$cid';
@@ -1090,6 +1150,24 @@ class _ChatScreenState extends State<ChatScreen> {
       if (recording) {
         final dur = _recSec;
         _recTimer?.cancel();
+        if (kIsWeb) {
+          // ضبط در وب توسط MediaRecorder انجام می‌شود — stop را از
+          // WebVoiceRecorder بخوان و فرمت واقعی (webm/ogg/m4a) را حفظ کن
+          final webAudio = await _webRec.stop();
+          setState(() {
+            recording = false;
+            _recSec = 0;
+          });
+          if (webAudio != null) {
+            await _sendMedia(webAudio.bytes, 'aud',
+                durationSec: dur, forcedExt: webAudio.ext);
+          } else if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('صدایی ضبط نشد؛ دوباره امتحان کنید')),
+            );
+          }
+          return;
+        }
         final path = await recorder.stop();
         setState(() {
           recording = false;

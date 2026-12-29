@@ -550,7 +550,16 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
         });
       }
     });
+    _player.onPlayerError.listen((e) {
+      if (!mounted) return;
+      setState(() {
+        _playing = false;
+        _playerError = '${e.message ?? e}';
+      });
+    });
   }
+
+  String? _playerError;
 
   @override
   void dispose() {
@@ -564,6 +573,7 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
       if (mounted) setState(() => _playing = false);
       return;
     }
+    _playerError = null;
     final path = await ChatService.ensureMedia(widget.name, widget.url);
     if (path == null) {
       if (mounted) {
@@ -573,9 +583,21 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
       }
       return;
     }
-    await _player.setPlaybackRate(_speed);
-    await _player.play(kIsWeb ? UrlSource(path) : DeviceFileSource(path));
-    if (mounted) setState(() => _playing = true);
+    try {
+      await _player.setPlaybackRate(_speed);
+      await _player.play(kIsWeb ? UrlSource(path) : DeviceFileSource(path));
+      if (mounted) setState(() => _playing = true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _playing = false;
+          _playerError = '$e';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تۈل یادن شد: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _cycleSpeed() async {

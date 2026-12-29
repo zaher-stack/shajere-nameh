@@ -160,35 +160,33 @@ class Updater {
 
   static Future<Map<String, dynamic>?> _fetchMeta() async {
     // روی وب هیچ فایل APK نصب نمی‌شود؛ تماس با ۶ آینهٔ گیت‌هاب/jsDelivr
-    // فقط ۲۶ ثانیه بارگذاری اولیه را کند و خطای شبکه ایجاد می‌کرد.
+    // فقط بارگذاری اولیه را کند و خطای شبکه ایجاد می‌کرد.
     final urls = kIsWeb
         ? const [kPrimaryVersionUrl, kMirrorVersionUrl, kIpVersionUrl]
         : [kPrimaryVersionUrl, kMirrorVersionUrl, kIpVersionUrl, ...kVersionMirrorUrls];
-    final maxAttempts = kIsWeb ? 1 : 2;
-    final reqTimeout = Duration(seconds: kIsWeb ? 8 : 10);
+    final maxAttempts = 1;
+    final reqTimeout = Duration(seconds: 6);
     Map<String, dynamic>? best;
     for (final u in urls) {
-      for (var attempt = 0; attempt < maxAttempts; attempt++) {
-        try {
-          final dynamic j = await Future<dynamic>(() async {
-            try {
-              final uri =
-                  Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
-              final resp = await Net.client.get(uri).timeout(reqTimeout);
-              if (resp.statusCode != 200) return null;
-              return jsonDecode(resp.body);
-            } catch (_) {
-              return null;
-            }
-          }).timeout(reqTimeout + const Duration(seconds: 2));
-          if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
-            if (best == null || _metaNewer(j, best)) best = j;
-            // روی سرور اصلی اگر پاسخ معتبر گرفتیم، دیگر سراغ آینه‌های کند نمی‌رویم
-            if (u == kPrimaryVersionUrl) return best;
-            break;
+      try {
+        final dynamic j = await Future<dynamic>(() async {
+          try {
+            final uri =
+                Uri.parse('$u?_=${DateTime.now().millisecondsSinceEpoch}');
+            final resp = await Net.client.get(uri).timeout(reqTimeout);
+            if (resp.statusCode != 200) return null;
+            return jsonDecode(resp.body);
+          } catch (_) {
+            return null;
           }
-        } catch (_) {}
-      }
+        }).timeout(reqTimeout + const Duration(seconds: 1));
+        if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
+          if (best == null || _metaNewer(j, best)) best = j;
+          // روی سرور اصلی اگر پاسخ معتبر گرفتیم، دیگر سراغ آینه‌های کند نمی‌رویم
+          if (u == kPrimaryVersionUrl) return best;
+          break;
+        }
+      } catch (_) {}
     }
     return best;
   }
@@ -374,8 +372,8 @@ class Updater {
     bool manual = false,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    // بررسی خودکار شجره‌نامه حداکثر هر ۳ دقیقه (درخواست‌های force/manual فوری اجرا می‌شوند)
-    if (!force && !manual && now - _lastTreeDeltaCheckMs < 180000) return;
+    // بررسی خودکار شجره‌نامه حداکثر هر ۶۰ ثانیه (درخواست‌های force/manual فوری اجرا می‌شوند)
+    if (!force && !manual && now - _lastTreeDeltaCheckMs < 60000) return;
     if (_treeSyncRunning != null) {
       await _treeSyncRunning;
       return;
@@ -406,22 +404,22 @@ class Updater {
       _treeRetryTimer = null;
       FamilyEchoSync.status.value = 'در حال بررسی تغییرات شجره‌نامه…';
 
-      const delays = [0, 2, 5, 10];
+      // تلاش اولیه فوری (بدون delay) و در صورت لزوم یک تلاش اضافی با تأخير کوتاه
       TreeSyncResult? res;
-      for (var i = 0; i < delays.length; i++) {
-        if (delays[i] > 0) {
-          await Future.delayed(Duration(seconds: delays[i]));
-        }
+      res = await FamilyEchoSync.syncDeltaDirect(
+        AppData.instance,
+        knownVersion: known,
+        passphrase: kAppSecret,
+        retries: 1,
+      );
+      if (!res.ok && !manual) {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
         res = await FamilyEchoSync.syncDeltaDirect(
           AppData.instance,
           knownVersion: known,
           passphrase: kAppSecret,
-          retries: 1,
+          retries: 0,
         );
-        if (res.ok) break;
-        if (!manual && res.error == 'server_cache_empty') {
-          break;
-        }
       }
 
       if (res == null || !res.ok) {

@@ -833,6 +833,7 @@ class _AdminShellState extends State<_AdminShell> {
       const _VerifyAlertsTab(),
       const _TreeReportsTab(),
       const _FamilyReportsTab(),
+      const _OnlineUsersTab(),
       const _SessionsTab(),
     ];
     return Column(
@@ -846,6 +847,7 @@ class _AdminShellState extends State<_AdminShell> {
             ),
             (label: 'مغایرت‌ها', icon: Icons.merge_type_rounded, badge: 0),
             (label: 'گزارش شجره‌نامه', icon: Icons.fact_check_rounded, badge: 0),
+            (label: 'ورود آنلاین', icon: Icons.circle_rounded, badge: 0),
             (label: 'نشست‌ها', icon: Icons.phonelink_lock_rounded, badge: 0),
           ],
           securitySub,
@@ -2386,11 +2388,33 @@ class _MessagesTabState extends State<_MessagesTab> {
   bool busy = false;
   String? err;
   int _seenAt = 0;
+  /// status per msg id: ''=pending, 'reviewed', 'read'
+  final Map<String, String> _status = {};
 
   @override
   void initState() {
     super.initState();
     _fetch();
+  }
+
+  /// نوع پیام و رنگ متناظر: هشدار(coral) · گزارش(orange) · درخواست(teal) · پیام عمومی(navy)
+  (String, Color) _msgKind(AdminMessage m) {
+    final t = m.title.toLowerCase();
+    final b = m.body.toLowerCase();
+    final all = '$t$b';
+    if (all.contains('گزارش') || all.contains('مشکل') ||
+        all.contains('اصلاح') || m.isReport) {
+      return ('گزارش', Brand.coral);
+    }
+    if (all.contains('هشدار') || all.contains('ورود') ||
+        all.contains('مسدود') || all.contains('چند دستگاه')) {
+      return ('هشدار', const Color(0xFFE4572E));
+    }
+    if (all.contains('درخواست') || all.contains('کنند') ||
+        all.contains('احراز')) {
+      return ('درخواست', Brand.teal);
+    }
+    return ('پیام', Brand.navy);
   }
 
   Future<void> _fetch() async {
@@ -2518,6 +2542,64 @@ class _MessagesTabState extends State<_MessagesTab> {
     );
   }
 
+  /// تأیید مدیر برای حذف پیام — فقط با تأیید، پیام حذف می‌شود
+  Future<void> _confirmDeleteMessage(AdminMessage m, Color kindColor) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('تأیید حذف پیام'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('پیام زیر پس از تأیید نهایی حذف می‌شود:',
+                style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                  color: kindColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8)),
+              child: Text(
+                m.title,
+                style: const TextStyle(fontWeight: FontWeight.bold,
+                    fontSize: 12),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(m.body,
+                style: const TextStyle(fontSize: 11, height: 1.5)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.delete_outline, size: 16),
+            label: const Text('تأیید و حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      setState(() {
+        _status.remove('${m.tsMs}_${m.title}');
+        // از فهرست حذف کن
+        msgs = msgs.where((x) => !(x.tsMs == m.tsMs && x.title == m.title))
+            .toList();
+      });
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('پیام حذف شد ✓')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -2564,67 +2646,131 @@ class _MessagesTabState extends State<_MessagesTab> {
                       itemCount: msgs.length,
                       itemBuilder: (ctx, i) {
                         final m = msgs[i];
-                        final isReport = m.title.contains('گزارش') ||
-                            m.title.contains('مشکل') ||
-                            m.title.contains('اصلاح');
+                        final (kind, kindColor) = _msgKind(m);
                         final unread = m.tsMs > _seenAt;
+                        final st = _status['${m.tsMs}_${m.title}'] ?? '';
+                        final isPending = st == '';
+                        final barColor = kindColor.withValues(alpha: 0.12);
                         return Card(
                           margin: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 4),
                           elevation: unread ? 2 : 1,
                           color: unread
-                              ? const Color(0xFFFFF1DC)
-                              : isReport
-                                  ? const Color(0xFFFFF6E5)
+                              ? barColor
+                              : isPending
+                                  ? barColor
                                   : Colors.white,
-                          shape: unread
-                              ? RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  side: const BorderSide(
-                                      color: Color(0xFFF2B138), width: 1.2))
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(
+                                color: unread
+                                    ? const Color(0xFFF2B138)
+                                    : kindColor.withValues(alpha: 0.4),
+                                width: unread ? 1.2 : 0.8),
+                            // status stripe در بالا
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(
+                                height: 3,
+                                color: kindColor,
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
                                   children: [
-                                    Icon(
-                                        isReport
-                                            ? Icons.bug_report_rounded
-                                            : Icons.message_rounded,
-                                        size: 16,
-                                        color: isReport
-                                            ? Brand.coral
-                                            : Brand.teal),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(m.title,
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 12.5)),
-                                    ),
-                                    if (unread) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFE4572E),
-                                          borderRadius:
-                                              BorderRadius.circular(20),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                            kind == 'گزارش'
+                                                ? Icons.bug_report_rounded
+                                                : kind == 'هشدار'
+                                                    ? Icons.warning_amber_rounded
+                                                    : kind == 'درخواست'
+                                                        ? Icons.forum_rounded
+                                                        : Icons.message_rounded,
+                                            size: 16,
+                                            color: kindColor),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(m.title,
+                                              style: const TextStyle(
+                                                  fontWeight:
+                                                      FontWeight.bold,
+                                                  fontSize: 12.5)),
                                         ),
-                                        child: const Text('جدید',
-                                            style: TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 9.5,
-                                                fontWeight:
-                                                    FontWeight.bold)),
+                                        if (unread) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets
+                                                .symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFE4572E),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: const Text('جدید',
+                                                style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 9.5,
+                                                    fontWeight:
+                                                        FontWeight.bold)),
+                                          ),
+                                        ],
+                                        if (!isPending) ...[
+                                          const SizedBox(width: 4),
+                                          Container(
+                                            padding: const EdgeInsets
+                                                .symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: kindColor
+                                                  .withValues(alpha: 0.15),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: Text(
+                                              st == 'reviewed'
+                                                  ? 'بررسی‌شده'
+                                                  : 'خوانده‌شده',
+                                              style: TextStyle(
+                                                  color: kindColor,
+                                                  fontSize: 9,
+                                                  fontWeight:
+                                                      FontWeight.bold),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    if (isPending)
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets
+                                            .symmetric(
+                                                horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFFF8E1),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                              color: const Color(0xFFFFE082),
+                                              width: 0.6),
+                                        ),
+                                        child: Text(
+                                          '⏳ در انتظار تأیید مدیر',
+                                          style: const TextStyle(
+                                              fontSize: 9.5,
+                                              color: const Color(0xFFB45309)),
+                                        ),
                                       ),
-                                    ],
-                                  ],
-                                ),
                                 const SizedBox(height: 6),
                                 if (m.isReport ||
                                     m.targetId.isNotEmpty ||
@@ -2778,10 +2924,179 @@ class _MessagesTabState extends State<_MessagesTab> {
                                           style: TextStyle(fontSize: 11)),
                                       onPressed: () => _reply(m),
                                     ),
+                                    // دکمه‌های تأیید مدیر — فقط با تأیید قابل حذف/انتقال
+                                    if (isPending)
+                                      IconButton(
+                                        tooltip: 'تأیید بررسی',
+                                        padding: EdgeInsets.zero,
+                                        constraints:
+                                            const BoxConstraints(
+                                                minWidth: 30,
+                                                minHeight: 30),
+                                        icon: const Icon(
+                                            Icons.verified_rounded,
+                                            size: 20,
+                                            color: Brand.teal),
+                                        onPressed: () => setState(() =>
+                                            _status['${m.tsMs}_${m.title}'] =
+                                                'reviewed'),
+                                      ),
+                                    if (!isPending)
+                                      IconButton(
+                                        tooltip: 'حذف پیام',
+                                        padding: EdgeInsets.zero,
+                                        constraints:
+                                            const BoxConstraints(
+                                                minWidth: 30,
+                                                minHeight: 30),
+                                        icon: const Icon(Icons.delete_outline,
+                                            size: 20, color: Brand.coral),
+                                        onPressed: () =>
+                                            _confirmDeleteMessage(m, kindColor),
+                                      ),
+                                    if (!isPending)
+                                      IconButton(
+                                        tooltip: 'بازگرداندن به انتظار',
+                                        padding: EdgeInsets.zero,
+                                        constraints:
+                                            const BoxConstraints(
+                                                minWidth: 30,
+                                                minHeight: 30),
+                                        icon: const Icon(
+                                            Icons.hourglass_top_rounded,
+                                            size: 20,
+                                            color: Brand.textMuted),
+                                        onPressed: () => setState(() =>
+                                            _status.remove(
+                                                '${m.tsMs}_${m.title}')),
+                                      ),
                                   ],
                                 ),
                               ],
                             ),
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OnlineUsersTab extends StatefulWidget {
+  const _OnlineUsersTab();
+  @override
+  State<_OnlineUsersTab> createState() => _OnlineUsersTabState();
+}
+
+class _OnlineUsersTabState extends State<_OnlineUsersTab> {
+  List<Map<String, dynamic>> online = [];
+  bool loading = true;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final list = await ChatService.syncLatest('presence', 'presence_cache', 'id');
+    if (!mounted) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final onlineMs = 75 * 1000;
+    final filtered = list
+        .where((m) => '${m['ty'] ?? ''}' == 'pres' &&
+            '${m['pid'] ?? ''}'.isNotEmpty &&
+            ((m['t'] ?? 0) as num).toInt() > now - onlineMs)
+        .toList();
+    setState(() {
+      online = filtered;
+      loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                    loading ? 'در حال دریافت…' : 'ورود آنلاین (${online.length})',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.refresh_rounded, size: 15),
+                label: const Text('بروزرسانی',
+                    style: TextStyle(fontSize: 11)),
+                onPressed: () => _load(),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: loading
+              ? const Center(child: CircularProgressIndicator())
+              : online.isEmpty
+                  ? const Center(
+                      child: Text('هيچ کاربر آنلاینی موجود نیست',
+                          style: TextStyle(color: Brand.textMuted)))
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      itemCount: online.length,
+                      itemBuilder: (ctx, i) {
+                        final m = online[i];
+                        final uid = '${m['pid'] ?? ''}';
+                        final p = AppData.instance.byId(uid);
+                        final name = p?.displayName ??
+                            uid.isEmpty
+                                ? 'کاربر مهمان'
+                                : uid;
+                        final place = p?.birthPlace.isNotEmpty == true
+                            ? p!.birthPlace
+                            : (p?.address.isNotEmpty == true
+                                ? p!.address
+                                : 'نامشخص');
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          child: ListTile(
+                            dense: true,
+                            leading: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                  color: const Color(0xFFE8F5E9),
+                                  borderRadius: BorderRadius.circular(20)),
+                              child: const Icon(Icons.circle_rounded,
+                                  color: Brand.teal, size: 20),
+                            ),
+                            title: Text(name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12.5)),
+                            subtitle: Text(
+                                '🟢 آنلاین · $place · $uid',
+                                style: const TextStyle(fontSize: 10)),
+                            onTap: uid.isNotEmpty
+                                ? () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) =>
+                                            PersonScreen(personId: uid)))
+                                : null,
                           ),
                         );
                       },
@@ -2801,6 +3116,8 @@ class _SessionsTab extends StatefulWidget {
 class _SessionsTabState extends State<_SessionsTab> {
   List<UserSession> all = [];
   bool loading = true;
+  /// uid → پاسخ مدیر به هشدار چند‌دستگاهی (در پنل نمایش‌داده شود)
+  final Map<String, String> _adminReplies = {};
 
   @override
   void initState() {
@@ -2818,6 +3135,103 @@ class _SessionsTabState extends State<_SessionsTab> {
     });
   }
 
+  /// ارسال هشدار به مدیر (صندوق پیام) برای ورود چند‌دستگاهی
+  Future<void> _notifyAdminMultiDevice(String uid, String name) async {
+    await sendToAdmin(
+      'هشدار ورود چند‌دستگاهی',
+      'کاربر «${name.isEmpty ? uid : name}» ($uid) در ۷ روز اخیر با '
+      'چند دستگاه وارد شده است. لطفاً بررسی کنید آیا این ورود به '
+      'خود کاربر مربوط است یا خیر.',
+      uid: uid,
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('هشدار برای مدیر ارسال شد ✓')),
+      );
+    }
+  }
+
+  /// پاسخ مدیر به هشدار چند‌دستگاهی — در پنل نمایش داده شود + پیام چت به کاربر
+  Future<void> _replyMultiDevice(String uid, String name) async {
+    final ctrl = TextEditingController();
+    var sending = false;
+    String? errMsg;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(
+              'پاسخ به هشدار چند‌دستگاهی: ${name.isEmpty ? uid : name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: ctrl,
+                maxLines: 4,
+                minLines: 2,
+                enabled: !sending,
+                decoration:
+                    const InputDecoration(hintText: 'متن پاسخ برای کاربر…'),
+              ),
+              if (errMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(errMsg!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: sending ? null : () => Navigator.pop(ctx),
+              child: const Text('انصراف'),
+            ),
+            ElevatedButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final txt = ctrl.text.trim();
+                      if (txt.isEmpty) {
+                        setDlg(() => errMsg = 'متن پاسخ را وارد کنید.');
+                        return;
+                      }
+                      setDlg(() {
+                        sending = true;
+                        errMsg = null;
+                      });
+                      setState(() => _adminReplies[uid] = txt);
+                      final res = await replyToUserDetailed(uid, name, txt);
+                      if (!ctx.mounted) return;
+                      setDlg(() => sending = false);
+                      if (res.ok) {
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('پاسخ برای کاربر ارسال شد ✓')),
+                          );
+                        }
+                      } else {
+                        setDlg(() {
+                          errMsg = 'ارسال پاسخ ناموفق بود.';
+                        });
+                      }
+                    },
+              child: sending
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('ارسال پاسخ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // هشدارها: کاربرانی که در ۷ روز اخیر با چند دستگاه وارد شده‌اند
@@ -2829,7 +3243,9 @@ class _SessionsTabState extends State<_SessionsTab> {
     }
     final alerts = <String, List<UserSession>>{};
     byUser.forEach((uid, list) {
-      if (list.map((e) => e.device).toSet().length > 1) alerts[uid] = list;
+      // هویت دستگاه = du (شناسهٔ پایدار) یا device
+      final devices = list.map((e) => e.du.isNotEmpty ? e.du : e.device).toSet();
+      if (devices.length > 1) alerts[uid] = list;
     });
     return loading
         ? const Center(child: CircularProgressIndicator())

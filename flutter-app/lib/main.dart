@@ -580,6 +580,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  /// رفتن مستقیم به تب گفتگو (index=1) و بازکردن DM با uid سیگنال‌داده‌شده
+  void _goToChat([String? uid]) {
+    setState(() {
+      _stack.clear();
+      if (_tabHistory.isEmpty || _tabHistory.last != 1) {
+        _tabHistory.add(1);
+      }
+      index = 1;
+    });
+    // پس از ساخت تب گفتگو، اگر uid سیگنال‌داده شد، آن را در تب گفتگو باز کن
+    if (uid != null && uid.isNotEmpty) {
+      ChatScreen.pendingDmUid = uid;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ChatScreen.openDmDirect(uid);
+      });
+    }
+  }
+
   // Must stay aligned with BottomNavigationBar.items: خانه، گفتگو، جستجو، شجره‌نامه، بیشتر.
   static const screens = [
     HomeScreen(),
@@ -619,6 +637,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         pop: _popView,
         goToHome: _goToHome,
         goToMoreMenu: _goToMoreMenu,
+        goToChat: _goToChat,
         depth: _stack.length,
         child: Scaffold(
           resizeToAvoidBottomInset: !chatActive,
