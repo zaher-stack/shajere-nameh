@@ -60,6 +60,13 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		Cache-Control "public, max-age=86400, must-revalidate"
 	}
 
+	# Timeout settings for reverse proxy (prevents premature disconnects)
+	# 300s read/connect keeps long uploads and media streaming alive; the
+	# client-side fail-fast retry (10s timeout + backoff) still protects users.
+	proxy_read_timeout 300s
+	proxy_connect_timeout 300s
+	proxy_send_timeout 120s
+
 	handle /appmeta/* {
 		reverse_proxy 127.0.0.1:8080
 	}

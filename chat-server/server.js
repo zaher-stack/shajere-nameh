@@ -2331,7 +2331,7 @@ const server = http.createServer(async (req, res) => {
       fcm_enabled: !!fcmCreds,
       fcm_project: fcmCreds ? fcmCreds.project_id : null,
       uptime_s: Math.round(process.uptime()),
-      version: '2.0.0',
+      version: '2.0.1',
     });
   }
 
