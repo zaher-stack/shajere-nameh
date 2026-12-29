@@ -21,19 +21,19 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		format json
 	}
 
-	# صفحه اصلی و فایل‌های کنترلی همیشه تازه (جلوگیری قطعی از ناهماهنگی نسخه و فونت آیکون‌های tree-shaken)
+	# صفحه اصلی و فایل‌های کنترلی همیشه تازه
 	@always_fresh path / /index.html /version.json /sw.js /flutter_service_worker.js /main.dart.js_*.part.js /assets/FontManifest.json /assets/fonts/*
 	header @always_fresh {
 		Cache-Control "no-cache, must-revalidate"
 	}
 
-	# دارایی‌های ثابت همیشگی (فونت‌های فارسی، آیکون‌ها، CanvasKit محلی)
+	# دارایی‌های ثابت همیشگی
 	@immutable_static path /fonts-fb/* /canvaskit/* /icons/* /favicon.png /assets/assets/fonts/* /assets/assets/icon.png
 	header @immutable_static {
 		Cache-Control "public, max-age=31536000, immutable"
 	}
 
-	# باندل JS نسخه‌دار (?v=...) — کش بلندمدت ۱ ساله بدون ریسک نسخه قدیمی
+	# باندل JS نسخه‌دار (?v=...)
 	@versioned_js {
 		path /main.dart.js /flutter_bootstrap.js /flutter.js
 		query v=*
@@ -51,7 +51,7 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		Cache-Control "no-cache, must-revalidate"
 	}
 
-	# بسته شجره‌نامه (کش شده در IndexedDB هم هست)
+	# بسته شجره‌نامه
 	header /assets/assets/data.enc {
 		Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
 	}
@@ -60,32 +60,50 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		Cache-Control "public, max-age=86400, must-revalidate"
 	}
 
-	# Timeout settings for reverse proxy (prevents premature disconnects)
-	# 300s read/connect keeps long uploads and media streaming alive; the
-	# client-side fail-fast retry (10s timeout + backoff) still protects users.
-	proxy_read_timeout 300s
-	proxy_connect_timeout 300s
-	proxy_send_timeout 120s
-
+	# Timeouts: در Caddy باید داخل transport http باشد (نه directive مستقیم روی reverse_proxy).
+	# read_timeout بزرگ برای آپلود/استریم؛ dial_timeout کوتاه fail-fast سمت پورت.
 	handle /appmeta/* {
-		reverse_proxy 127.0.0.1:8080
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				read_timeout 300s
+				dial_timeout 30s
+			}
+		}
 	}
 	handle /api/* {
-		reverse_proxy 127.0.0.1:8080
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				read_timeout 300s
+				dial_timeout 30s
+			}
+		}
 	}
 	handle /ws {
-		reverse_proxy 127.0.0.1:8080
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				read_timeout 300s
+				dial_timeout 30s
+			}
+		}
 	}
 	handle /health {
-		reverse_proxy 127.0.0.1:8080
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				read_timeout 300s
+				dial_timeout 30s
+			}
+		}
 	}
 	handle /call {
-		reverse_proxy 127.0.0.1:8080
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				read_timeout 300s
+				dial_timeout 30s
+			}
+		}
 	}
 
-	# CORS دارایی‌های استاتیک: Service Worker تکه‌های فایل را می‌تواند از
-	# میزبان جایگزین (آینه/IP) هم بگیرد (failover بین‌میزبانی مثل اندروید).
-	# بدون این هدرها، fetch تکه‌ایِ (Range) بین‌مبدأیی در مرورگر رد می‌شود.
+	# CORS دارایی‌های استاتیک
 	@static_assets path /main.dart.js /flutter_bootstrap.js /flutter.js /canvaskit/* /icons/* /favicon.png /assets/* /manifest.json
 	header @static_assets {
 		Access-Control-Allow-Origin "*"
@@ -103,8 +121,6 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 	}
 
 	handle {
-		# انتشار وب اتمیک: ریشه همیشه لینک نمادین «current» است که به
-# releases/<version> اشاره می‌کند و هنگام انتشار با rename جابه‌جا می‌شود.
 		root * /srv/pwa/current
 		try_files {path} /index.html
 		file_server {
