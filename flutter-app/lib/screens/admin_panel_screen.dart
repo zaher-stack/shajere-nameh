@@ -2398,23 +2398,37 @@ class _MessagesTabState extends State<_MessagesTab> {
   }
 
   /// نوع پیام و رنگ متناظر: هشدار(coral) · گزارش(orange) · درخواست(teal) · پیام عمومی(navy)
-  (String, Color) _msgKind(AdminMessage m) {
+  String _msgKindName(AdminMessage m) {
     final t = m.title.toLowerCase();
     final b = m.body.toLowerCase();
     final all = '$t$b';
     if (all.contains('گزارش') || all.contains('مشکل') ||
         all.contains('اصلاح') || m.isReport) {
-      return ('گزارش', Brand.coral);
+      return 'گزارش';
     }
     if (all.contains('هشدار') || all.contains('ورود') ||
         all.contains('مسدود') || all.contains('چند دستگاه')) {
-      return ('هشدار', const Color(0xFFE4572E));
+      return 'هشدار';
     }
     if (all.contains('درخواست') || all.contains('کنند') ||
         all.contains('احراز')) {
-      return ('درخواست', Brand.teal);
+      return 'درخواست';
     }
-    return ('پیام', Brand.navy);
+    return 'پیام';
+  }
+
+  Color _msgKindColor(AdminMessage m) {
+    final name = _msgKindName(m);
+    switch (name) {
+      case 'گزارش':
+        return Brand.coral;
+      case 'هشدار':
+        return const Color(0xFFE4572E);
+      case 'درخواست':
+        return Brand.teal;
+      default:
+        return Brand.navy;
+    }
   }
 
   Future<void> _fetch() async {
@@ -2646,7 +2660,8 @@ class _MessagesTabState extends State<_MessagesTab> {
                       itemCount: msgs.length,
                       itemBuilder: (ctx, i) {
                         final m = msgs[i];
-                        final (kind, kindColor) = _msgKind(m);
+                        final kind = _msgKindName(m);
+                        final kindColor = _msgKindColor(m);
                         final unread = m.tsMs > _seenAt;
                         final st = _status['${m.tsMs}_${m.title}'] ?? '';
                         final isPending = st == '';
