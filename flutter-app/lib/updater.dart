@@ -8,7 +8,7 @@ import 'net_client.dart';
 import 'bspatch_stub.dart'
     if (dart.library.io) 'bspatch_io.dart';
 import 'web_cache_stub.dart'
-    if (dart.library.html) 'web_cache_web.dart' as web_cache;
+    if (dart.library.js_interop) 'web_cache_web.dart' as web_cache;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';

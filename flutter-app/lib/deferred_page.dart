@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'theme.dart';
 import 'web_cache_stub.dart'
-    if (dart.library.html) 'web_cache_web.dart';
+    if (dart.library.js_interop) 'web_cache_web.dart';
 
 /// بارگذار تنبل (Deferred Loading) برای صفحاتی که در شروع اولیه نیاز نیستند.
 /// در وب اگر کش قدیمی Service Worker باعث عدم تطابق chunk یا معطلی شود،
