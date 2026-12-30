@@ -102,7 +102,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       await Navigator.push(
         context,
         MaterialPageRoute(
-            builder: (_) => const admin_panel.AdminPanelScreen()),
+            builder: (_) => admin_panel.AdminPanelScreen()),
       );
       if (mounted) setState(() => busy = false);
       return;

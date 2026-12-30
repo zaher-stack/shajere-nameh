@@ -62,7 +62,7 @@ class MoreScreen extends StatelessWidget {
                     context,
                     DeferredPage(
                       load: () => admin_panel.loadLibrary(),
-                      builder: (_) => const admin_panel.AdminPanelScreen(),
+                      builder: (_) => admin_panel.AdminPanelScreen(),
                       label: 'در حال بارگذاری پنل مدیریت…',
                       fullScreen: true,
                     ),
