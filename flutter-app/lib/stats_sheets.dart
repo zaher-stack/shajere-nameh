@@ -228,13 +228,13 @@ void showGenerationStatsSheet(BuildContext context) {
           Row(
             children: [
               Text('نسل ${_fa(d)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       color: genColor)),
               const Spacer(),
               Text('${_fa(g.length)} نفر',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: genColor)),
