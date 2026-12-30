@@ -550,16 +550,9 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
         });
       }
     });
-    _player.onPlayerError.listen((e) {
-      if (!mounted) return;
-      setState(() {
-        _playing = false;
-        _playerError = '${e.message ?? e}';
-      });
-    });
   }
 
-  String? _playerError;
+  String? get _playerErrorText => _playerError;
 
   @override
   void dispose() {
