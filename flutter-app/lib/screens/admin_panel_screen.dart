@@ -2764,7 +2764,6 @@ class _MessagesTabState extends State<_MessagesTab> {
                                         ],
                                       ],
                                     ),
-                                  ),
                                     const SizedBox(height: 6),
                                     if (isPending)
                                       Container(
@@ -2906,6 +2905,9 @@ class _MessagesTabState extends State<_MessagesTab> {
                                     ),
                                   ),
                                 ],
+                                  ],
+                                ),
+                              ),
                                 Text(m.body,
                                     style: const TextStyle(fontSize: 11.5, height: 1.5)),
                                 const SizedBox(height: 6),
@@ -2990,7 +2992,6 @@ class _MessagesTabState extends State<_MessagesTab> {
                                 ),
                               ],
                             ),
-                          ),
                         );
                       },
                     ),
@@ -3077,13 +3078,11 @@ class _OnlineUsersTabState extends State<_OnlineUsersTab> {
                         final m = online[i];
                         final uid = '${m['pid'] ?? ''}';
                         final p = AppData.instance.byId(uid);
-                        final name = p?.displayName ??
-                            uid.isEmpty
-                                ? 'کاربر مهمان'
-                                : uid;
-                        final place = p?.birthPlace.isNotEmpty == true
+                        final name =
+                            p?.displayName ?? (uid.isEmpty ? 'کاربر مهمان' : uid);
+                        final place = (p?.birthPlace?.isNotEmpty ?? false)
                             ? p!.birthPlace
-                            : (p?.address.isNotEmpty == true
+                            : ((p?.address?.isNotEmpty ?? false)
                                 ? p!.address
                                 : 'نامشخص');
                         return Card(
