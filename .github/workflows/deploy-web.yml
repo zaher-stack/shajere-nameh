@@ -48,9 +48,7 @@ jobs:
         run: |
           VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | tr '+' '-')
           echo "WEB_VER=$VER" >> "$GITHUB_ENV"
-          tar -czf web_slim.tar.gz -C flutter-app/build/web \
-            index.html sw.js main.dart.js flutter_bootstrap.js flutter.js version.json \
-            assets/fonts/MaterialIcons-Regular.otf assets/FontManifest.json
+          (cd flutter-app/build/web && shopt -s nullglob && FILES=(index.html sw.js main.dart.js flutter_bootstrap.js flutter.js version.json assets/fonts/MaterialIcons-Regular.otf assets/FontManifest.json main.dart.js_*.part.js) && tar -czf "$GITHUB_WORKSPACE/web_slim.tar.gz" "${FILES[@]}")
 
       - name: Upload web artifact
         uses: actions/upload-artifact@v7
@@ -106,7 +104,8 @@ jobs:
           for f in \
             "$STAGE/index.html" "$STAGE/sw.js" "$STAGE/flutter_bootstrap.js" \
             "$STAGE/main.dart.js" "$STAGE/flutter.js" \
-            "$STAGE/assets/FontManifest.json" "$STAGE/assets/fonts/MaterialIcons-Regular.otf"; do
+            "$STAGE/assets/FontManifest.json" "$STAGE/assets/fonts/MaterialIcons-Regular.otf" \
+            "$STAGE"/main.dart.js_*.part.js; do
             if [ -f "$f" ]; then
               gzip -9 -k -f "$f"
               if command -v zstd >/dev/null 2>&1; then
@@ -129,7 +128,6 @@ jobs:
           mkdir -p "$REL_DIR"
           cp -a "$STAGE/." "$REL_DIR/"
           rm -f "$REL_DIR/assets/assets/data.enc.gz" "$REL_DIR/assets/assets/data.enc.zst" 2>/dev/null || true
-          rm -f "$REL_DIR"/main.dart.js_*.part.js* 2>/dev/null || true
           # دارایی‌های مشترک بین انتشارها (در باندل slim نیستند) با لینک نسبی
           if [ -d "$PWA_DIR/canvaskit" ] && [ ! -e "$REL_DIR/canvaskit" ]; then
             ln -s ../../canvaskit "$REL_DIR/canvaskit"
@@ -176,6 +174,10 @@ jobs:
           if [ "$CODE" != "200" ]; then echo "::error::smoke main.dart.js HTTP $CODE"; smoke_ok=0; fi
           ICODE="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/index.html")"
           if [ "$ICODE" != "200" ]; then echo "::error::smoke index.html HTTP $ICODE"; smoke_ok=0; fi
+          if [ -f "$REL_DIR/main.dart.js_1.part.js" ]; then
+            PTYPE="$(curl -sk -D - -o /dev/null --max-time 15 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/main.dart.js_1.part.js" | tr -d '\r' | grep -i '^content-type:' | head -1)"
+            case "$PTYPE" in *javascript*|*ecmascript*) ;; *) echo "::error::smoke deferred part content-type: $PTYPE"; smoke_ok=0;; esac
+          fi
           if [ "$smoke_ok" != "1" ]; then
             echo "::error::activation smoke failed; rolling back to $PREV_TARGET"
             ln -sfn "$PREV_TARGET" "$PWA_DIR/.current.tmp" && mv -Tf "$PWA_DIR/.current.tmp" "$PWA_DIR/current"
