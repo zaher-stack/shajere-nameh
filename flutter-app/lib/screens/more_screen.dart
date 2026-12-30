@@ -72,7 +72,7 @@ class MoreScreen extends StatelessWidget {
             Icons.manage_accounts_rounded,
             'تکمیل پروفایل و گزارش‌ها',
             const Color(0xFF457B9D),
-            () => openView(context, DeferredPage(load: () => profile_screen.loadLibrary(), builder: (_) => profile_screen.ProfileScreen(), label: 'در حال بارگذاری پروفایل…')))),
+            () => openView(context, DeferredPage(load: () => profile_screen.loadLibrary(), builder: (_) => profile_screen.ProfileScreen(), label: 'در حال بارگذاری پروفایل…'))),
         _item(context, Icons.badge_rounded, 'شناسنامه‌ی خانوادگی من',
             const Color(0xFF6D597A), () async {
           final prefs = await SharedPreferences.getInstance();
@@ -98,7 +98,7 @@ class MoreScreen extends StatelessWidget {
             Icons.account_tree_rounded,
             'شاخه‌های طایفه',
             const Color(0xFF2A9D8F),
-            () => openView(context, DeferredPage(load: () => branches_screen.loadLibrary(), builder: (_) => branches_screen.BranchesScreen(), label: 'در حال بارگذاری شاخه‌ها…')))),
+            () => openView(context, DeferredPage(load: () => branches_screen.loadLibrary(), builder: (_) => branches_screen.BranchesScreen(), label: 'در حال بارگذاری شاخه‌ها…'))),
         if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin))
           _item(
               context,
@@ -111,13 +111,13 @@ class MoreScreen extends StatelessWidget {
             Icons.notifications_active_rounded,
             'صدا و نوتیفیکیشن',
             const Color(0xFFE76F51),
-            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.NotifSettingsScreen(), label: 'در حال بارگذاری تنظیمات نوتیفیکیشن…')))),
+            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.NotifSettingsScreen(), label: 'در حال بارگذاری تنظیمات نوتیفیکیشن…'))),
         _item(
             context,
             Icons.phonelink_lock_rounded,
             'نشست‌های فعال (امنیت)',
             const Color(0xFF6D597A),
-            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.SessionsScreen(), label: 'در حال بارگذاری نشست‌های فعال…')))),
+            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.SessionsScreen(), label: 'در حال بارگذاری نشست‌های فعال…'))),
         _item(
             context,
             Icons.payments_rounded,
@@ -130,9 +130,9 @@ class MoreScreen extends StatelessWidget {
             Icons.card_giftcard_rounded,
             'دعوت عضو جدید',
             const Color(0xFFE76F51),
-            () => openView(context, DeferredPage(load: () => invite_picker_screen.loadLibrary(), builder: (_) => invite_picker_screen.InvitePickerScreen(), label: 'در حال بارگذاری دعوت عضو…')))),
+            () => openView(context, DeferredPage(load: () => invite_picker_screen.loadLibrary(), builder: (_) => invite_picker_screen.InvitePickerScreen(), label: 'در حال بارگذاری دعوت عضو…'))),
         _item(context, Icons.event_rounded, 'برنامه‌ها و گردهمایی‌ها',
-            Brand.teal, () => openView(context, DeferredPage(load: () => events_screen.loadLibrary(), builder: (_) => events_screen.EventsScreen(), label: 'در حال بارگذاری برنامه‌ها…')))),
+            Brand.teal, () => openView(context, DeferredPage(load: () => events_screen.loadLibrary(), builder: (_) => events_screen.EventsScreen(), label: 'در حال بارگذاری برنامه‌ها…'))),
         if (!const bool.fromEnvironment('BAZAAR'))
           _item(context, Icons.system_update_rounded, 'به‌روزرسانی برنامه',
               const Color(0xFF457B9D), () async {
