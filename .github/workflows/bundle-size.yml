@@ -57,7 +57,7 @@ jobs:
           echo "===== canvaskit tree ====="
           find build/web/canvaskit -type f | sort
           echo "===== flutter_bootstrap.js ====="
-          PATTERNS-START
+          echo "===== PATTERNS ====="
           grep -o "_flutter.loader.load({" build/web/flutter_bootstrap.js | wc -l
           grep -o "serviceWorkerSettings[^}]*}" build/web/flutter_bootstrap.js | head -c 300; echo
           grep -o "main.dart[^\" ]*" build/web/flutter_bootstrap.js | sort -u | head
