@@ -1,0 +1,168 @@
+name: Bundle Size Report
+
+# Measurement only — never deploys. Web bundle composition via
+# `flutter build web --dump-info` (the supported web path on current
+# Flutter; --analyze-size does not exist for web builds and exits 64).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'flutter-app/**'
+      - '.github/workflows/bundle-size.yml'
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Inject app secrets (generated app_secret.dart)
+        env:
+          K_APP_SECRET: ${{ secrets.K_APP_SECRET }}
+          ADMIN_DEFAULT_PASS: ${{ secrets.ADMIN_DEFAULT_PASS }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          if [ -z "${K_APP_SECRET:-}" ]; then
+            echo "::error::K_APP_SECRET secret is not configured."
+            exit 1
+          fi
+          cat > flutter-app/lib/app_secret.dart <<EOF
+          // ساخته‌شده در CI از GitHub Secrets — در گیت ذخیره نمی‌شود.
+          const String kAppSecret = '${K_APP_SECRET}';
+          const String kDefaultAdminPass = '${ADMIN_DEFAULT_PASS}';
+          const Set<String> kAdminPersonIds = {'I9I3B'};
+          const String kNtfyTopic = '${NTFY_TOPIC}';
+          EOF
+          echo "app_secret.dart generated from secrets"
+
+      - name: Build Flutter Web (measurement)
+        working-directory: flutter-app
+        run: |
+          flutter pub get
+          flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dump-info
+
+      - name: Bundle size summary
+        working-directory: flutter-app
+        run: |
+          python3 - <<'PYEOF'
+          import glob, gzip, json, os
+          def mb(n):
+              return f"{n/1048576:.2f} MB"
+          def sizes(f):
+              raw = os.path.getsize(f)
+              with open(f, "rb") as fh:
+                  gz = len(gzip.compress(fh.read(), compresslevel=9))
+              return raw, gz
+          def total(files):
+              r = g = 0
+              for f in files:
+                  a, b = sizes(f)
+                  r += a; g += b
+              return r, g
+          bw = "build/web"
+          main_js = f"{bw}/main.dart.js"
+          wasm_files = sorted(glob.glob(f"{bw}/canvaskit/**/*.wasm", recursive=True))
+          chromium_wasm = next((f for f in wasm_files if "chromium" in f), None)
+          font_files = sorted(glob.glob(f"{bw}/assets/fonts/*"))
+          data_files = [f for f in glob.glob(f"{bw}/assets/assets/*") if os.path.isfile(f)]
+          symbol_files = glob.glob(f"{bw}/**/*.symbols", recursive=True)
+          notices = glob.glob(f"{bw}/NOTICES*")
+          all_files = [p for p in glob.glob(f"{bw}/**", recursive=True) if os.path.isfile(p)]
+          rows = []
+          if os.path.isfile(main_js):
+              r, g = sizes(main_js)
+              rows.append(("main.dart.js (gzip)", g))
+              rows.append(("main.dart.js (raw)", r))
+          # first load (Chrome): index + bootstrap + main + chromium wasm + fonts (gzip)
+          fl_parts = [f"{bw}/index.html", f"{bw}/flutter_bootstrap.js", main_js]
+          if chromium_wasm: fl_parts.append(chromium_wasm)
+          fl_parts += font_files
+          fl_parts = [f for f in fl_parts if os.path.isfile(f)]
+          if fl_parts:
+              _, fl_gz = total(fl_parts)
+              r, g = sizes(main_js) if os.path.isfile(main_js) else (0, 0)
+              rows.append(("First load, Chrome (gzip)", fl_gz))
+          if wasm_files:
+              r, _ = total(wasm_files)
+              rows.append(("Engine runtime canvaskit/ (raw, all variants)", r))
+          if font_files:
+              r, g = total(font_files)
+              rows.append(("Fonts (raw)", r))
+              rows.append(("Fonts (gzip)", g))
+          if data_files:
+              r, g = total(data_files)
+              rows.append(("App assets data.enc+icon (raw)", r))
+          if notices:
+              r, _ = total(notices)
+              rows.append(("Licence NOTICES (raw)", r))
+          if symbol_files:
+              r, _ = total(symbol_files)
+              rows.append(("Debug symbols never downloaded (raw)", r))
+          if all_files:
+              r, _ = total(all_files)
+              rows.append(("build/web total (raw, all files)", r))
+          # per-package breakdown from --dump-info JSON (best effort)
+          tops = []
+          for jf in sorted(glob.glob(f"{bw}/**/*.info.json", recursive=True)):
+              try:
+                  tree = json.load(open(jf))
+              except Exception as e:
+                  print("dump-info parse failed:", jf, e)
+                  continue
+              agg = {}
+              def pkg_of(nm):
+                  nm = str(nm)
+                  if nm.startswith("package:"):
+                      return nm.split("/")[0]
+                  if nm.startswith("dart:"):
+                      return "dart:* (SDK)"
+                  return nm[:60]
+              def walk(n):
+                  if isinstance(n, dict):
+                      sz = n.get("size")
+                      nm = n.get("name")
+                      has_children = any(isinstance(v, (dict, list)) for k, v in n.items() if k not in ("name", "size"))
+                      if nm and isinstance(sz, (int, float)) and sz > 0 and not ("children" in n or "compounds" in n or "deferredContents" in n):
+                          k = pkg_of(nm)
+                          agg[k] = agg.get(k, 0) + int(sz)
+                      for v in n.values():
+                          walk(v)
+                  elif isinstance(n, list):
+                      for v in n:
+                          walk(v)
+              walk(tree)
+              if agg:
+                  tops = sorted(agg.items(), key=lambda kv: -kv[1])[:25]
+                  break
+          out = []
+          out.append("## Web bundle size (measurement, dump-info)\n")
+          out.append("| metric | size |\n|---|---:|")
+          for label, val in rows:
+              out.append(f"| {label} | {mb(val)} |")
+          if tops:
+              out.append("\n### main.dart.js by package (pre-gzip, --dump-info)\n\n| package | size |\n|---|---:|")
+              for nm, sz in tops:
+                  out.append(f"| {nm} | {sz/1024:.0f} KB |")
+          else:
+              out.append("\n(no per-package data parsed from dump-info JSON; raw JSON is in the bundle-dump-info artifact)")
+          text = "\n".join(out) + "\n"
+          with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as fh:
+              fh.write(text)
+          print(text)
+          PYEOF
+
+      - name: Upload dump-info
+        uses: actions/upload-artifact@v7
+        with:
+          name: bundle-dump-info
+          path: |
+            flutter-app/build/web/*.info.json
+            flutter-app/build/**/*.info.json
+          if-no-files-found: warn
+          retention-days: 30
