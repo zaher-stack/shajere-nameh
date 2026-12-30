@@ -15,7 +15,7 @@ import '../session.dart';
 import '../theme.dart';
 import 'admin_panel_screen.dart' deferred as admin_panel;
 import 'identity_screen.dart' deferred as identity_screen;
-import 'scan_screen.dart';
+import 'scan_screen.dart' deferred as scan_screen;
 
 class InviteGateScreen extends StatefulWidget {
   final VoidCallback? onDone;
@@ -465,10 +465,16 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                             onPressed: busy
                                 ? null
                                 : () async {
+                                    try {
+                                      await scan_screen.loadLibrary();
+                                    } catch (_) {
+                                      return;
+                                    }
+                                    if (!mounted) return;
                                     final code = await Navigator.push<String>(
                                       context,
                                       MaterialPageRoute(
-                                          builder: (_) => const ScanScreen()),
+                                          builder: (_) => scan_screen.ScanScreen()),
                                     );
                                     if (code != null && code.isNotEmpty && mounted) {
                                       ctrl.text = code;

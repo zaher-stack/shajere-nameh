@@ -50,7 +50,7 @@ jobs:
       - name: Bundle size summary
         working-directory: flutter-app
         run: |
-          pip install --quiet brotli 2>/dev/null || true
+          pip install --quiet brotli zstandard 2>/dev/null || true
           python3 - <<'PYEOF'
           import glob, gzip, os
           try:
@@ -59,6 +59,16 @@ jobs:
                   return len(_br.compress(data, quality=11))
           except Exception:
               comp_br = None
+          try:
+              import zstandard as _zs
+              _zc = _zs.ZstdCompressor(level=19)
+              def comp_zs(data):
+                  return len(_zc.compress(data))
+          except Exception:
+              comp_zs = None
+          def zs_size(f):
+              if not os.path.isfile(f) or comp_zs is None: return 0
+              with open(f, "rb") as fh: return comp_zs(fh.read())
           def mb(n):
               return f"{n/1048576:.2f} MB" if n else "—"
           def raw_size(f):
@@ -111,6 +121,9 @@ jobs:
           if os.path.isfile(main_wasm):
               rows.append(("First load Wasm-path gzip", tot(wasm_path, gz_size)))
               if comp_br: rows.append(("First load Wasm-path brotli", tot(wasm_path, br_size)))
+              if comp_zs: rows.append(("First load JS-path zstd", tot(js_path, zs_size)))
+              if comp_zs and os.path.isfile(main_wasm): rows.append(("First load Wasm-path zstd", tot(wasm_path, zs_size)))
+              if comp_zs and os.path.isfile(main_wasm): rows.append(("main.dart.wasm zstd", tot([main_wasm], zs_size)))
           if font_files:
               rows.append(("Fonts raw", tot(font_files, raw_size)))
               rows.append(("Fonts gzip", tot(font_files, gz_size)))
