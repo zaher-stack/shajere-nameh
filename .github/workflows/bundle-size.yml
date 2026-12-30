@@ -47,28 +47,6 @@ jobs:
           flutter pub get
           flutter build web --release --wasm --enable-wasm-deferred-loading --no-wasm-dry-run --no-web-resources-cdn --dump-info
 
-      - name: List build output + bootstrap (debug)
-        working-directory: flutter-app
-        run: |
-          echo "===== build/web TOP LEVEL ====="
-          ls -la build/web | head -60
-          echo "===== deferred parts ====="
-          ls -la build/web/*.part.* 2>/dev/null || echo "(none)"
-          echo "===== canvaskit tree ====="
-          find build/web/canvaskit -type f | sort
-          echo "===== flutter_bootstrap.js ====="
-          echo "===== PATTERNS ====="
-          grep -o "_flutter.loader.load({" build/web/flutter_bootstrap.js | wc -l
-          grep -o "serviceWorkerSettings[^}]*}" build/web/flutter_bootstrap.js | head -c 300; echo
-          grep -o "main.dart[^\" ]*" build/web/flutter_bootstrap.js | sort -u | head
-          grep -o "canvasKitBaseUrl[^,]*" build/web/flutter_bootstrap.js | head -c 300; echo
-          tail -c 1200 build/web/flutter_bootstrap.js; echo
-          ls build/web/ | grep -E "wasm|mjs" | head -20
-          ls build/web/*.part.wasm 2>/dev/null | head -5; echo "partwasm-above"
-          head -c 4000 build/web/flutter_bootstrap.js
-          echo ""
-          echo "===== END DEBUG ====="
-
       - name: Bundle size summary
         working-directory: flutter-app
         run: |
