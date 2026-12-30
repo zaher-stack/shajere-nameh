@@ -552,7 +552,7 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
     });
   }
 
-  String? get _playerErrorText => _playerError;
+  String? _playerError;
 
   @override
   void dispose() {

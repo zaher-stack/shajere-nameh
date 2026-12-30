@@ -2764,6 +2764,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                         ],
                                       ],
                                     ),
+                                  ),
                                     const SizedBox(height: 6),
                                     if (isPending)
                                       Container(
