@@ -42,13 +42,40 @@ jobs:
         working-directory: flutter-app
         run: |
           flutter pub get
-          flutter build web --release --no-wasm-dry-run --no-web-resources-cdn
+          flutter build web --release --wasm --enable-wasm-deferred-loading --no-wasm-dry-run --no-web-resources-cdn
 
       - name: Package slim web bundle
         run: |
           VER=$(grep -E '^version:' flutter-app/pubspec.yaml | sed 's/version: *//' | tr '+' '-')
           echo "WEB_VER=$VER" >> "$GITHUB_ENV"
-          (cd flutter-app/build/web && shopt -s nullglob && FILES=(index.html sw.js main.dart.js flutter_bootstrap.js flutter.js version.json assets/fonts/MaterialIcons-Regular.otf assets/FontManifest.json main.dart.js_*.part.js) && tar -czf "$GITHUB_WORKSPACE/web_slim.tar.gz" "${FILES[@]}")
+          python3 -m pip install --quiet brotli 2>/dev/null || true
+          python3 - <<'PYEOF' || true
+          import os
+          try:
+              import brotli
+          except Exception:
+              print("brotli module unavailable; skipping .br sidecars")
+              raise SystemExit(0)
+          root = "flutter-app/build/web"
+          n = 0
+          for dp, _dns, fns in os.walk(root):
+              for fn in fns:
+                  if fn.endswith((".info.json", ".symbols")):
+                      continue
+                  ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
+                  if ext not in ("js", "wasm", "mjs", "json", "html", "css", "svg", "otf", "ttf", "txt"):
+                      continue
+                  src = os.path.join(dp, fn)
+                  if os.path.getsize(src) < 2048 or os.path.isfile(src + ".br"):
+                      continue
+                  with open(src, "rb") as fh:
+                      data = fh.read()
+                  with open(src + ".br", "wb") as fh:
+                      fh.write(brotli.compress(data, quality=11))
+                  n += 1
+          print(f"brotli sidecars generated: {n}")
+          PYEOF
+          (cd flutter-app/build/web && shopt -s nullglob && FILES=(index.html sw.js main.dart.js flutter_bootstrap.js flutter.js version.json assets/fonts/MaterialIcons-Regular.otf assets/FontManifest.json main.dart.js_*.part.js main.dart.wasm main.dart.mjs main.dart_module*.wasm *.br canvaskit) && tar -czf "$GITHUB_WORKSPACE/web_slim.tar.gz" "${FILES[@]}")
 
       - name: Upload web artifact
         uses: actions/upload-artifact@v7
@@ -105,7 +132,10 @@ jobs:
             "$STAGE/index.html" "$STAGE/sw.js" "$STAGE/flutter_bootstrap.js" \
             "$STAGE/main.dart.js" "$STAGE/flutter.js" \
             "$STAGE/assets/FontManifest.json" "$STAGE/assets/fonts/MaterialIcons-Regular.otf" \
-            "$STAGE"/main.dart.js_*.part.js; do
+            "$STAGE"/main.dart.js_*.part.js "$STAGE/main.dart.wasm" "$STAGE/main.dart.mjs" \
+            "$STAGE"/main.dart_module*.wasm \
+            "$STAGE"/canvaskit/*.wasm "$STAGE"/canvaskit/*.js \
+            "$STAGE"/canvaskit/*/*.wasm "$STAGE"/canvaskit/*/*.js; do
             if [ -f "$f" ]; then
               gzip -9 -k -f "$f"
               if command -v zstd >/dev/null 2>&1; then
@@ -137,6 +167,7 @@ jobs:
               ln -s "../../$extra" "$REL_DIR/$extra"
             fi
           done
+          if [ -d "$STAGE/canvaskit" ]; then cp -a "$STAGE/canvaskit/." "$PWA_DIR/canvaskit/" 2>/dev/null || true; fi
           (cd "$REL_DIR" && sha256sum index.html sw.js main.dart.js flutter.js flutter_bootstrap.js version.json > SHA256SUMS.txt)
           (cd "$REL_DIR" && sha256sum -c SHA256SUMS.txt >/dev/null) || { echo "::error::checksum verification failed for $REL_NAME"; exit 1; }
 
@@ -177,6 +208,10 @@ jobs:
           if [ -f "$REL_DIR/main.dart.js_1.part.js" ]; then
             PTYPE="$(curl -sk -D - -o /dev/null --max-time 15 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/main.dart.js_1.part.js" | tr -d '\r' | grep -i '^content-type:' | head -1)"
             case "$PTYPE" in *javascript*|*ecmascript*) ;; *) echo "::error::smoke deferred part content-type: $PTYPE"; smoke_ok=0;; esac
+          fi
+          if [ -f "$REL_DIR/main.dart_module1.wasm" ]; then
+            MWT="$(curl -sk -D - -o /dev/null --max-time 15 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/main.dart_module1.wasm" | tr -d '\r' | grep -i '^content-type:' | head -1)"
+            case "$MWT" in *wasm*) ;; *) echo "::error::smoke wasm module content-type: $MWT"; smoke_ok=0;; esac
           fi
           if [ "$smoke_ok" != "1" ]; then
             echo "::error::activation smoke failed; rolling back to $PREV_TARGET"
