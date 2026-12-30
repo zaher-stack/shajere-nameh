@@ -522,6 +522,12 @@ class NotifService {
 
   static const int _incomingCallNotifId = 19999;
 
+  /// اعلان عمومی (هشدار) بدون محدودیت کول‌داون چینل — برای هشدارهای
+  /// سیستمی مانند ورود چند‌دستگاهی. در وب، notification مرورگر (PWA).
+  static Future<void> showAlert(String title, String body) async {
+    await _show(title, body, channel: 'alert');
+  }
+
   static Future<void> showIncomingCallNotification({
     required String fromName,
     required bool video,

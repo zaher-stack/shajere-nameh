@@ -3322,6 +3322,11 @@ class _SessionsTabState extends State<_SessionsTab> {
                     subtitle: Text(
                         '${s.city.isEmpty ? s.ip : '${s.city} (${s.ip})'} · ${_fmt(s.t)}',
                         style: const TextStyle(fontSize: 9.5)),
+                    onTap: s.uid.isNotEmpty
+                        ? () => openView(
+                            context,
+                            PersonScreen(personId: s.uid))
+                        : null,
                   ),
                 ),
             ],
@@ -3343,6 +3348,8 @@ class _SessionsTabState extends State<_SessionsTab> {
     if (s.toLowerCase().contains('web') || s.contains('مرورگر')) {
       return 'مرورگر وب';
     }
+    // اگر دستگاه خود عنوان مدل دقیق است (مثل «SM-G991B» از device_info_plus)،
+    // مستقیم آن را نمایش می‌دهیم؛ به این ترتیب مدیر مدل دقیق گوشی را می‌بیند.
     return s;
   }
 
