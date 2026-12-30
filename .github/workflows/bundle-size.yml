@@ -45,7 +45,7 @@ jobs:
         working-directory: flutter-app
         run: |
           flutter pub get
-          flutter build web --release --wasm --no-wasm-dry-run --no-web-resources-cdn --dump-info
+          flutter build web --release --wasm --enable-wasm-deferred-loading --no-wasm-dry-run --no-web-resources-cdn --dump-info
 
       - name: Bundle size summary
         working-directory: flutter-app
@@ -76,10 +76,10 @@ jobs:
           main_wasm = f"{bw}/main.dart.wasm"
           main_mjs = f"{bw}/main.dart.mjs"
           engine_files = sorted(glob.glob(f"{bw}/canvaskit/**/*.wasm", recursive=True))
-          skwasm_files = [f for f in engine_files if f.endswith("skwasm/skwasm.wasm")]
-          if not skwasm_files:
-              cands = [f for f in engine_files if "skwasm" in f]
-              skwasm_files = [max(cands, key=lambda f: raw_size(f))] if cands else []
+          # Chrome downloads light skwasm.wasm unless cross-origin isolated
+          # (COOP/COEP), in which case skwasm_heavy.wasm is used. Server does
+          # not send isolation headers, so light skwasm is the downloaded one.
+          skwasm_files = [f for f in engine_files if f.endswith("canvaskit/skwasm.wasm")]
           chromium_wasm = f"{bw}/canvaskit/chromium/canvaskit.wasm"
           font_files = sorted(f for f in glob.glob(f"{bw}/assets/fonts/**/*", recursive=True) if os.path.isfile(f))
           data_files = [f for f in glob.glob(f"{bw}/assets/assets/*") if os.path.isfile(f)]
@@ -101,8 +101,8 @@ jobs:
               rows.append((f"engine file {rel} raw", raw_size(ef)))
               if comp_br: rows.append((f"engine file {rel} brotli", br_size(ef)))
           if skwasm_files:
-              rows.append(("Engine skwasm (downloaded) gzip", tot(skwasm_files, gz_size)))
-              if comp_br: rows.append(("Engine skwasm (downloaded) brotli", tot(skwasm_files, br_size)))
+              rows.append(("Engine skwasm light (downloaded) gzip", tot(skwasm_files, gz_size)))
+              if comp_br: rows.append(("Engine skwasm light (downloaded) brotli", tot(skwasm_files, br_size)))
           if os.path.isfile(chromium_wasm):
               rows.append(("Engine canvaskit chromium gzip", tot([chromium_wasm], gz_size)))
               if comp_br: rows.append(("Engine canvaskit chromium brotli", tot([chromium_wasm], br_size)))
