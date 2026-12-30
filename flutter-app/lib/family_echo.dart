@@ -137,6 +137,46 @@ class FamilyEchoSync {
     return null;
   }
 
+  /// مسیر بازیابی کامل شجره‌نامه وقتی درخواست دلتا با timeout کوتاه
+  /// (یا خطای شبکه) شکست می‌خورد. ابتدا تکه‌تکه با timeout طولانی و بعد
+  /// مسیر کامل یک‌جا با timeout ۹۰ ثانیه تلاش می‌شود تا روی شبکه‌های
+  /// کند ناموفق نماند و نشانگر «ارتباط با سرور شجره‌نامه برقرار نشد»
+  /// گمراه‌کننده نباشد.
+  static Future<Map<String, dynamic>?> _readFamilyFullFallback(
+      {required int since}) async {
+    // ۱) تکه‌تکه (هر تکه timeout ۲۵ ثانیه دارد — روی شبکه‌های کند مناسب است)
+    final chunked = await _readFamilyChunked();
+    if (chunked != null) return chunked;
+    // ۲) مسیر کامل یک‌جا با timeout طولانی
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) {
+      lastError = 'no_api_base';
+      return null;
+    }
+    final q = since > 0 ? '?v=$since' : '';
+    try {
+      final resp = await Net.client.get(Uri.parse('$apiBase/tree$q'))
+          .timeout(const Duration(seconds: 90));
+      if (resp.statusCode == 304) {
+        lastError = '';
+        return {'ok': true, 'unchanged': true, 'v': since};
+      }
+      if (resp.statusCode == 200) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (j['ok'] == true && j['t'] is String) {
+          lastError = '';
+          return j;
+        }
+        lastError = 'invalid_payload';
+      } else {
+        lastError = 'http_${resp.statusCode}';
+      }
+    } catch (_) {
+      lastError = 'network_timeout';
+    }
+    return null;
+  }
+
   // دانلود تکه‌ای کاملِ شجره‌نامه با قابلیت ادامه (resume) در حافظه.
   // پیشرفت بین تلاش‌های همگام‌سازی نگه داشته می‌شود تا قطع یک تکه روی VPN ضعیف،
   // کل دانلود چند مگابایتی را از صفر شروع نکند.
@@ -359,7 +399,7 @@ class FamilyEchoSync {
         final resp = await Net.client.get(
               Uri.parse('$apiBase/tree/delta?since=$since'),
             )
-            .timeout(const Duration(seconds: 12));
+            .timeout(const Duration(seconds: 30));
         if (resp.statusCode == 200) {
           payload = jsonDecode(resp.body) as Map<String, dynamic>;
           break;
@@ -373,9 +413,17 @@ class FamilyEchoSync {
       }
     }
     if (payload == null || payload['ok'] != true) {
-      final err = payload?['error']?.toString() ?? lastError;
-      lastError = err.isEmpty ? 'network_timeout' : err;
-      return TreeSyncResult(ok: false, mode: 'error', version: 0, error: lastError);
+      // دلتا ناموفق بود ( تایم‌اوت شبکه یا خطای سرور ): قبل از گزارش «قطع»،
+      // مسیر کامل /api/tree را با timeout طولانی‌تر امتحان کن تا روی شبکه‌های
+      // کند (مثل Stockholm → سرور ایران) با timeout کوتاهِ دلتا ناموفق نماند.
+      final fullFallback = await _readFamilyFullFallback(since: since);
+      if (fullFallback != null) {
+        payload = fullFallback;
+      } else {
+        final err = payload?['error']?.toString() ?? lastError;
+        lastError = err.isEmpty ? 'network_timeout' : err;
+        return TreeSyncResult(ok: false, mode: 'error', version: 0, error: lastError);
+      }
     }
 
     final mode = payload['mode']?.toString() ?? '';

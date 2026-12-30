@@ -213,60 +213,92 @@ void showGenerationStatsSheet(BuildContext context) {
     if (d > maxD) maxD = d;
   }
   final keys = groups.keys.toList()..sort();
-  // نوه‌های میرمحمد خان = نسل ۱ (rootDistance == 1)
-  final grand = groups[1]?.length ?? 0;
+  //จำนวน «کل افراد دارای نسل» = همان موتور «نوهٔ میرمحمدخان» روی صفحهٔ
+  //اصلی (paternalCount) — یک منبع و یک عدد، گمراه‌کننده نباشد.
+  final grand = data.paternalCount;
+  // نسل فعلی کاربر (فردی که شیت را باز کرده) — فقط این نسل رنگ مشخص دارد.
+  final myGen = data.byId(Session.myId)?.rootDistance ?? 0;
   final rows = <Widget>[];
   for (final d in keys) {
     final g = groups[d]!;
     final st = AppData.personStats(g);
-    final genColor = Brand.generationColor(d);
-    rows.add(Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    final isMine = myGen > 0 && d == myGen;
+    // فقط نسل فرد رنگ مشخص دارد؛ بقیه خنثی (رنگ واحد، نه رنگی‌رنگی).
+    final genColor = isMine ? Brand.teal : const Color(0xFF5A6472);
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text('نسل ${_fa(d)}',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                    color: genColor)),
+            if (isMine) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                    color: Brand.teal.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(6)),
+                child: const Text('این شما',
+                    style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.bold,
+                        color: Brand.teal)),
+              ),
+            ],
+            const Spacer(),
+            Text('${_fa(g.length)} نفر',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: genColor)),
+          ],
+        ),
+        const SizedBox(height: 3),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(7),
+          child: Stack(
             children: [
-              Text('نسل ${_fa(d)}',
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold,
-                      color: genColor)),
-              const Spacer(),
-              Text('${_fa(g.length)} نفر',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: genColor)),
+              Container(height: 14, color: Colors.black.withOpacity(0.06)),
+              FractionallySizedBox(
+                alignment: Alignment.centerRight,
+                widthFactor: maxD > 0 && keys.isNotEmpty
+                    ? (g.length / keys
+                            .map((k) => groups[k]!.length)
+                            .reduce((a, b) => a > b ? a : b))
+                        .clamp(0.0, 1.0)
+                        .toDouble()
+                    : 0,
+                child: Container(height: 14, color: genColor),
+              ),
             ],
           ),
-          const SizedBox(height: 3),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(7),
-            child: Stack(
-              children: [
-                Container(height: 14, color: Colors.black.withOpacity(0.06)),
-                FractionallySizedBox(
-                  alignment: Alignment.centerRight,
-                  widthFactor: maxD > 0 && keys.isNotEmpty
-                      ? (g.length / keys
-                              .map((k) => groups[k]!.length)
-                              .reduce((a, b) => a > b ? a : b))
-                          .clamp(0.0, 1.0)
-                          .toDouble()
-                      : 0,
-                  child: Container(height: 14, color: genColor),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-              'مرد ${_fa(st['male']!)} · زن ${_fa(st['female']!)} · زنده ${_fa(st['live']!)} · فوتی ${_fa(st['dead']!)}',
-              style: const TextStyle(fontSize: 10.5, color: Colors.black54)),
-        ],
-      ),
-    ));
+        ),
+        const SizedBox(height: 2),
+        Text(
+            'مرد ${_fa(st['male']!)} · زن ${_fa(st['female']!)} · زنده ${_fa(st['live']!)} · فوتی ${_fa(st['dead']!)}',
+            style: const TextStyle(fontSize: 10.5, color: Colors.black54)),
+      ],
+    );
+    // کادر رنگی که نسل فرد را در بین نسل‌ها جدا و تفکیک می‌کند
+    rows.add(
+      isMine
+          ? Container(
+              margin: const EdgeInsets.symmetric(vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                  color: Brand.teal.withOpacity(0.07),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: Brand.teal.withOpacity(0.45), width: 1.2)),
+              child: body)
+          : Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: body),
+    );
   }
   _showSheet(
     context,
@@ -280,6 +312,7 @@ void showGenerationStatsSheet(BuildContext context) {
         children: [
           _tile('${keys.length}', 'تعداد نسل‌ها', _cTotal),
           _tile('$grand', 'کل افراد دارای نسل', _cMale),
+          _tile('${data.clans.length}', 'شاخه‌های خاندان', _cOther),
         ],
       ),
       _sectionTitle('هر نسل'),
@@ -445,7 +478,6 @@ Person? _villageAncestor(String village, List<Person> villagers) {
 
 void _showVillageSheet(
     BuildContext context, String village, List<Person> villagers) {
-  final data = AppData.instance;
   final s = AppData.personStats(villagers);
   final tally = AppData.surnameTally(villagers)
     ..removeWhere((k, v) => v <= 0);

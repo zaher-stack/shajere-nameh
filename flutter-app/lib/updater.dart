@@ -443,9 +443,19 @@ class Updater {
         // تلاش مجدد خودکار زمان‌بندی می‌شود تا به محض وصل شبکه آپدیت و سبز شود.
         _scheduleTreeRetry();
         if (manual) {
-          FamilyEchoSync.status.value = res?.error == 'server_cache_empty'
-              ? 'سرور در حال دریافت اطلاعات از Family Echo است'
-              : 'ارتباط با سرور شجره‌نامه برقرار نشد';
+          final err = res?.error ?? '';
+          FamilyEchoSync.status.value = switch (err) {
+            'server_cache_empty' =>
+                'سرور در حال دریافت اطلاعات از Family Echo است',
+            'network_timeout' =>
+                'اتصال به سرور شجره‌نامه زمان‌بندی شد؛ در حال تلاش مجدد',
+            'no_api_base' => 'آدرس سرور شجره‌نامه در دسترس نیست',
+            'invalid_payload' => 'پاسخ سرور شجره‌نامه نامعتبر بود',
+            'save_failed' => 'ذخیرهٔ شجره‌نامه روی دستگاه ناموفق بود',
+            _ => err.isEmpty
+                ? 'ارتباط با سرور شجره‌نامه برقرار نشد'
+                : 'همگام‌سازی شجره‌نامه ناموفق شد: $err',
+          };
         } else if (AppData.instance.persons.length >= 1000) {
           FamilyEchoSync.status.value = 'به‌روز است ✓';
         } else {
