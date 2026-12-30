@@ -93,14 +93,20 @@ class BranchesScreen extends StatelessWidget {
                   ],
                 ),
                 if (anchor != null)
-                  TextButton.icon(
-                    icon: Icon(Icons.person,
-                        size: 16,
-                        color: depth == 0 ? Colors.white70 : null),
-                    label: Text('جدّ این شاخه: ${displayNameFor(anchor, myId: Session.myId, isAdmin: Session.isAdmin)}',
-                        style: TextStyle(
-                            color: depth == 0 ? Colors.white : null)),
+                  TextButton(
                     onPressed: () => openView(context, PersonScreen(personId: anchor.id)),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      'دیدین پروفایل اون',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: depth == 0 ? Colors.white70 : Colors.black54,
+                      ),
+                    ),
                   ),
                 if (c.desc.isNotEmpty)
                   Text(c.desc,

@@ -213,12 +213,13 @@ void showGenerationStatsSheet(BuildContext context) {
     if (d > maxD) maxD = d;
   }
   final keys = groups.keys.toList()..sort();
-  var grand = 0;
+  // نوه‌های میرمحمد خان = نسل ۱ (rootDistance == 1)
+  final grand = groups[1]?.length ?? 0;
   final rows = <Widget>[];
   for (final d in keys) {
     final g = groups[d]!;
-    grand += g.length;
     final st = AppData.personStats(g);
+    final genColor = Brand.generationColor(d);
     rows.add(Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Column(
@@ -228,13 +229,15 @@ void showGenerationStatsSheet(BuildContext context) {
             children: [
               Text('نسل ${_fa(d)}',
                   style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.bold)),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: genColor)),
               const Spacer(),
               Text('${_fa(g.length)} نفر',
                   style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      color: Brand.teal)),
+                      color: genColor)),
             ],
           ),
           const SizedBox(height: 3),
@@ -252,7 +255,7 @@ void showGenerationStatsSheet(BuildContext context) {
                           .clamp(0.0, 1.0)
                           .toDouble()
                       : 0,
-                  child: Container(height: 14, color: _cTotal),
+                  child: Container(height: 14, color: genColor),
                 ),
               ],
             ),

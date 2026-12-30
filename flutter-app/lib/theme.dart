@@ -11,6 +11,23 @@ class Brand {
   static const textDark = Color(0xFF22333B);
   static const textMuted = Color(0xFF7A8B94);
 
+  /// رنگ مختص هر نسل برای آمار نسل‌ها — هر نسل رنگ مميز دارد
+  static const _genPalette = [
+    Color(0xFF2A9D8F), // teal
+    Color(0xFFE76F51), // coral
+    Color(0xFFE9C46A), // gold
+    Color(0xFF6D597A), // plum
+    Color(0xFF4A7C8A), // steel blue
+    Color(0xFF8FAB99), // sage
+    Color(0xFFC47B5A), // warm brown
+    Color(0xFF5B8C7E), // forest
+  ];
+
+  static Color generationColor(int gen) {
+    final idx = gen.clamp(0, _genPalette.length - 1);
+    return _genPalette[idx];
+  }
+
   static const gradient = LinearGradient(
     colors: [Color(0xFF16324F), Color(0xFF1F6F6B), Color(0xFF2A9D8F)],
     begin: Alignment.topRight,

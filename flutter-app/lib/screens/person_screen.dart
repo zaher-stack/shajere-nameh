@@ -240,6 +240,29 @@ class PersonScreen extends StatelessWidget {
             _ContactCard(p: p),
           _PresenceStatsCard(personId: p.id),
           _FamilyProseCard(p: p),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Row(
+                      children: [
+                        Icon(Icons.family_restroom_rounded,
+                            size: 18, color: Brand.teal),
+                        SizedBox(width: 8),
+                        Text('اعضای خانواده',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                  _FamilyGroup(p: p),
+                ],
+              ),
+            ),
+          ),
           if (p.id != Session.myId) _RelationCard(target: p),
           if (line != null && line.length > 1)
             Card(
@@ -328,29 +351,7 @@ class PersonScreen extends StatelessWidget {
                 ),
               ),
             ),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.all(4),
-                    child: Row(
-                      children: [
-                        Icon(Icons.family_restroom_rounded,
-                            size: 18, color: Brand.teal),
-                        SizedBox(width: 8),
-                        Text('اعضای خانواده',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                  ),
-                  _FamilyGroup(p: p),
-                ],
-              ),
-            ),
-          ),
+          _RelativesCard(p: p),
           const SizedBox(height: 24),
               ],
             ),
@@ -933,6 +934,53 @@ class _FamilyProseCard extends StatefulWidget {
 }
 
 class _FamilyProseCardState extends State<_FamilyProseCard> {
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    final proseSpans =
+        buildFamilyProseSpans(p, myId: Session.myId, isAdmin: Session.isAdmin);
+    if (proseSpans.isEmpty) return const SizedBox.shrink();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.menu_book_rounded, size: 16, color: Brand.teal),
+                SizedBox(width: 6),
+                Text('شرح خانواده',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        color: Brand.navy)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text.rich(
+              TextSpan(
+                style: const TextStyle(fontSize: 12.5, height: 2.1),
+                children: proseSpans,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RelativesCard extends StatefulWidget {
+  final Person p;
+  const _RelativesCard({required this.p});
+
+  @override
+  State<_RelativesCard> createState() => _RelativesCardState();
+}
+
+class _RelativesCardState extends State<_RelativesCard> {
   final Set<String> _open = <String>{};
 
   String _nameOf(Person x) => displayNameFor(x,
@@ -941,8 +989,6 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
   Person? _byId(String id) =>
       id.isEmpty ? null : AppData.instance.byId(id);
 
-  /// کشوی یک گروه فامیلی (عموها/عمه‌ها/دایی‌ها/خاله‌ها)
-  /// زیر هر فرد، فرزندانش ریز نوشته می‌شوند (پسرعمو، دخترخاله ...)
   Widget _drawer({
     required String key,
     required String title,
@@ -1007,7 +1053,6 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
 
   Widget _personWithKids(Person rel, String sonWord, String daughterWord) {
     final data = AppData.instance;
-    // ترتیب فرزندان: از بزرگ به کوچک (همان ترتیب data.children) — با رعایت حریم بانوان
     final kids = data
         .childrenIds(rel.id)
         .map(_byId)
@@ -1077,9 +1122,6 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
   Widget build(BuildContext context) {
     final data = AppData.instance;
     final p = widget.p;
-    final proseSpans =
-        buildFamilyProseSpans(p, myId: Session.myId, isAdmin: Session.isAdmin);
-    if (proseSpans.isEmpty) return const SizedBox.shrink();
 
     final father = _byId(p.fatherId);
     final mother = _byId(p.motherId);
@@ -1112,6 +1154,14 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
     final unclesMat = motherSibs.where((s) => s.gender != 'Female').toList();
     final auntsMat = motherSibs.where((s) => s.gender == 'Female').toList();
 
+    final hasRelatives =
+        uncles.isNotEmpty ||
+            auntsPat.isNotEmpty ||
+            unclesMat.isNotEmpty ||
+            auntsMat.isNotEmpty;
+
+    if (!hasRelatives) return const SizedBox.shrink();
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -1120,21 +1170,15 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
           children: [
             const Row(
               children: [
-                Icon(Icons.menu_book_rounded, size: 16, color: Brand.teal),
+                Icon(Icons.family_restroom_rounded,
+                    size: 16, color: Brand.teal),
                 SizedBox(width: 6),
-                Text('شرح خانواده',
+                Text('عمو و عمه و خاله و دایی',
                     style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,
                         color: Brand.navy)),
               ],
-            ),
-            const SizedBox(height: 8),
-            Text.rich(
-              TextSpan(
-                style: const TextStyle(fontSize: 12.5, height: 2.1),
-                children: proseSpans,
-              ),
             ),
             const SizedBox(height: 10),
             _drawer(

@@ -134,6 +134,22 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _typingExpireTimer;
   Timer? _entriesReloadTimer;
   StreamSubscription<RealtimeEvent>? _wsSub;
+  Timer? _blinkTimer;
+  bool _blinkOn = true;
+
+  void _syncBlink(RealtimeState st) {
+    if (st == RealtimeState.connecting) {
+      if (_blinkTimer == null) {
+        _blinkTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+          setState(() => _blinkOn = !_blinkOn);
+        });
+      }
+    } else if (_blinkTimer != null) {
+      _blinkTimer!.cancel();
+      _blinkTimer = null;
+      _blinkOn = true;
+    }
+  }
 
   String? activeChatId;
   String? dmWith;
@@ -316,6 +332,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _typingThrottle?.cancel();
     _typingExpireTimer?.cancel();
     _entriesReloadTimer?.cancel();
+    _blinkTimer?.cancel();
     _wsSub?.cancel();
     ChatThemeStore.darkMode.removeListener(_rebuild);
     ChatThemeStore.accent.removeListener(_rebuild);
@@ -1758,18 +1775,29 @@ class _ChatScreenState extends State<ChatScreen> {
                 ValueListenableBuilder<RealtimeState>(
                   valueListenable: WsChatTransport.instance.state,
                   builder: (_, st, __) {
+                    _syncBlink(st);
                     final dotColor = st == RealtimeState.connected
                         ? p.online
-                        : (st == RealtimeState.connecting ? p.warning : p.soft);
+                        : (st == RealtimeState.connecting
+                            ? p.warning
+                            : Colors.red.shade700);
+                    final dotOpacity = st == RealtimeState.connecting
+                        ? (_blinkOn ? 1.0 : 0.3)
+                        : 1.0;
                     return Tooltip(
                       message: st == RealtimeState.connected
-                          ? 'متصل لحظه‌ای (WebSocket)'
-                          : 'اتصال لحظه‌ای غیرفعال',
+                          ? 'متصل به سرور'
+                          : (st == RealtimeState.connecting
+                              ? 'در حال اتصال'
+                              : 'قطع شد'),
                       child: Container(
                         width: 9,
                         height: 9,
                         margin: const EdgeInsets.only(left: 6, right: 2),
-                        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                        decoration: BoxDecoration(
+                          color: dotColor.withOpacity(dotOpacity),
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     );
                   },
@@ -2322,7 +2350,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
                   void toggleSearch() => setState(() {
                         showInChatSearch = !showInChatSearch;
-                        if (!showInChatSearch) inChatSearchCtrl.clear();
+                        // متن سرچ حفظ شود: بازگشت به سرچ، متن قبلی بماند
                       });
 
                   return Row(
@@ -2735,7 +2763,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         icon: Icon(Icons.close_rounded, color: p.muted),
                         onPressed: () => setState(() {
                           showInChatSearch = false;
-                          inChatSearchCtrl.clear();
+                          // متن سرچ حفظ شود: تنها با رفتن به گفتگوی دیگر پاک می‌شود
                         }),
                       ),
                     ],

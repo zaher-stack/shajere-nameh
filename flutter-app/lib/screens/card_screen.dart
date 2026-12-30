@@ -125,7 +125,7 @@ class _CardScreenState extends State<CardScreen> {
                               _row('شاخه',
                                   data.clanById(p.subClanId!)?.name ?? '—'),
                             if (p.rootDistance != null)
-                              _row('نسل تا میر محمد خان', '${p.rootDistance}'),
+                              _row('نسل شما تا میرمحمد خان', '${p.rootDistance}'),
                             if (p.fatherId.isNotEmpty)
                               _row('پدر', p.fatherId == Session.myId ? (data.byId(p.fatherId)?.displayName ?? '—') : displayNameFor(data.byId(p.fatherId) ?? p, myId: Session.myId, isAdmin: Session.isAdmin)),
                             if (p.motherId.isNotEmpty)
