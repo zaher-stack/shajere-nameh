@@ -156,6 +156,7 @@ jobs:
           REL_NAME="$VER"
           REL_DIR="$PWA_DIR/releases/$REL_NAME"
           mkdir -p "$REL_DIR"
+          if [ -d "$STAGE/canvaskit" ]; then rm -rf "$REL_DIR/canvaskit"; fi
           cp -a "$STAGE/." "$REL_DIR/"
           rm -f "$REL_DIR/assets/assets/data.enc.gz" "$REL_DIR/assets/assets/data.enc.zst" 2>/dev/null || true
           # دارایی‌های مشترک بین انتشارها (در باندل slim نیستند) با لینک نسبی
