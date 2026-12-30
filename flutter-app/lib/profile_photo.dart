@@ -6,7 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
-import 'crop_screen.dart';
+import 'crop_screen.dart' deferred as crop_screen;
 import 'profile_photos.dart';
 import 'session.dart';
 
@@ -55,9 +55,15 @@ class ProfilePhoto {
     if (x == null) return null;
     final rawBytes = await x.readAsBytes();
     if (!context.mounted) return null;
+    try {
+      await crop_screen.loadLibrary();
+    } catch (_) {
+      return null;
+    }
+    if (!context.mounted) return null;
     final croppedBytes = await Navigator.push<Uint8List>(
       context,
-      MaterialPageRoute(builder: (_) => CropScreen(bytes: rawBytes)),
+      MaterialPageRoute(builder: (_) => crop_screen.CropScreen(bytes: rawBytes)),
     );
     if (croppedBytes == null || croppedBytes.isEmpty) return null;
 

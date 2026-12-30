@@ -14,16 +14,16 @@ import 'events_screen.dart';
 import 'relation_screen.dart';
 import 'person_screen.dart';
 import 'profile_screen.dart';
-import 'council_screen.dart';
+import 'council_screen.dart' deferred as council_screen;
 import 'security_screens.dart';
-import 'funds_screen.dart';
+import 'funds_screen.dart' deferred as funds_screen;
 import 'invite_picker_screen.dart';
 import 'admin_panel_screen.dart' deferred as admin_panel;
 import '../invite_code.dart';
 import '../session.dart';
 import '../funds.dart';
 import '../changelog.dart';
-import '../tree_chart_screen.dart';
+import '../tree_chart_screen.dart' deferred as tree_chart_screen;
 import '../tree_store.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -89,7 +89,7 @@ class MoreScreen extends StatelessWidget {
             const Color(0xFF2A9D8F),
             () => openView(
                   context,
-                  const TreeChartScreen(),
+                  DeferredPage(load: () => tree_chart_screen.loadLibrary(), builder: (_) => tree_chart_screen.TreeChartScreen(), label: 'در حال بارگذاری چارت شجره‌نامه…'),
                 )),
         _item(
             context,
@@ -103,7 +103,7 @@ class MoreScreen extends StatelessWidget {
               Icons.account_balance_rounded,
               'داشبورد شورا',
               const Color(0xFF457B9D),
-              () => openView(context, const CouncilScreen())),
+              () => openView(context, DeferredPage(load: () => council_screen.loadLibrary(), builder: (_) => council_screen.CouncilScreen(), label: 'در حال بارگذاری داشبورد شورا…'))),
         _item(
             context,
             Icons.notifications_active_rounded,
@@ -121,7 +121,7 @@ class MoreScreen extends StatelessWidget {
             Icons.payments_rounded,
             'صندوق‌های مالی',
             const Color(0xFF2A9D8F),
-            () => openView(context, const FundsScreen()),
+            () => openView(context, DeferredPage(load: () => funds_screen.loadLibrary(), builder: (_) => funds_screen.FundsScreen(), label: 'در حال بارگذاری صندوق‌ها…')),
             badge: FundRegistry.hasDueFor(Session.myId)),
         _item(
             context,

@@ -21,11 +21,11 @@ import '../server_clock.dart';
 import '../session.dart';
 import '../view_scope.dart';
 import '../voting.dart';
-import 'channel_admin_screen.dart';
-import 'channel_sheet.dart';
-import 'funds_screen.dart';
+import 'channel_admin_screen.dart' deferred as channel_admin_screen;
+import 'channel_sheet.dart' deferred as channel_sheet;
+import 'funds_screen.dart' deferred as funds_screen;
 import 'person_screen.dart';
-import 'announcements_screen.dart';
+import 'announcements_screen.dart' deferred as announcements_screen;
 import '../call_launcher.dart';
 import '../incoming_call.dart';
 import '../web_voice_recorder.dart';
@@ -120,6 +120,22 @@ class _ChatEntry {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
+  Future<void> _openChannelSettings(BuildContext context, ChannelDef def,
+      {int initialTab = 0}) async {
+    try {
+      await channel_sheet.loadLibrary();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    await channel_sheet.ChannelSettingsSheet.open(context, def,
+        initialTab: initialTab);
+  }
+
   final input = TextEditingController();
   final _hasText = ValueNotifier<bool>(false);
   final listSearchCtrl = TextEditingController();
@@ -1945,10 +1961,23 @@ class _ChatScreenState extends State<ChatScreen> {
           Divider(height: 1, color: p.borderSubtle),
           // کانال عمومی اعلان‌ها (اعلان فوت + صندوق تعزیه + اطلاعیه‌های رسمی شورا/مدیر)
           InkWell(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const AnnouncementsScreen()),
-            ),
+            onTap: () async {
+              try {
+                await announcements_screen.loadLibrary();
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+                }
+                return;
+              }
+              if (!context.mounted) return;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => announcements_screen.AnnouncementsScreen()),
+              );
+            },
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -2240,7 +2269,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 title: Text('اطلاعات، اعضا و رأی‌گیری', style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  ChannelSettingsSheet.open(context, e.def!);
+                  _openChannelSettings(context, e.def!);
                 },
               ),
           ],
@@ -2297,9 +2326,21 @@ class _ChatScreenState extends State<ChatScreen> {
                     style: TextStyle(color: p.text)),
                 onTap: () async {
                   Navigator.pop(ctx);
+                  try {
+                    await channel_admin_screen.loadLibrary();
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+                    }
+                    return;
+                  }
+                  if (!context.mounted) return;
                   await Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const ChannelAdminScreen()),
+                    MaterialPageRoute(
+                        builder: (_) =>
+                            channel_admin_screen.ChannelAdminScreen()),
                   );
                   _loadEntries();
                 },
@@ -2408,7 +2449,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           borderRadius: BorderRadius.circular(10),
                           onTap: () {
                             if (def != null) {
-                              ChannelSettingsSheet.open(context, def).then((_) {
+                              _openChannelSettings(context, def).then((_) {
                                 _loadEntries(silent: true);
                                 if (activeChatId != null) {
                                   _loadConversation(activeChatId!, silent: true);
@@ -2619,13 +2660,13 @@ class _ChatScreenState extends State<ChatScreen> {
                             tooltip: 'رأی‌گیری شورا',
                             icon: Icon(Icons.how_to_vote_rounded, color: p.muted, size: 21),
                             onPressed: () =>
-                                ChannelSettingsSheet.open(context, def, initialTab: 1),
+                                _openChannelSettings(context, def, initialTab: 1),
                           ),
                         if (def != null)
                           IconButton(
                             tooltip: 'اطلاعات و اعضا',
                             icon: Icon(Icons.more_vert_rounded, color: p.muted, size: 22),
-                            onPressed: () => ChannelSettingsSheet.open(context, def),
+                            onPressed: () => _openChannelSettings(context, def),
                           ),
                       ] else if (isLocal)
                         IconButton(
@@ -2649,9 +2690,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             } else if (v == 'mute') {
                               await toggleMute();
                             } else if (v == 'vote' && def != null) {
-                              ChannelSettingsSheet.open(context, def, initialTab: 1);
+                              _openChannelSettings(context, def, initialTab: 1);
                             } else if (v == 'info' && def != null) {
-                              ChannelSettingsSheet.open(context, def).then((_) {
+                              _openChannelSettings(context, def).then((_) {
                                 _loadEntries(silent: true);
                                 if (activeChatId != null) {
                                   _loadConversation(activeChatId!, silent: true);
@@ -3165,9 +3206,22 @@ class _ChatScreenState extends State<ChatScreen> {
                 subtitle: Text('${toFaDigits(r.amount)} تومان',
                     style: TextStyle(fontSize: 11, color: p.muted)),
                 trailing: Icon(Icons.chevron_left_rounded, color: p.muted),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const FundsScreen()),
-                ),
+                onTap: () async {
+                  try {
+                    await funds_screen.loadLibrary();
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+                    }
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => funds_screen.FundsScreen()),
+                  );
+                },
               ),
             ),
         ],

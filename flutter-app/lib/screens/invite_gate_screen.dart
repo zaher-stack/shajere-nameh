@@ -14,7 +14,7 @@ import '../support_voice.dart';
 import '../session.dart';
 import '../theme.dart';
 import 'admin_panel_screen.dart' deferred as admin_panel;
-import 'identity_screen.dart';
+import 'identity_screen.dart' deferred as identity_screen;
 import 'scan_screen.dart';
 
 class InviteGateScreen extends StatefulWidget {
@@ -521,10 +521,16 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                     onPressed: busy
                         ? null
                         : () async {
+                            try {
+                              await identity_screen.loadLibrary();
+                            } catch (_) {
+                              return;
+                            }
+                            if (!mounted) return;
                             final ok = await Navigator.push<bool>(
                               context,
                               MaterialPageRoute(
-                                  builder: (_) => const IdentityScreen()),
+                                  builder: (_) => identity_screen.IdentityScreen()),
                             );
                             if (ok == true && mounted) {
                               _finish();
