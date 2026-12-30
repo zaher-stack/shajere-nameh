@@ -24,7 +24,7 @@ Future<void> clearWebCachesAndReload({bool once = false}) async {
     final keys = await caches.keys().toDart;
     for (var i = 0; i < keys.length; i++) {
       try {
-        await caches.delete(keys[i]).toDart;
+        await caches.delete(keys[i].toDart).toDart;
       } catch (_) {}
     }
   } catch (_) {}
