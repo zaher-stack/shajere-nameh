@@ -1,8 +1,8 @@
 name: Bundle Size Report
 
-# Measurement only — never deploys. Web bundle composition via
-# `flutter build web --dump-info` (the supported web path on current
-# Flutter; --analyze-size does not exist for web builds and exits 64).
+# Measurement only — never deploys. Builds with --wasm (dual JS+Wasm target)
+# and reports first-load sizes for both paths (JS fallback and Wasm) in
+# gzip and brotli. Runs on pushes touching flutter-app/** and on dispatch.
 
 on:
   workflow_dispatch:
@@ -41,118 +41,84 @@ jobs:
           EOF
           echo "app_secret.dart generated from secrets"
 
-      - name: Build Flutter Web (measurement)
+      - name: Build Flutter Web (measurement, wasm)
         working-directory: flutter-app
         run: |
           flutter pub get
-          flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --dump-info
+          flutter build web --release --wasm --no-wasm-dry-run --no-web-resources-cdn --dump-info
 
       - name: Bundle size summary
         working-directory: flutter-app
         run: |
+          pip install --quiet brotli 2>/dev/null || true
           python3 - <<'PYEOF'
-          import glob, gzip, json, os
+          import glob, gzip, os
+          try:
+              import brotli as _br
+              def comp_br(data):
+                  return len(_br.compress(data, quality=11))
+          except Exception:
+              comp_br = None
           def mb(n):
-              return f"{n/1048576:.2f} MB"
-          def sizes(f):
-              if not os.path.isfile(f):
-                  return 0, 0
-              raw = os.path.getsize(f)
-              with open(f, "rb") as fh:
-                  gz = len(gzip.compress(fh.read(), compresslevel=9))
-              return raw, gz
-          def total(files):
-              r = g = 0
-              for f in files:
-                  a, b = sizes(f)
-                  r += a; g += b
-              return r, g
+              return f"{n/1048576:.2f} MB" if n else "—"
+          def raw_size(f):
+              return os.path.getsize(f) if os.path.isfile(f) else 0
+          def gz_size(f):
+              if not os.path.isfile(f): return 0
+              with open(f, "rb") as fh: return len(gzip.compress(fh.read(), compresslevel=9))
+          def br_size(f):
+              if not os.path.isfile(f) or comp_br is None: return 0
+              with open(f, "rb") as fh: return comp_br(fh.read())
+          def tot(files, fn):
+              return sum(fn(f) for f in files)
           bw = "build/web"
           main_js = f"{bw}/main.dart.js"
-          wasm_files = sorted(glob.glob(f"{bw}/canvaskit/**/*.wasm", recursive=True))
-          chromium_wasm = next((f for f in wasm_files if "chromium" in f), None)
+          main_wasm = f"{bw}/main.dart.wasm"
+          main_mjs = f"{bw}/main.dart.mjs"
+          skwasm_files = sorted(glob.glob(f"{bw}/canvaskit/skwasm/*.wasm")) or sorted(glob.glob(f"{bw}/canvaskit/**/*.wasm", recursive=True))
+          skwasm_files = [f for f in skwasm_files if "skwasm" in f]
+          chromium_wasm = f"{bw}/canvaskit/chromium/canvaskit.wasm"
           font_files = sorted(f for f in glob.glob(f"{bw}/assets/fonts/**/*", recursive=True) if os.path.isfile(f))
           data_files = [f for f in glob.glob(f"{bw}/assets/assets/*") if os.path.isfile(f)]
           symbol_files = glob.glob(f"{bw}/**/*.symbols", recursive=True)
-          notices = glob.glob(f"{bw}/NOTICES*")
           all_files = [p for p in glob.glob(f"{bw}/**", recursive=True) if os.path.isfile(p)]
+          idx = f"{bw}/index.html"; boot = f"{bw}/flutter_bootstrap.js"
+          js_path = [f for f in [idx, boot, main_js, chromium_wasm] if os.path.isfile(f)] + font_files
+          wasm_path = [f for f in [idx, boot, main_wasm, main_mjs] if os.path.isfile(f)] + skwasm_files + font_files
           rows = []
-          if os.path.isfile(main_js):
-              r, g = sizes(main_js)
-              rows.append(("main.dart.js (gzip)", g))
-              rows.append(("main.dart.js (raw)", r))
-          # first load (Chrome): index + bootstrap + main + chromium wasm + fonts (gzip)
-          fl_parts = [f"{bw}/index.html", f"{bw}/flutter_bootstrap.js", main_js]
-          if chromium_wasm: fl_parts.append(chromium_wasm)
-          fl_parts += font_files
-          fl_parts = [f for f in fl_parts if os.path.isfile(f)]
-          if fl_parts:
-              _, fl_gz = total(fl_parts)
-              r, g = sizes(main_js) if os.path.isfile(main_js) else (0, 0)
-              rows.append(("First load, Chrome (gzip)", fl_gz))
-          if wasm_files:
-              r, _ = total(wasm_files)
-              rows.append(("Engine runtime canvaskit/ (raw, all variants)", r))
+          rows.append(("main.dart.js raw", tot([main_js], raw_size)))
+          rows.append(("main.dart.js gzip", tot([main_js], gz_size)))
+          if comp_br: rows.append(("main.dart.js brotli", tot([main_js], br_size)))
+          if os.path.isfile(main_wasm):
+              rows.append(("main.dart.wasm raw", tot([main_wasm], raw_size)))
+              rows.append(("main.dart.wasm gzip", tot([main_wasm], gz_size)))
+              if comp_br: rows.append(("main.dart.wasm brotli", tot([main_wasm], br_size)))
+          if skwasm_files:
+              rows.append(("Engine skwasm gzip", tot(skwasm_files, gz_size)))
+              if comp_br: rows.append(("Engine skwasm brotli", tot(skwasm_files, br_size)))
+          if os.path.isfile(chromium_wasm):
+              rows.append(("Engine canvaskit chromium gzip", tot([chromium_wasm], gz_size)))
+              if comp_br: rows.append(("Engine canvaskit chromium brotli", tot([chromium_wasm], br_size)))
+          rows.append(("First load JS-path gzip", tot(js_path, gz_size)))
+          if comp_br: rows.append(("First load JS-path brotli", tot(js_path, br_size)))
+          if os.path.isfile(main_wasm):
+              rows.append(("First load Wasm-path gzip", tot(wasm_path, gz_size)))
+              if comp_br: rows.append(("First load Wasm-path brotli", tot(wasm_path, br_size)))
           if font_files:
-              r, g = total(font_files)
-              rows.append(("Fonts (raw)", r))
-              rows.append(("Fonts (gzip)", g))
+              rows.append(("Fonts raw", tot(font_files, raw_size)))
+              rows.append(("Fonts gzip", tot(font_files, gz_size)))
+              if comp_br: rows.append(("Fonts brotli", tot(font_files, br_size)))
           if data_files:
-              r, g = total(data_files)
-              rows.append(("App assets data.enc+icon (raw)", r))
-          if notices:
-              r, _ = total(notices)
-              rows.append(("Licence NOTICES (raw)", r))
+              rows.append(("App assets data.enc+icon raw", tot(data_files, raw_size)))
           if symbol_files:
-              r, _ = total(symbol_files)
-              rows.append(("Debug symbols never downloaded (raw)", r))
+              rows.append(("Debug symbols never downloaded raw", tot(symbol_files, raw_size)))
           if all_files:
-              r, _ = total(all_files)
-              rows.append(("build/web total (raw, all files)", r))
-          # per-package breakdown from --dump-info JSON (best effort)
-          tops = []
-          for jf in sorted(glob.glob(f"{bw}/**/*.info.json", recursive=True)):
-              try:
-                  tree = json.load(open(jf))
-              except Exception as e:
-                  print("dump-info parse failed:", jf, e)
-                  continue
-              agg = {}
-              def pkg_of(nm):
-                  nm = str(nm)
-                  if nm.startswith("package:"):
-                      return nm.split("/")[0]
-                  if nm.startswith("dart:"):
-                      return "dart:* (SDK)"
-                  return nm[:60]
-              def walk(n):
-                  if isinstance(n, dict):
-                      sz = n.get("size")
-                      nm = n.get("name")
-                      has_children = any(isinstance(v, (dict, list)) for k, v in n.items() if k not in ("name", "size"))
-                      if nm and isinstance(sz, (int, float)) and sz > 0 and not ("children" in n or "compounds" in n or "deferredContents" in n):
-                          k = pkg_of(nm)
-                          agg[k] = agg.get(k, 0) + int(sz)
-                      for v in n.values():
-                          walk(v)
-                  elif isinstance(n, list):
-                      for v in n:
-                          walk(v)
-              walk(tree)
-              if agg:
-                  tops = sorted(agg.items(), key=lambda kv: -kv[1])[:25]
-                  break
-          out = []
-          out.append("## Web bundle size (measurement, dump-info)\n")
-          out.append("| metric | size |\n|---|---:|")
+              rows.append(("build/web total raw", tot(all_files, raw_size)))
+          out = ["## Web bundle size (measurement, wasm build)\n", "| metric | size |\n|---|---:|"]
           for label, val in rows:
               out.append(f"| {label} | {mb(val)} |")
-          if tops:
-              out.append("\n### main.dart.js by package (pre-gzip, --dump-info)\n\n| package | size |\n|---|---:|")
-              for nm, sz in tops:
-                  out.append(f"| {nm} | {sz/1024:.0f} KB |")
-          else:
-              out.append("\n(no per-package data parsed from dump-info JSON; raw JSON is in the bundle-dump-info artifact)")
+          if not comp_br:
+              out.append("\n(brotli python module unavailable in runner — brotli rows skipped)")
           text = "\n".join(out) + "\n"
           with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as fh:
               fh.write(text)
