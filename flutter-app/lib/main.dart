@@ -638,6 +638,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         goToHome: _goToHome,
         goToMoreMenu: _goToMoreMenu,
         goToChat: _goToChat,
+        openChatDirect: (String uid) {
+          // Fallback: وقتی تب گفتگو در دسترس نیست، مستقیم گفتگوی
+          // خصوصی را push کن تا دکمه «گفت گو» از منو بی‌درنگ وارد مکالمه شود.
+          _pushView(ChatScreen(dmPerson: uid));
+        },
         depth: _stack.length,
         child: Scaffold(
           resizeToAvoidBottomInset: !chatActive,

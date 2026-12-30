@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'net_client.dart';
 import 'bspatch_stub.dart'
     if (dart.library.io) 'bspatch_io.dart';
+import 'web_cache_stub.dart'
+    if (dart.library.html) 'web_cache_web.dart' as web_cache;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
@@ -262,6 +264,20 @@ class Updater {
     }
     if (const bool.fromEnvironment('BAZAAR')) {
       // نسخهٔ بازار: به‌روزرسانی فقط از طریق خود بازار انجام می‌شود
+      updateDownloadUrl.value = null;
+      _autoRunning = false;
+    } else if (kIsWeb) {
+      // وب: اگر ورژن سرور (apkVersion در appmeta) جدیدتر از ورژن فعلی وب
+      // باشد، خودکار کش Service Worker و کش‌های مرورگر را پاک کرده و
+      // مجدد بارگذاری می‌کنیم تا ورژن آخر در هر ورود بالا بیايد — بدون
+      // نیاز به پاک‌سازی رم و اجرا دستی.
+      if (apkVersion.isNotEmpty &&
+          apkVersion != currentAppVersion &&
+          _isNewer(apkVersion, currentAppVersion)) {
+        phase.value = 'در حال دریافت آخرین نسخهٔ وب…';
+        await web_cache.clearWebCachesAndReload(once: true);
+        phase.value = '';
+      }
       updateDownloadUrl.value = null;
       _autoRunning = false;
     } else if (!kIsWeb &&

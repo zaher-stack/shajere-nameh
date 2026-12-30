@@ -195,6 +195,31 @@ class _ChatScreenState extends State<ChatScreen> {
     scroll.addListener(_onScroll);
     input.addListener(_onInputChanged);
 
+    // consum سيگنال DM مانده از openDmDirect (dmPerson صفر باشد).
+    if (widget.dmPerson == null && ChatScreen.pendingDmUid != null && ChatScreen.pendingDmUid!.isNotEmpty) {
+      final uid = ChatScreen.pendingDmUid!;
+      ChatScreen.pendingDmUid = null;
+      final peer = AppData.instance.byId(uid);
+      final perm = peer == null
+          ? const ChatPermission(true)
+          : canChatWith(peer, Session.myId, Session.isAdmin);
+      if (perm.allowed) {
+        dmWith = uid;
+        activeChatId = dmChannelId(Session.myId, dmWith!);
+        ChatScreen._syncInConversation();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 5),
+              content: Text(perm.reason),
+            ),
+          );
+        });
+      }
+    }
+
     if (widget.dmPerson != null && widget.dmPerson!.isNotEmpty) {
       final peer = AppData.instance.byId(widget.dmPerson!);
       final perm = peer == null
@@ -1039,6 +1064,8 @@ class _ChatScreenState extends State<ChatScreen> {
       items = [payload, ...items];
       await ChatService.saveLocal('local_notes', items);
     } else {
+      // ذخیره bytes محلی برای ریپلی صوت/رسانه در وب و محلی (fresh messages)
+      ChatService.rememberLocalMediaBytes(name, bytes);
       final ok = await ChatService.postWithFile(cid, payload, bytes, name);
       if (dmWith != null) await DmStore.add(dmWith!);
       if (!ok && mounted) {

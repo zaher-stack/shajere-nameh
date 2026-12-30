@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'chat_db.dart';
+import 'media_download.dart';
 import 'chat_transport.dart';
 import 'crypto.dart';
 import 'server_clock.dart';
@@ -301,6 +302,31 @@ class ChatService {
     return (await postWithFileUrl(channel, payload, bytes, filename)) != null;
   }
 
+  /// ذخیره‌سازی bytes برای پیام‌های رسانه‌ای محلی (به‌ویژه صوت ضبط‌شده در وب)
+  /// تا ریپلی مستقیم بدون احتیاج به آدرس سرور صورت گیرد.
+  static final Map<String, List<int>> _localMediaBytes = {};
+
+  static void rememberLocalMediaBytes(String name, List<int> bytes) {
+    if (name.isEmpty || bytes.isEmpty) return;
+    _localMediaBytes[name] = bytes;
+    // نگهداری در أوانہ تا حد متعارف جلوگیری از تمام شدن حافظه.
+    if (_localMediaBytes.length > 120) {
+      _localMediaBytes.remove(_localMediaBytes.keys.first);
+    }
+  }
+
+  /// ساخت URL blob از bytes ذخیره‌شده برای پردازش در مرورگر (وب).
+  static String? _blobUrlFor(String name) {
+    final bytes = _localMediaBytes[name];
+    if (bytes == null || bytes.isEmpty) return null;
+    final mime = name.toLowerCase().endsWith('.m4a')
+        ? 'audio/mp4'
+        : (name.toLowerCase().endsWith('.mp3')
+            ? 'audio/mpeg'
+            : 'application/octet-stream');
+    return blobUrlForBytes(bytes, mime: mime);
+  }
+
   static Future<String> mediaPath(String name) async {
     if (kIsWeb) return '';
     final dir = await getApplicationDocumentsDirectory();
@@ -311,9 +337,11 @@ class ChatService {
 
   static Future<String?> ensureMedia(String? localName, String? url) async {
     if (localName == null || localName.isEmpty) return null;
-    // در وب فایل محلی نداریم؛ آدرس شبکه را برمی‌گردانیم تا نمایش‌دهنده
-    // (با kIsWeb) تصویر را مستقیم از سرور بخواند.
-    if (kIsWeb) return (url == null || url.isEmpty) ? null : url;
+    // در وب: ابتدا bytes محلی ذخیره‌شده را بررسی کن؛ سپس آدرس شبکه.
+    if (kIsWeb) {
+      if (_localMediaBytes.containsKey(localName)) return _blobUrlFor(localName);
+      return (url == null || url.isEmpty) ? null : url;
+    }
     final path = await mediaPath(localName);
     if (File(path).existsSync()) return path;
     if (url == null || url.isEmpty) return null;

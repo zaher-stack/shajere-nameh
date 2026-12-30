@@ -14,6 +14,12 @@ String _safeName(String raw) {
   return cleaned;
 }
 
+/// ساخت blob URL واقعی از bytes برای پردازش صوت/رسانه در مرورگر (وب).
+/// در پلتفرم‌های غیروب همیشه null برمی‌گردد.
+String? blobUrlForBytes(List<int> bytes, {String mime = 'application/octet-stream'}) {
+  return null;
+}
+
 Future<MediaDownloadResult> saveMediaFile({
   required String pathOrUrl,
   required String fileName,

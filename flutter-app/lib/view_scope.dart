@@ -8,6 +8,9 @@ class ViewScope extends InheritedWidget {
   /// رفتن مستقیم به تب گفتگو (index=1) — برای دکمه‌های «گفت گو»
   /// `uid` غیرخالی یعنی پس از رفتن به تب گفتگو، DM با این کاربر باز شود.
   final void Function(String? uid)? goToChat;
+  /// بازکردن مستقیم گفتگوی خصوصی بدون تب اصلی (fallback برای زمانی که
+  /// `goToChat` در دسترس نیست). توسط app در startup تنظیم می‌شود.
+  final void Function(String uid)? openChatDirect;
   final int depth;
 
   const ViewScope({
@@ -17,6 +20,7 @@ class ViewScope extends InheritedWidget {
     this.goToHome,
     this.goToMoreMenu,
     this.goToChat,
+    this.openChatDirect,
     this.depth = 0,
     required super.child,
   });
@@ -46,7 +50,12 @@ void goToChatDm(BuildContext context, String uid) {
   final scope = ViewScope.maybeOf(context);
   if (scope != null && scope.goToChat != null) {
     scope.goToChat!(uid);
+    return;
   }
+  // Fallback: وقتی تب گفتگو در دسترس نیست (ViewScope بدون goToChat یا
+  // خارج از نوار تب)، مستقیم گفتگوی خصوصی را push کن تا دکمه «گفت گو»
+  // از منو بی‌درنگ و با عکس‌العمل وارد مکالمه شود.
+  scope?.openChatDirect?.call(uid);
 }
 
 void backView(BuildContext context) {

@@ -45,6 +45,22 @@ void _triggerAnchorDownload(String href, String fileName) {
   body.callMethod<JSAny?>('removeChild'.toJS, a);
 }
 
+/// ساخت blob URL واقعی از bytes برای پردازش صوت/رسانه در مرورگر (وب).
+/// در پلتفرم‌های غیروب همیشه null برمی‌گردد.
+String? blobUrlForBytes(List<int> bytes, {String mime = 'application/octet-stream'}) {
+  if (bytes.isEmpty) return null;
+  try {
+    final jsParts = <JSAny>[Uint8List.fromList(bytes).toJS].toJS;
+    final opts = JSObject()..setProperty('type'.toJS, mime.toJS);
+    final blobCtor = globalContext.getProperty<JSFunction>('Blob'.toJS);
+    final blob = blobCtor.callAsConstructor<JSObject>(jsParts, opts);
+    final urlObj = globalContext.getProperty<JSObject>('URL'.toJS);
+    return urlObj.callMethod<JSString>('createObjectURL'.toJS, blob).toDart;
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<MediaDownloadResult> saveMediaFile({
   required String pathOrUrl,
   required String fileName,
