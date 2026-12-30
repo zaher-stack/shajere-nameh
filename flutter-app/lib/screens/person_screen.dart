@@ -51,14 +51,56 @@ Future<void> _openProfilePhoto(BuildContext context, Person p) async {
   );
 }
 
-class PersonScreen extends StatelessWidget {
+class PersonScreen extends StatefulWidget {
   final String personId;
   const PersonScreen({super.key, required this.personId});
 
   @override
+  State<PersonScreen> createState() => _PersonScreenState();
+}
+
+class _PersonScreenState extends State<PersonScreen> {
+  // محاسبه‌های پرهزینه‌ی شجره‌شناسی (زنجیرهٔ والدين، خطیر مادري)
+  // فقط یک بار در initState انجام می‌شود تا هر بار که build اجرا می‌شود
+  // دوباره کل شجره را پیمایش نکند — این دلیل اصلی لج بخورده‌ی پروفایل بود.
+  List<String>? _line;
+  List<String>? _maternal;
+  int _momLinks = 0;
+  int? _clanId;
+
+  @override
+  void didUpdateWidget(PersonScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.personId != widget.personId) {
+      _line = null;
+      _maternal = null;
+      _momLinks = 0;
+      _clanId = null;
+      setState(() {});
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _compute();
+  }
+
+  void _compute() {
+    final data = AppData.instance;
+    final p = data.byId(widget.personId);
+    if (p == null) return;
+    _clanId = p.subClanId;
+    final purePaternal = lineageToRootPaternal(p);
+    _line = purePaternal ?? bestLineage(p);
+    _maternal = lineageToRootMaternal(p);
+    _momLinks = _line != null ? maternalLinksIn(_line!) : 0;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
-    final p = data.byId(personId);
+    final p = data.byId(widget.personId);
     if (p == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('شخص')),
@@ -138,16 +180,18 @@ class PersonScreen extends StatelessWidget {
         ),
       );
     }
-    final clan = p.subClanId != null ? data.clanById(p.subClanId!) : null;
-    final purePaternal = lineageToRootPaternal(p);
-    final line = purePaternal ?? bestLineage(p);
-    final maternal = lineageToRootMaternal(p);
-    final momLinks = line != null ? maternalLinksIn(line) : 0;
+    // clan و زنجیرهٔ والدين از state缓存 شده‌اند — فقط یک بار محاسبه شد.
+    final clan = _clanId != null ? data.clanById(_clanId!) : null;
+    final line = _line;
+    final maternal = _maternal;
+    final momLinks = _momLinks;
 
     return Scaffold(
       bottomNavigationBar: _ActionBar(person: p),
-      body: Column(
-        children: [
+      body: RepaintBoundary(
+        key: ValueKey(widget.personId),
+        child: Column(
+          children: [
           Container(
             decoration: const BoxDecoration(
               gradient: Brand.gradient,
@@ -353,12 +397,13 @@ class PersonScreen extends StatelessWidget {
             ),
           _RelativesCard(p: p),
           const SizedBox(height: 24),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
-    );
+      ],
+    ),
+    ),
+  );
   }
 
   Widget _badge(String text, Color bg) {

@@ -621,11 +621,31 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final content = _stack.isEmpty ? _tabScreen(index) : _stack.last;
-    final fullScreen = _stack.isNotEmpty &&
-        (content is AdminPanelScreen ||
-            (content is DeferredPage && content.fullScreen));
-    final chatActive = (index == 1 && _stack.isEmpty) || content is ChatScreen;
+    final baseScreen = _tabScreen(index);
+    // وقتی یک بین‌صفحه روی stack پا وجود دارد، تب اصلی را از tree حذف
+    // نمی‌کنیم: آن را در لایه‌ی زیرین نگه می‌داریم تا وضعیتش (متن سرچ،
+    // فهرست نتایج، فیلترهای پیشرفته) هنگام برگشت از بین‌صفحه حفظ شود.
+    // در غیر این صورت StatefulWidgetِ تب (مثل صفحه‌ی جستجو) از بین
+    // می‌رود و متنی که کاربر نوشتهبوده را به‌دلی حذف می‌کند.
+    final content = _stack.isEmpty
+        ? baseScreen
+        : Stack(
+            children: [
+              baseScreen,
+              ..._stack.map((w) => Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: w)),
+            ],
+          );
+    final overlayWidget = _stack.isEmpty ? null : _stack.last;
+    final fullScreen = overlayWidget != null &&
+        (overlayWidget is AdminPanelScreen ||
+            (overlayWidget is DeferredPage && overlayWidget.fullScreen));
+    final chatActive = (index == 1 && _stack.isEmpty) ||
+        (overlayWidget is ChatScreen);
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureBottomBar());
     return PopScope(
       canPop: !_canGoBack,
@@ -860,7 +880,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final data = AppData.instance;
     final topPad = MediaQuery.paddingOf(context).top;
-    return ListView(
+    return RepaintBoundary(
+      key: const ValueKey('HomeScreen'),
+      child: ListView(
       padding: EdgeInsets.zero,
       children: [
         Container(
@@ -1265,6 +1287,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 24),
       ],
+    ),
     );
   }
 

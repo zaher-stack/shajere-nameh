@@ -69,13 +69,15 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final topPad = MediaQuery.paddingOf(context).top;
-    return Column(
-      children: [
-        Container(
-          decoration: const BoxDecoration(
-            gradient: Brand.gradient,
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-          ),
+    return RepaintBoundary(
+      key: const ValueKey('SearchScreen'),
+      child: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: Brand.gradient,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+            ),
           padding: EdgeInsets.fromLTRB(16, topPad > 0 ? topPad + 14 : 20, 16, 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -175,8 +177,9 @@ class _SearchScreenState extends State<SearchScreen> {
                         );
                       },
                     ),
+          ),
+          ],
         ),
-      ],
     );
   }
 }
