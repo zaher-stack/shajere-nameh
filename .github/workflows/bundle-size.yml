@@ -55,6 +55,8 @@ jobs:
           def mb(n):
               return f"{n/1048576:.2f} MB"
           def sizes(f):
+              if not os.path.isfile(f):
+                  return 0, 0
               raw = os.path.getsize(f)
               with open(f, "rb") as fh:
                   gz = len(gzip.compress(fh.read(), compresslevel=9))
@@ -69,7 +71,7 @@ jobs:
           main_js = f"{bw}/main.dart.js"
           wasm_files = sorted(glob.glob(f"{bw}/canvaskit/**/*.wasm", recursive=True))
           chromium_wasm = next((f for f in wasm_files if "chromium" in f), None)
-          font_files = sorted(glob.glob(f"{bw}/assets/fonts/*"))
+          font_files = sorted(f for f in glob.glob(f"{bw}/assets/fonts/**/*", recursive=True) if os.path.isfile(f))
           data_files = [f for f in glob.glob(f"{bw}/assets/assets/*") if os.path.isfile(f)]
           symbol_files = glob.glob(f"{bw}/**/*.symbols", recursive=True)
           notices = glob.glob(f"{bw}/NOTICES*")
