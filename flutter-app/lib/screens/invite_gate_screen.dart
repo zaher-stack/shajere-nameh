@@ -13,7 +13,7 @@ import '../chat.dart';
 import '../support_voice.dart';
 import '../session.dart';
 import '../theme.dart';
-import 'admin_panel_screen.dart';
+import 'admin_panel_screen.dart' deferred as admin_panel;
 import 'identity_screen.dart';
 import 'scan_screen.dart';
 
@@ -87,10 +87,22 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     }
     final norm = code.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
     if (norm.contains('مدیر')) {
+      try {
+        await admin_panel.loadLibrary();
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            busy = false;
+            message = 'بارگذاری پنل مدیریت انجام نشد. اتصال اینترنت را بررسی کنید.';
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
       await Navigator.push(
         context,
         MaterialPageRoute(
-            builder: (_) => const AdminPanelScreen()),
+            builder: (_) => const admin_panel.AdminPanelScreen()),
       );
       if (mounted) setState(() => busy = false);
       return;

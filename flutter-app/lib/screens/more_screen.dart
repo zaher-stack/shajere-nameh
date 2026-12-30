@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
+import '../deferred_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
 import '../channels.dart';
@@ -17,7 +18,7 @@ import 'council_screen.dart';
 import 'security_screens.dart';
 import 'funds_screen.dart';
 import 'invite_picker_screen.dart';
-import 'admin_panel_screen.dart';
+import 'admin_panel_screen.dart' deferred as admin_panel;
 import '../invite_code.dart';
 import '../session.dart';
 import '../funds.dart';
@@ -59,7 +60,12 @@ class MoreScreen extends StatelessWidget {
               const Color(0xFFE76F51),
               () => openView(
                     context,
-                    const AdminPanelScreen(),
+                    DeferredPage(
+                      load: () => admin_panel.loadLibrary(),
+                      builder: (_) => const admin_panel.AdminPanelScreen(),
+                      label: 'در حال بارگذاری پنل مدیریت…',
+                      fullScreen: true,
+                    ),
                   )),
         _item(
             context,

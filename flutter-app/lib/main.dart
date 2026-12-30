@@ -34,7 +34,6 @@ import 'home_navigation.dart';
 import 'deferred_page.dart';
 import 'theme.dart';
 import 'updater.dart';
-import 'screens/admin_panel_screen.dart';
 import 'screens/invite_gate_screen.dart';
 import 'tree_screen.dart';
 import 'tree_store.dart';
@@ -642,8 +641,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           );
     final overlayWidget = _stack.isEmpty ? null : _stack.last;
     final fullScreen = overlayWidget != null &&
-        (overlayWidget is AdminPanelScreen ||
-            (overlayWidget is DeferredPage && overlayWidget.fullScreen));
+        (overlayWidget is DeferredPage && overlayWidget.fullScreen);
     final chatActive = (index == 1 && _stack.isEmpty) ||
         (overlayWidget is ChatScreen);
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureBottomBar());
