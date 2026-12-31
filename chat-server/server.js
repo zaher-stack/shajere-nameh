@@ -1471,12 +1471,25 @@ function isMirMohammadClanServer(pid) {
 }
 
 // ===== نرمال‌سازی شماره موبایل برای مقایسه (هر دو سمت) =====
-// +98 / 0098 / 98 به قالب ملی 09… تبدیل می‌شود؛ فاصله و نشانه‌ها حذف می‌شوند.
+// خروجی: فرم بین‌المللی بدون + — ایران 98… و عراق 964…
+// شکل‌های +98/0098/98/09/9… و +964/00964/964/07/7… همه فهمیده می‌شوند؛
+// ارقام فارسی و عربی هم به لاتین تبدیل می‌شوند.
 function normalizePhoneDigitsServer(raw) {
-  let d = String(raw || '').replace(/[^\d]/g, '').slice(0, 32);
-  if (d.startsWith('0098')) d = '0' + d.slice(4);
-  else if (d.startsWith('98') && d.length === 12) d = '0' + d.slice(2);
-  if (d.length === 10 && d.startsWith('9')) d = '0' + d;
+  let d = String(raw || '')
+    .replace(/[۰-۹]/g, (c) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)))
+    .replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))
+    .replace(/[^\d]/g, '')
+    .slice(0, 32);
+  if (d.startsWith('00964')) return '964' + d.slice(5);
+  if (d.startsWith('0098')) return '98' + d.slice(4);
+  if (d.startsWith('964') && d.length === 13) return d;
+  if (d.startsWith('98') && d.length === 12) return d;
+  if (d.length === 11 && d[0] === '0') {
+    if (d[1] === '9') return '98' + d.slice(1);
+    if (d[1] === '7') return '964' + d.slice(1);
+  }
+  if (d.length === 10 && d[0] === '9') return '98' + d;
+  if (d.length === 10 && d[0] === '7') return '964' + d;
   return d;
 }
 function rebuildTreeChildrenMap(map) {
@@ -3660,7 +3673,7 @@ const server = http.createServer(async (req, res) => {
 
       // جستجوی شماره در شجره‌نامه: در داده‌های parsed، شماره با key 'u'
       // ذخیره می‌شود (همان‌نحوی که family_echo.dart parseScript استفاده می‌کند).
-      // هر دو سمت قبل از مقایسه نرمال می‌شوند (+98/0098/98 → 09…).
+      // هر دو سمت قبل از مقایسه به فرم بین‌المللی (98…/964…) نرمال می‌شوند.
       let matchedPersonId = '';
       for (const [pid, rec] of treeParsed.entries()) {
         const mob = normalizePhoneDigitsServer(rec['u'] || '');

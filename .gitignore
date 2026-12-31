@@ -13,3 +13,6 @@ flutter-app/lib/app_secret.dart
 flutter-app/android/keystore.jks
 export_data.env
 family-app/data/
+
+# درخواست‌های ثبت شمارهٔ ربات تلگرام (زمان اجرا روی REZA)
+chat-server/reg_requests.json
