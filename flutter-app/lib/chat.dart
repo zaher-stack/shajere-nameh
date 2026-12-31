@@ -319,11 +319,16 @@ class ChatService {
   static String? _blobUrlFor(String name) {
     final bytes = _localMediaBytes[name];
     if (bytes == null || bytes.isEmpty) return null;
-    final mime = name.toLowerCase().endsWith('.m4a')
+    final ln = name.toLowerCase();
+    final mime = ln.endsWith('.m4a')
         ? 'audio/mp4'
-        : (name.toLowerCase().endsWith('.mp3')
+        : (ln.endsWith('.mp3')
             ? 'audio/mpeg'
-            : 'application/octet-stream');
+            : (ln.endsWith('.webm')
+                ? 'audio/webm'
+                : (ln.endsWith('.ogg') || ln.endsWith('.opus')
+                    ? 'audio/ogg'
+                    : 'application/octet-stream')));
     return blobUrlForBytes(bytes, mime: mime);
   }
 

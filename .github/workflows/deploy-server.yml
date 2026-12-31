@@ -44,7 +44,7 @@ jobs:
           CHANGED=$(git diff --name-only "$BEFORE" "${{ github.sha }}" || true)
           echo "Changed files:"; echo "$CHANGED"
           SERVER=false; CADDYF=false; COMPOSE=false
-          if echo "$CHANGED" | grep -Eq '^chat-server/(server\.js|package\.json|package-lock\.json|schema\.sql|Dockerfile)$'; then SERVER=true; fi
+          if echo "$CHANGED" | grep -Eq '^chat-server/(server\.js|package\.json|package-lock\.json|schema\.sql|Dockerfile|call\.html)$'; then SERVER=true; fi
           if echo "$CHANGED" | grep -Eq '^chat-server/Caddyfile$'; then CADDYF=true; fi
           if echo "$CHANGED" | grep -Eq '^chat-server/docker-compose\.yml$'; then COMPOSE=true; fi
           echo "server_changed=$SERVER" >> "$GITHUB_OUTPUT"
@@ -88,6 +88,8 @@ jobs:
             chat-server/docker-compose.yml "${SSH_USER}@${VPS_HOST}:/tmp/docker-compose.yml.new"
           scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no \
             chat-server/Caddyfile "${SSH_USER}@${VPS_HOST}:/tmp/Caddyfile.new"
+          scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no \
+            chat-server/call.html "${SSH_USER}@${VPS_HOST}:/tmp/call.html.new"
 
           ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no "${SSH_USER}@${VPS_HOST}" "SERVER_CHANGED='${SERVER_CHANGED:-false}' CADDYFILE_CHANGED='${CADDYFILE_CHANGED:-false}' COMPOSE_CHANGED='${COMPOSE_CHANGED:-false}' bash -s" <<'REMOTE'
           set -euo pipefail
@@ -96,9 +98,11 @@ jobs:
           cp server.js "server.js.bak.$TS"
           cp docker-compose.yml "docker-compose.yml.bak.$TS"
           cp Caddyfile "Caddyfile.bak.$TS" 2>/dev/null || true
+          cp call.html "call.html.bak.$TS" 2>/dev/null || true
 
           # Verify backup and replace server.js cleanly
           mv /tmp/server.js.new server.js
+          mv /tmp/call.html.new call.html
           mv /tmp/docker-compose.yml.new docker-compose.yml
           # کپی درجا روی همان inode (نه mv): مانت bind کانتینر Caddy به inode فعلی
           # گره خورده؛ mv فقط مسیر هاست را عوض می‌کند و داخل کانتینر همان فایل

@@ -384,7 +384,9 @@ self.addEventListener('fetch', function (e) {
   if (url.origin !== self.location.origin && !isKnownHost) return;
 
   // پوستهٔ برنامه: پاسخ فوری از کش + به‌روزرسانی پس‌زمینه (SWR)
-  if (url.origin === self.location.origin && (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html')) {
+  // فقط پوستهٔ اصلی برنامه — مسیر /call صفحهٔ تماس است و نباید پوستهٔ چت بگیرد
+  // (قبلاً هر navigate ـی پوسته می‌گرفت و دکمه تماس به‌جای صفحه تماس، برنامه را باز می‌کرد)
+  if (url.origin === self.location.origin && (url.pathname === '/' || url.pathname === '/index.html')) {
     e.respondWith(
       caches.open(SHELL_CACHE).then(function (cache) {
         return cache.match('/index.html').then(function (cached) {

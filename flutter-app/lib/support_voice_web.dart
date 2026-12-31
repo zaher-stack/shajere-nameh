@@ -17,6 +17,7 @@ extension type _MediaRecorder._(JSObject _) implements JSObject {
   external _MediaRecorder(JSObject stream);
   external void start();
   external void stop();
+  external String get mimeType;
   external set ondataavailable(JSFunction cb);
   external set onstop(JSFunction cb);
 }
@@ -54,7 +55,11 @@ class VoiceRecorder {
       final stream = await _getUserMedia(constraints).toDart;
       _stream = stream as JSObject;
       _chunks.clear();
-      final mr = _MediaRecorder(_stream!);
+      // بیت‌ریت پایین ثابت (~۲۰kbps) برای حجم خیلی کم پیام صوتی گفتاری
+      final opts = JSObject();
+      opts.setProperty('audioBitsPerSecond'.toJS, 20000.toJS);
+      final mrCtor = globalContext.getProperty<JSFunction>('MediaRecorder'.toJS);
+      final mr = _MediaRecorder(mrCtor.callAsConstructor<JSObject>(_stream!, opts));
       mr.ondataavailable = ((JSAny? e) {
         if (e != null) _chunks.add((e as _BlobEvent).data);
       }).toJS;
@@ -87,7 +92,10 @@ class VoiceRecorder {
       final blob = _Blob(_chunks.toJS);
       final buf = await blob.arrayBuffer().toDart;
       final bytes = (buf as JSArrayBuffer).toDart.asUint8List();
-      final clip = VoiceClip(Uint8List.fromList(bytes), 'webm');
+      // پسوند واقعی از روی mimeType مذاکره‌شده (سافاری: mp4 ← m4a)
+      final mt = mr.mimeType.toLowerCase();
+      final ext = mt.contains('mp4') ? 'm4a' : (mt.contains('ogg') ? 'ogg' : 'webm');
+      final clip = VoiceClip(Uint8List.fromList(bytes), ext);
       _release();
       if (clip.bytes.isEmpty) return null;
       return clip;

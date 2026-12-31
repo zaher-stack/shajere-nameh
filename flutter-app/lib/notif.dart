@@ -374,8 +374,11 @@ class NotifService {
         if (changed) await _saveNotified();
         return;
       }
-      // وقتی WebSocket متصل است، پیام‌ها لحظه‌ای می‌رسند — sweep کامل HTTP فقط هر ۵ دقیقه پشتیبان است
-      if (wsUp && nowMs - _lastFullHttpPollMs < 300 * 1000) {
+      // وقتی WebSocket متصل است، پیام‌ها لحظه‌ای می‌رسند — sweep کامل HTTP فقط هر ۵ دقیقه پشتیبان است.
+      // وقتی WS قطع است کف ۶۰ ثانیه (نه هر ۱۲ ثانیهٔ تایمر) تا ترافیک پس‌زمینه منفجر نشود؛
+      // قبلاً sweep دوازده‌ثانیه‌ای روی همهٔ کانال‌ها برای هر کاربر تا ~۱.۵GB در ماه می‌ساخت.
+      final sweepIntervalMs = wsUp ? 300 * 1000 : 60 * 1000;
+      if (nowMs - _lastFullHttpPollMs < sweepIntervalMs) {
         if (changed) await _saveNotified();
         return;
       }

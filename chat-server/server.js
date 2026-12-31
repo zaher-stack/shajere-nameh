@@ -2887,8 +2887,20 @@ const server = http.createServer(async (req, res) => {
       { urls: 'stun:stun1.l.google.com:19302' },
       { urls: 'stun:stun.cloudflare.com:3478' },
       { urls: 'stun:global.stun.twilio.com:3478' },
+      { urls: 'stun:stun.nextcloud.com:3478' },
+      // TURN رایگان خارجی (OpenRelay) — ترافیک تماس اول از سرویس‌های بیرونی رد می‌شود؛
+      // TURN سرور خودمان پایین‌تر و فقط به‌عنوان آخرین گزینه (هنگام اجبار) اضافه می‌شود.
+      {
+        urls: [
+          'turn:openrelay.metered.ca:3478?transport=udp',
+          'turn:openrelay.metered.ca:80?transport=tcp',
+          'turn:openrelay.metered.ca:443?transport=tcp',
+        ],
+        username: 'openrelay.metered.ca',
+        credential: 'openrelay.metered.ca',
+      },
     ];
-    let turnEnabled = false;
+    let turnEnabled = true; // TURN رایگان خارجی فعال است
     if (TURN_HOST && TURN_SECRET) {
       const ttl = 2 * 60 * 60;
       const username = `${Math.floor(Date.now() / 1000) + ttl}:bgb`;

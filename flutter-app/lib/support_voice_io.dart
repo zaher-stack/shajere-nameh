@@ -20,7 +20,14 @@ class VoiceRecorder {
       final ts = DateTime.now().millisecondsSinceEpoch;
       final dir = await getTemporaryDirectory();
       _path = '${dir.path}/sup_$ts.m4a';
-      await _r.start(const RecordConfig(), path: _path!);
+      // گفتار مونو 16kHz با AAC-LC ‏۲۴kbps: حدود ۳KB/s و بدون افت محسوس کیفیت صدا
+      await _r.start(
+          const RecordConfig(
+              encoder: AudioEncoder.aacLc,
+              bitRate: 24000,
+              sampleRate: 16000,
+              numChannels: 1),
+          path: _path!);
       recording = true;
       return true;
     } catch (_) {

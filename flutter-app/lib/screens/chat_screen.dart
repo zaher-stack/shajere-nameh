@@ -1223,7 +1223,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 durationSec: dur, forcedExt: webAudio.ext);
           } else if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('صدایی ضبط نشد؛ دوباره امتحان کنید')),
+              SnackBar(
+                content: Text(_webRec.lastWasSilent
+                    ? 'صدایی ضبط نشد؛ میکروفون صدا نمی‌گیرد و بی‌صداست — دسترسی میکروفون و وسیلهٔ ورودی صدا را بررسی کنید و دوباره ضبط کنید'
+                    : 'صدایی ضبط نشد؛ دوباره امتحان کنید'),
+              ),
             );
           }
           return;
@@ -1242,7 +1246,14 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!await recorder.hasPermission()) return;
       final ts = DateTime.now().millisecondsSinceEpoch;
       final path = await ChatService.mediaPath('aud_${ts}_${Session.myId}.m4a');
-      await recorder.start(const RecordConfig(), path: path);
+      // گفتار مونو 16kHz با AAC-LC ‏۲۴kbps: حدود ۳KB/s و بدون افت محسوس کیفیت صدا
+      await recorder.start(
+          const RecordConfig(
+              encoder: AudioEncoder.aacLc,
+              bitRate: 24000,
+              sampleRate: 16000,
+              numChannels: 1),
+          path: path);
       setState(() {
         recording = true;
         _recSec = 0;
