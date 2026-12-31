@@ -663,8 +663,11 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
             if (last != null) ...[
               const SizedBox(height: 6),
               Text(
-                trf('آخرین پرداخت شما: {0} تومان', [_faNum(last.amount)])
-                ${mine.length > 1 ? trf(' · {0} پرداخت مجموع {1} تومان', [mine.length, _faNum(total)]) : ''},
+                trf('آخرین پرداخت شما: {0} تومان', [_faNum(last.amount)]) +
+                    (mine.length > 1
+                        ? trf(' · {0} پرداخت مجموع {1} تومان',
+                            [mine.length, _faNum(total)])
+                        : ''),
                 style: const TextStyle(fontSize: 10.5, color: Brand.teal),
               ),
             ],

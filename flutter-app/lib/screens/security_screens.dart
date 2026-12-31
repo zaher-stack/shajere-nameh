@@ -375,8 +375,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         title: Text(g.first.device,
                             style: const TextStyle(fontSize: 12)),
                         subtitle: Text(
-                            trf('آخرین ورود: {0}', [_fmt(g.first.t)])
-                            ${g.length > 1 ? trf('  ·  {0} ورود ثبت‌شده', [g.length]) : ''},
+                            trf('آخرین ورود: {0}', [_fmt(g.first.t)]) +
+                                (g.length > 1
+                                    ? trf('  ·  {0} ورود ثبت‌شده', [g.length])
+                                    : ''),
                             style: const TextStyle(fontSize: 10.5)),
                         trailing: _isCurrent(g)
                             ?       Text(tr('دستگاه فعلی شما'),

@@ -302,7 +302,7 @@ void showAboutSheet(BuildContext context) {
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(tr('درباره‌ی برنامه')),
-      content: const SingleChildScrollView(
+      content: SingleChildScrollView(
         child: Text(
           tr('شجره‌نامه‌ی بگ‌زاده‌های بانه — شبکه‌ی خصوصی طایفه‌ی میر محمد خان\n\n') +
           tr('این برنامه برای اعضای نسل میر محمد خان ساخته شده تا خانواده‌ی ') +
