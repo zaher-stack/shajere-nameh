@@ -76,6 +76,24 @@ jobs:
               sys.exit('Previous release is not a valid APK/ZIP file')
           PY
           echo "has_old=true" >> "$GITHUB_OUTPUT"
+          # APKهای تک‌معماری نسخهٔ قبلی (برای پچ دلتای هر معماری)؛ اگر در
+          # انتشار قبلی نبودند، این انتشار برای آن معماری پچ ندارد و مشتری
+          # یک بار فایل کامل مخصوص معماری‌اش را خودکار می‌گیرد.
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            ABI_URL=$(python3 -c "import json,sys; m=json.load(open('prev_version.json')); print((m.get('apkByAbi') or {}).get(sys.argv[1],{}).get('url',''))" "$ABI")
+            ABI_SHA=$(python3 -c "import json,sys; m=json.load(open('prev_version.json')); print((m.get('apkByAbi') or {}).get(sys.argv[1],{}).get('sha256',''))" "$ABI")
+            if [ -n "$ABI_URL" ]; then
+              if curl --fail --silent --show-error --location --retry 3 --retry-all-errors "$ABI_URL" -o "old-${ABI}.apk" 2>/dev/null; then
+                if [ -n "$ABI_SHA" ]; then
+                  printf '%s  old-%s.apk\n' "$ABI_SHA" "$ABI" | sha256sum --check --status || { echo "::error::Previous ${ABI} APK does not match version.json"; exit 1; }
+                fi
+                echo "prev split apk ready: $ABI"
+              else
+                echo "::warning::previous split apk unavailable: $ABI (no delta for it this release)"
+                rm -f "old-${ABI}.apk"
+              fi
+            fi
+          done
 
       - name: Prepare and validate release notes
         run: |
@@ -147,7 +165,161 @@ jobs:
         run: |
           flutter build apk --release --dart-define=APP_VERSION=${{ steps.prev.outputs.new }}
           cp build/app/outputs/flutter-apk/app-release.apk ../bagzadeh-baneh.apk
+          flutter build apk --release --split-per-abi --dart-define=APP_VERSION=${{ steps.prev.outputs.new }}
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../bagzadeh-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../bagzadeh-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk ../bagzadeh-x86_64.apk
           echo "APK size: $(stat -c%s ../bagzadeh-baneh.apk) bytes" >> $GITHUB_STEP_SUMMARY
+
+      - name: Normalize split APKs (stored libapp) and re-sign
+        env:
+          BAGZADEH_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BAGZADEH_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # ریشهٔ حجم زیاد پچ: بایت‌های فشردهٔ libapp.so با کوچک‌ترین تغییر
+          # از نقطهٔ تغییر به بعد کاملاً متفاوت می‌شوند و bsdiff آن‌ها را
+          # «دادهٔ جدید» می‌نویسد (مگابایت‌ها برای چند خط تغییر). با STORED
+          # کردن libapp.so و classes.dex، پچ فقط شامل تغییرات واقعی می‌شود.
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$SDK_ROOT/build-tools" -type f -name zipalign | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ] || [ -z "$ZIPALIGN" ]; then echo "::error::apksigner/zipalign not found under $SDK_ROOT"; exit 1; fi
+          cat > normalize_apk.py <<'PY'
+          """Deterministic APK re-zip for delta-friendly patches.
+
+          - Preserves original entry order and raw compressed bytes for most entries
+            (byte-identical across rebuilds when content is unchanged).
+          - Converts lib/*/libapp.so and classes*.dex to STORED so bsdiff sees true
+            content diffs instead of deflate-stream divergence (the root cause of
+            multi-MB patches for tiny code changes).
+          - Drops old signature files (META-INF/*.SF/.RSA/.DSA/MANIFEST.MF, SIG-*)
+            so the caller can re-sign freshly (zipalign + apksigner in CI).
+          """
+          import re
+          import struct
+          import sys
+          import zlib
+
+          LOCAL_SIG = 0x04034B50
+          CD_SIG = 0x02014B50
+          EOCD_SIG = 0x06054B50
+
+          STORE_RE = re.compile(r'(lib/[^/]+/libapp\.so|classes\d*\.dex)$')
+
+
+          def is_sig_file(name):
+              u = name.upper()
+              if not u.startswith('META-INF/'):
+                  return False
+              base = u[len('META-INF/'):]
+              return (base == 'MANIFEST.MF' or base.endswith(('.SF', '.RSA', '.DSA'))
+                      or '/SIG-' in u or base.startswith('SIG-'))
+
+
+          def parse_cd(data):
+              # find EOCD
+              eocd = data.rfind(b'PK\x05\x06')
+              if eocd < 0:
+                  raise ValueError('EOCD not found')
+              (_sig, _disk, _cd_disk, _n_disk, n_total, cd_size, cd_off,
+               comment_len) = struct.unpack_from('<IHHHHIIH', data, eocd)
+              comment = data[eocd + 22:eocd + 22 + comment_len]
+              entries = []
+              p = cd_off
+              for _ in range(n_total):
+                  if struct.unpack_from('<I', data, p)[0] != CD_SIG:
+                      raise ValueError('bad CD signature')
+                  (ver_made, ver_need, flags, method, mtime, mdate, crc, csize,
+                   usize, nlen, elen, clen, disk_start, iattr, eattr,
+                   local_off) = struct.unpack_from('<HHHHHHIIIHHHHHII', data, p + 4)
+                  name = data[p + 46:p + 46 + nlen].decode('utf-8', 'surrogateescape')
+                  entries.append({
+                      'name': name, 'ver_made': ver_made, 'ver_need': ver_need,
+                      'flags': flags, 'method': method, 'mtime': mtime,
+                      'mdate': mdate, 'crc': crc, 'csize': csize, 'usize': usize,
+                      'iattr': iattr, 'eattr': eattr, 'local_off': local_off,
+                  })
+                  p += 46 + nlen + elen + clen
+              return entries, comment
+
+
+          def local_data_start(data, off):
+              if struct.unpack_from('<I', data, off)[0] != LOCAL_SIG:
+                  raise ValueError('bad local header sig')
+              nlen, elen = struct.unpack_from('<HH', data, off + 26)
+              return off + 30 + nlen + elen
+
+
+          def normalize(src_path, dst_path):
+              data = open(src_path, 'rb').read()
+              entries, comment = parse_cd(data)
+              out = bytearray()
+              cd_records = []
+              for e in entries:
+                  name = e['name']
+                  if is_sig_file(name):
+                      continue
+                  ds = local_data_start(data, e['local_off'])
+                  comp = data[ds:ds + e['csize']]
+                  method = e['method']
+                  if STORE_RE.search(name):
+                      if method == 8:
+                          d = zlib.decompressobj(-15)
+                          raw = d.decompress(comp) + d.flush()
+                      elif method == 0:
+                          raw = comp
+                      else:
+                          raise ValueError(f'unsupported method {method} for {name}')
+                      if len(raw) != e['usize']:
+                          raise ValueError(f'size mismatch after inflate: {name}')
+                      new_method, new_data = 0, raw
+                  else:
+                      new_method, new_data = method, comp
+                  name_b = name.encode('utf-8', 'surrogateescape')
+                  flags = e['flags'] & ~0x0008  # no data descriptor; sizes upfront
+                  crc = e['crc']
+                  local_off = len(out)
+                  out += struct.pack(
+                      '<IHHHHHIIIHH', LOCAL_SIG, e['ver_need'], flags, new_method,
+                      e['mtime'], e['mdate'], crc, len(new_data), e['usize'],
+                      len(name_b), 0)
+                  out += name_b
+                  out += new_data
+                  cd_records.append((e, flags, new_method, len(new_data), local_off,
+                                     name_b))
+              cd_off = len(out)
+              for e, flags, method, csize, local_off, name_b in cd_records:
+                  out += struct.pack(
+                      '<IHHHHHHIIIHHHHHII', CD_SIG, e['ver_made'], e['ver_need'],
+                      flags, method, e['mtime'], e['mdate'], e['crc'], csize,
+                      e['usize'], len(name_b), 0, 0, 0, e['iattr'], e['eattr'],
+                      local_off)
+                  out += name_b
+              cd_size = len(out) - cd_off
+              out += struct.pack('<IHHHHIIH', EOCD_SIG, 0, 0, len(cd_records),
+                                 len(cd_records), cd_size, cd_off, len(comment))
+              out += comment
+              open(dst_path, 'wb').write(out)
+
+
+          if __name__ == '__main__':
+              normalize(sys.argv[1], sys.argv[2])
+              print('normalized ->', sys.argv[2])
+          PY
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            SRC="bagzadeh-${ABI}.apk"
+            if [ ! -f "$SRC" ]; then echo "::error::split APK missing: $SRC"; exit 1; fi
+            python3 normalize_apk.py "$SRC" "${SRC%.apk}-norm.apk"
+            "$ZIPALIGN" -f -p 4 "${SRC%.apk}-norm.apk" "${SRC%.apk}-aligned.apk"
+            "$APKSIGNER" sign --ks flutter-app/android/keystore.jks --ks-key-alias bagzadeh --ks-pass env:BAGZADEH_STORE_PASSWORD --key-pass env:BAGZADEH_KEY_PASSWORD --v1-signing-enabled true --v2-signing-enabled true --out "$SRC" "${SRC%.apk}-aligned.apk"
+            "$APKSIGNER" verify --print-certs "$SRC" | grep 'SHA-256 digest' | head -1
+            echo "${ABI}: $(stat -c%s "$SRC") bytes (normalized)" >> $GITHUB_STEP_SUMMARY
+          done
+          NEWCERT=$("$APKSIGNER" verify --print-certs bagzadeh-arm64-v8a.apk | grep 'SHA-256 digest' | head -1)
+          OLDCERT=$("$APKSIGNER" verify --print-certs old.apk | grep 'SHA-256 digest' | head -1)
+          if [ "$NEWCERT" != "$OLDCERT" ]; then echo "::error::signing certificate changed"; exit 1; fi
+          echo "signing certificate unchanged vs previous release"
 
       - name: Verify built APK version metadata
         run: |
@@ -183,52 +355,65 @@ jobs:
             fi
           fi
 
-      - name: Make and round-trip verify delta patch
+      - name: Make and round-trip verify delta patches
         if: steps.prev.outputs.has_old == 'true'
         run: |
           set -euo pipefail
           pip install bsdiff4 --quiet
           python3 - <<'PY'
-          import hashlib, os, sys, zipfile
+          import hashlib, json, os, sys, zipfile
           from pathlib import Path
           import bsdiff4
 
-          old = Path('old.apk')
-          new = Path('bagzadeh-baneh.apk')
-          patch = Path('patch.bsdiff')
-          rebuilt = Path('patch-roundtrip.apk')
-          if not zipfile.is_zipfile(old) or not zipfile.is_zipfile(new):
-              sys.exit('Refusing to publish a patch from a non-APK input')
-          bsdiff4.file_diff(str(old), str(new), str(patch))
-          bsdiff4.file_patch(str(old), str(rebuilt), str(patch))
-
-          def sha(path):
+          def sha(p):
               h = hashlib.sha256()
-              with path.open('rb') as stream:
-                  for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+              with open(p, 'rb') as s:
+                  for chunk in iter(lambda: s.read(1024 * 1024), b''):
                       h.update(chunk)
               return h.hexdigest()
 
-          patch_size = patch.stat().st_size
-          apk_size = new.stat().st_size
-          if patch_size <= 0 or sha(rebuilt) != sha(new):
-              sys.exit('Delta patch round-trip did not exactly reproduce the release APK')
-          if patch_size * 100 >= apk_size * 80:
-              # پچ بزرگ (گذر بسته‌بندی) حذف نمی‌شود: با نام patch-large نگه
-              # داشته می‌شود تا زنجیرهٔ دلتا هرگز قطع نشود. برنامه فقط وقتی
-              # آن را برمی‌دارد که مجموع پچ‌ها از فایل کامل کوچک‌تر باشد.
-              print(f'Delta patch large ({patch_size}/{apk_size} bytes >= 80%): keeping as patch-large.bsdiff so the chain never breaks.')
-              patch.rename('patch-large.bsdiff')
-              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
-                  summary.write(f'\n## 🧩 Delta update\n- Patch large ({patch_size:,} bytes, packaging change); kept as patch-large.bsdiff so the delta chain stays intact.\n')
-              rebuilt.unlink()
-              raise SystemExit(0)
-          ratio = patch_size * 100 / apk_size
-          print(f'Patch SHA-256: {sha(patch)}')
-          print(f'Patch size: {patch_size} bytes ({ratio:.1f}% of full APK)')
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
-              summary.write(f'\n## 🧩 Delta update\n- Patch: **{patch_size:,} bytes ({ratio:.1f}% of APK)**\n- Round-trip verification: **passed**\n')
-          rebuilt.unlink()
+          # (کلید متادیتا، فایل قبلی، فایل جدید) — خالی یعنی APK کامل قدیمی (fat)
+          targets = [
+              ('', 'old.apk', 'bagzadeh-baneh.apk'),
+              ('arm64-v8a', 'old-arm64-v8a.apk', 'bagzadeh-arm64-v8a.apk'),
+              ('armeabi-v7a', 'old-armeabi-v7a.apk', 'bagzadeh-armeabi-v7a.apk'),
+              ('x86_64', 'old-x86_64.apk', 'bagzadeh-x86_64.apk'),
+          ]
+          meta = {}
+          lines = []
+          for key, old_name, new_name in targets:
+              old, new = Path(old_name), Path(new_name)
+              label = key or 'fat'
+              if not old.exists() or not new.exists():
+                  print(f'skip {label}: old or new apk missing')
+                  continue
+              if not zipfile.is_zipfile(old) or not zipfile.is_zipfile(new):
+                  sys.exit(f'non-APK input for {label}')
+              suffix = f'-{key}' if key else ''
+              patch = Path(f'patch{suffix}.bsdiff')
+              rebuilt = Path(f'patch-roundtrip{suffix}.apk')
+              bsdiff4.file_diff(str(old), str(new), str(patch))
+              bsdiff4.file_patch(str(old), str(rebuilt), str(patch))
+              if sha(rebuilt) != sha(new):
+                  sys.exit(f'round-trip mismatch for {label}')
+              rebuilt.unlink(missing_ok=True)
+              psz, nsz = patch.stat().st_size, new.stat().st_size
+              large = psz * 100 >= nsz * 80
+              final = Path(f'patch-large{suffix}.bsdiff') if large else patch
+              if large:
+                  patch.rename(final)
+                  msg = f'{label}: patch large ({psz}/{nsz} bytes >= 80%); kept as {final.name} so the chain never breaks'
+              else:
+                  msg = f'{label}: patch {psz} bytes ({psz * 100 // max(nsz, 1)}% of apk)'
+              print(msg)
+              lines.append(f'- {label}: **{psz:,} bytes** ({psz * 100 // max(nsz, 1)}% of APK)؛ راستی‌آزمایی رفت‌وبرگشت {'ناموفق (large)' if large else 'موفق'}')
+              meta[key] = {'new_file': new_name, 'patch_file': final.name, 'large': large,
+                           'patch_size': psz, 'patch_sha': sha(final), 'new_size': nsz, 'new_sha': sha(new)}
+          if '' not in meta:
+              sys.exit('fat delta patch missing — refusing to publish and break the fat chain')
+          Path('patchmeta.json').write_text(json.dumps(meta, indent=2), encoding='utf-8')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as s:
+              s.write('\n## 🧩 Delta patches\n' + '\n'.join(lines) + '\n')
           PY
 
       - uses: actions/upload-artifact@v7
@@ -236,12 +421,16 @@ jobs:
           name: bagzadeh-baneh-apk
           path: |
             bagzadeh-baneh.apk
-            patch.bsdiff
-            patch-large.bsdiff
+            bagzadeh-arm64-v8a.apk
+            bagzadeh-armeabi-v7a.apk
+            bagzadeh-x86_64.apk
+            patch*.bsdiff
+            patchmeta.json
 
       - name: Publish APK and patch to Releases
         env:
           GH_TOKEN: ${{ secrets.APK_PUBLISH_TOKEN }}
+          PREV_VER: ${{ steps.prev.outputs.prev }}
         run: |
           set -euo pipefail
           if gh release view v1.0 --repo zaher-stack/bagzadeh-apk >/dev/null 2>&1; then
@@ -256,14 +445,22 @@ jobs:
               --notes-file release-notes.md
           fi
           gh release upload v1.0 bagzadeh-baneh.apk --repo zaher-stack/bagzadeh-apk --clobber
-          if [ -f patch.bsdiff ]; then
-            cp patch.bsdiff "patch-${{ steps.prev.outputs.prev }}.bsdiff"
-            gh release upload v1.0 "patch-${{ steps.prev.outputs.prev }}.bsdiff" --repo zaher-stack/bagzadeh-apk --clobber
-          fi
-          if [ -f patch-large.bsdiff ]; then
-            cp patch-large.bsdiff "patch-large-${{ steps.prev.outputs.prev }}.bsdiff"
-            gh release upload v1.0 "patch-large-${{ steps.prev.outputs.prev }}.bsdiff" --repo zaher-stack/bagzadeh-apk --clobber
-          fi
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            gh release upload v1.0 "bagzadeh-${ABI}.apk" --repo zaher-stack/bagzadeh-apk --clobber
+          done
+          python3 - <<'PY'
+          import json, os, shutil, subprocess
+          prev = os.environ['PREV_VER']
+          meta = json.loads(open('patchmeta.json', encoding='utf-8').read())
+          for key, e in meta.items():
+              suffix = f'-{key}' if key else ''
+              kind = 'patch-large' if e['large'] else 'patch'
+              final = f"{kind}-{prev}{suffix}.bsdiff"
+              shutil.copyfile(e['patch_file'], final)
+              subprocess.run(['gh', 'release', 'upload', 'v1.0', final,
+                              '--repo', 'zaher-stack/bagzadeh-apk', '--clobber'], check=True)
+              print('uploaded', final)
+          PY
 
       - name: Publish verified delta metadata
         env:
@@ -273,22 +470,24 @@ jobs:
           NEW_VER="${{ steps.prev.outputs.new }}"
           PREV_VER="${{ steps.prev.outputs.prev }}"
           PREV_SHA="${{ steps.prev.outputs.prev_sha }}"
-          SHA=$(sha256sum bagzadeh-baneh.apk | cut -d' ' -f1)
-          APK_SIZE=$(stat -c%s bagzadeh-baneh.apk)
-          PATCH_FILE=patch.bsdiff
-          if [ ! -f "$PATCH_FILE" ] && [ -f patch-large.bsdiff ]; then PATCH_FILE=patch-large.bsdiff; fi
-          PATCH_URL=""
-          if [ "$(basename "$PATCH_FILE")" = "patch-large.bsdiff" ]; then
-            PATCH_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/patch-large-${PREV_VER}.bsdiff"
-          elif [ "$PREV_VER" ]; then
-            PATCH_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/patch-${PREV_VER}.bsdiff"
-          fi
-          PATCH_SIZE=$(stat -c%s "$PATCH_FILE" 2>/dev/null || echo 0)
-          PATCH_SHA=$(sha256sum "$PATCH_FILE" 2>/dev/null | cut -d' ' -f1 || true)
-          if [ -n "$PREV_VER" ] && { [ "$PATCH_SIZE" -le 0 ] || [ -z "$PATCH_SHA" ]; }; then
-            echo "::error::No delta patch file for this release — refusing to publish and break the delta chain."
-            exit 1
-          fi
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          def sha256_file(p):
+              h = hashlib.sha256()
+              with open(p, 'rb') as s:
+                  for chunk in iter(lambda: s.read(1024 * 1024), b''):
+                      h.update(chunk)
+              return h.hexdigest()
+          pm = json.loads(Path('patchmeta.json').read_text(encoding='utf-8'))
+          out = {}
+          for key, e in pm.items():
+              f = Path(e['new_file'])
+              out[key] = {'apk_sha': sha256_file(f), 'apk_size': f.stat().st_size,
+                          'patch_size': e['patch_size'], 'patch_sha': e['patch_sha'], 'large': e['large']}
+          Path('metain.json').write_text(json.dumps(out), encoding='utf-8')
+          print('metain:', json.dumps(out))
+          PY
           PUSH_URL="https://x-access-token:${GH_TOKEN}@github.com/zaher-stack/bagzadeh-apk.git"
           CLONED=false
           for attempt in 1 2 3 4; do
@@ -307,50 +506,76 @@ jobs:
             exit 1
           fi
           cd push-repo
-          python3 - "$NEW_VER" "$SHA" "$PREV_VER" "$PREV_SHA" "$PATCH_URL" "$PATCH_SIZE" "$PATCH_SHA" "$APK_SIZE" <<'PYEOF'
+          python3 - "$NEW_VER" "$PREV_VER" "$PREV_SHA" <<'PYEOF'
           import json, sys
           from pathlib import Path
 
-          new_ver, new_sha, prev_ver, prev_sha, patch_url, patch_size, patch_sha, apk_size = sys.argv[1:9]
+          new_ver, prev_ver, prev_sha = sys.argv[1:4]
+          metain = json.loads(Path('../metain.json').read_text(encoding='utf-8'))
+          fat = metain['']
+          new_sha, apk_size = fat['apk_sha'], fat['apk_size']
           with open('data/version.json', encoding='utf-8') as f:
               meta = json.load(f)
           if prev_ver and meta.get('apkSha256', '').lower() != prev_sha.lower():
               sys.exit('Remote version.json changed while this release was being built; refusing to publish mismatched patches')
 
-          patches = meta.get('apkPatches') or {}
-          hashes = meta.get('apkHashes') or {}
-          if prev_ver and prev_sha:
-              hashes[prev_ver] = prev_sha
-          hashes[new_ver] = new_sha
-
           def version_key(value):
               return tuple(int(part) if part.isdigit() else 0 for part in str(value).split('.'))
 
-          if prev_ver and int(patch_size) > 0:
-              older = [key for key in patches if version_key(key) < version_key(prev_ver)]
-              if older:
-                  bridge_from = max(older, key=version_key)
-                  bridge = patches[bridge_from]
-                  if isinstance(bridge, dict):
-                      bridge.setdefault('fromVersion', bridge_from)
-                      bridge['toVersion'] = prev_ver
-                      bridge['toSha256'] = prev_sha
-                      if bridge_from in hashes:
-                          bridge.setdefault('fromSha256', hashes[bridge_from])
-              patches[prev_ver] = {
-                  'url': patch_url,
-                  'size': int(patch_size),
-                  'sha256': patch_sha,
-                  'fromVersion': prev_ver,
-                  'toVersion': new_ver,
-                  'fromSha256': prev_sha,
-                  'toSha256': new_sha,
-                  'format': 'BSDIFF40',
-              }
+          def apply_target(patches, hashes, prev_sha_t, entry):
+              if prev_sha_t:
+                  hashes[prev_ver] = prev_sha_t
+              if entry is not None:
+                  older = [k for k in patches if version_key(k) < version_key(prev_ver)]
+                  if older:
+                      bridge_from = max(older, key=version_key)
+                      bridge = patches[bridge_from]
+                      if isinstance(bridge, dict):
+                          bridge.setdefault('fromVersion', bridge_from)
+                          bridge['toVersion'] = prev_ver
+                          bridge['toSha256'] = prev_sha_t
+                          if bridge_from in hashes:
+                              bridge.setdefault('fromSha256', hashes[bridge_from])
+                  patches[prev_ver] = entry
+
+          RELEASE = 'https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0'
+          def patch_url_for(key, large):
+              suffix = f'-{key}' if key else ''
+              kind = 'patch-large' if large else 'patch'
+              return f'{RELEASE}/{kind}-{prev_ver}{suffix}.bsdiff'
+
+          def patch_entry(e, from_sha, to_sha, url):
+              return {'url': url, 'size': e['patch_size'], 'sha256': e['patch_sha'],
+                      'fromVersion': prev_ver, 'toVersion': new_ver,
+                      'fromSha256': from_sha, 'toSha256': to_sha, 'format': 'BSDIFF40'}
+
+          patches = meta.get('apkPatches') or {}
+          hashes = meta.get('apkHashes') or {}
+          if prev_ver and fat['patch_size'] > 0:
+              apply_target(patches, hashes, prev_sha,
+                           patch_entry(fat, prev_sha, new_sha, patch_url_for('', fat['large'])))
+          else:
+              hashes[new_ver] = new_sha
+
+          by_abi = meta.get('apkByAbi') or {}
+          hashes_by_abi = meta.get('apkHashesByAbi') or {}
+          patches_by_abi = meta.get('apkPatchesByAbi') or {}
+          for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64'):
+              e = metain.get(abi)
+              if not e:
+                  continue
+              prev_sha_t = ((by_abi.get(abi) or {}).get('sha256') or '')
+              by_abi[abi] = {'url': f'{RELEASE}/bagzadeh-{abi}.apk',
+                             'sha256': e['apk_sha'], 'size': e['apk_size']}
+              hmap = hashes_by_abi.setdefault(abi, {})
+              pmap = patches_by_abi.setdefault(abi, {})
+              if prev_ver and prev_sha_t and e['patch_size'] > 0:
+                  apply_target(pmap, hmap, prev_sha_t,
+                               patch_entry(e, prev_sha_t, e['apk_sha'], patch_url_for(abi, e['large'])))
+              else:
+                  hmap[new_ver] = e['apk_sha']
 
           notes = Path('../release-notes.md').read_text(encoding='utf-8').strip()
-          # dataVersion must stay a JSON number — older app versions crash
-          # on `(meta['dataVersion'] as num)` when it is a quoted string.
           try:
               meta['dataVersion'] = int(str(meta.get('dataVersion', '0')))
           except (TypeError, ValueError):
@@ -361,11 +586,15 @@ jobs:
           meta['apkPatchFormat'] = 'BSDIFF40'
           meta['apkPatches'] = patches
           meta['apkHashes'] = hashes
+          meta['apkByAbi'] = by_abi
+          meta['apkHashesByAbi'] = hashes_by_abi
+          meta['apkPatchesByAbi'] = patches_by_abi
           meta['apkChangelog'] = {'version': new_ver, 'notes': notes}
           tmp = Path('data/version.json.tmp')
           tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
           tmp.replace('data/version.json')
-          print('version.json updated:', new_ver, '| patch count:', len(patches))
+          print('version.json updated:', new_ver, '| fat patches:', len(patches),
+                '| abi patches:', {k: len(v) for k, v in patches_by_abi.items()})
           PYEOF
           git config user.name "zaher-stack"
           git config user.email "zaher-stack@users.noreply.github.com"

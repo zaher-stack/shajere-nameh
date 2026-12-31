@@ -242,4 +242,35 @@ void main() {
     expect(Updater.canDeltaUpdateFromCurrent, isFalse);
     expect(Updater.deltaSizeForCurrent(), isNull);
   });
+  test('pickAbiEntry selects per-abi url/sha/size/patches', () {
+    final meta = <String, dynamic>{
+      'apkByAbi': {
+        'arm64-v8a': {
+          'url': 'https://x/arm.apk',
+          'sha256': 'a' * 64,
+          'size': 123,
+        },
+        'armeabi-v7a': {
+          'url': 'https://x/v7.apk',
+          'sha256': 'b' * 64,
+          'size': 456,
+        },
+      },
+      'apkPatchesByAbi': {
+        'arm64-v8a': {
+          '1.17.35': {'url': 'https://x/p.bsdiff', 'size': 10},
+        },
+      },
+    };
+    final e = Updater.pickAbiEntry(meta, 'arm64-v8a');
+    expect(e, isNotNull);
+    expect(e!['url'], 'https://x/arm.apk');
+    expect(e['sha256'], 'a' * 64);
+    expect(e['size'], 123);
+    expect((e['patches'] as Map).keys, ['1.17.35']);
+    expect(Updater.pickAbiEntry(meta, 'x86_64'), isNull);
+    expect(Updater.pickAbiEntry(meta, null), isNull);
+    expect(Updater.pickAbiEntry(<String, dynamic>{}, 'arm64-v8a'), isNull);
+  });
+
 }

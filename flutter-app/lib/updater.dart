@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'net_client.dart';
 import 'bspatch_stub.dart'
     if (dart.library.io) 'bspatch_io.dart';
+import 'abi_stub.dart' if (dart.library.ffi) 'abi_io.dart' as abi_info;
 import 'web_cache_stub.dart'
     if (dart.library.js_interop) 'web_cache_web.dart' as web_cache;
 import 'package:path_provider/path_provider.dart';
@@ -123,6 +124,41 @@ class Updater {
   /// (مثلاً «در حال دریافت شجرهٔ سایت…») تا کاربر ببیند چه خبر است.
   static final ValueNotifier<String> phase = ValueNotifier<String>('');
   static final ValueNotifier<String> updateStatus = ValueNotifier('');
+
+  /// کلید معماری اندروید دستگاه فعلی ('arm64-v8a' و…)؛ روی وب null.
+  static String? currentAbiKey() => abi_info.currentAbiKey();
+
+  /// اگر متادیتا برای معماری دستگاه ورودی جدا داشته باشد (apkByAbi)،
+  /// همان را برمی‌گرداند تا دانلود فقط فایل مخصوص همین گوشی و پچ دلتای
+  /// همان معماری باشد (حجم آپدیت حداقلی). در غیر این صورت null و مسیر
+  /// قدیمی فایل کامل (fat) استفاده می‌شود.
+  static Map<String, dynamic>? pickAbiEntry(
+      Map<String, dynamic> meta, String? abiKey) {
+    if (abiKey == null || abiKey.isEmpty) return null;
+    final byAbi = meta['apkByAbi'];
+    if (byAbi is! Map) return null;
+    final e = byAbi[abiKey];
+    if (e is! Map) return null;
+    final url = e['url']?.toString() ?? '';
+    final sha = e['sha256']?.toString() ?? '';
+    if (url.isEmpty || sha.isEmpty) return null;
+    final sizeRaw = e['size'];
+    final size =
+        sizeRaw is num ? sizeRaw.toInt() : int.tryParse('$sizeRaw') ?? 0;
+    final patches = <String, Map<String, dynamic>>{};
+    final pByAbi = meta['apkPatchesByAbi'];
+    if (pByAbi is Map) {
+      final pm = pByAbi[abiKey];
+      if (pm is Map) {
+        pm.forEach((k, v) {
+          if (v is Map) {
+            patches[k.toString()] = Map<String, dynamic>.from(v);
+          }
+        });
+      }
+    }
+    return {'url': url, 'sha256': sha, 'size': size, 'patches': patches};
+  }
 
   static bool _metaNewer(Map<String, dynamic> a, Map<String, dynamic> b) {
     final va = a['apkVersion']?.toString() ?? '';
@@ -262,6 +298,19 @@ class Updater {
         }
       });
     }
+    // متادیتای تک‌معماری: اگر برای معماری این دستگاه ورودی جدا بود، لینک
+    // دانلود و SHA و زنجیرهٔ پچ از همان معماری می‌آید تا فقط فایل مخصوص
+    // همین گوشی (و فقط تغییراتش) دانلود شود.
+    String effectiveApkUrl = apkUrl;
+    if (!kIsWeb) {
+      final abiEntry = pickAbiEntry(meta, currentAbiKey());
+      if (abiEntry != null) {
+        effectiveApkUrl = abiEntry['url'] as String;
+        apkSha256 = abiEntry['sha256'] as String;
+        apkSizeBytes = abiEntry['size'] as int;
+        apkPatches = abiEntry['patches'] as Map<String, Map<String, dynamic>>;
+      }
+    }
     if (const bool.fromEnvironment('BAZAAR')) {
       // نسخهٔ بازار: به‌روزرسانی فقط از طریق خود بازار انجام می‌شود
       updateDownloadUrl.value = null;
@@ -281,9 +330,9 @@ class Updater {
       updateDownloadUrl.value = null;
       _autoRunning = false;
     } else if (!kIsWeb &&
-        apkUrl.isNotEmpty &&
+        effectiveApkUrl.isNotEmpty &&
         isApkUpdateAvailable(apkVersion)) {
-      updateDownloadUrl.value = apkUrl;
+      updateDownloadUrl.value = effectiveApkUrl;
       _autoUpdate();
     } else if (apkVersion.isNotEmpty) {
       updateDownloadUrl.value = null;
@@ -666,7 +715,7 @@ class Updater {
       if (canDeltaUpdateFromCurrent) {
         try {
           ok = await downloadPatchAndInstall()
-              .timeout(const Duration(minutes: 8));
+              .timeout(const Duration(minutes: 12));
         } catch (error) {
           debugPrint('Delta update failed: $error');
           ok = false;
@@ -699,7 +748,8 @@ class Updater {
     return out;
   }
 
-  static Future<Uint8List?> _fetchWithResume(String u) async {
+  static Future<Uint8List?> _fetchWithResume(String u,
+      {void Function(int received, int total)? onProgress}) async {
     final bytes = <int>[];
     int? expectedTotal;
     for (var attempt = 0; attempt < 6; attempt++) {
@@ -740,7 +790,11 @@ class Updater {
         }
 
         final startLength = bytes.length;
-        await resp.timeout(const Duration(seconds: 25)).forEach(bytes.addAll);
+        final totalForProgress = expectedTotal ?? 0;
+        await for (final chunk in resp.timeout(const Duration(seconds: 25))) {
+          bytes.addAll(chunk);
+          onProgress?.call(bytes.length, totalForProgress);
+        }
         final received = bytes.length - startLength;
         if (resp.contentLength > 0 && received < resp.contentLength) continue;
         if (expectedTotal != null && bytes.length < expectedTotal) continue;
@@ -761,9 +815,10 @@ class Updater {
     String url, {
     int expectedSize = 0,
     String expectedSha256 = '',
+    void Function(int received, int total)? onProgress,
   }) async {
     for (final u in _mirrorUrls(url)) {
-      final bytes = await _fetchWithResume(u);
+      final bytes = await _fetchWithResume(u, onProgress: onProgress);
       if (bytes == null || bytes.isEmpty) continue;
       if (expectedSize > 0 && bytes.length != expectedSize) continue;
       if (!await _verifyHash(bytes, expectedSha256)) continue;
@@ -806,10 +861,21 @@ class Updater {
     _apkUpdateRunning = true;
     try {
       updateStatus.value = 'در حال دانلود نسخه کامل…';
+      var lastPct = -1;
       final bytes = await _fetchBytes(
         url,
         expectedSize: apkSizeBytes,
         expectedSha256: apkSha256,
+        onProgress: (received, total) {
+          final tot = total > 0 ? total : apkSizeBytes;
+          if (tot > 0) {
+            final pct = ((received * 100) ~/ tot).clamp(0, 100);
+            if (pct != lastPct) {
+              lastPct = pct;
+              updateStatus.value = 'در حال دانلود نسخه کامل… ٪$pct';
+            }
+          }
+        },
       );
       if (bytes == null) {
         updateStatus.value = 'فایل کامل ناقص یا نامعتبر بود؛ نصب انجام نشد';
@@ -864,6 +930,18 @@ class Updater {
         return false;
       }
 
+      // مجموع حجم زنجیرهٔ پچ برای نمایش درصد کلی دانلود
+      final chainTotal = chain.fold<int>(
+        0,
+        (s, p) =>
+            s +
+            (p['size'] is num
+                ? (p['size'] as num).toInt()
+                : int.tryParse('${p['size']}') ?? 0),
+      );
+      var downloadedBefore = 0;
+      var lastPct = -1;
+
       final dir = await getTemporaryDirectory();
       final stamp = DateTime.now().microsecondsSinceEpoch;
       var currentVersion = currentAppVersion;
@@ -891,8 +969,7 @@ class Updater {
             : int.tryParse('${patch['size']}') ?? 0;
         final expectedPatchSha =
             (patch['sha256'] ?? patch['patchSha256'] ?? '').toString();
-        updateStatus.value =
-            'در حال دریافت بستهٔ تغییرات (${(expectedSize + 1023) ~/ 1024} کیلوبایت)…';
+        updateStatus.value = 'در حال دریافت بستهٔ تغییرات…';
 
         Uint8List? patchBytes;
         for (var attempt = 0; attempt < 2; attempt++) {
@@ -900,6 +977,17 @@ class Updater {
             patchUrl,
             expectedSize: expectedSize,
             expectedSha256: expectedPatchSha,
+            onProgress: (received, total) {
+              if (chainTotal > 0) {
+                final pct =
+                    (((downloadedBefore + received) * 100) ~/ chainTotal)
+                        .clamp(0, 100);
+                if (pct != lastPct) {
+                  lastPct = pct;
+                  updateStatus.value = 'در حال دریافت بستهٔ تغییرات… ٪$pct';
+                }
+              }
+            },
           );
           if (patchBytes != null) break;
         }
@@ -909,6 +997,7 @@ class Updater {
           );
           return false;
         }
+        downloadedBefore += patchBytes.length;
 
         final safeVersion =
             nextVersion.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
@@ -921,7 +1010,7 @@ class Updater {
         if (await newFile.exists()) await newFile.delete();
         await patchFile.writeAsBytes(patchBytes, flush: true);
 
-        updateStatus.value = 'در حال ساخت نسخهٔ جدید…';
+        updateStatus.value = 'در حال اعمال بستهٔ تغییرات…';
         await BsPatch.patch(
           oldFile: currentPath,
           patchFile: patchFile.path,

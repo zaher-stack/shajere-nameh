@@ -129,9 +129,9 @@ async function fetchAssetSmart(input, stallMs) {
   var _u0 = null;
   try { _u0 = new URL(typeof input === 'string' ? input : input.url); } catch (_) {}
   var _p0 = _u0 ? _u0.pathname : '';
-  var _boot = _p0 === '/main.dart.js' || _p0 === '/flutter.js' || _p0 === '/flutter_bootstrap.js' || _p0.indexOf('/canvaskit/') === 0;
-  var ctx = _boot ? { deadline: Date.now() + 90000, hardCap: Date.now() + 180000 }
-                  : { deadline: Date.now() + 150000, hardCap: Date.now() + 300000 };
+  var _boot = _p0 === '/main.dart.js' || _p0 === '/main.dart.wasm' || _p0 === '/flutter.js' || _p0 === '/flutter_bootstrap.js' || _p0.indexOf('/canvaskit/') === 0;
+  var ctx = _boot ? { deadline: Date.now() + 90000, hardCap: Date.now() + 600000 }
+                  : { deadline: Date.now() + 150000, hardCap: Date.now() + 900000 };
   try {
     var chunked = await fetchChunked(input, stallMs, ctx);
     if (chunked) return chunked;
@@ -221,28 +221,38 @@ async function fetchChunked(input, stallMs, ctx) {
   var pathQ = firstUrl.pathname + firstUrl.search;
   var curUrl = urls[0];
   var first = null, lastErr = null;
-  // تلاش روی میزبان ترجیحی (برندهٔ چسبنده یا مبدأ درخواست): حداکثر ۲ تلاش برای گیرهای گذرا
-  for (var t = 0; t < 2 && !first && budgetLeft(ctx) > 300; t++) {
-    try { first = await fetchRangeOnce(curUrl, 0, CHUNK - 1, chunkTimeout, ctx); }
-    catch (e) {
-      lastErr = e;
-      if (t < 1) await swSleep(300);
+  // روی لینک خیلی کند (چند KB/s) تکهٔ ۱۲۸KB در سقف ۱۰ث نمی‌رسد و دانلود
+  // اولیه برای همیشه گیر می‌کرد؛ اندازهٔ تکهٔ اول کوچک‌تر هم امتحان می‌شود
+  // تا روی هر لینکی دست‌کم یک تکهٔ کامل رد شود.
+  var firstSize = CHUNK;
+  var firstSizes = [CHUNK, 32768, 16384];
+  for (var fi = 0; fi < firstSizes.length && !first; fi++) {
+    var sz = firstSizes[fi];
+    // تلاش روی میزبان ترجیحی (برندهٔ چسبنده یا مبدأ درخواست): حداکثر ۲ تلاش برای گیرهای گذرا
+    for (var t = 0; t < 2 && !first && budgetLeft(ctx) > 300; t++) {
+      try {
+        first = await fetchRangeOnce(curUrl, 0, sz - 1, chunkTimeout, ctx);
+        if (first) firstSize = sz;
+      } catch (e) {
+        lastErr = e;
+        if (t < 1) await swSleep(300);
+      }
     }
-  }
-  // میزبان ترجیحی گیر کرد: race موازی تکهٔ اول روی بقیهٔ میزبان‌ها (سقف ۴ ثانیه،
-  // مثل پروب اندروید)؛ اولین موفقیت می‌برد و همان میزبان چسبنده می‌شود.
-  if (!first && urls.length > 1 && budgetLeft(ctx) > 4500) {
-    var raced = await firstSuccess(urls.slice(1).map(function (u) {
-      return fetchRangeOnce(u, 0, CHUNK - 1, 4000, ctx).then(function (r) { return { url: u, r: r }; });
-    }));
-    if (raced) { first = raced.r; curUrl = raced.url; }
-  }
-  // دور دوم ترتیبی روی همهٔ میزبان‌ها (اگر پروب‌ها هم گذرا مرده بودند)
-  for (var t3 = 0; !first && t3 < urls.length && budgetLeft(ctx) > 300; t3++) {
-    try {
-      var r3 = await fetchRangeOnce(urls[t3], 0, CHUNK - 1, chunkTimeout, ctx);
-      first = r3; curUrl = urls[t3];
-    } catch (e) { lastErr = e; }
+    // میزبان ترجیحی گیر کرد: race موازی تکهٔ اول روی بقیهٔ میزبان‌ها (سقف ۴ ثانیه،
+    // مثل پروب اندروید)؛ اولین موفقیت می‌برد و همان میزبان چسبنده می‌شود.
+    if (!first && urls.length > 1 && budgetLeft(ctx) > 4500) {
+      var raced = await firstSuccess(urls.slice(1).map(function (u) {
+        return fetchRangeOnce(u, 0, sz - 1, 4000, ctx).then(function (r) { return { url: u, r: r }; });
+      }));
+      if (raced) { first = raced.r; curUrl = raced.url; firstSize = sz; }
+    }
+    // دور دوم ترتیبی روی همهٔ میزبان‌ها (اگر پروب‌ها هم گذرا مرده بودند)
+    for (var t3 = 0; !first && t3 < urls.length && budgetLeft(ctx) > 300; t3++) {
+      try {
+        var r3 = await fetchRangeOnce(urls[t3], 0, sz - 1, chunkTimeout, ctx);
+        first = r3; curUrl = urls[t3]; firstSize = sz;
+      } catch (e) { lastErr = e; }
+    }
   }
   if (!first) throw lastErr;
   var resp0 = first.resp;
@@ -256,7 +266,7 @@ async function fetchChunked(input, stallMs, ctx) {
   if (!m) return null;
   var total = parseInt(m[1], 10);
   if (!total || total > MAX_TOTAL || first.buf.byteLength === 0) return null;
-  if (first.buf.byteLength !== Math.min(CHUNK, total)) return null;
+  if (first.buf.byteLength !== Math.min(firstSize, total)) return null;
   var firstCe = (resp0.headers.get('content-encoding') || '').toLowerCase();
   if (firstCe && firstCe !== 'identity' && !canDecodeFormat(firstCe)) return null;
   stickyOrigin = originOf(curUrl) || stickyOrigin;
@@ -265,8 +275,10 @@ async function fetchChunked(input, stallMs, ctx) {
   var got = first.buf.byteLength;
   extendBudget(ctx);
   notifyProgress(firstUrl.pathname, got, total);
+  var chunkSize = Math.max(16384, Math.min(firstSize, CHUNK));
+  var streak = 0;
   while (got < total) {
-    var end = Math.min(got + CHUNK - 1, total - 1);
+    var end = Math.min(got + chunkSize - 1, total - 1);
     var part = null, mismatch = false;
     // از میزبان فعلی شروع کن؛ تکهٔ گیرکرده با همان بازهٔ بایتی از میزبان دیگر ادامه می‌یابد
     var order = orderedOrigins(originOf(curUrl));
@@ -289,11 +301,22 @@ async function fetchChunked(input, stallMs, ctx) {
     }
     if (!part) {
       if (mismatch) return null; // بایت ناسازگار: امن به دانلود جریانی برگرد
+      // تکه در سقف زمانی نرسید: ریزترش کن و از همان بایت ادامه بده
+      // (روی لینک ۵KB/s تکهٔ ۱۶KB در ~۳ ثانیه رد می‌شود)
+      if (chunkSize > 16384) {
+        chunkSize = Math.max(16384, chunkSize >> 1);
+        streak = 0;
+        continue;
+      }
       throw lastErr || new Error('chunk failed');
     }
     stickyOrigin = originOf(curUrl) || stickyOrigin;
     out.set(part.buf, got);
     got += part.buf.byteLength;
+    if (++streak >= 3 && chunkSize < CHUNK) {
+      chunkSize = Math.min(CHUNK, chunkSize * 2);
+      streak = 0;
+    }
     extendBudget(ctx);
     notifyProgress(firstUrl.pathname, got, total);
   }
@@ -319,9 +342,10 @@ async function fetchStreamed(input, stallMs, ctx) {
   var timer = setInterval(function () {
     var now = Date.now();
     var elapsed = now - startedAt;
-    var slowTrickle = elapsed > 12000 && bytesGot < 1048576 &&
-      bytesGot > 0 && (bytesGot / (elapsed / 1000)) < 24576;
-    if (now - lastAt > stallMs || slowTrickle || elapsed > 90000 || (ctx && now > ctx.deadline)) {
+    var slowTrickle = elapsed > 20000 && bytesGot < 1048576 &&
+      bytesGot > 0 && (bytesGot / (elapsed / 1000)) < 4096;
+    var overHardCap = ctx ? (now > ctx.hardCap) : (elapsed > 90000);
+    if (now - lastAt > stallMs || slowTrickle || overHardCap || (ctx && now > ctx.deadline)) {
       try { ctrl.abort(); } catch (_) {}
     }
   }, 1000);
@@ -331,6 +355,7 @@ async function fetchStreamed(input, stallMs, ctx) {
       if (step.done) break;
       if (step.value) {
         chunks.push(step.value); lastAt = Date.now(); bytesGot += step.value.byteLength || 0;
+        extendBudget(ctx);
         if (_path && _total && bytesGot - lastNotify >= 262144) { lastNotify = bytesGot; notifyProgress(_path, bytesGot, _total); }
       }
     }

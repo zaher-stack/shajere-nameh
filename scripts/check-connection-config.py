@@ -148,8 +148,8 @@ check("web boot watchdog falls back to alternate bootstrap hosts",
       "bagzadeh.payeshschool.ir" in _idx and "nextBootstrap" in _idx)
 check("SW uses one shared per-asset time budget (chunked+streamed)",
       "hardCap" in sw and "budgetLeft" in sw and "asset budget exhausted" in sw)
-check("boot assets get the tighter budget tier (90s/180s) vs runtime (150s/300s)",
-      "_boot" in sw and "180000" in sw and "300000" in sw)
+check("boot assets get the tighter budget tier (90s/600s) vs runtime (150s/900s)",
+      "_boot" in sw and "600000" in sw and "900000" in sw)
 check("SW reports real byte progress to the splash", "bgb-progress" in sw and "notifyProgress" in sw)
 check("boot watchdog keys on real render, not _flutter presence",
       "bootstrapExecuted" in _idx and "function rendered()" in _idx)
