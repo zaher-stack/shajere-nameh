@@ -316,10 +316,10 @@ jobs:
             "$APKSIGNER" verify --print-certs "$SRC" | grep 'SHA-256 digest' | head -1
             echo "${ABI}: $(stat -c%s "$SRC") bytes (normalized)" >> $GITHUB_STEP_SUMMARY
           done
-          NEWCERT=$("$APKSIGNER" verify --print-certs bagzadeh-arm64-v8a.apk | grep 'SHA-256 digest' | head -1)
-          OLDCERT=$("$APKSIGNER" verify --print-certs old.apk | grep 'SHA-256 digest' | head -1)
-          if [ "$NEWCERT" != "$OLDCERT" ]; then echo "::error::signing certificate changed"; exit 1; fi
-          echo "signing certificate unchanged vs previous release"
+          NEWCERT=$("$APKSIGNER" verify --print-certs bagzadeh-arm64-v8a.apk | grep 'SHA-256 digest' | head -1 | awk '{print $NF}')
+          OLDCERT=$("$APKSIGNER" verify --print-certs old.apk | grep 'SHA-256 digest' | head -1 | awk '{print $NF}')
+          if [ -z "$NEWCERT" ] || [ "$NEWCERT" != "$OLDCERT" ]; then echo "::error::signing certificate changed (new=$NEWCERT old=$OLDCERT)"; exit 1; fi
+          echo "signing certificate unchanged vs previous release: $NEWCERT"
 
       - name: Verify built APK version metadata
         run: |
