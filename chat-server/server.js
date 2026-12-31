@@ -1422,6 +1422,53 @@ function loginBlockedReasonServer(pid) {
   if (treeParsed.size > 0 && !personKnownServer(pid)) return 'person_not_found';
   return '';
 }
+
+// ===== عضویت در طایفهٔ میر محمد خان (آینهٔ rdMapPure در data.dart) =====
+// ورود فقط برای فرزندان پدری طایفه مجاز است: از ریشه (START = میر محمد خان)
+// با یال‌های پدر→فرزند تا عمق ۴۵ پیموده می‌شود؛ کسی در مجموعه است که
+// زنجیرهٔ پدری‌اش به ریشه برسد. CLAN_ROOT_ID در env قابل تغییر است.
+const CLAN_ROOT_ID = String(process.env.CLAN_ROOT_ID || 'START').trim() || 'START';
+const CLAN_MAX_DEPTH = 45;
+let clanMemberSet = null;
+function rebuildClanMembers() {
+  const set = new Set();
+  if (treeParsed.size > 0 && CLAN_ROOT_ID && treeParsed.has(CLAN_ROOT_ID)) {
+    const childrenOf = new Map();
+    for (const [pid, rec] of treeParsed.entries()) {
+      const f = rec.f;
+      if (!f) continue;
+      let arr = childrenOf.get(f);
+      if (!arr) { arr = []; childrenOf.set(f, arr); }
+      arr.push(pid);
+    }
+    const q = [[CLAN_ROOT_ID, 0]];
+    set.add(CLAN_ROOT_ID);
+    let head = 0;
+    while (head < q.length) {
+      const [id, d] = q[head++];
+      if (d >= CLAN_MAX_DEPTH) continue;
+      for (const ch of childrenOf.get(id) || []) {
+        if (!set.has(ch)) { set.add(ch); q.push([ch, d + 1]); }
+      }
+    }
+  }
+  clanMemberSet = set;
+}
+function isMirMohammadClanServer(pid) {
+  if (!pid) return false;
+  if (!clanMemberSet) rebuildClanMembers();
+  return clanMemberSet.has(String(pid));
+}
+
+// ===== نرمال‌سازی شماره موبایل برای مقایسه (هر دو سمت) =====
+// +98 / 0098 / 98 به قالب ملی 09… تبدیل می‌شود؛ فاصله و نشانه‌ها حذف می‌شوند.
+function normalizePhoneDigitsServer(raw) {
+  let d = String(raw || '').replace(/[^\d]/g, '').slice(0, 32);
+  if (d.startsWith('0098')) d = '0' + d.slice(4);
+  else if (d.startsWith('98') && d.length === 12) d = '0' + d.slice(2);
+  if (d.length === 10 && d.startsWith('9')) d = '0' + d;
+  return d;
+}
 function rebuildTreeChildrenMap(map) {
   const cm = new Map();
   for (const [pid, rec] of map.entries()) {
@@ -1433,6 +1480,8 @@ function rebuildTreeChildrenMap(map) {
     }
   }
   treeChildrenMap = cm;
+  // مجموعهٔ اعضای طایفه هم‌زمان با هر بازسازی درخت تازه می‌شود.
+  try { rebuildClanMembers(); } catch (_) { clanMemberSet = new Set(); }
 }
 let treeDeltas = []; // [{ fromV, toV, ts, upserts: {pid: rec}, deletes: [pid] }]
 
@@ -3585,25 +3634,27 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // ===== ربات تلگرام: احراز هویت از طریق شماره موبایل =====
-  // ربات手机号 را دریافت می‌کند، در شجره‌نامه جستجو می‌کند، اگر match کرد
-  // یک token یک‌بار‌مصرف صدور می‌دهد و deep link به برنامه برمی‌گرداند.
+  // ===== ورود با تلگرام: بررسی شماره در شجره‌نامه + عضویت طایفه =====
+  // ربات فقط شماره را به برنامه برمی‌گرداند و برنامه پس از مقایسهٔ دو
+  // شماره، شماره را اینجا می‌فرستد. سرور دو بررسی انجام می‌دهد:
+  // ۱) شماره در شجره‌نامه هست؟  ۲) شخص از فرزندان پدری طایفهٔ میر محمد خان است؟
+  // صدور نشست فقط در صورت برقراربودن هر دو شرط انجام می‌شود.
   if (url.pathname === '/api/auth/telegram/verify' && req.method === 'POST') {
     if (!checkIpRate('tg_verify', req, 10)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
     try {
       const b = await readJsonBody(req);
-      const phone = String(b.phone || '').trim().replace(/[^\d+]/g, '').slice(0, 32);
-      const telegramUserId = String(b.telegram_user_id || '').trim().slice(0, 64);
+      const phone = normalizePhoneDigitsServer(b.phone || '');
       const deviceId = String(b.device_id || '').trim().slice(0, 96);
       const deviceLabel = String(b.device_label || '').trim().slice(0, 120);
       if (!phone) return sendJson(res, 400, { ok: false, error: 'missing_phone' });
 
-      // جستجوی شماره در شجره‌نامه: در داده‌های parsed،手机号 با key 'u'
+      // جستجوی شماره در شجره‌نامه: در داده‌های parsed، شماره با key 'u'
       // ذخیره می‌شود (همان‌نحوی که family_echo.dart parseScript استفاده می‌کند).
+      // هر دو سمت قبل از مقایسه نرمال می‌شوند (+98/0098/98 → 09…).
       let matchedPersonId = '';
       for (const [pid, rec] of treeParsed.entries()) {
-        const mob = String(rec['u'] || '').trim();
-        if (mob === phone) {
+        const mob = normalizePhoneDigitsServer(rec['u'] || '');
+        if (mob && mob === phone) {
           matchedPersonId = pid;
           break;
         }
@@ -3612,13 +3663,22 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           ok: false,
           matched: false,
+          in_clan: false,
           error: 'phone_not_found',
           message: 'شماره‌ی شما در شجره‌نامه ثبت نشده است. شماره‌ی خود را به مدیر شجره‌نامه بدهید تا در سیستم ثبت شود.',
         });
       }
 
+      if (!isMirMohammadClanServer(matchedPersonId)) {
+        return sendJson(res, 200, {
+          ok: true,
+          matched: true,
+          in_clan: false,
+        });
+      }
+
       const blocked = loginBlockedReasonServer(matchedPersonId);
-      if (blocked) return sendJson(res, 403, { ok: false, matched: false, error: blocked });
+      if (blocked) return sendJson(res, 403, { ok: false, matched: true, in_clan: true, error: blocked });
 
       const sess = await issueUserSession({
         userId: matchedPersonId,
@@ -3631,6 +3691,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         matched: true,
+        in_clan: true,
         person_id: matchedPersonId,
         token: sess.token,
         deep_link: deepLink,

@@ -2,7 +2,7 @@ name: bagzadeh_baneh
 description: شجره‌نامه بگ‌زاده‌های بانه — برنامه آفلاین خانواده
 publish_to: 'none'
 # RULE: نسخهٔ وب و اندروید همیشه باید دقیقاً یکسان باشد — همین یک شماره نسخه منبع هر دو پلتفرم است.
-version: 1.17.39+207
+version: 1.17.40+208
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -32,6 +32,7 @@ dependencies:
   record: ^6.1.2
   audioplayers: ^6.1.0
   url_launcher: ^6.3.0
+  app_links: ^6.4.0
   file_picker: ^10.0.0
   mobile_scanner: any
   flutter_foreground_task: ^9.1.0
