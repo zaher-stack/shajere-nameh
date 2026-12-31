@@ -33,9 +33,12 @@ jobs:
         id: prev
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 4 --retry-all-errors \
-            "https://raw.githubusercontent.com/zaher-stack/bagzadeh-apk/master/data/version.json?_=$(date +%s)" \
-            -o prev_version.json
+          # متادیتای نسخهٔ قبلی با clone خوانده می‌شود (همیشه معتبر)؛ لینک خام گیت‌هاب از CDN
+          # نسخهٔ کهنه می‌دهد و گیت SHA را بی‌دلیل fail می‌کند (مشاهده‌شده ۲۰۲۶-۱۲-۳۱).
+          rm -rf prevmeta
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/zaher-stack/bagzadeh-apk.git prevmeta
+          git -C prevmeta sparse-checkout set data
+          cp prevmeta/data/version.json prev_version.json
           PREV_VER=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkVersion',''))")
           PREV_SHA=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkSha256',''))")
           OLD_URL=$(python3 -c "import json;print(json.load(open('prev_version.json')).get('apkUrl',''))")
