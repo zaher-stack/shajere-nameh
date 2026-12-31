@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
 import 'chat.dart';
@@ -300,8 +301,8 @@ class ChannelRegistry {
   static ChannelDef councilChannel() {
     return ChannelDef(
       id: councilChannelId,
-      name: 'شوراها',
-      desc: 'کانال اختصاصی شوراهای طایفه',
+      name: tr('شوراها'),
+      desc: tr('کانال اختصاصی شوراهای طایفه'),
       mode: 'private',
       by: 's',
     );
@@ -471,7 +472,7 @@ class ChannelRequestStore {
     });
     // ارسال اعلان آنی به مدیر هم‌زمان با ثبت در پنل مدیریت
     final notifOk = await sendToAdmin(
-      'درخواست ساخت کانال: $name',
+      trf('درخواست ساخت کانال: {0}', [name]),
       'کاربر: $name ($uid)\n'
           '${branch.isNotEmpty ? 'شاخه: $branch\n' : ''}'
           '${note.trim().isNotEmpty ? 'توضیحات:\n${note.trim()}' : 'بدون توضیح اضافی'}',
@@ -512,7 +513,7 @@ class ChannelRequestStore {
           'ty': 'msg',
           'id': 'cr_ok_$now',
           'to': item.uid,
-          'n': '✅ درخواست ساخت کانال اختصاصی شما بررسی و ثبت شد.',
+          'n': tr('✅ درخواست ساخت کانال اختصاصی شما بررسی و ثبت شد.'),
           't': now,
         });
         final prefs = await SharedPreferences.getInstance();

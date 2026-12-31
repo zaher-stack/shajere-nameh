@@ -3,6 +3,27 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<script>
+(function () {
+  var lang = '';
+  try { lang = (new URLSearchParams(location.search).get('lang') || '').toLowerCase(); } catch (_) {}
+  if (lang !== 'ckb' && lang !== 'fa') {
+    lang = 'fa';
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('i18n_lang') >= 0) {
+          var v = localStorage.getItem(k) || '';
+          if (v.indexOf('ckb') >= 0) { lang = 'ckb'; break; }
+          if (v.indexOf('fa') >= 0) { lang = 'fa'; break; }
+        }
+      }
+    } catch (_) {}
+  }
+  window.__foLang = lang;
+  if (lang === 'ckb') document.documentElement.lang = 'ckb';
+})();
+</script>
 <title>تماس صوتی / تصویری — بگ‌زاده‌های بانه</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -146,7 +167,7 @@
   </div>
   <div class="bar-item">
     <button class="btn end" title="قطع تماس" onclick="hangup()">📞</button>
-    <div class="btn-lbl">قطع تماس</div>
+    <div class="btn-lbl" id="endLbl">قطع تماس</div>
   </div>
 </div>
 <div class="sub" id="spkHint" style="text-align:center;padding:0 12px 6px;background:#14212e;color:#94a3b8;font-size:10.5px;"></div>
@@ -155,23 +176,23 @@
   <div class="modal">
     <h3 id="endedTitle">تماس پایان یافت</h3>
     <p id="endedDesc">تماس برای هر دو طرف قطع شد.</p>
-    <button onclick="tryClose()">بستن صفحه</button>
+    <button id="endedCloseBtn" onclick="tryClose()">بستن صفحه</button>
   </div>
 </div>
 
 <div class="modal-bg" id="spkModal">
   <div class="modal">
-    <h3>خروجی صدا</h3>
-    <p>بین گوشی و اسپیکر (یا هندزفری بلوتوث) انتخاب کنید:</p>
+    <h3 id="spkTitle">خروجی صدا</h3>
+    <p id="spkDesc">بین گوشی و اسپیکر (یا هندزفری بلوتوث) انتخاب کنید:</p>
     <div id="spkList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;"></div>
-    <button style="background:#334155;" onclick="document.getElementById('spkModal').classList.remove('open')">بستن</button>
+    <button id="spkCloseBtn" style="background:#334155;" onclick="document.getElementById('spkModal').classList.remove('open')">بستن</button>
   </div>
 </div>
 
 <div class="modal-bg" id="nameModal">
   <div class="modal">
-    <h3>ورود به گفتگوی تصویری</h3>
-    <p>لطفاً نام خود را وارد کنید تا دیگران شما را بشناسند:</p>
+    <h3 id="nameTitle">ورود به گفتگوی تصویری</h3>
+    <p id="nameDesc">لطفاً نام خود را وارد کنید تا دیگران شما را بشناسند:</p>
     <input id="nameInput" type="text" placeholder="مثلاً: روژینا احمدی" maxlength="40" />
     <button id="joinBtn">ورود به تماس</button>
   </div>
@@ -184,7 +205,109 @@
   const kind = qs.get('video') === '1' ? 'video' : 'audio';
   const mode = qs.get('mode') || 'conf';
   const isInvite = qs.get('invite') === '1';
-  const title = qs.get('title') || (mode === 'group' || mode === 'conf' ? 'کنفرانس گروهی' : 'تماس خصوصی');
+
+  const FO_CKB = {
+    "تماس صوتی / تصویری — بگ‌زاده‌های بانه": "پەیوەندی دەنگی / وێنەیی — بێگزادەکانی بانە",
+    "تماس امن شجره‌نامه": "پەیوەندی پارێزراوی دارەشجەرە",
+    "00:00 · در حال آماده‌سازی…": "00:00 · خەریکی ئامادەکردنە…",
+    "کپی لینک دعوت": "کۆپیکردنی لینکی بانگێشت",
+    "در حال اتصال به سرور صوتی/تصویری…": "خەریکی پەیوەستبوون بە سێرڤەری دەنگی/وێنەیی…",
+    "شما": "تۆ",
+    "میکروفون": "مایکرۆفۆن",
+    "میکروفن": "مایکرۆفۆن",
+    "اسپیکر / گوشی": "بڵندگۆ / گۆشکی",
+    "گوشی": "گۆشکی",
+    "اسپیکر": "بڵندگۆ",
+    "دوربین": "کامێرا",
+    "قطع تماس": "کۆتاییپێهێنانی پەیوەندی",
+    "تماس پایان یافت": "پەیوەندی کۆتایی هات",
+    "تماس پایان یافت.": "پەیوەندی کۆتایی هات.",
+    "تماس برای هر دو طرف قطع شد.": "پەیوەندی بۆ هەردوولا پچڕا.",
+    "بستن صفحه": "داخستنی پەڕە",
+    "خروجی صدا": "دەرچوونی دەنگ",
+    "بین گوشی و اسپیکر (یا هندزفری بلوتوث) انتخاب کنید:": "لە نێوان گۆشکی و بڵندگۆ (یان هندزفری بلوتوث) هەڵبژێرە:",
+    "بستن": "داخستن",
+    "ورود به گفتگوی تصویری": "چوونە ناو گفتوگۆی وێنەیی",
+    "لطفاً نام خود را وارد کنید تا دیگران شما را بشناسند:": "تکایە ناوی خۆت بنووسە تا ئەوانی تر بناسن:",
+    "مثلاً: روژینا احمدی": "بۆ نموونە: ڕۆژینا ئەحمەدی",
+    "ورود به تماس": "چوونە ناو پەیوەندی",
+    "عضو خانواده": "ئەندامی خێزان",
+    "عضو جدید": "ئەندامی نوێ",
+    "یک عضو": "یەکێک لە ئەندامان",
+    "طرف مقابل": "لایەنی بەرامبەر",
+    "تصویری": "وێنەیی",
+    "صوتی": "دەنگی",
+    "کنفرانس گروهی": "کۆنفرانسی کۆمەڵە",
+    "تماس خصوصی": "پەیوەندی تایبەت",
+    "بی‌صدا": "بێ دەنگ",
+    "در حال اتصال…": "خەریکی پەیوەستبوونە…",
+    "ضعیف / در حال بازیابی…": "لاوازە / خەریکی گەڕاندنەوەیە…",
+    "اتصال قطع شد.": "پەیوەندی پچڕا.",
+    "در حال برقراری ارتباط…": "خەریکی دروستکردنی پەیوەندیە…",
+    "دوربین بسته": "کامێرا داخراوە",
+    "گوشی / پیش‌فرض": "گۆشکی / بنەڕەت",
+    "ش": "ت",
+    "ع": "ئ",
+    "{0} (شما)": "{0} (تۆ)",
+    "{0} ({1})": "{0} ({1})",
+    "{0}:{1} · {2} نفر متصل": "{0}:{1} · {2} کەس پەیوەستە",
+    "ارتباط برقرار است ({0} نفر) ✓": "پەیوەندی بەردەوامە ({0} کەس) ✓",
+    "{0} وارد جلسه شد": "{0} چووە ناو دانیشتنەکەوە",
+    "تماس توسط {0} قطع شد.": "پەیوەندی لەلایەن {0}ەوە پچڕا.",
+    "{0} جلسه را ترک کرد": "{0} دانیشتنەکەی جێهێشت",
+    "خروجی {0}": "دەرچوون {0}",
+    "خروجی فعال: {0}": "دەرچوونی چالاک: {0}",
+    "لینک دعوت تمیز کپی شد — برای اعضا ارسال کنید ✓": "لینکی بانگێشتی پاک کۆپی کرا — بۆ ئەندامان بنێرە ✓",
+    "این لینک دعوت را کپی کنید:": "ئەم لینکی بانگێشتە کۆپی بکە:",
+    "اجازه دسترسی به میکروفون/دوربین داده نشد یا دستگاه فاقد آن است.": "مۆڵەتی دەستگەیشتن بە مایکرۆفۆن/کامێرا نەدرا یان ئامێرەکە ئەوەی تێدا نییە.",
+    "متصل به اتاق — منتظر پیوستن سایر اعضا…": "پەیوەست بوویت بە ژوورەکە — چاوەڕوانی پەیوەستبوونی ئەندامەکانی ترە…",
+    "مرورگر اجازه‌ی تغییر خروجی نداد.": "وێبگەڕ ڕێگەی بە گۆڕینی دەرچوون نەدا.",
+    "صدا روی اسپیکر تنظیم شد": "دەنگ ڕێکخرا بۆ بڵندگۆ",
+    "صدا روی گوشی (مکالمه) تنظیم شد": "دەنگ ڕێکخرا بۆ گۆشکی (پەیوەندی)",
+    "مرورگر گوشی اجازه تغییر مستقیم خروجی را نداد — از منوی صوتی گوشی تغییر دهید.": "وێبگەڕی مۆبایل ڕێگەی بە گۆڕینی ڕاستەوخۆی دەرچوون نەدا — لە مێنووی دەنگی مۆبایلەکە بگۆڕە.",
+    "حالت اسپیکر انتخاب شد (در صورت نیاز از نوار صدای بالای گوشی اسپیکر را فعال کنید)": "حاڵەتی بڵندگۆ هەڵبژێردرا (ئەگەر پێویست بوو لە نوارێ دەنگی سەرەوەی مۆبایل بڵندگۆ چالاک بکە)",
+    "حالت گوشی انتخاب شد": "حاڵەتی گۆشکی هەڵبژێردرا"
+  };
+  const foIsCkb = window.__foLang === 'ckb';
+  function foT(s) { return foIsCkb && FO_CKB[s] ? FO_CKB[s] : s; }
+  function foTf(t, a) {
+    let out = foT(t);
+    (a || []).forEach((v, i) => { out = out.split('{' + i + '}').join(v == null ? '' : String(v)); });
+    return out;
+  }
+  try {
+    document.title = foT('تماس صوتی / تصویری — بگ‌زاده‌های بانه');
+    const setTxt = (id, fa) => { const el = document.getElementById(id); if (el) el.textContent = foT(fa); };
+    setTxt('roomTitle', 'تماس امن شجره‌نامه');
+    setTxt('timer', '00:00 · در حال آماده‌سازی…');
+    setTxt('statusBar', 'در حال اتصال به سرور صوتی/تصویری…');
+    setTxt('localLbl', 'شما');
+    setTxt('micLbl', 'میکروفن');
+    setTxt('spkLbl', 'گوشی');
+    setTxt('camLbl', 'دوربین');
+    setTxt('endLbl', 'قطع تماس');
+    setTxt('endedTitle', 'تماس پایان یافت');
+    setTxt('endedDesc', 'تماس برای هر دو طرف قطع شد.');
+    setTxt('endedCloseBtn', 'بستن صفحه');
+    setTxt('spkTitle', 'خروجی صدا');
+    setTxt('spkDesc', 'بین گوشی و اسپیکر (یا هندزفری بلوتوث) انتخاب کنید:');
+    setTxt('spkCloseBtn', 'بستن');
+    setTxt('nameTitle', 'ورود به گفتگوی تصویری');
+    setTxt('nameDesc', 'لطفاً نام خود را وارد کنید تا دیگران شما را بشناسند:');
+    setTxt('joinBtn', 'ورود به تماس');
+    const cpBtn = document.querySelector('.copy-btn');
+    if (cpBtn) cpBtn.textContent = foT('کپی لینک دعوت');
+    const setTtl = (id, fa) => { const el = document.getElementById(id); if (el) el.title = foT(fa); };
+    setTtl('micBtn', 'میکروفون');
+    setTtl('spkBtn', 'اسپیکر / گوشی');
+    setTtl('camBtn', 'دوربین');
+    const endBtnEl = document.querySelector('.btn.end');
+    if (endBtnEl) endBtnEl.title = foT('قطع تماس');
+    const nameInp = document.getElementById('nameInput');
+    if (nameInp) nameInp.placeholder = foT('مثلاً: روژینا احمدی');
+  } catch (_) {}
+
+  const title = qs.get('title') || (mode === 'group' || mode === 'conf' ? foT('کنفرانس گروهی') : foT('تماس خصوصی'));
 
   // شناسهٔ کاملاً یکتا برای هر تب/نشست — جلوگیری قطعی از برخورد uid
   // حتی اگر لینک قدیمیِ حاوی &uid=... برای شخص دیگری ارسال شده باشد!
@@ -202,12 +325,12 @@
 
   let displayName = (!isInvite ? (qs.get('name') || '').trim() : '').slice(0, 40);
 
-  document.getElementById('roomTitle').textContent = `${title} (${kind === 'video' ? 'تصویری' : 'صوتی'})`;
+  document.getElementById('roomTitle').textContent = foTf('{0} ({1})', [title, kind === 'video' ? foT('تصویری') : foT('صوتی')]);
 
   function applyLocalName() {
-    const nm = displayName || 'عضو خانواده';
-    document.getElementById('localLbl').textContent = `${nm} (شما)`;
-    document.getElementById('localAv').textContent = nm.charAt(0) || 'ش';
+    const nm = displayName || foT('عضو خانواده');
+    document.getElementById('localLbl').textContent = foTf('{0} (شما)', [nm]);
+    document.getElementById('localAv').textContent = nm.charAt(0) || foT('ش');
   }
   applyLocalName();
 
@@ -265,7 +388,7 @@
       b.textContent = speakerOn ? '🔊' : '🔈';
       b.classList.toggle('on', speakerOn);
     }
-    if (l) l.textContent = speakerOn ? 'اسپیکر' : 'گوشی';
+    if (l) l.textContent = speakerOn ? foT('اسپیکر') : foT('گوشی');
     if (h && typeof hintText === 'string') h.textContent = hintText;
   }
   updateSpeakerUI('');
@@ -317,9 +440,9 @@
     try { localStream?.getTracks().forEach(t => t.stop()); } catch (_) {}
     localStream = null;
     try { if (ws && ws.readyState < 2) ws.close(); } catch (_) {}
-    setStatus(reasonText || 'تماس پایان یافت.');
+    setStatus(reasonText || foT('تماس پایان یافت.'));
     const desc = document.getElementById('endedDesc');
-    if (desc) desc.textContent = reasonText || 'تماس برای هر دو طرف قطع شد.';
+    if (desc) desc.textContent = reasonText || foT('تماس برای هر دو طرف قطع شد.');
     document.getElementById('endedModal')?.classList.add('open');
     setTimeout(() => window.tryClose(), 800);
   }
@@ -338,9 +461,9 @@
         document.execCommand('copy');
         ta.remove();
       }
-      setStatus('لینک دعوت تمیز کپی شد — برای اعضا ارسال کنید ✓');
+      setStatus(foT('لینک دعوت تمیز کپی شد — برای اعضا ارسال کنید ✓'));
     } catch (_) {
-      prompt('این لینک دعوت را کپی کنید:', shareUrl);
+      prompt(foT('این لینک دعوت را کپی کنید:'), shareUrl);
     }
   };
 
@@ -359,7 +482,7 @@
     const s = Math.floor((Date.now() - startedAt) / 1000);
     const m = String(Math.floor(s / 60)).padStart(2, '0');
     const ss = String(s % 60).padStart(2, '0');
-    document.getElementById('timer').textContent = `${m}:${ss} · ${activePeerCount() + 1} نفر متصل`;
+    document.getElementById('timer').textContent = foTf('{0}:{1} · {2} نفر متصل', [m, ss, activePeerCount() + 1]);
   }, 1000);
 
   function ensureTile(pid, pName) {
@@ -388,13 +511,13 @@
     v.playsInline = true;
     const av = document.createElement('div');
     av.className = 'av';
-    av.textContent = (pName || 'ع').charAt(0) || 'ع';
+    av.textContent = (pName || foT('ع')).charAt(0) || foT('ع');
     const badge = document.createElement('div');
     badge.className = 'state-badge';
-    badge.textContent = 'در حال اتصال…';
+    badge.textContent = foT('در حال اتصال…');
     const lbl = document.createElement('div');
     lbl.className = 'label';
-    lbl.textContent = pName || 'عضو خانواده';
+    lbl.textContent = pName || foT('عضو خانواده');
     tile.appendChild(v);
     tile.appendChild(av);
     tile.appendChild(badge);
@@ -425,12 +548,12 @@
         const lbl = entry.tile?.querySelector('.label');
         if (lbl) lbl.textContent = pName;
         const av = entry.tile?.querySelector('.av');
-        if (av) av.textContent = pName.charAt(0) || 'ع';
+        if (av) av.textContent = pName.charAt(0) || foT('ع');
       }
       return entry;
     }
     const tile = ensureTile(pid, pName);
-    entry = { pc: null, tile, name: pName || 'عضو خانواده', hasStream: false, iceQueue: [] };
+    entry = { pc: null, tile, name: pName || foT('عضو خانواده'), hasStream: false, iceQueue: [] };
     peers.set(pid, entry);
     return entry;
   }
@@ -479,13 +602,13 @@
       if (st === 'connected' && !callConnectedAt) callConnectedAt = Date.now();
       if (st === 'connected') {
         if (badgeEl) badgeEl.style.display = 'none';
-        setStatus(`ارتباط برقرار است (${peers.size + 1} نفر) ✓`);
+        setStatus(foTf('ارتباط برقرار است ({0} نفر) ✓', [peers.size + 1]));
       } else if (st === 'connecting') {
-        if (badgeEl) { badgeEl.style.display = 'block'; badgeEl.textContent = 'در حال اتصال…'; }
+        if (badgeEl) { badgeEl.style.display = 'block'; badgeEl.textContent = foT('در حال اتصال…'); }
       } else if (st === 'failed' || st === 'closed') {
         removePeer(peerId);
       } else if (st === 'disconnected') {
-        if (badgeEl) { badgeEl.style.display = 'block'; badgeEl.textContent = 'ضعیف / در حال بازیابی…'; }
+        if (badgeEl) { badgeEl.style.display = 'block'; badgeEl.textContent = foT('ضعیف / در حال بازیابی…'); }
         setTimeout(() => {
           const cur = peers.get(peerId);
           if (cur && cur.pc && cur.pc.connectionState === 'disconnected') {
@@ -525,7 +648,7 @@
       modal.classList.add('open');
       setTimeout(() => inp.focus(), 100);
       const done = () => {
-        const v = (inp.value || '').trim().slice(0, 40) || 'عضو خانواده';
+        const v = (inp.value || '').trim().slice(0, 40) || foT('عضو خانواده');
         try { localStorage.setItem('bagzadeh_call_name', v); } catch (_) {}
         displayName = v;
         applyLocalName();
@@ -552,7 +675,7 @@
         document.getElementById('camBtn').classList.add('off');
       }
     } catch (e) {
-      setStatus('اجازه دسترسی به میکروفون/دوربین داده نشد یا دستگاه فاقد آن است.');
+      setStatus(foT('اجازه دسترسی به میکروفون/دوربین داده نشد یا دستگاه فاقد آن است.'));
       document.getElementById('localVideo').style.display = 'none';
       document.getElementById('localAv').style.display = 'grid';
     }
@@ -560,7 +683,7 @@
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     ws = new WebSocket(`${proto}${location.host}/ws?uid=${encodeURIComponent(connId)}`);
     ws.onopen = () => {
-      setStatus('متصل به اتاق — منتظر پیوستن سایر اعضا…');
+      setStatus(foT('متصل به اتاق — منتظر پیوستن سایر اعضا…'));
       sendWs({ op: 'conf_join', room, uid: connId, name: displayName, video: camOn });
       startedAt = Date.now();
     };
@@ -573,23 +696,23 @@
           // فقط یک طرف Offer می‌سازد تا هیچ‌گاه کارت یا اتصال تکراری شکل نگیرد
           await createPC(p.uid, p.name, true);
         }
-        if ((j.peers || []).length > 0) setStatus('در حال برقراری ارتباط…');
+        if ((j.peers || []).length > 0) setStatus(foT('در حال برقراری ارتباط…'));
       } else if (j.op === 'conf_joined' && j.room === room && j.uid && j.uid !== connId) {
-        setStatus(`${j.name || 'عضو جدید'} وارد جلسه شد`);
+        setStatus(foTf('{0} وارد جلسه شد', [j.name || foT('عضو جدید')]));
         ensurePeerEntry(j.uid, j.name);
       } else if (j.op === 'call_ended' && (!j.room || j.room === room)) {
-        finishCallUI(`تماس توسط ${j.name || 'طرف مقابل'} قطع شد.`);
+        finishCallUI(foTf('تماس توسط {0} قطع شد.', [j.name || foT('طرف مقابل')]));
         return;
       } else if (j.op === 'call_end' && (!j.room || j.room === room)) {
-        finishCallUI(`تماس توسط ${j.name || 'طرف مقابل'} قطع شد.`);
+        finishCallUI(foTf('تماس توسط {0} قطع شد.', [j.name || foT('طرف مقابل')]));
         return;
       } else if (j.op === 'conf_left' && j.room === room && j.uid) {
         removePeer(j.uid);
         if (mode === 'dm') {
-          finishCallUI(`تماس توسط ${j.name || 'طرف مقابل'} قطع شد.`);
+          finishCallUI(foTf('تماس توسط {0} قطع شد.', [j.name || foT('طرف مقابل')]));
           return;
         }
-        setStatus(`${j.name || 'یک عضو'} جلسه را ترک کرد`);
+        setStatus(foTf('{0} جلسه را ترک کرد', [j.name || foT('یک عضو')]));
       } else if (j.op === 'conf_signal' && j.room === room && j.to === connId && j.from && j.from !== connId) {
         const d = j.data || {};
         if (d.type === 'offer') {
@@ -630,7 +753,7 @@
         }
       }
     };
-    ws.onclose = () => setStatus('اتصال قطع شد.');
+    ws.onclose = () => setStatus(foT('اتصال قطع شد.'));
   }
 
   window.toggleMic = function () {
@@ -639,7 +762,7 @@
     document.getElementById('micBtn').classList.toggle('off', !micOn);
     document.getElementById('micBtn').textContent = micOn ? '🎤' : '🔇';
     const ml = document.getElementById('micLbl');
-    if (ml) ml.textContent = micOn ? 'میکروفن' : 'بی‌صدا';
+    if (ml) ml.textContent = micOn ? foT('میکروفن') : foT('بی‌صدا');
   };
 
   window.toggleSpeaker = async function () {
@@ -662,13 +785,13 @@
           outs.forEach((d, idx) => {
             const btn = document.createElement('button');
             btn.style.background = d.deviceId === selectedSinkId ? '#0ea5e9' : '#243647';
-            btn.textContent = d.label || (idx === 0 ? 'گوشی / پیش‌فرض' : `خروجی ${idx + 1}`);
+            btn.textContent = d.label || (idx === 0 ? foT('گوشی / پیش‌فرض') : foTf('خروجی {0}', [idx + 1]));
             btn.onclick = async () => {
               selectedSinkId = d.deviceId;
               const ok = await applySinkToAll(selectedSinkId);
               const lbl = (d.label || '').toLowerCase();
               speakerOn = lbl.includes('speaker') || lbl.includes('اسپیکر') || idx > 0;
-              updateSpeakerUI(ok ? `خروجی فعال: ${btn.textContent}` : 'مرورگر اجازه‌ی تغییر خروجی نداد.');
+              updateSpeakerUI(ok ? foTf('خروجی فعال: {0}', [btn.textContent]) : foT('مرورگر اجازه‌ی تغییر خروجی نداد.'));
               document.getElementById('spkModal')?.classList.remove('open');
             };
             listEl.appendChild(btn);
@@ -682,8 +805,8 @@
       selectedSinkId = (speakerOn ? spkDev : earDev).deviceId;
       const ok = await applySinkToAll(selectedSinkId);
       updateSpeakerUI(ok
-        ? (speakerOn ? 'صدا روی اسپیکر تنظیم شد' : 'صدا روی گوشی (مکالمه) تنظیم شد')
-        : 'مرورگر گوشی اجازه تغییر مستقیم خروجی را نداد — از منوی صوتی گوشی تغییر دهید.');
+        ? (speakerOn ? foT('صدا روی اسپیکر تنظیم شد') : foT('صدا روی گوشی (مکالمه) تنظیم شد'))
+        : foT('مرورگر گوشی اجازه تغییر مستقیم خروجی را نداد — از منوی صوتی گوشی تغییر دهید.'));
       return;
     }
 
@@ -694,8 +817,8 @@
       if (v) v.volume = speakerOn ? 1.0 : 0.72;
     }
     updateSpeakerUI(speakerOn
-      ? 'حالت اسپیکر انتخاب شد (در صورت نیاز از نوار صدای بالای گوشی اسپیکر را فعال کنید)'
-      : 'حالت گوشی انتخاب شد');
+      ? foT('حالت اسپیکر انتخاب شد (در صورت نیاز از نوار صدای بالای گوشی اسپیکر را فعال کنید)')
+      : foT('حالت گوشی انتخاب شد'));
   };
 
   window.toggleCam = async function () {
@@ -716,7 +839,7 @@
     document.getElementById('localAv').style.display = camOn ? 'none' : 'grid';
     document.getElementById('camBtn').classList.toggle('off', !camOn);
     const cl = document.getElementById('camLbl');
-    if (cl) cl.textContent = camOn ? 'دوربین' : 'دوربین بسته';
+    if (cl) cl.textContent = camOn ? foT('دوربین') : foT('دوربین بسته');
   };
 
   window.hangup = function () {
@@ -749,7 +872,7 @@
     } catch (_) {}
     sendBeaconEnd();
     try { sendWs({ op: 'conf_leave', room, uid: connId, name: displayName }); } catch (_) {}
-    finishCallUI('تماس پایان یافت.');
+    finishCallUI(foT('تماس پایان یافت.'));
   };
   window.addEventListener('pagehide', () => {
     if (!callEnded && mode === 'dm') {

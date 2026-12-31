@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -191,21 +192,21 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('خروجی چارت انتخاب‌شده',
+                    Text(tr('خروجی چارت انتخاب‌شده'),
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              const Text('فقط افراد قابل‌نمایش در نمودار خروجی گرفته می‌شوند.',
+                    Text(tr('فقط افراد قابل‌نمایش در نمودار خروجی گرفته می‌شوند.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Brand.textMuted, fontSize: 12)),
               const SizedBox(height: 10),
               _exportChoice(
-                  ctx, Icons.image_outlined, 'اشتراک تصویر PNG', 'PNG-share'),
+                  ctx, Icons.image_outlined, tr('اشتراک تصویر PNG'), 'PNG-share'),
               _exportChoice(
-                  ctx, Icons.save_alt_rounded, 'ذخیره تصویر PNG', 'PNG-save'),
+                  ctx, Icons.save_alt_rounded, tr('ذخیره تصویر PNG'), 'PNG-save'),
               _exportChoice(ctx, Icons.picture_as_pdf_outlined,
-                  'اشتراک PDF (قابل چاپ)', 'PDF-share'),
+                  tr('اشتراک PDF (قابل چاپ)'), 'PDF-share'),
               _exportChoice(
-                  ctx, Icons.download_rounded, 'ذخیره PDF', 'PDF-save'),
+                  ctx, Icons.download_rounded, tr('ذخیره PDF'), 'PDF-save'),
             ],
           ),
         ),
@@ -231,12 +232,12 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     await WidgetsBinding.instance.endOfFrame;
     final object = _captureKey.currentContext?.findRenderObject();
     if (object is! RenderRepaintBoundary || object.size.isEmpty) {
-      throw StateError('چارت برای خروجی آماده نیست');
+      throw StateError(tr('چارت برای خروجی آماده نیست'));
     }
     final image = await object.toImage(pixelRatio: 1.2);
     try {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (bytes == null) throw StateError('ساخت تصویر ناموفق بود');
+      if (bytes == null) throw StateError(tr('ساخت تصویر ناموفق بود'));
       return bytes.buffer.asUint8List();
     } finally {
       image.dispose();
@@ -251,7 +252,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final isPdf = format == 'PDF';
       final bytes = isPdf ? await _pngToPdf(png) : png;
       final ext = isPdf ? 'pdf' : 'png';
-      final label = 'چارت-${_sectionFileName()}.$ext';
+      final label = trf('چارت-{0}.{1}', [_sectionFileName(), ext]);
       if (save) {
         final path = await FilePicker.platform.saveFile(
           fileName: label,
@@ -260,7 +261,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         if (!mounted) return;
         if (path != null) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('فایل $label ذخیره شد ✓'),
+            content: Text(trf('فایل {0} ذخیره شد ✓', [label])),
             behavior: SnackBarBehavior.floating,
           ));
         }
@@ -271,13 +272,13 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         await Share.shareXFiles(
           [XFile(file.path)],
           text:
-              'چارت ${_sectionTitle()} — خروجی قابل‌نمایش طبق محدودهٔ حریم خصوصی',
+              trf('چارت {0} — خروجی قابل‌نمایش طبق محدودهٔ حریم خصوصی', [_sectionTitle()]),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('خروجی آماده نشد: $e'),
+          content: Text(trf('خروجی آماده نشد: {0}', [e])),
           behavior: SnackBarBehavior.floating,
         ));
       }
@@ -287,15 +288,15 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   String _sectionTitle() => switch (section) {
-        'paternal' => 'شجره پدری',
-        'maternal' => 'شجره مادری',
-        _ => 'خانواده من',
+        'paternal' => tr('شجره پدری'),
+        'maternal' => tr('شجره مادری'),
+        _ => tr('خانواده من'),
       };
 
   String _sectionFileName() => switch (section) {
-        'paternal' => 'پدری',
-        'maternal' => 'مادری',
-        _ => 'خانواده',
+        'paternal' => tr('پدری'),
+        'maternal' => tr('مادری'),
+        _ => tr('خانواده'),
       };
 
   Future<Uint8List> _pngToPdf(Uint8List png) async {
@@ -304,7 +305,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     final image = frame.image;
     try {
       final raw = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (raw == null) throw StateError('خواندن تصویر برای PDF ناموفق بود');
+      if (raw == null) throw StateError(tr('خواندن تصویر برای PDF ناموفق بود'));
       final rgba = raw.buffer.asUint8List();
       final rgb = Uint8List(image.width * image.height * 3);
       var out = 0;
@@ -392,8 +393,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                 const SizedBox(height: 6),
                 Text(
                     node.nameOnly
-                        ? 'نیای مستقیم · نمایش نامی'
-                        : 'اطلاعات جزئی خارج از این نمودار نمایش داده نمی‌شود',
+                        ? tr('نیای مستقیم · نمایش نامی')
+                        : tr('اطلاعات جزئی خارج از این نمودار نمایش داده نمی‌شود'),
                     textAlign: TextAlign.center,
                     style:
                         const TextStyle(color: Brand.textMuted, fontSize: 12)),
@@ -401,36 +402,36 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                 ListTile(
                   leading:
                       const Icon(Icons.edit_note_rounded, color: Brand.teal),
-                  title: const Text('بررسی یا اصلاح مشخصات'),
-                  subtitle: const Text(
-                      'تغییرها برای بررسی مدیر می‌روند؛ دادهٔ اصلی مستقیم عوض نمی‌شود'),
+                  title:       Text(tr('بررسی یا اصلاح مشخصات')),
+                  subtitle:       Text(
+                      tr('تغییرها برای بررسی مدیر می‌روند؛ دادهٔ اصلی مستقیم عوض نمی‌شود')),
                   onTap: () => Navigator.of(ctx).pop('review'),
                 ),
                 if (currentScope.canAddSibling(person.id))
                   ListTile(
                     leading:
                         const Icon(Icons.group_add_rounded, color: Brand.teal),
-                    title: const Text('افزودن یا ویرایش خواهر و برادر'),
+                    title:       Text(tr('افزودن یا ویرایش خواهر و برادر')),
                     onTap: () => Navigator.of(ctx).pop('siblings'),
                   ),
                 if (currentScope.canAddSpouse(person.id))
                   ListTile(
                     leading: const Icon(Icons.favorite_border_rounded,
                         color: Brand.gold),
-                    title: const Text('افزودن یا ویرایش همسر'),
+                    title:       Text(tr('افزودن یا ویرایش همسر')),
                     onTap: () => Navigator.of(ctx).pop('spouse'),
                   ),
                 if (currentScope.canAddChild(person.id))
                   ListTile(
                     leading:
                         const Icon(Icons.child_care_rounded, color: Brand.plum),
-                    title: const Text('افزودن یا ویرایش فرزندان'),
+                    title:       Text(tr('افزودن یا ویرایش فرزندان')),
                     onTap: () => Navigator.of(ctx).pop('children'),
                   ),
                 ListTile(
                   leading:
                       const Icon(Icons.center_focus_strong, color: Brand.navy),
-                  title: const Text('مرکز کردن نمودار روی این فرد'),
+                  title:       Text(tr('مرکز کردن نمودار روی این فرد')),
                   onTap: () => Navigator.of(ctx).pop('focus'),
                 ),
               ],
@@ -458,9 +459,9 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     final prog = progress;
     if (currentScope == null || prog == null) return;
     final relation = switch (field) {
-      'siblings' => 'خواهر/برادر',
-      'children' => 'فرزند',
-      _ => 'همسر',
+      'siblings' => tr('خواهر/برادر'),
+      'children' => tr('فرزند'),
+      _ => tr('همسر'),
     };
     final slot = _ChartNode.slot(
       key: 'action:${person.id}:$field',
@@ -472,8 +473,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     );
     final task = _taskForSlot(slot, prog, currentScope);
     if (task == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('این رابطه بیرون از محدودهٔ مجاز است.'),
+      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+        content: Text(tr('این رابطه بیرون از محدودهٔ مجاز است.')),
       ));
       return;
     }
@@ -561,16 +562,16 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final retry = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('این شاخه قبلاً نامعلوم ثبت شده'),
-          content: const Text(
-              'اگر اطلاعات تازه‌ای دارید، می‌توانید پرسش این جایگاه را دوباره باز کنید.'),
+          title:       Text(tr('این شاخه قبلاً نامعلوم ثبت شده')),
+          content:       Text(
+              tr('اگر اطلاعات تازه‌ای دارید، می‌توانید پرسش این جایگاه را دوباره باز کنید.')),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('بستن')),
+                child:       Text(tr('بستن'))),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('بررسی دوباره')),
+                child:       Text(tr('بررسی دوباره'))),
           ],
         ),
       );
@@ -602,19 +603,19 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                   style: const TextStyle(
                       fontSize: 17, fontWeight: FontWeight.bold)),
               const SizedBox(height: 4),
-              const Text('چارت و مصاحبه یک پیش‌نویس مشترک دارند.',
+                    Text(tr('چارت و مصاحبه یک پیش‌نویس مشترک دارند.'),
                   style: TextStyle(color: Brand.textMuted, fontSize: 12)),
               const SizedBox(height: 8),
               ListTile(
                 leading: const Icon(Icons.person_add_alt_1, color: Brand.teal),
-                title: const Text('ثبت یا ادامه از طریق مصاحبه'),
+                title:       Text(tr('ثبت یا ادامه از طریق مصاحبه')),
                 onTap: () => Navigator.of(ctx).pop('add'),
               ),
               ListTile(
                 leading: const Icon(Icons.pause_circle_outline_rounded,
                     color: Brand.gold),
-                title: const Text('این شاخه را برای بعد نگه دار'),
-                subtitle: const Text('پاسخ‌ها و مرحلهٔ فعلی حذف نمی‌شوند'),
+                title:       Text(tr('این شاخه را برای بعد نگه دار')),
+                subtitle:       Text(tr('پاسخ‌ها و مرحلهٔ فعلی حذف نمی‌شوند')),
                 onTap: () => Navigator.of(ctx).pop('defer'),
               ),
             ],
@@ -625,8 +626,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     if (!mounted || choice == null) return;
     final task = _taskForSlot(node, prog, currentScope);
     if (task == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('این جایگاه بیرون از محدودهٔ مجاز است.')));
+      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+          content: Text(tr('این جایگاه بیرون از محدودهٔ مجاز است.'))));
       return;
     }
     if (choice == 'defer') {
@@ -634,8 +635,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       TreeStore.defer(task);
       await TreeStore.save();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('شاخه برای ادامهٔ بعد نگه داشته شد؛ پیش‌نویس حفظ است.'),
+        ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+          content: Text(tr('شاخه برای ادامهٔ بعد نگه داشته شد؛ پیش‌نویس حفظ است.')),
           behavior: SnackBarBehavior.floating,
         ));
       }
@@ -751,8 +752,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   String _parentSlotLabel(String field, String ownerName) {
-    final role = field == 'f' ? 'پدر' : 'مادر';
-    final target = ownerName.trim().isEmpty ? 'این شخص' : ownerName.trim();
+    final role = field == 'f' ? tr('پدر') : tr('مادر');
+    final target = ownerName.trim().isEmpty ? tr('این شخص') : ownerName.trim();
     return '$roleِ $target';
   }
 
@@ -850,7 +851,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       return item;
     }
 
-    addPerson(focus.id, 0, 'فرد انتخاب‌شده');
+    addPerson(focus.id, 0, tr('فرد انتخاب‌شده'));
 
     // Parents: keep only relationships visible under TreeScope. Empty parent
     // slots become low-contrast, clickable nodes; no hidden person is queried.
@@ -877,7 +878,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
               parentSlots.add(_ChartNode.slot(
                 key: 'slot:$childId:$field',
                 generation: generation,
-                relation: field == 'f' ? 'پدر' : 'مادر',
+                relation: field == 'f' ? tr('پدر') : tr('مادر'),
                 label: _parentSlotLabel(field, childNode.label),
                 field: field,
                 anchorKey: childId,
@@ -889,7 +890,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
           }
           if (!currentScope.canSee(parentId)) continue;
           final parent =
-              addPerson(parentId, generation, field == 'f' ? 'پدر' : 'مادر');
+              addPerson(parentId, generation, field == 'f' ? tr('پدر') : tr('مادر'));
           if (parent == null) continue;
           addEdge(parentId, childId);
           if (!next.contains(parentId)) next.add(parentId);
@@ -902,7 +903,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     if (currentScope.canSeeDetails(focus.id)) {
       for (final id in data.siblingsIds(focus.id)) {
         if (id == focus.id || !currentScope.canSee(id)) continue;
-        if (addPerson(id, 0, 'خواهر/برادر') != null) siblingIds.add(id);
+        if (addPerson(id, 0, tr('خواهر/برادر')) != null) siblingIds.add(id);
       }
       for (final id in siblingIds) {
         var linked = false;
@@ -929,7 +930,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
     if (otherGenerations > 0 &&
         partnerId != null &&
         currentScope.canSee(partnerId)) {
-      if (addPerson(partnerId, 0, 'همسر') != null) {
+      if (addPerson(partnerId, 0, tr('همسر')) != null) {
         addEdge(focus.id, partnerId, kind: _ChartEdgeKind.partner);
       }
     }
@@ -965,7 +966,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
               !currentScope.canSee(childId)) {
             continue;
           }
-          final childNode = addPerson(childId, level, 'فرزند');
+          final childNode = addPerson(childId, level, tr('فرزند'));
           if (childNode == null) continue;
           addEdge(parentId, childId);
           final child = data.byId(childId);
@@ -1068,7 +1069,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             continue;
           }
           final name = task.aux['unknown'] == '1'
-              ? 'نمی‌دانم'
+              ? tr('نمی‌دانم')
               : task.name.isNotEmpty
                   ? task.name
                   : task.prefill.isNotEmpty
@@ -1115,7 +1116,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       if (!nodes.containsKey(ownerKey)) continue;
       final spouseId = task.aux['spPersonId'] ?? '';
       if (spouseId.isNotEmpty && currentScope.canSee(spouseId)) {
-        if (addPerson(spouseId, nodes[ownerKey]!.generation, 'همسر') != null) {
+        if (addPerson(spouseId, nodes[ownerKey]!.generation, tr('همسر')) != null) {
           addEdge(
             ownerKey,
             spouseId,
@@ -1130,7 +1131,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             key: spouseKey,
             task: task,
             generation: nodes[ownerKey]!.generation,
-            relation: 'همسر',
+            relation: tr('همسر'),
             label: spouseName,
           );
           addEdge(ownerKey, spouseKey, kind: _ChartEdgeKind.partner);
@@ -1201,7 +1202,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         final slot = _ChartNode.slot(
           key: 'slot:draft:${task.id}:${pair.$1}',
           generation: nodes[draftKey]!.generation - 1,
-          relation: pair.$2 == 'father' ? 'پدر' : 'مادر',
+          relation: pair.$2 == 'father' ? tr('پدر') : tr('مادر'),
           label: _parentSlotLabel(pair.$1, nodes[draftKey]!.label),
           field: pair.$1,
           anchorKey: 'draft:${task.id}',
@@ -1224,8 +1225,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final slot = _ChartNode.slot(
         key: 'slot:${focus.id}:siblings',
         generation: 0,
-        relation: 'خواهر/برادر',
-        label: 'افزودن خواهر یا برادر',
+        relation: tr('خواهر/برادر'),
+        label: tr('افزودن خواهر یا برادر'),
         field: 'siblings',
         anchorKey: focus.id,
         unknown: listTask?.aux['unknown'] == '1',
@@ -1239,8 +1240,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final slot = _ChartNode.slot(
         key: 'slot:${focus.id}:children',
         generation: 1,
-        relation: 'فرزند',
-        label: 'افزودن فرزند',
+        relation: tr('فرزند'),
+        label: tr('افزودن فرزند'),
         field: 'children',
         anchorKey: focus.id,
         unknown: listTask?.aux['unknown'] == '1',
@@ -1256,8 +1257,8 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       final slot = _ChartNode.slot(
         key: 'slot:${focus.id}:spouse',
         generation: 0,
-        relation: 'همسر',
-        label: 'افزودن همسر',
+        relation: tr('همسر'),
+        label: tr('افزودن همسر'),
         field: 'pid',
         anchorKey: focus.id,
         unknown: partnerTask?.aux['unknown'] == '1',
@@ -1443,18 +1444,18 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   String _roleForTask(TNode task) => switch (task.kind) {
-        'ancestry' => task.slotField == 'f' ? 'پدر' : 'مادر',
-        'child' => 'فرزند',
-        'sibling' => 'خواهر/برادر',
-        'marriedin' => 'همسر',
-        _ => 'فرد',
+        'ancestry' => task.slotField == 'f' ? tr('پدر') : tr('مادر'),
+        'child' => tr('فرزند'),
+        'sibling' => tr('خواهر/برادر'),
+        'marriedin' => tr('همسر'),
+        _ => tr('فرد'),
       };
 
   Widget _sectionSelector() {
-    const titles = <String, String>{
-      'family': 'خانواده من',
-      'paternal': 'شجره پدری',
-      'maternal': 'شجره مادری',
+    final titles = <String, String>{
+      'family': tr('خانواده من'),
+      'paternal': tr('شجره پدری'),
+      'maternal': tr('شجره مادری'),
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
@@ -1508,7 +1509,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             },
             textDirection: TextDirection.rtl,
             decoration: InputDecoration(
-              hintText: 'جست‌وجو در افراد قابل‌نمایش',
+              hintText: tr('جست‌وجو در افراد قابل‌نمایش'),
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: searchQuery.isEmpty
                   ? null
@@ -1538,9 +1539,9 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                 border: Border.all(color: const Color(0xFFE0E5E7)),
               ),
               child: results.isEmpty
-                  ? const ListTile(
+                  ?       ListTile(
                       dense: true,
-                      title: Text('فردی در محدودهٔ قابل‌نمایش پیدا نشد'),
+                      title: Text(tr('فردی در محدودهٔ قابل‌نمایش پیدا نشد')),
                     )
                   : ListView.builder(
                       shrinkWrap: true,
@@ -1575,17 +1576,17 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         spacing: 2,
         children: [
           IconButton(
-            tooltip: 'کوچک‌نمایی',
+            tooltip: tr('کوچک‌نمایی'),
             onPressed: () => _zoom(.82),
             icon: const Icon(Icons.zoom_out_rounded),
           ),
           IconButton(
-            tooltip: 'بزرگ‌نمایی',
+            tooltip: tr('بزرگ‌نمایی'),
             onPressed: () => _zoom(1.22),
             icon: const Icon(Icons.zoom_in_rounded),
           ),
           IconButton(
-            tooltip: 'مرکز کردن نمودار',
+            tooltip: tr('مرکز کردن نمودار'),
             onPressed: () => setState(() {
               _transform.value = Matrix4.identity();
               _needsCenter = true;
@@ -1596,7 +1597,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             onPressed: _showGenerationSettings,
             icon: const Icon(Icons.tune_rounded, size: 18),
             label: Text(
-                'نسل‌ها  $parentGenerations / $childGenerations / $otherGenerations'),
+                trf('نسل‌ها  {0} / {1} / {2}', [parentGenerations, childGenerations, otherGenerations])),
           ),
         ],
       ),
@@ -1615,16 +1616,16 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         alignment: WrapAlignment.center,
         spacing: 14,
         runSpacing: 4,
-        children: const [
-          _LegendItem(color: Color(0xFF299A69), text: 'تکمیل‌شده'),
-          _LegendItem(color: Color(0xFFE69A2D), text: 'در انتظار تکمیل'),
-          _LegendItem(color: Color(0xFF8A63A7), text: 'نگه‌داشته‌شده برای بعد'),
-          _LegendItem(color: Color(0xFF2A9D8F), text: 'ثبت‌شده در شجره'),
+        children:       [
+          _LegendItem(color: Color(0xFF299A69), text: tr('تکمیل‌شده')),
+          _LegendItem(color: Color(0xFFE69A2D), text: tr('در انتظار تکمیل')),
+          _LegendItem(color: Color(0xFF8A63A7), text: tr('نگه‌داشته‌شده برای بعد')),
+          _LegendItem(color: Color(0xFF2A9D8F), text: tr('ثبت‌شده در شجره')),
           _LegendItem(
               color: Color(0xFF8A63A7),
-              text: 'رابطهٔ پیشنهادی · خط‌چین',
+              text: tr('رابطهٔ پیشنهادی · خط‌چین'),
               dashed: true),
-          _LegendItem(color: Color(0xFF9AA6AF), text: 'ثبت‌نشده / نامعلوم'),
+          _LegendItem(color: Color(0xFF9AA6AF), text: tr('ثبت‌نشده / نامعلوم')),
         ],
       ),
     );
@@ -1633,11 +1634,11 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   Widget _graphView() {
     final graph = _buildGraph();
     if (graph.nodes.isEmpty) {
-      return const Center(
+      return       Center(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'چارت برای این انتخاب در دسترس نیست.\nشناسهٔ کاربر یا دادهٔ درخت را بررسی کنید.',
+            tr('چارت برای این انتخاب در دسترس نیست.\nشناسهٔ کاربر یا دادهٔ درخت را بررسی کنید.'),
             textAlign: TextAlign.center,
             style: TextStyle(color: Brand.textMuted, height: 1.8),
           ),
@@ -1708,10 +1709,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: Brand.gold),
                   ),
-                  child: const Padding(
+                  child:       Padding(
                     padding: EdgeInsets.all(8),
                     child: Text(
-                        'برای روان‌ماندن نمودار، بخشی از افراد جمع شده‌اند.',
+                        tr('برای روان‌ماندن نمودار، بخشی از افراد جمع شده‌اند.'),
                         style: TextStyle(fontSize: 10, color: Brand.navy)),
                   ),
                 ),
@@ -1823,17 +1824,17 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
   }
 
   String _nodeStatus(_ChartNode node) {
-    if (node.task?.deferred == true) return 'برای ادامه نگه داشته شد';
+    if (node.task?.deferred == true) return tr('برای ادامه نگه داشته شد');
     if (node.isSlot) {
-      if (node.unknown) return 'نامعلوم · ثبت قدیمی';
-      if (node.task != null && !node.task!.done) return 'در انتظار تکمیل';
-      if (node.task?.done == true) return 'تکمیل‌شده · افزودن مورد دیگر';
+      if (node.unknown) return tr('نامعلوم · ثبت قدیمی');
+      if (node.task != null && !node.task!.done) return tr('در انتظار تکمیل');
+      if (node.task?.done == true) return tr('تکمیل‌شده · افزودن مورد دیگر');
       final owner = node.ownerLabel;
       return owner == null || owner.isEmpty
-          ? 'ثبت‌نشده · برای افزودن بزنید'
-          : 'ثبت‌نشده · افزودن برای $owner';
+          ? tr('ثبت‌نشده · برای افزودن بزنید')
+          : trf('ثبت‌نشده · افزودن برای {0}', [owner]);
     }
-    if (node.task?.aux['unknown'] == '1') return 'نامعلوم · ثبت قدیمی';
+    if (node.task?.aux['unknown'] == '1') return tr('نامعلوم · ثبت قدیمی');
     final task = node.task;
     final person = node.person;
     if (task != null &&
@@ -1841,11 +1842,11 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         task.kind == 'chartperson' &&
         task.name.trim().isNotEmpty &&
         task.name.trim() != person.name.trim()) {
-      return 'نام پیشنهادی · در انتظار بررسی';
+      return tr('نام پیشنهادی · در انتظار بررسی');
     }
-    if (task != null && !task.done) return 'در انتظار بررسی';
-    if (task?.done == true) return 'تکمیل‌شده';
-    if (node.nameOnly) return 'نیای مستقیم · فقط نام';
+    if (task != null && !task.done) return tr('در انتظار بررسی');
+    if (task?.done == true) return tr('تکمیل‌شده');
+    if (node.nameOnly) return tr('نیای مستقیم · فقط نام');
     return node.relation;
   }
 
@@ -1865,11 +1866,11 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
         backgroundColor: Brand.navy,
         foregroundColor: Colors.white,
         leading: IconButton(
-          tooltip: 'بازگشت به شجره‌نامه',
+          tooltip: tr('بازگشت به شجره‌نامه'),
           onPressed: _returnToPreviousPage,
           icon: const Icon(Icons.arrow_forward_rounded),
         ),
-        title: const Text('چارت شجره‌نامه',
+        title:       Text(tr('چارت شجره‌نامه'),
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         actions: [
           if (exporting)
@@ -1884,7 +1885,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
             )
           else
             IconButton(
-              tooltip: 'خروجی تصویر یا PDF',
+              tooltip: tr('خروجی تصویر یا PDF'),
               onPressed: _showExportOptions,
               icon: const Icon(Icons.ios_share_rounded),
             ),
@@ -1907,10 +1908,10 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                 border: Border.all(color: const Color(0xFFE0E5E7)),
               ),
               child: Text(
-                '${_sectionTitle()} · پیش‌نویس چارت و مصاحبه مشترک است؛ '
-                'گزارش‌ها برای بررسی مدیر می‌روند. '
-                'اطلاعات عادی تا درجهٔ ۴ و اجداد مستقیم پس از آن فقط با نام نمایش داده می‌شوند. '
-                '${saved.totalOpen} شاخهٔ باز',
+                trf('{0} · پیش‌نویس چارت و مصاحبه مشترک است؛ ', [_sectionTitle()])
+                tr('گزارش‌ها برای بررسی مدیر می‌روند. ')
+                tr('اطلاعات عادی تا درجهٔ ۴ و اجداد مستقیم پس از آن فقط با نام نمایش داده می‌شوند. ')
+                trf('{0} شاخهٔ باز', [saved.totalOpen]),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     color: Brand.textMuted, fontSize: 10.5, height: 1.5),
@@ -1961,7 +1962,7 @@ class _GenerationSettingsSheetState extends State<_GenerationSettingsSheet> {
             Expanded(
                 child: Text(title,
                     style: const TextStyle(fontWeight: FontWeight.w600))),
-            Text(value == 0 ? 'پنهان' : '$value نسل',
+            Text(value == 0 ? tr('پنهان') : trf('{0} نسل', [value]),
                 style: const TextStyle(color: Brand.teal, fontSize: 12)),
           ],
         ),
@@ -1986,29 +1987,29 @@ class _GenerationSettingsSheetState extends State<_GenerationSettingsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('تنظیم نسل‌های نمایشی',
+                  Text(tr('تنظیم نسل‌های نمایشی'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            const Text(
-              'خط اجداد مستقیم را می‌توانید مرحله‌به‌مرحله هرقدر لازم است ادامه دهید؛ شاخه‌های جانبی بیرون از محدوده حذف می‌شوند.',
+                  Text(
+              tr('خط اجداد مستقیم را می‌توانید مرحله‌به‌مرحله هرقدر لازم است ادامه دهید؛ شاخه‌های جانبی بیرون از محدوده حذف می‌شوند.'),
               textAlign: TextAlign.center,
               style:
                   TextStyle(color: Brand.textMuted, fontSize: 11, height: 1.6),
             ),
             const SizedBox(height: 12),
-            _slider('نسل‌های والدین و اجداد', parents, 8,
+            _slider(tr('نسل‌های والدین و اجداد'), parents, 8,
                 (v) => setState(() => parents = v)),
-            _slider('نسل‌های فرزندان', children, 5,
+            _slider(tr('نسل‌های فرزندان'), children, 5,
                 (v) => setState(() => children = v)),
-            _slider('دیگران (خواهر/برادر و شاخه‌های نزدیک)', others, 4,
+            _slider(tr('دیگران (خواهر/برادر و شاخه‌های نزدیک)'), others, 4,
                 (v) => setState(() => others = v)),
             const SizedBox(height: 4),
             FilledButton.icon(
               onPressed: () => Navigator.of(context)
                   .pop(_GenerationValues(parents, children, others)),
               icon: const Icon(Icons.check_rounded),
-              label: const Text('اعمال'),
+              label:       Text(tr('اعمال')),
             ),
           ],
         ),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'dart:typed_data';
 import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,10 +88,7 @@ Future<List<AdminMessage>> fetchAdminMessages() async {
       // پشتیبانی کامل از گزارش‌های قدیمی (استخراج شناسه و نام پروفایل از متن)
       final subj = '${m['n'] ?? ''}'.trim();
       final isRep = '${m['kind'] ?? ''}' == 'report' ||
-          subj.contains('گزارش') ||
-          subj.contains('مغایرت') ||
-          subj.contains('مشکل') ||
-          subj.contains('اصلاح') ||
+          textLooksLikeReport(subj) ||
           msg.contains('شخص مورد نظر:');
       if (targetId.isEmpty) {
         final tm1 = RegExp(r'شناسه:\s*([0-9A-Za-z_-]+)').firstMatch(msg);
@@ -115,7 +113,7 @@ Future<List<AdminMessage>> fetchAdminMessages() async {
       final nl = msg.indexOf('\n');
       final firstLine = nl == -1 ? msg.trim() : msg.substring(0, nl).trim();
       final rest = nl == -1 ? '' : msg.substring(nl + 1).trim();
-      final useSubj = subj.isNotEmpty && subj != 'پیام به مدیر';
+      final useSubj = subj.isNotEmpty && !isAdminDmTitle(subj);
       final title = useSubj ? subj : firstLine;
       var body = structuredNote.isNotEmpty
           ? structuredNote
@@ -177,7 +175,7 @@ Future<({bool ok, String reason})> replyToUserDetailed(
     'ty': 'msg',
     'k': 'rep_${now}_$cleanUid',
     'id': 'rep_${now}_$cleanUid',
-    'n': 'پاسخ مدیر',
+    'n': tr('پاسخ مدیر'),
     'x': cleanText,
     'i': adminId,
     't': now,

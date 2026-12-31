@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../i18n.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:audioplayers/audioplayers.dart';
@@ -571,7 +572,7 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
     if (path == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('فایل صوتی در دسترس نیست')),
+                SnackBar(content: Text(tr('فایل صوتی در دسترس نیست'))),
         );
       }
       return;
@@ -587,7 +588,7 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
           _playerError = '$e';
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تۈل یادن شد: $e')),
+          SnackBar(content: Text(trf('تۈل یادن شد: {0}', [e]))),
         );
       }
     }
@@ -673,7 +674,7 @@ class _TelegramVoiceBubbleState extends State<TelegramVoiceBubble> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      _dur.inSeconds > 0 ? _fmtDur(_dur) : 'پیام صوتی',
+                      _dur.inSeconds > 0 ? _fmtDur(_dur) : tr('پیام صوتی'),
                       style: TextStyle(fontSize: 10.5, color: metaColor),
                     ),
                     GestureDetector(
@@ -732,7 +733,7 @@ class TelegramMediaImage extends StatelessWidget {
                     height: 22,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('تصویر در دسترس نیست',
+                :       Text(tr('تصویر در دسترس نیست'),
                     style: TextStyle(fontSize: 11)),
           );
         }
@@ -745,7 +746,7 @@ class TelegramMediaImage extends StatelessWidget {
                   color: Colors.black.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Text('تصویر در دسترس نیست',
+                child:       Text(tr('تصویر در دسترس نیست'),
                     style: TextStyle(fontSize: 11)),
               );
           // در وب (PWA) مسیر، آدرس شبکه است — مستقیم از سرور بخوان
@@ -808,7 +809,7 @@ class TelegramMediaImage extends StatelessWidget {
                               shape: BoxShape.circle,
                             ),
                             child: IconButton(
-                              tooltip: 'بستن',
+                              tooltip: tr('بستن'),
                               icon: const Icon(Icons.close_rounded, color: Colors.white),
                               onPressed: () => Navigator.pop(ctx),
                             ),
@@ -820,7 +821,7 @@ class TelegramMediaImage extends StatelessWidget {
                               shape: BoxShape.circle,
                             ),
                             child: IconButton(
-                              tooltip: 'دانلود تصویر',
+                              tooltip: tr('دانلود تصویر'),
                               icon: const Icon(Icons.download_rounded, color: Colors.white),
                               onPressed: () async {
                                 final fileName = name.contains('.')
@@ -846,7 +847,7 @@ class TelegramMediaImage extends StatelessWidget {
                                 shape: BoxShape.circle,
                               ),
                               child: IconButton(
-                                tooltip: 'اشتراک‌گذاری',
+                                tooltip: tr('اشتراک‌گذاری'),
                                 icon: const Icon(Icons.share_rounded, color: Colors.white),
                                 onPressed: () async {
                                   await SharePlus.instance.share(
@@ -905,7 +906,7 @@ class TelegramFileTile extends StatelessWidget {
         if (path == null) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('فایل در دسترس نیست')),
+                    SnackBar(content: Text(tr('فایل در دسترس نیست'))),
             );
           }
           return;
@@ -956,7 +957,7 @@ class TelegramFileTile extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  kIsWeb ? 'برای دانلود لمس کنید' : 'برای ذخیره یا اشتراک لمس کنید',
+                  kIsWeb ? tr('برای دانلود لمس کنید') : tr('برای ذخیره یا اشتراک لمس کنید'),
                   style: TextStyle(
                     fontSize: 10.5,
                     color: mine ? p.outMeta : p.inMeta,
@@ -966,14 +967,14 @@ class TelegramFileTile extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: 'دانلود',
+            tooltip: tr('دانلود'),
             icon: Icon(Icons.download_rounded, color: badge, size: 20),
             onPressed: () async {
               final path = await ChatService.ensureMedia(name, url);
               if (path == null) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('فایل در دسترس نیست')),
+                          SnackBar(content: Text(tr('فایل در دسترس نیست'))),
                   );
                 }
                 return;
@@ -1048,7 +1049,7 @@ class TelegramPollCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 2),
-          Text('نظرسنجی گفتگو', style: TextStyle(fontSize: 11, color: metaCol)),
+          Text(tr('نظرسنجی گفتگو'), style: TextStyle(fontSize: 11, color: metaCol)),
           const SizedBox(height: 8),
           for (final o in opts) ...[
             Builder(builder: (_) {
@@ -1123,7 +1124,7 @@ class TelegramPollCard extends StatelessWidget {
               );
             }),
           ],
-          Text('${toFaDigits(total)} رأی',
+          Text(trf('{0} رأی', [toFaDigits(total)]),
               style: TextStyle(fontSize: 11, color: metaCol)),
         ],
       ),
@@ -1204,8 +1205,8 @@ class TelegramElectionCard extends StatelessWidget {
                     ),
                     Text(
                       isClosed
-                          ? 'پایان‌یافته${winnerId != null ? ' · منتخب: ${_nameOf(winnerId)}' : ''}'
-                          : 'رأی‌گیری شورا · ${toFaDigits(total)} رأی ثبت‌شده',
+                          ? trf('پایان‌یافته{0}', [winnerId != null ? trf(' · منتخب: {0}', [_nameOf(winnerId)]) : ''])
+                          : trf('رأی‌گیری شورا · {0} رأی ثبت‌شده', [toFaDigits(total)]),
                       style: TextStyle(fontSize: 11, color: p.muted),
                     ),
                   ],
@@ -1214,7 +1215,7 @@ class TelegramElectionCard extends StatelessWidget {
               if (!isClosed && canClose && onClose != null)
                 TextButton(
                   onPressed: onClose,
-                  child: Text('پایان',
+                  child: Text(tr('پایان'),
                       style: TextStyle(
                           fontSize: 11.5,
                           color: p.danger,

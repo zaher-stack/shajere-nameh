@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../channels.dart';
@@ -106,12 +107,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _verifyServerToken(String rawToken) async {
     final token = rawToken.trim();
     if (token.isEmpty) {
-      setState(() => message = 'کد نشست دریافتی از Google را وارد کنید.');
+      setState(() => message = tr('کد نشست دریافتی از Google را وارد کنید.'));
       return;
     }
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) {
-      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      setState(() => message = tr('سرور احراز هویت در دسترس نیست.'));
       return;
     }
     setState(() {
@@ -132,10 +133,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           expiresAt: (j['expires_at'] as num?)?.toInt(),
         );
       } else {
-        setState(() => message = 'کد نشست معتبر نیست یا منقضی شده است.');
+        setState(() => message = tr('کد نشست معتبر نیست یا منقضی شده است.'));
       }
     } catch (_) {
-      setState(() => message = 'خطا در بررسی کد نشست روی سرور.');
+      setState(() => message = tr('خطا در بررسی کد نشست روی سرور.'));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -144,12 +145,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _loginWithPassword() async {
     final pw = passCtrl.text;
     if (pw.isEmpty) {
-      setState(() => message = 'رمز عبور مدیریت را وارد کنید.');
+      setState(() => message = tr('رمز عبور مدیریت را وارد کنید.'));
       return;
     }
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) {
-      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      setState(() => message = tr('سرور احراز هویت در دسترس نیست.'));
       return;
     }
     setState(() {
@@ -172,14 +173,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         );
       } else if (resp.statusCode == 429) {
         final w = j['wait_s'] ?? 60;
-        setState(() => message = 'تعداد تلاش ناموفق زیاد بود. $w ثانیه دیگر تلاش کنید.');
+        setState(() => message = trf('تعداد تلاش ناموفق زیاد بود. {0} ثانیه دیگر تلاش کنید.', [w]));
       } else if (resp.statusCode == 401) {
-        setState(() => message = 'رمز عبور مدیریت نادرست است.');
+        setState(() => message = tr('رمز عبور مدیریت نادرست است.'));
       } else {
-        setState(() => message = 'ورود با رمز روی سرور فعال نیست.');
+        setState(() => message = tr('ورود با رمز روی سرور فعال نیست.'));
       }
     } catch (_) {
-      setState(() => message = 'خطا در ارتباط با سرور احراز هویت.');
+      setState(() => message = tr('خطا در ارتباط با سرور احراز هویت.'));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -188,7 +189,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _startGoogleLogin() async {
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) {
-      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      setState(() => message = tr('سرور احراز هویت در دسترس نیست.'));
       return;
     }
     if (!googleEnabled) {
@@ -196,18 +197,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('تنظیم یک‌بارهٔ Google OAuth'),
-          content: const SelectableText(
-            'برای بازکردن صفحهٔ رسمی انتخاب ایمیل گوگل (و محدودکردن ورود فقط به reza.ahmadi.baneh@gmail.com)، '
-            'متغیرهای GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در سرور ثبت کنید.\n\n'
+          title:       Text(tr('تنظیم یک‌بارهٔ Google OAuth')),
+          content:       SelectableText(
+            tr('برای بازکردن صفحهٔ رسمی انتخاب ایمیل گوگل (و محدودکردن ورود فقط به reza.ahmadi.baneh@gmail.com)، ')
+            tr('متغیرهای GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در سرور ثبت کنید.\n\n')
             'Redirect URI:\nhttps://shajare.payeshschool.ir/api/admin/auth/google/callback\n\n'
-            'در حال حاضر می‌توانید با «رمز مدیریت» وارد شوید و بعد از نخستین ورود، اثر انگشت فعال می‌شود.',
+            tr('در حال حاضر می‌توانید با «رمز مدیریت» وارد شوید و بعد از نخستین ورود، اثر انگشت فعال می‌شود.'),
             style: TextStyle(fontSize: 12.5, height: 1.7),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('متوجه شدم'),
+              child:       Text(tr('متوجه شدم')),
             ),
           ],
         ),
@@ -228,11 +229,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         setState(() {
           showTokenPaste = true;
           message =
-              'پس از تأیید ایمیل $kAdminAllowedEmail در صفحهٔ Google، کد نمایش‌داده‌شده را کپی و در کادر زیر وارد کنید.';
+              trf('پس از تأیید ایمیل {0} در صفحهٔ Google، کد نمایش‌داده‌شده را کپی و در کادر زیر وارد کنید.', [kAdminAllowedEmail]);
         });
       }
     } catch (_) {
-      setState(() => message = 'باز کردن صفحهٔ ورود Google ناموفق بود.');
+      setState(() => message = tr('باز کردن صفحهٔ ورود Google ناموفق بود.'));
     }
   }
 
@@ -285,12 +286,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final email = emailCtrl.text.trim().toLowerCase();
     if (email != kAdminAllowedEmail) {
       setState(() => message =
-          'فقط ایمیل مجاز مدیر ($kAdminAllowedEmail) اجازهٔ ورود دارد.');
+          trf('فقط ایمیل مجاز مدیر ({0}) اجازهٔ ورود دارد.', [kAdminAllowedEmail]));
       return;
     }
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) {
-      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      setState(() => message = tr('سرور احراز هویت در دسترس نیست.'));
       return;
     }
     setState(() {
@@ -308,22 +309,22 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       if (resp.statusCode == 200 && j['ok'] == true) {
         setState(() {
           otpSent = true;
-          message = 'کد تأیید ۶ رقمی به $kAdminAllowedEmail ارسال شد (معتبر به مدت ۵ دقیقه).';
+          message = trf('کد تأیید ۶ رقمی به {0} ارسال شد (معتبر به مدت ۵ دقیقه).', [kAdminAllowedEmail]);
         });
       } else if (j['error'] == 'smtp_not_configured') {
         setState(() => message =
-            'ارسال ایمیل روی سرور هنوز پیکربندی نشده است. متغیرهای SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS را در .env سرور تنظیم کنید.');
+            tr('ارسال ایمیل روی سرور هنوز پیکربندی نشده است. متغیرهای SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS را در .env سرور تنظیم کنید.'));
       } else if (j['error'] == 'rate_limited') {
         setState(() => message =
-            'تعداد درخواست کد زیاد بوده است؛ لطفاً ۱۵ دقیقه دیگر تلاش کنید.');
+            tr('تعداد درخواست کد زیاد بوده است؛ لطفاً ۱۵ دقیقه دیگر تلاش کنید.'));
       } else if (j['error'] == 'email_not_allowed') {
         setState(() => message =
-            'فقط ایمیل $kAdminAllowedEmail مجاز به ورود به پنل مدیریت است.');
+            trf('فقط ایمیل {0} مجاز به ورود به پنل مدیریت است.', [kAdminAllowedEmail]));
       } else {
-        setState(() => message = 'ارسال کد تأیید ناموفق بود (${j['error'] ?? resp.statusCode}).');
+        setState(() => message = trf('ارسال کد تأیید ناموفق بود ({0}).', [j['error'] ?? resp.statusCode]));
       }
     } catch (_) {
-      setState(() => message = 'خطا در ارتباط با سرور برای ارسال ایمیل.');
+      setState(() => message = tr('خطا در ارتباط با سرور برای ارسال ایمیل.'));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -333,16 +334,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final email = emailCtrl.text.trim().toLowerCase();
     final code = otpCtrl.text.trim();
     if (email != kAdminAllowedEmail) {
-      setState(() => message = 'ایمیل مجاز نیست.');
+      setState(() => message = tr('ایمیل مجاز نیست.'));
       return;
     }
     if (code.length < 6) {
-      setState(() => message = 'کد ۶ رقمی ارسال‌شده به جیمیل را کامل وارد کنید.');
+      setState(() => message = tr('کد ۶ رقمی ارسال‌شده به جیمیل را کامل وارد کنید.'));
       return;
     }
     final apiBase = ChatBackendConfig.resolvedApiBase();
     if (apiBase == null) {
-      setState(() => message = 'سرور احراز هویت در دسترس نیست.');
+      setState(() => message = tr('سرور احراز هویت در دسترس نیست.'));
       return;
     }
     setState(() {
@@ -364,14 +365,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         );
       } else {
         setState(() => message = switch ('${j['error'] ?? ''}') {
-              'otp_expired' => 'کد منقضی شده است؛ دوباره درخواست کد بزنید.',
-              'too_many_attempts' => 'تعداد تلاش نادرست بیش از حد بود؛ کد جدید بگیرید.',
-              'bad_code' => 'کد واردشده اشتباه است.',
-              _ => 'تأیید کد انجام نشد.',
+              'otp_expired' => tr('کد منقضی شده است؛ دوباره درخواست کد بزنید.'),
+              'too_many_attempts' => tr('تعداد تلاش نادرست بیش از حد بود؛ کد جدید بگیرید.'),
+              'bad_code' => tr('کد واردشده اشتباه است.'),
+              _ => tr('تأیید کد انجام نشد.'),
             });
       }
     } catch (_) {
-      setState(() => message = 'خطا در بررسی کد تأیید.');
+      setState(() => message = tr('خطا در بررسی کد تأیید.'));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -380,7 +381,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _biometric() async {
     if (!emailVerified) {
       setState(() => message =
-          'ابتدا یک بار با کد تأیید جیمیل ($kAdminAllowedEmail) وارد شوید تا اثر انگشت فعال شود.');
+          trf('ابتدا یک بار با کد تأیید جیمیل ({0}) وارد شوید تا اثر انگشت فعال شود.', [kAdminAllowedEmail]));
       return;
     }
     final auth = LocalAuthentication();
@@ -388,21 +389,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       final supported = await auth.isDeviceSupported();
       final canCheck = await auth.canCheckBiometrics;
       if (!supported && !canCheck) {
-        setState(() => message = 'بیومتریک روی این دستگاه موجود نیست — از تأیید ایمیل استفاده کنید.');
+        setState(() => message = tr('بیومتریک روی این دستگاه موجود نیست — از تأیید ایمیل استفاده کنید.'));
         return;
       }
       final ok = await auth.authenticate(
-        localizedReason: 'برای ورود به پنل مدیریت، اثر انگشت خود را تأیید کنید',
+        localizedReason: tr('برای ورود به پنل مدیریت، اثر انگشت خود را تأیید کنید'),
         options: const AuthenticationOptions(
             biometricOnly: true, stickyAuth: true),
       );
       if (ok) {
         await _grant();
       } else {
-        setState(() => message = 'تأیید بیومتریک انجام نشد.');
+        setState(() => message = tr('تأیید بیومتریک انجام نشد.'));
       }
     } catch (_) {
-      setState(() => message = 'بیومتریک در دسترس نیست — از تأیید ایمیل استفاده کنید.');
+      setState(() => message = tr('بیومتریک در دسترس نیست — از تأیید ایمیل استفاده کنید.'));
     }
   }
 
@@ -413,7 +414,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
     if (!gateOpen) {
       return Scaffold(
-        appBar: AppBar(title: const Text('پنل مدیریت')),
+        appBar: AppBar(title:       Text(tr('پنل مدیریت'))),
         body: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -434,14 +435,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text('ورود امن مدیر',
+                        Text(tr('ورود امن مدیر'),
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 6),
                   Text(
                     emailVerified
-                        ? 'هویت مدیر تأیید شده است — می‌توانید با اثر انگشت، رمز یا حساب Google وارد شوید.'
-                        : 'ورود با «رمز مدیریت» یا حساب Google (منحصراً $kAdminAllowedEmail). پس از نخستین ورود، اثر انگشت فعال می‌شود.',
+                        ? tr('هویت مدیر تأیید شده است — می‌توانید با اثر انگشت، رمز یا حساب Google وارد شوید.')
+                        : trf('ورود با «رمز مدیریت» یا حساب Google (منحصراً {0}). پس از نخستین ورود، اثر انگشت فعال می‌شود.', [kAdminAllowedEmail]),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Brand.textMuted, fontSize: 12, height: 1.7),
                   ),
@@ -452,7 +453,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           backgroundColor: Brand.teal,
                           minimumSize: const Size.fromHeight(52)),
                       icon: const Icon(Icons.fingerprint_rounded, size: 26),
-                      label: const Text('ورود سریع با اثر انگشت'),
+                      label:       Text(tr('ورود سریع با اثر انگشت')),
                       onPressed: busy ? null : _biometric,
                     ),
                     const SizedBox(height: 16),
@@ -467,7 +468,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       textDirection: TextDirection.ltr,
                       onSubmitted: (_) => _loginWithPassword(),
                       decoration: InputDecoration(
-                        labelText: 'رمز عبور پنل مدیریت',
+                        labelText: tr('رمز عبور پنل مدیریت'),
                         prefixIcon: const Icon(Icons.lock_rounded),
                         suffixIcon: IconButton(
                           icon: Icon(showPass
@@ -486,15 +487,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ),
                       onPressed: busy ? null : _loginWithPassword,
                       icon: const Icon(Icons.login_rounded, size: 22),
-                      label: const Text('ورود با رمز مدیریت',
+                      label:       Text(tr('ورود با رمز مدیریت'),
                           style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
                     const SizedBox(height: 14),
-                    const Row(children: [
+                          Row(children: [
                       Expanded(child: Divider()),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: 10),
-                        child: Text('یا', style: TextStyle(fontSize: 12, color: Brand.textMuted)),
+                        child: Text(tr('یا'), style: TextStyle(fontSize: 12, color: Brand.textMuted)),
                       ),
                       Expanded(child: Divider()),
                     ]),
@@ -513,8 +514,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         size: 24, color: Color(0xFF4285F4)),
                     label: Text(
                       googleEnabled
-                          ? 'ورود با حساب Google ($kAdminAllowedEmail)'
-                          : 'ورود با حساب Google (نیاز به تنظیم Client ID)',
+                          ? trf('ورود با حساب Google ({0})', [kAdminAllowedEmail])
+                          : tr('ورود با حساب Google (نیاز به تنظیم Client ID)'),
                       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
                     ),
                     onPressed: busy ? null : _startGoogleLogin,
@@ -527,8 +528,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       icon: const Icon(Icons.mark_email_read_rounded, size: 20),
                       label: Text(
                         otpSent
-                            ? 'ارسال مجدد کد ۶ رقمی به جیمیل'
-                            : 'ارسال کد تأیید ۶ رقمی به جیمیل',
+                            ? tr('ارسال مجدد کد ۶ رقمی به جیمیل')
+                            : tr('ارسال کد تأیید ۶ رقمی به جیمیل'),
                       ),
                     ),
                   ],
@@ -538,8 +539,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       controller: tokenCtrl,
                       textDirection: TextDirection.ltr,
                       textAlign: TextAlign.center,
-                      decoration: const InputDecoration(
-                        labelText: 'کد نشست دریافتی از صفحهٔ Google',
+                      decoration:       InputDecoration(
+                        labelText: tr('کد نشست دریافتی از صفحهٔ Google'),
                         border: OutlineInputBorder(),
                       ),
                       onSubmitted: (_) => _verifyServerToken(tokenCtrl.text),
@@ -550,7 +551,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           ? null
                           : () => _verifyServerToken(tokenCtrl.text),
                       icon: const Icon(Icons.verified_user_rounded),
-                      label: const Text('تأیید ورود Google و فعال‌سازی اثر انگشت'),
+                      label:       Text(tr('تأیید ورود Google و فعال‌سازی اثر انگشت')),
                     ),
                   ],
                   if (otpSent) ...[
@@ -561,8 +562,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       maxLength: 6,
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.ltr,
-                      decoration: const InputDecoration(
-                        labelText: 'کد ۶ رقمی ایمیل',
+                      decoration:       InputDecoration(
+                        labelText: tr('کد ۶ رقمی ایمیل'),
                         hintText: '123456',
                         border: OutlineInputBorder(),
                       ),
@@ -575,7 +576,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         minimumSize: const Size.fromHeight(48),
                       ),
                       icon: const Icon(Icons.verified_user_rounded),
-                      label: const Text('تأیید کد و فعال‌سازی اثر انگشت'),
+                      label:       Text(tr('تأیید کد و فعال‌سازی اثر انگشت')),
                       onPressed: busy ? null : _verifyEmailOtp,
                     ),
                   ],
@@ -589,7 +590,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       message,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: otpSent && message.contains('ارسال شد')
+                        color: otpSent && statusLooksSent(message)
                             ? Brand.teal
                             : Brand.coral,
                         fontSize: 12,
@@ -841,14 +842,14 @@ class _AdminShellState extends State<_AdminShell> {
         _subBar(
           [
             (
-              label: 'هشدارهای ورود',
+              label: tr('هشدارهای ورود'),
               icon: Icons.warning_amber_rounded,
               badge: adminVerifyAlertsCount.value,
             ),
-            (label: 'مغایرت‌ها', icon: Icons.merge_type_rounded, badge: 0),
-            (label: 'گزارش شجره‌نامه', icon: Icons.fact_check_rounded, badge: 0),
-            (label: 'ورود آنلاین', icon: Icons.circle_rounded, badge: 0),
-            (label: 'نشست‌ها', icon: Icons.phonelink_lock_rounded, badge: 0),
+            (label: tr('مغایرت‌ها'), icon: Icons.merge_type_rounded, badge: 0),
+            (label: tr('گزارش شجره‌نامه'), icon: Icons.fact_check_rounded, badge: 0),
+            (label: tr('ورود آنلاین'), icon: Icons.circle_rounded, badge: 0),
+            (label: tr('نشست‌ها'), icon: Icons.phonelink_lock_rounded, badge: 0),
           ],
           securitySub,
           (i) => setState(() => _pushNav(1, i, commSub)),
@@ -872,16 +873,16 @@ class _AdminShellState extends State<_AdminShell> {
         _subBar(
           [
             (
-              label: 'پیام‌ها',
+              label: tr('پیام‌ها'),
               icon: Icons.mark_unread_chat_alt_rounded,
               badge: adminUnread.value,
             ),
-            (label: 'کاربران', icon: Icons.people_rounded, badge: 0),
-            (label: 'کانال‌ها', icon: Icons.campaign_rounded, badge: 0),
-            (label: 'گروه‌ها', icon: Icons.groups_rounded, badge: 0),
-            (label: 'رویدادها', icon: Icons.event_rounded, badge: 0),
+            (label: tr('کاربران'), icon: Icons.people_rounded, badge: 0),
+            (label: tr('کانال‌ها'), icon: Icons.campaign_rounded, badge: 0),
+            (label: tr('گروه‌ها'), icon: Icons.groups_rounded, badge: 0),
+            (label: tr('رویدادها'), icon: Icons.event_rounded, badge: 0),
             (
-              label: 'درخواست کانال',
+              label: tr('درخواست کانال'),
               icon: Icons.add_alert_rounded,
               badge: adminChannelReqCount.value,
             ),
@@ -897,10 +898,10 @@ class _AdminShellState extends State<_AdminShell> {
   @override
   Widget build(BuildContext context) {
     final titles = [
-      'پنل مدیریت برنامه',
-      'امنیت و بررسی‌ها',
-      'کاربران و ارتباطات',
-      'تنظیمات و حریم',
+      tr('پنل مدیریت برنامه'),
+      tr('امنیت و بررسی‌ها'),
+      tr('کاربران و ارتباطات'),
+      tr('تنظیمات و حریم'),
     ];
     final body = switch (tab) {
       0 => const _DashboardTab(),
@@ -919,12 +920,12 @@ class _AdminShellState extends State<_AdminShell> {
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           actions: [
             IconButton(
-              tooltip: 'تنظیمات حریم خصوصی و رمز مدیریت',
+              tooltip: tr('تنظیمات حریم خصوصی و رمز مدیریت'),
               icon: const Icon(Icons.security_rounded, size: 21),
               onPressed: () => openView(context, const SecuritySettingsScreen()),
             ),
             IconButton(
-              tooltip: 'خروج از پنل',
+              tooltip: tr('خروج از پنل'),
               icon: const Icon(Icons.logout_rounded, size: 20),
               onPressed: () async {
                 final prefs = await SharedPreferences.getInstance();
@@ -935,7 +936,7 @@ class _AdminShellState extends State<_AdminShell> {
             TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: Brand.navy),
               icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-              label: const Text('بازگشت', style: TextStyle(fontSize: 12)),
+              label:       Text(tr('بازگشت'), style: TextStyle(fontSize: 12)),
               onPressed: () => _handleBack(context),
             ),
           ],
@@ -949,10 +950,10 @@ class _AdminShellState extends State<_AdminShell> {
           indicatorColor: Brand.teal.withOpacity(0.16),
           height: 66,
           destinations: [
-            const NavigationDestination(
+                  NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),
               selectedIcon: Icon(Icons.dashboard_rounded, color: Brand.navy),
-              label: 'داشبورد',
+              label: tr('داشبورد'),
             ),
             NavigationDestination(
               icon: Badge(
@@ -967,7 +968,7 @@ class _AdminShellState extends State<_AdminShell> {
                 backgroundColor: const Color(0xFFE4572E),
                 child: const Icon(Icons.security_rounded, color: Brand.navy),
               ),
-              label: 'امنیت و بررسی',
+              label: tr('امنیت و بررسی'),
             ),
           NavigationDestination(
             icon: Badge(
@@ -984,12 +985,12 @@ class _AdminShellState extends State<_AdminShell> {
               backgroundColor: const Color(0xFFE4572E),
               child: const Icon(Icons.forum_rounded, color: Brand.navy),
             ),
-            label: 'ارتباطات',
+            label: tr('ارتباطات'),
           ),
-            const NavigationDestination(
+                  NavigationDestination(
               icon: Icon(Icons.settings_outlined),
               selectedIcon: Icon(Icons.settings_rounded, color: Brand.navy),
-              label: 'تنظیمات',
+              label: tr('تنظیمات'),
             ),
           ],
         ),
@@ -1037,10 +1038,10 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
         adminVerifyAlertsCount.value =
             (j['escalated_open'] as num?)?.toInt() ?? 0;
       } else {
-        err = 'خطا در دریافت هشدارها (کد ${resp.statusCode})';
+        err = trf('خطا در دریافت هشدارها (کد {0})', [resp.statusCode]);
       }
     } catch (_) {
-      err = 'عدم دسترسی به سرور هشدارهای امنیتی.';
+      err = tr('عدم دسترسی به سرور هشدارهای امنیتی.');
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -1082,13 +1083,13 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: const Color(0xFFF3C6B8)),
             ),
-            child: const Row(
+            child:       Row(
               children: [
                 Icon(Icons.warning_amber_rounded, color: Color(0xFFD64526), size: 26),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'هر گاه شخصی تلاش کند وارد پروفایل دیگری شود و ۳ بار یا بیشتر خطا بزند، مشخصات آن پروفایل اینجا گزارش می‌شود و می‌توانید مستقیم وارد پروفایلش شوید.',
+                    tr('هر گاه شخصی تلاش کند وارد پروفایل دیگری شود و ۳ بار یا بیشتر خطا بزند، مشخصات آن پروفایل اینجا گزارش می‌شود و می‌توانید مستقیم وارد پروفایلش شوید.'),
                     style: TextStyle(fontSize: 11.8, height: 1.7, color: Color(0xFF5A2519)),
                   ),
                 ),
@@ -1111,7 +1112,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.refresh_rounded, size: 16),
-                      label: const Text('تلاش مجدد'),
+                      label:       Text(tr('تلاش مجدد')),
                       onPressed: _load,
                     ),
                   ],
@@ -1119,14 +1120,14 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
               ),
             )
           else if (alerts.isEmpty)
-            const Card(
+                  Card(
               child: Padding(
                 padding: EdgeInsets.all(24),
                 child: Column(
                   children: [
                     Icon(Icons.verified_user_rounded, size: 42, color: Brand.teal),
                     SizedBox(height: 8),
-                    Text('هیچ تلاش مشکوکی ثبت نشده است',
+                    Text(tr('هیچ تلاش مشکوکی ثبت نشده است'),
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                   ],
                 ),
@@ -1191,7 +1192,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'پروفایل هدف: $pname',
+                                    trf('پروفایل هدف: {0}', [pname]),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13.5,
@@ -1200,7 +1201,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'شناسه: $pid · آخرین تلاش: ${_fmtTime(a['last_ms'])}',
+                                    trf('شناسه: {0} · آخرین تلاش: {1}', [pid, _fmtTime(a['last_ms'])]),
                                     style: const TextStyle(
                                         fontSize: 11, color: Brand.textMuted),
                                   ),
@@ -1217,7 +1218,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
-                                '$failCount خطا',
+                                trf('{0} خطا', [failCount]),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,
@@ -1230,7 +1231,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
                         const SizedBox(height: 8),
                         if (dev.isNotEmpty)
                           Text(
-                            'دستگاه تلاش‌کننده: $dev',
+                            trf('دستگاه تلاش‌کننده: {0}', [dev]),
                             style: const TextStyle(
                                 fontSize: 11,
                                 fontFamily: 'monospace',
@@ -1245,7 +1246,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
                                     backgroundColor: Brand.navy),
                                 icon: const Icon(Icons.person_search_rounded,
                                     size: 17),
-                                label: const Text('مشاهده پروفایل',
+                                label:       Text(tr('مشاهده پروفایل'),
                                     style: TextStyle(fontSize: 12)),
                                 onPressed: pObj == null
                                     ? null
@@ -1262,7 +1263,7 @@ class _VerifyAlertsTabState extends State<_VerifyAlertsTab> {
                                 size: 17,
                               ),
                               label: Text(
-                                resolved ? 'بازگشایی' : 'بررسی شد',
+                                resolved ? tr('بازگشایی') : tr('بررسی شد'),
                                 style: const TextStyle(fontSize: 12),
                               ),
                               onPressed: () =>
@@ -1311,8 +1312,8 @@ class _DashboardTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'مرکز فرماندهی مدیریت',
+                    Text(
+                tr('مرکز فرماندهی مدیریت'),
                 style: TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -1321,7 +1322,7 @@ class _DashboardTab extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'همهٔ ابزارهای امنیتی، بررسی‌ها، ارتباطات و تنظیمات به شکل منظم دسته‌بندی شده‌اند.',
+                tr('همهٔ ابزارهای امنیتی، بررسی‌ها، ارتباطات و تنظیمات به شکل منظم دسته‌بندی شده‌اند.'),
                 style: TextStyle(
                   color: Colors.white.withOpacity(0.86),
                   fontSize: 11.5,
@@ -1333,12 +1334,12 @@ class _DashboardTab extends StatelessWidget {
                 listenable: Listenable.merge([adminUnread, adminVerifyAlertsCount]),
                 builder: (_, __) => Row(
                   children: [
-                    _heroStat('افراد شجره‌نامه', '${data.persons.length}'),
+                    _heroStat(tr('افراد شجره‌نامه'), '${data.persons.length}'),
                     const SizedBox(width: 8),
-                    _heroStat('پیام جدید', '${adminUnread.value}',
+                    _heroStat(tr('پیام جدید'), '${adminUnread.value}',
                         highlight: adminUnread.value > 0),
                     const SizedBox(width: 8),
-                    _heroStat('هشدار ورود', '${adminVerifyAlertsCount.value}',
+                    _heroStat(tr('هشدار ورود'), '${adminVerifyAlertsCount.value}',
                         highlight: adminVerifyAlertsCount.value > 0),
                   ],
                 ),
@@ -1365,7 +1366,7 @@ class _DashboardTab extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '${adminVerifyAlertsCount.value} هشدار تلاش مشکوک برای ورود به پروفایل‌ها نیاز به بررسی شما دارد.',
+                        trf('{0} هشدار تلاش مشکوک برای ورود به پروفایل‌ها نیاز به بررسی شما دارد.', [adminVerifyAlertsCount.value]),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 12.2,
@@ -1400,7 +1401,7 @@ class _DashboardTab extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '${adminChannelReqCount.value} درخواست ساخت کانال طایفه‌ای و تعیین شورا در انتظار اقدام شماست.',
+                        trf('{0} درخواست ساخت کانال طایفه‌ای و تعیین شورا در انتظار اقدام شماست.', [adminChannelReqCount.value]),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 12.2,
@@ -1418,103 +1419,103 @@ class _DashboardTab extends StatelessWidget {
         ],
 
         // ── دسته ۱: امنیت و بررسی‌ها ──
-        _sectionTitle('🛡️ امنیت و بررسی‌ها'),
+        _sectionTitle(tr('🛡️ امنیت و بررسی‌ها')),
         _menuCard([
           _menuTile(
             icon: Icons.warning_amber_rounded,
             color: const Color(0xFFD64526),
-            title: 'هشدارهای تلاش ناموفق ورود',
-            subtitle: 'گزارش ۳ بار یا بیشتر خطا روی پروفایل افراد + ورود مستقیم به پروفایل',
+            title: tr('هشدارهای تلاش ناموفق ورود'),
+            subtitle: tr('گزارش ۳ بار یا بیشتر خطا روی پروفایل افراد + ورود مستقیم به پروفایل'),
             badge: adminVerifyAlertsCount.value,
             onTap: () => go(1, 0),
           ),
           _menuTile(
             icon: Icons.lock_rounded,
             color: Brand.teal,
-            title: 'تنظیمات حریم خصوصی و چت محارم',
-            subtitle: 'بانوان نسل ۱۲ به بالا، محدودیت درجه ۳، چت محارم و صدور دعوت',
+            title: tr('تنظیمات حریم خصوصی و چت محارم'),
+            subtitle: tr('بانوان نسل ۱۲ به بالا، محدودیت درجه ۳، چت محارم و صدور دعوت'),
             onTap: () => openView(context, const SecuritySettingsScreen()),
           ),
           _menuTile(
             icon: Icons.merge_type_rounded,
             color: const Color(0xFF6B5B95),
-            title: 'بررسی مغایرت‌های شجره‌نامه',
-            subtitle: 'پیوندهای تکراری، خطاهای والد/فرزند و اصلاحات ساختاری',
+            title: tr('بررسی مغایرت‌های شجره‌نامه'),
+            subtitle: tr('پیوندهای تکراری، خطاهای والد/فرزند و اصلاحات ساختاری'),
             onTap: () => go(1, 1),
           ),
           _menuTile(
             icon: Icons.fact_check_rounded,
             color: const Color(0xFF2D7DD2),
-            title: 'گزارش‌ها و اصلاحات شجره‌نامه',
-            subtitle: 'درخواست‌های افزودن همسر، فرزند یا ویرایش اطلاعات توسط اعضا',
+            title: tr('گزارش‌ها و اصلاحات شجره‌نامه'),
+            subtitle: tr('درخواست‌های افزودن همسر، فرزند یا ویرایش اطلاعات توسط اعضا'),
             onTap: () => go(1, 2),
           ),
           _menuTile(
             icon: Icons.phonelink_lock_rounded,
             color: const Color(0xFF3E5C76),
-            title: 'نشست‌ها و دستگاه‌های مسدودشده',
-            subtitle: 'مشاهدهٔ ورودها و مسدودسازی/آزادسازی دستگاه‌ها',
+            title: tr('نشست‌ها و دستگاه‌های مسدودشده'),
+            subtitle: tr('مشاهدهٔ ورودها و مسدودسازی/آزادسازی دستگاه‌ها'),
             onTap: () => go(1, 3),
           ),
         ]),
 
         // ── دسته ۲: کاربران و ارتباطات ──
-        _sectionTitle('👥 کاربران و ارتباطات'),
+        _sectionTitle(tr('👥 کاربران و ارتباطات')),
         _menuCard([
           _menuTile(
             icon: Icons.mark_unread_chat_alt_rounded,
             color: const Color(0xFFE07A2E),
-            title: 'پیام‌ها و گزارش‌های کاربران',
-            subtitle: 'پاسخ‌گویی به پیام‌های ارسالی به مدیریت',
+            title: tr('پیام‌ها و گزارش‌های کاربران'),
+            subtitle: tr('پاسخ‌گویی به پیام‌های ارسالی به مدیریت'),
             badge: adminUnread.value,
             onTap: () => go(2, 0),
           ),
           _menuTile(
             icon: Icons.people_rounded,
             color: Brand.navy,
-            title: 'مدیریت کاربران و دسترسی‌ها',
-            subtitle: 'جستجو، نقش‌ها و وضعیت حضور اعضا',
+            title: tr('مدیریت کاربران و دسترسی‌ها'),
+            subtitle: tr('جستجو، نقش‌ها و وضعیت حضور اعضا'),
             onTap: () => go(2, 1),
           ),
           _menuTile(
             icon: Icons.add_alert_rounded,
             color: const Color(0xFFB45309),
-            title: 'درخواست‌های کانال طایفه و شورا',
-            subtitle: 'مشاهده کاربرانی که کانال و شورا ندارند و پیگیری ساخت آن',
+            title: tr('درخواست‌های کانال طایفه و شورا'),
+            subtitle: tr('مشاهده کاربرانی که کانال و شورا ندارند و پیگیری ساخت آن'),
             badge: adminChannelReqCount.value,
             onTap: () => go(2, 5),
           ),
           _menuTile(
             icon: Icons.campaign_rounded,
             color: const Color(0xFF0E7C7B),
-            title: 'کانال‌های اطلاع‌رسانی',
-            subtitle: 'مدیریت کانال عمومی و پیام‌های رسمی',
+            title: tr('کانال‌های اطلاع‌رسانی'),
+            subtitle: tr('مدیریت کانال عمومی و پیام‌های رسمی'),
             onTap: () => go(2, 2),
           ),
           _menuTile(
             icon: Icons.groups_rounded,
             color: const Color(0xFF457B9D),
-            title: 'گروه‌های خانوادگی',
-            subtitle: 'مدیریت گروه‌ها و اعضای آن‌ها',
+            title: tr('گروه‌های خانوادگی'),
+            subtitle: tr('مدیریت گروه‌ها و اعضای آن‌ها'),
             onTap: () => go(2, 3),
           ),
         ]),
 
         // ── دسته ۳: رویدادها و سیستم ──
-        _sectionTitle('🌳 رویدادها و سیستم'),
+        _sectionTitle(tr('🌳 رویدادها و سیستم')),
         _menuCard([
           _menuTile(
             icon: Icons.event_rounded,
             color: const Color(0xFF9B5DE5),
-            title: 'رویدادها و مناسبت‌ها',
-            subtitle: 'ثبت و مدیریت مراسم‌ها و اطلاعیه‌های طایفه',
+            title: tr('رویدادها و مناسبت‌ها'),
+            subtitle: tr('ثبت و مدیریت مراسم‌ها و اطلاعیه‌های طایفه'),
             onTap: () => go(2, 4),
           ),
           _menuTile(
             icon: Icons.settings_rounded,
             color: const Color(0xFF495057),
-            title: 'تنظیمات عمومی، ورود و رمز مدیریت',
-            subtitle: 'تغییر رمز پنل، وضعیت سرور و همگام‌سازی داده',
+            title: tr('تنظیمات عمومی، ورود و رمز مدیریت'),
+            subtitle: tr('تغییر رمز پنل، وضعیت سرور و همگام‌سازی داده'),
             onTap: () => go(3, 0),
           ),
         ]),
@@ -1669,16 +1670,16 @@ class _UsersTabState extends State<_UsersTab> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('گزارش: ${p.displayName}'),
+        title: Text(trf('گزارش: {0}', [p.displayName])),
         content: TextField(
           controller: note,
           maxLines: 4,
-          decoration: const InputDecoration(
-              hintText: 'مشکل یا اصلاح صحیح را بنویسید…\nمثلاً: نام پدر باید محمد باشد'),
+          decoration:       InputDecoration(
+              hintText: tr('مشکل یا اصلاح صحیح را بنویسید…\nمثلاً: نام پدر باید محمد باشد')),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+              onPressed: () => Navigator.pop(ctx), child:       Text(tr('انصراف'))),
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
@@ -1686,10 +1687,10 @@ class _UsersTabState extends State<_UsersTab> {
               if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: Text(ok
-                      ? 'گزارش ثبت و برای بررسی ارسال شد ✓'
-                      : 'ارسال ممکن نشد')));
+                      ? tr('گزارش ثبت و برای بررسی ارسال شد ✓')
+                      : tr('ارسال ممکن نشد'))));
             },
-            child: const Text('ثبت گزارش'),
+            child:       Text(tr('ثبت گزارش')),
           ),
         ],
       ),
@@ -1713,7 +1714,7 @@ class _UsersTabState extends State<_UsersTab> {
             const SizedBox(height: 6),
             ListTile(
               leading: const Icon(Icons.person_rounded, color: Brand.navy),
-              title: const Text('مشاهده‌ی مشخصات کامل'),
+              title:       Text(tr('مشاهده‌ی مشخصات کامل')),
               onTap: () {
                 Navigator.pop(ctx);
                 openView(context, PersonScreen(personId: p.id));
@@ -1722,7 +1723,7 @@ class _UsersTabState extends State<_UsersTab> {
             ListTile(
               leading:
                   const Icon(Icons.card_giftcard_rounded, color: Brand.coral),
-              title: const Text('ساخت کد دعوت'),
+              title:       Text(tr('ساخت کد دعوت')),
               onTap: () {
                 Navigator.pop(ctx);
                 showInviteSheet(context, p);
@@ -1731,7 +1732,7 @@ class _UsersTabState extends State<_UsersTab> {
             ListTile(
               leading:
                   const Icon(Icons.bug_report_rounded, color: Colors.orange),
-              title: const Text('گزارش مشکل / اصلاح اطلاعات'),
+              title:       Text(tr('گزارش مشکل / اصلاح اطلاعات')),
               onTap: () {
                 Navigator.pop(ctx);
                 _reportDialog(p);
@@ -1739,7 +1740,7 @@ class _UsersTabState extends State<_UsersTab> {
             ),
             ListTile(
               leading: const Icon(Icons.share_rounded, color: Brand.teal),
-              title: const Text('اشتراک‌گذاری اطلاعات'),
+              title:       Text(tr('اشتراک‌گذاری اطلاعات')),
               onTap: () {
                 Navigator.pop(ctx);
                 Share.share(
@@ -1772,16 +1773,16 @@ class _UsersTabState extends State<_UsersTab> {
                 canSearchSensitive: (_) => true,
               );
             }),
-            decoration: const InputDecoration(
-              hintText: 'نام، سال، مکان، تماس یا زندگینامه…',
+            decoration:       InputDecoration(
+              hintText: tr('نام، سال، مکان، تماس یا زندگینامه…'),
               prefixIcon: Icon(Icons.search_rounded),
             ),
           ),
         ),
         Expanded(
           child: results.isEmpty
-              ? const Center(
-                  child: Text('نام عضو را جستجو کنید',
+              ?       Center(
+                  child: Text(tr('نام عضو را جستجو کنید'),
                       style: TextStyle(color: Brand.textMuted)))
               : ListView.builder(
                   itemCount: results.length,
@@ -1850,15 +1851,15 @@ class _ChannelsTabState extends State<_ChannelsTab> {
     final save = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('تنظیمات سرور چت لحظه‌ای (WebSocket)'),
+        title:       Text(tr('تنظیمات سرور چت لحظه‌ای (WebSocket)')),
         actionsAlignment: MainAxisAlignment.start,
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (\u2066<۵۰ms\u2069) کار می‌کنند. اگر خالی باشد، از مسیر همگام‌سازی استاندارد سرور استفاده می‌شود.',
+                    Text(
+                tr('با وارد کردن آدرس سرور اختصاصی، گفتگوها با سرعت لحظه‌ای تلگرام (\u2066<۵۰ms\u2069) کار می‌کنند. اگر خالی باشد، از مسیر همگام‌سازی استاندارد سرور استفاده می‌شود.'),
                 style: TextStyle(fontSize: 12, color: Brand.textMuted, height: 1.6),
               ),
               const SizedBox(height: 12),
@@ -1874,8 +1875,8 @@ class _ChannelsTabState extends State<_ChannelsTab> {
               TextField(
                 controller: apiCtrl,
                 textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(
-                  labelText: 'REST API URL (اختیاری)',
+                decoration:       InputDecoration(
+                  labelText: tr('REST API URL (اختیاری)'),
                   hintText: 'https://chat.payeshschool.ir',
                 ),
               ),
@@ -1885,12 +1886,12 @@ class _ChannelsTabState extends State<_ChannelsTab> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('انصراف'),
+            child:       Text(tr('انصراف')),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2AABEE)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ذخیره و اتصال'),
+            child:       Text(tr('ذخیره و اتصال')),
           ),
         ],
       ),
@@ -1904,8 +1905,8 @@ class _ChannelsTabState extends State<_ChannelsTab> {
         SnackBar(
           content: Text(
             ChatBackendConfig.hasRealtimeServer
-                ? 'آدرس سرور ذخیره شد؛ در حال اتصال به WebSocket…'
-                : 'سرور لحظه‌ای غیرفعال شد؛ همگام‌سازی از مسیر استاندارد انجام می‌شود.',
+                ? tr('آدرس سرور ذخیره شد؛ در حال اتصال به WebSocket…')
+                : tr('سرور لحظه‌ای غیرفعال شد؛ همگام‌سازی از مسیر استاندارد انجام می‌شود.'),
           ),
         ),
       );
@@ -1952,9 +1953,9 @@ class _ChannelsTabState extends State<_ChannelsTab> {
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                          Expanded(
                       child: Text(
-                        'مدیریت کانال‌ها و گروه‌ها',
+                        tr('مدیریت کانال‌ها و گروه‌ها'),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 15.5,
@@ -1971,7 +1972,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                       child: Text(
                         ChatBackendConfig.hasRealtimeServer
                             ? '⚡ WebSocket'
-                            : 'همگام‌سازی استاندارد',
+                            : tr('همگام‌سازی استاندارد'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 10.5,
@@ -1985,10 +1986,10 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _miniStat(toFaDigits(liveCount), 'کل فعال'),
-                    _miniStat(toFaDigits(chanCount), 'کانال'),
-                    _miniStat(toFaDigits(grpCount), 'گروه'),
-                    _miniStat(toFaDigits(FundRegistry.funds.length), 'صندوق'),
+                    _miniStat(toFaDigits(liveCount), tr('کل فعال')),
+                    _miniStat(toFaDigits(chanCount), tr('کانال')),
+                    _miniStat(toFaDigits(grpCount), tr('گروه')),
+                    _miniStat(toFaDigits(FundRegistry.funds.length), tr('صندوق')),
                   ],
                 ),
               ],
@@ -2007,7 +2008,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   icon: const Icon(Icons.add_circle_rounded, size: 19),
-                  label: const Text('کانال / گروه جدید', style: TextStyle(fontSize: 12.5)),
+                  label:       Text(tr('کانال / گروه جدید'), style: TextStyle(fontSize: 12.5)),
                   onPressed: () async {
                     await Navigator.push(
                       context,
@@ -2024,7 +2025,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 icon: const Icon(Icons.cloud_sync_rounded, size: 18),
-                label: const Text('سرور چت', style: TextStyle(fontSize: 12)),
+                label:       Text(tr('سرور چت'), style: TextStyle(fontSize: 12)),
                 onPressed: _serverSettingsDialog,
               ),
               const SizedBox(width: 6),
@@ -2034,7 +2035,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 icon: const Icon(Icons.storage_rounded, size: 18),
-                label: const Text('حافظه و رسانه', style: TextStyle(fontSize: 12)),
+                label:       Text(tr('حافظه و رسانه'), style: TextStyle(fontSize: 12)),
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const AdminStorageScreen()),
@@ -2042,7 +2043,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
               ),
               const SizedBox(width: 6),
               IconButton(
-                tooltip: 'آمار کاربران و حضور زنده',
+                tooltip: tr('آمار کاربران و حضور زنده'),
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -2055,7 +2056,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
               ),
               const SizedBox(width: 6),
               IconButton(
-                tooltip: 'صندوق‌های مالی',
+                tooltip: tr('صندوق‌های مالی'),
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -2064,7 +2065,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                 onPressed: () => showDialog<void>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('صندوق‌های مالی'),
+                    title:       Text(tr('صندوق‌های مالی')),
                     content: SizedBox(
                       width: double.maxFinite,
                       child: ListView(
@@ -2076,17 +2077,17 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                               leading: const Icon(Icons.savings_rounded, size: 18, color: Brand.teal),
                               title: Text(f.title, style: const TextStyle(fontSize: 12)),
                               subtitle: Text(
-                                '${f.status == 'active' ? 'فعال' : 'بسته'} · ${FundRegistry.paysFor(f.id).length} پرداخت',
+                                trf('{0} · {1} پرداخت', [f.status == 'active' ? tr('فعال') : tr('بسته'), FundRegistry.paysFor(f.id).length]),
                                 style: const TextStyle(fontSize: 10),
                               ),
                             ),
                           if (FundRegistry.funds.isEmpty)
-                            const Text('هنوز صندوقی نیست.', style: TextStyle(fontSize: 11)),
+                                  Text(tr('هنوز صندوقی نیست.'), style: TextStyle(fontSize: 11)),
                         ],
                       ),
                     ),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+                      TextButton(onPressed: () => Navigator.pop(ctx), child:       Text(tr('بستن'))),
                     ],
                   ),
                 ),
@@ -2101,7 +2102,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               isDense: true,
-              hintText: 'جستجو در نام کانال‌ها و گروه‌ها…',
+              hintText: tr('جستجو در نام کانال‌ها و گروه‌ها…'),
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(99),
@@ -2117,13 +2118,13 @@ class _ChannelsTabState extends State<_ChannelsTab> {
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                for (final f in const [
-                  ['all', 'همه'],
-                  ['channel', 'کانال‌ها'],
-                  ['group', 'گروه‌ها'],
-                  ['open', 'باز'],
-                  ['private', 'خصوصی'],
-                  ['deleted', 'بایگانی'],
+                for (final f in       [
+                  ['all', tr('همه')],
+                  ['channel', tr('کانال‌ها')],
+                  ['group', tr('گروه‌ها')],
+                  ['open', tr('باز')],
+                  ['private', tr('خصوصی')],
+                  ['deleted', tr('بایگانی')],
                 ])
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
@@ -2140,10 +2141,10 @@ class _ChannelsTabState extends State<_ChannelsTab> {
           const SizedBox(height: 10),
 
           if (filtered.isEmpty)
-            const Padding(
+                  Padding(
               padding: EdgeInsets.all(28),
               child: Text(
-                'موردی با این فیلتر پیدا نشد.',
+                tr('موردی با این فیلتر پیدا نشد.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Brand.textMuted),
               ),
@@ -2186,7 +2187,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        c.kind == 'channel' ? 'کانال' : 'گروه',
+                        c.kind == 'channel' ? tr('کانال') : tr('گروه'),
                         style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.bold,
@@ -2199,7 +2200,7 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                 subtitle: Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
-                    '${toFaDigits(ChannelRegistry.memberIds(c).length)} عضو · ${c.mode == 'open' ? 'باز' : 'خصوصی'} · شورا: ${c.councilId.isEmpty ? '—' : (AppData.instance.byId(c.councilId)?.displayName ?? c.councilId)}',
+                    trf('{0} عضو · {1} · شورا: {2}', [toFaDigits(ChannelRegistry.memberIds(c).length), c.mode == 'open' ? tr('باز') : tr('خصوصی'), c.councilId.isEmpty ? '—' : (AppData.instance.byId(c.councilId)?.displayName ?? c.councilId)]),
                     style: const TextStyle(fontSize: 11, color: Brand.textMuted),
                   ),
                 ),
@@ -2224,13 +2225,13 @@ class _ChannelsTabState extends State<_ChannelsTab> {
                       _refresh();
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'info', child: Text('اعضا و افزودن دسته‌ای')),
-                    PopupMenuItem(value: 'vote', child: Text('رأی‌گیری شورا')),
-                    PopupMenuItem(value: 'edit', child: Text('ویرایش کامل و شاخه‌ها')),
+                  itemBuilder: (_) =>       [
+                    PopupMenuItem(value: 'info', child: Text(tr('اعضا و افزودن دسته‌ای'))),
+                    PopupMenuItem(value: 'vote', child: Text(tr('رأی‌گیری شورا'))),
+                    PopupMenuItem(value: 'edit', child: Text(tr('ویرایش کامل و شاخه‌ها'))),
                     PopupMenuItem(
                       value: 'del',
-                      child: Text('حذف کانال/گروه', style: TextStyle(color: Brand.coral)),
+                      child: Text(tr('حذف کانال/گروه'), style: TextStyle(color: Brand.coral)),
                     ),
                   ],
                 ),
@@ -2263,11 +2264,11 @@ class _GroupsTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        const Text('شاخه‌ها و گروه‌های طایفه',
+              Text(tr('شاخه‌ها و گروه‌های طایفه'),
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
         const SizedBox(height: 4),
-        const Text(
-          'شورای هر شاخه را تعیین کنید یا با یک لمس گروه/کانال تلگرامی آن شاخه را با تمام زیرمجموعه‌هایش بسازید.',
+              Text(
+          tr('شورای هر شاخه را تعیین کنید یا با یک لمس گروه/کانال تلگرامی آن شاخه را با تمام زیرمجموعه‌هایش بسازید.'),
           style: TextStyle(fontSize: 11.5, color: Brand.textMuted, height: 1.5),
         ),
         const SizedBox(height: 10),
@@ -2290,7 +2291,7 @@ class _GroupsTab extends StatelessWidget {
               title: Text(sc.name,
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
               subtitle: Text(
-                '${toFaDigits(data.memberCount(sc.id))} نفر${sc.anchor.isNotEmpty && data.byId(sc.anchor) != null ? ' · جدّ: ${data.byId(sc.anchor)!.displayName}' : ''}',
+                trf('{0} نفر{1}', [toFaDigits(data.memberCount(sc.id)), sc.anchor.isNotEmpty && data.byId(sc.anchor) != null ? trf(' · جدّ: {0}', [data.byId(sc.anchor)!.displayName]) : '']),
                 style: const TextStyle(fontSize: 11, color: Brand.textMuted),
               ),
               children: [
@@ -2309,7 +2310,7 @@ class _GroupsTab extends StatelessWidget {
                           Expanded(
                             child: OutlinedButton.icon(
                               icon: const Icon(Icons.how_to_reg_rounded, size: 17),
-                              label: const Text('تعیین شورا', style: TextStyle(fontSize: 11.5)),
+                              label:       Text(tr('تعیین شورا'), style: TextStyle(fontSize: 11.5)),
                               onPressed: () => _councilDialog(context, sc),
                             ),
                           ),
@@ -2321,13 +2322,13 @@ class _GroupsTab extends StatelessWidget {
                                 minimumSize: const Size(0, 40),
                               ),
                               icon: const Icon(Icons.group_add_rounded, size: 17),
-                              label: const Text('ساخت گروه شاخه', style: TextStyle(fontSize: 11.5)),
+                              label:       Text(tr('ساخت گروه شاخه'), style: TextStyle(fontSize: 11.5)),
                               onPressed: () => Navigator.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (_) => ChannelAdminScreen(
                                     initialAnchorId: sc.anchor,
-                                    initialName: 'گروه ${sc.name}',
+                                    initialName: trf('گروه {0}', [sc.name]),
                                     initialKind: 'group',
                                   ),
                                 ),
@@ -2352,22 +2353,22 @@ class _GroupsTab extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('شورای ${sc.name}'),
+        title: Text(trf('شورای {0}', [sc.name])),
         content: TextField(
           controller: ctrl,
           decoration:
-              const InputDecoration(labelText: 'نام یا شناسه‌ی کاربر شورا'),
+                    InputDecoration(labelText: tr('نام یا شناسه‌ی کاربر شورا')),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+              onPressed: () => Navigator.pop(ctx), child:       Text(tr('انصراف'))),
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('شورا ثبت شد (در به‌روزرسانی بعدی داده‌ها اعمال می‌شود)')));
+              ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+                  content: Text(tr('شورا ثبت شد (در به‌روزرسانی بعدی داده‌ها اعمال می‌شود)'))));
             },
-            child: const Text('ثبت'),
+            child:       Text(tr('ثبت')),
           ),
         ],
       ),
@@ -2398,33 +2399,31 @@ class _MessagesTabState extends State<_MessagesTab> {
   }
 
   /// نوع پیام و رنگ متناظر: هشدار(coral) · گزارش(orange) · درخواست(teal) · پیام عمومی(navy)
+  String _msgKindCode(AdminMessage m) {
+    if (m.isReport) return 'report';
+    return adminKindCode(m.title, m.body);
+  }
+
   String _msgKindName(AdminMessage m) {
-    final t = m.title.toLowerCase();
-    final b = m.body.toLowerCase();
-    final all = '$t$b';
-    if (all.contains('گزارش') || all.contains('مشکل') ||
-        all.contains('اصلاح') || m.isReport) {
-      return 'گزارش';
+    switch (_msgKindCode(m)) {
+      case 'report':
+        return tr('گزارش');
+      case 'warn':
+        return tr('هشدار');
+      case 'request':
+        return tr('درخواست');
+      default:
+        return tr('پیام');
     }
-    if (all.contains('هشدار') || all.contains('ورود') ||
-        all.contains('مسدود') || all.contains('چند دستگاه')) {
-      return 'هشدار';
-    }
-    if (all.contains('درخواست') || all.contains('کنند') ||
-        all.contains('احراز')) {
-      return 'درخواست';
-    }
-    return 'پیام';
   }
 
   Color _msgKindColor(AdminMessage m) {
-    final name = _msgKindName(m);
-    switch (name) {
-      case 'گزارش':
+    switch (_msgKindCode(m)) {
+      case 'report':
         return Brand.coral;
-      case 'هشدار':
+      case 'warn':
         return const Color(0xFFE4572E);
-      case 'درخواست':
+      case 'request':
         return Brand.teal;
       default:
         return Brand.navy;
@@ -2460,7 +2459,7 @@ class _MessagesTabState extends State<_MessagesTab> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        err = 'خطا در دریافت پیام‌ها. دوباره تلاش کنید.';
+        err = tr('خطا در دریافت پیام‌ها. دوباره تلاش کنید.');
         loaded = true;
         busy = false;
       });
@@ -2480,7 +2479,7 @@ class _MessagesTabState extends State<_MessagesTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: Text('پاسخ به $reporter'),
+          title: Text(trf('پاسخ به {0}', [reporter])),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2490,7 +2489,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                 maxLines: 4,
                 minLines: 2,
                 enabled: !sending,
-                decoration: const InputDecoration(hintText: 'متن پاسخ…'),
+                decoration:       InputDecoration(hintText: tr('متن پاسخ…')),
               ),
               if (errMsg != null) ...[
                 const SizedBox(height: 8),
@@ -2502,7 +2501,7 @@ class _MessagesTabState extends State<_MessagesTab> {
           actions: [
             TextButton(
               onPressed: sending ? null : () => Navigator.pop(ctx),
-              child: const Text('انصراف'),
+              child:       Text(tr('انصراف')),
             ),
             ElevatedButton(
               onPressed: sending
@@ -2510,7 +2509,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                   : () async {
                       final txt = ctrl.text.trim();
                       if (txt.isEmpty) {
-                        setDlg(() => errMsg = 'متن پاسخ را وارد کنید.');
+                        setDlg(() => errMsg = tr('متن پاسخ را وارد کنید.'));
                         return;
                       }
                       setDlg(() {
@@ -2523,8 +2522,8 @@ class _MessagesTabState extends State<_MessagesTab> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('پاسخ برای کاربر ارسال شد ✓')),
+                                  SnackBar(
+                                content: Text(tr('پاسخ برای کاربر ارسال شد ✓'))),
                           );
                         }
                       } else {
@@ -2532,11 +2531,11 @@ class _MessagesTabState extends State<_MessagesTab> {
                           sending = false;
                           errMsg = switch (res.reason) {
                             'no_uid' =>
-                              'این پیام شناسهٔ کاربر ندارد — لطفاً از طریق تماس پاسخ دهید.',
+                              tr('این پیام شناسهٔ کاربر ندارد — لطفاً از طریق تماس پاسخ دهید.'),
                             'auth_401' || 'auth_403' =>
-                              'نشست مدیریت منقضی شده است؛ یک‌بار خارج و دوباره وارد شوید.',
+                              tr('نشست مدیریت منقضی شده است؛ یک‌بار خارج و دوباره وارد شوید.'),
                             _ =>
-                              'ارسال پاسخ به سرور ناموفق بود. اتصال اینترنت را بررسی کنید.',
+                              tr('ارسال پاسخ به سرور ناموفق بود. اتصال اینترنت را بررسی کنید.'),
                           };
                         });
                       }
@@ -2548,7 +2547,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white),
                     )
-                  : const Text('ارسال پاسخ'),
+                  :       Text(tr('ارسال پاسخ')),
             ),
           ],
         ),
@@ -2561,12 +2560,12 @@ class _MessagesTabState extends State<_MessagesTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('تأیید حذف پیام'),
+        title: Text(tr('تأیید حذف پیام')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('پیام زیر پس از تأیید نهایی حذف می‌شود:',
+            Text(tr('پیام زیر پس از تأیید نهایی حذف می‌شود:'),
                 style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
             Container(
@@ -2589,12 +2588,12 @@ class _MessagesTabState extends State<_MessagesTab> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('انصراف'),
+            child:       Text(tr('انصراف')),
           ),
           OutlinedButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.delete_outline, size: 16),
-            label: const Text('تأیید و حذف'),
+            label:       Text(tr('تأیید و حذف')),
           ),
         ],
       ),
@@ -2608,7 +2607,7 @@ class _MessagesTabState extends State<_MessagesTab> {
       });
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('پیام حذف شد ✓')),
+                SnackBar(content: Text(tr('پیام حذف شد ✓'))),
         );
       }
     }
@@ -2624,7 +2623,7 @@ class _MessagesTabState extends State<_MessagesTab> {
             children: [
               Expanded(
                 child: Text(
-                    loaded ? 'پیام‌های اعضا (${msgs.length})' : 'پیام‌های اعضا',
+                    loaded ? trf('پیام‌های اعضا ({0})', [msgs.length]) : tr('پیام‌های اعضا'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
               ElevatedButton.icon(
@@ -2639,7 +2638,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                 ),
                 onPressed: busy ? null : _fetch,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
-                label: Text(busy ? 'در حال دریافت…' : 'بروزرسانی'),
+                label: Text(busy ? tr('در حال دریافت…') : tr('بروزرسانی')),
               ),
             ],
           ),
@@ -2652,8 +2651,8 @@ class _MessagesTabState extends State<_MessagesTab> {
                       child: Text(err!,
                           style: const TextStyle(color: Brand.coral)))
                   : msgs.isEmpty
-                  ? const Center(
-                      child: Text('پیامی موجود نیست',
+                  ?       Center(
+                      child: Text(tr('پیامی موجود نیست'),
                           style: TextStyle(color: Brand.textMuted)))
                   : ListView.builder(
                       padding: const EdgeInsets.only(bottom: 16),
@@ -2661,6 +2660,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                       itemBuilder: (ctx, i) {
                         final m = msgs[i];
                         final kind = _msgKindName(m);
+                        final kindCode = _msgKindCode(m);
                         final kindColor = _msgKindColor(m);
                         final unread = m.tsMs > _seenAt;
                         final st = _status['${m.tsMs}_${m.title}'] ?? '';
@@ -2700,11 +2700,11 @@ class _MessagesTabState extends State<_MessagesTab> {
                                     Row(
                                       children: [
                                         Icon(
-                                            kind == 'گزارش'
+                                            kindCode == 'report'
                                                 ? Icons.bug_report_rounded
-                                                : kind == 'هشدار'
+                                                : kindCode == 'warn'
                                                     ? Icons.warning_amber_rounded
-                                                    : kind == 'درخواست'
+                                                    : kindCode == 'request'
                                                         ? Icons.forum_rounded
                                                         : Icons.message_rounded,
                                             size: 16,
@@ -2729,7 +2729,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                               borderRadius:
                                                   BorderRadius.circular(20),
                                             ),
-                                            child: const Text('جدید',
+                                            child:       Text(tr('جدید'),
                                                 style: TextStyle(
                                                     color: Colors.white,
                                                     fontSize: 9.5,
@@ -2752,8 +2752,8 @@ class _MessagesTabState extends State<_MessagesTab> {
                                             ),
                                             child: Text(
                                               st == 'reviewed'
-                                                  ? 'بررسی‌شده'
-                                                  : 'خوانده‌شده',
+                                                  ? tr('بررسی‌شده')
+                                                  : tr('خوانده‌شده'),
                                               style: TextStyle(
                                                   color: kindColor,
                                                   fontSize: 9,
@@ -2780,7 +2780,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                               width: 0.6),
                                         ),
                                         child: Text(
-                                          '⏳ در انتظار تأیید مدیر',
+                                          tr('⏳ در انتظار تأیید مدیر'),
                                           style: const TextStyle(
                                               fontSize: 9.5,
                                               color: const Color(0xFFB45309)),
@@ -2814,7 +2814,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                               const SizedBox(width: 5),
                                               Expanded(
                                                 child: Text(
-                                                  'گزارش‌دهنده: ${m.fromName.isNotEmpty ? m.fromName : (AppData.instance.byId(m.uid)?.displayName ?? m.uid)}${m.uid.isNotEmpty ? ' (${m.uid})' : ''}',
+                                                  trf('گزارش‌دهنده: {0}{1}', [m.fromName.isNotEmpty ? m.fromName : (AppData.instance.byId(m.uid)?.displayName ?? m.uid), m.uid.isNotEmpty ? ' (${m.uid})' : '']),
                                                   style: const TextStyle(
                                                       fontSize: 11,
                                                       fontWeight:
@@ -2832,13 +2832,13 @@ class _MessagesTabState extends State<_MessagesTab> {
                                                               personId: m.uid),
                                                     ),
                                                   ),
-                                                  child: const Padding(
+                                                  child:       Padding(
                                                     padding:
                                                         EdgeInsets.symmetric(
                                                             horizontal: 4,
                                                             vertical: 2),
                                                     child: Text(
-                                                      'مشاهده پروفایل',
+                                                      tr('مشاهده پروفایل'),
                                                       style: TextStyle(
                                                           fontSize: 10.5,
                                                           color: Brand.teal,
@@ -2864,7 +2864,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                               const SizedBox(width: 5),
                                               Expanded(
                                                 child: Text(
-                                                  'پروفایل دارای مغایرت: ${m.targetName.isNotEmpty ? m.targetName : (AppData.instance.byId(m.targetId)?.displayName ?? m.targetId)}${m.targetId.isNotEmpty ? ' (${m.targetId})' : ''}',
+                                                  trf('پروفایل دارای مغایرت: {0}{1}', [m.targetName.isNotEmpty ? m.targetName : (AppData.instance.byId(m.targetId)?.displayName ?? m.targetId), m.targetId.isNotEmpty ? ' (${m.targetId})' : '']),
                                                   style: const TextStyle(
                                                       fontSize: 11,
                                                       fontWeight:
@@ -2883,13 +2883,13 @@ class _MessagesTabState extends State<_MessagesTab> {
                                                                   m.targetId),
                                                     ),
                                                   ),
-                                                  child: const Padding(
+                                                  child:       Padding(
                                                     padding:
                                                         EdgeInsets.symmetric(
                                                             horizontal: 4,
                                                             vertical: 2),
                                                     child: Text(
-                                                      'بازکردن شخص',
+                                                      tr('بازکردن شخص'),
                                                       style: TextStyle(
                                                           fontSize: 10.5,
                                                           color: Brand.coral,
@@ -2920,7 +2920,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                     const Spacer(),
                                     if (m.aurl.isNotEmpty)
                                       IconButton(
-                                        tooltip: 'پخش پیام صوتی',
+                                        tooltip: tr('پخش پیام صوتی'),
                                         padding: EdgeInsets.zero,
                                         constraints: const BoxConstraints(
                                             minWidth: 30, minHeight: 30),
@@ -2938,14 +2938,14 @@ class _MessagesTabState extends State<_MessagesTab> {
                                     TextButton.icon(
                                       icon: const Icon(Icons.reply_rounded,
                                           size: 15),
-                                      label: const Text('پاسخ',
+                                      label:       Text(tr('پاسخ'),
                                           style: TextStyle(fontSize: 11)),
                                       onPressed: () => _reply(m),
                                     ),
                                     // دکمه‌های تأیید مدیر — فقط با تأیید قابل حذف/انتقال
                                     if (isPending)
                                       IconButton(
-                                        tooltip: 'تأیید بررسی',
+                                        tooltip: tr('تأیید بررسی'),
                                         padding: EdgeInsets.zero,
                                         constraints:
                                             const BoxConstraints(
@@ -2961,7 +2961,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                       ),
                                     if (!isPending)
                                       IconButton(
-                                        tooltip: 'حذف پیام',
+                                        tooltip: tr('حذف پیام'),
                                         padding: EdgeInsets.zero,
                                         constraints:
                                             const BoxConstraints(
@@ -2974,7 +2974,7 @@ class _MessagesTabState extends State<_MessagesTab> {
                                       ),
                                     if (!isPending)
                                       IconButton(
-                                        tooltip: 'بازگرداندن به انتظار',
+                                        tooltip: tr('بازگرداندن به انتظار'),
                                         padding: EdgeInsets.zero,
                                         constraints:
                                             const BoxConstraints(
@@ -3051,12 +3051,12 @@ class _OnlineUsersTabState extends State<_OnlineUsersTab> {
             children: [
               Expanded(
                 child: Text(
-                    loading ? 'در حال دریافت…' : 'ورود آنلاین (${online.length})',
+                    loading ? tr('در حال دریافت…') : trf('ورود آنلاین ({0})', [online.length]),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
               TextButton.icon(
                 icon: const Icon(Icons.refresh_rounded, size: 15),
-                label: const Text('بروزرسانی',
+                label:       Text(tr('بروزرسانی'),
                     style: TextStyle(fontSize: 11)),
                 onPressed: () => _load(),
               ),
@@ -3067,8 +3067,8 @@ class _OnlineUsersTabState extends State<_OnlineUsersTab> {
           child: loading
               ? const Center(child: CircularProgressIndicator())
               : online.isEmpty
-                  ? const Center(
-                      child: Text('هيچ کاربر آنلاینی موجود نیست',
+                  ?       Center(
+                      child: Text(tr('هيچ کاربر آنلاینی موجود نیست'),
                           style: TextStyle(color: Brand.textMuted)))
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(
@@ -3079,12 +3079,12 @@ class _OnlineUsersTabState extends State<_OnlineUsersTab> {
                         final uid = '${m['pid'] ?? ''}';
                         final p = AppData.instance.byId(uid);
                         final name =
-                            p?.displayName ?? (uid.isEmpty ? 'کاربر مهمان' : uid);
+                            p?.displayName ?? (uid.isEmpty ? tr('کاربر مهمان') : uid);
                         final place = (p?.birthPlace?.isNotEmpty ?? false)
                             ? p!.birthPlace
                             : ((p?.address?.isNotEmpty ?? false)
                                 ? p!.address
-                                : 'نامشخص');
+                                : tr('نامشخص'));
                         return Card(
                           margin: const EdgeInsets.only(bottom: 6),
                           child: ListTile(
@@ -3103,7 +3103,7 @@ class _OnlineUsersTabState extends State<_OnlineUsersTab> {
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12.5)),
                             subtitle: Text(
-                                '🟢 آنلاین · $place · $uid',
+                                trf('🟢 آنلاین · {0} · {1}', [place, uid]),
                                 style: const TextStyle(fontSize: 10)),
                             onTap: uid.isNotEmpty
                                 ? () => Navigator.push(
@@ -3153,7 +3153,7 @@ class _SessionsTabState extends State<_SessionsTab> {
   /// ارسال هشدار به مدیر (صندوق پیام) برای ورود چند‌دستگاهی
   Future<void> _notifyAdminMultiDevice(String uid, String name) async {
     await sendToAdmin(
-      'هشدار ورود چند‌دستگاهی',
+      tr('هشدار ورود چند‌دستگاهی'),
       'کاربر «${name.isEmpty ? uid : name}» ($uid) در ۷ روز اخیر با '
       'چند دستگاه وارد شده است. لطفاً بررسی کنید آیا این ورود به '
       'خود کاربر مربوط است یا خیر.',
@@ -3161,7 +3161,7 @@ class _SessionsTabState extends State<_SessionsTab> {
     );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('هشدار برای مدیر ارسال شد ✓')),
+              SnackBar(content: Text(tr('هشدار برای مدیر ارسال شد ✓'))),
       );
     }
   }
@@ -3176,7 +3176,7 @@ class _SessionsTabState extends State<_SessionsTab> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           title: Text(
-              'پاسخ به هشدار چند‌دستگاهی: ${name.isEmpty ? uid : name}'),
+              trf('پاسخ به هشدار چند‌دستگاهی: {0}', [name.isEmpty ? uid : name])),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3187,7 +3187,7 @@ class _SessionsTabState extends State<_SessionsTab> {
                 minLines: 2,
                 enabled: !sending,
                 decoration:
-                    const InputDecoration(hintText: 'متن پاسخ برای کاربر…'),
+                          InputDecoration(hintText: tr('متن پاسخ برای کاربر…')),
               ),
               if (errMsg != null) ...[
                 const SizedBox(height: 8),
@@ -3199,7 +3199,7 @@ class _SessionsTabState extends State<_SessionsTab> {
           actions: [
             TextButton(
               onPressed: sending ? null : () => Navigator.pop(ctx),
-              child: const Text('انصراف'),
+              child:       Text(tr('انصراف')),
             ),
             ElevatedButton(
               onPressed: sending
@@ -3207,7 +3207,7 @@ class _SessionsTabState extends State<_SessionsTab> {
                   : () async {
                       final txt = ctrl.text.trim();
                       if (txt.isEmpty) {
-                        setDlg(() => errMsg = 'متن پاسخ را وارد کنید.');
+                        setDlg(() => errMsg = tr('متن پاسخ را وارد کنید.'));
                         return;
                       }
                       setDlg(() {
@@ -3222,13 +3222,13 @@ class _SessionsTabState extends State<_SessionsTab> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('پاسخ برای کاربر ارسال شد ✓')),
+                                  SnackBar(
+                                content: Text(tr('پاسخ برای کاربر ارسال شد ✓'))),
                           );
                         }
                       } else {
                         setDlg(() {
-                          errMsg = 'ارسال پاسخ ناموفق بود.';
+                          errMsg = tr('ارسال پاسخ ناموفق بود.');
                         });
                       }
                     },
@@ -3239,7 +3239,7 @@ class _SessionsTabState extends State<_SessionsTab> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white),
                     )
-                  : const Text('ارسال پاسخ'),
+                  :       Text(tr('ارسال پاسخ')),
             ),
           ],
         ),
@@ -3283,7 +3283,7 @@ class _SessionsTabState extends State<_SessionsTab> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                                '⚠️ ${alerts.length} کاربر با چند دستگاه وارد شده‌اند',
+                                trf('⚠️ {0} کاربر با چند دستگاه وارد شده‌اند', [alerts.length]),
                                 style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
@@ -3296,7 +3296,7 @@ class _SessionsTabState extends State<_SessionsTab> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
-                              '• ${e.value.first.name.isEmpty ? e.key : e.value.first.name} — ${e.value.map((s) => s.device).toSet().length} دستگاه',
+                              trf('• {0} — {1} دستگاه', [e.value.first.name.isEmpty ? e.key : e.value.first.name, e.value.map((s) => s.device).toSet().length]),
                               style: const TextStyle(fontSize: 11)),
                         ),
                     ],
@@ -3305,7 +3305,7 @@ class _SessionsTabState extends State<_SessionsTab> {
               const SizedBox(height: 12),
               _blockBox(),
               const SizedBox(height: 12),
-              const Text('آخرین ورودها',
+                    Text(tr('آخرین ورودها'),
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
               const SizedBox(height: 8),
               for (final s in all.take(60))
@@ -3335,18 +3335,18 @@ class _SessionsTabState extends State<_SessionsTab> {
 
   String _prettyDevice(String raw) {
     final s = raw.trim();
-    if (s.isEmpty || s == 'نامشخص' || s.toLowerCase() == 'unknown') {
-      return 'دستگاه نامشخص';
+    if (s.isEmpty || s == 'نامشخص' || s == 'نادیار' || s.toLowerCase() == 'unknown') {
+      return tr('دستگاه نامشخص');
     }
     if (s.toLowerCase().contains('android') &&
         RegExp(r'[A-Z0-9]{4,}\.[0-9]{6}\.[0-9]{3}').hasMatch(s)) {
-      return 'گوشی اندروید';
+      return tr('گوشی اندروید');
     }
     if (s.toLowerCase().contains('ios') || s.toLowerCase().contains('iphone')) {
-      return 'آیفون (iOS)';
+      return tr('آیفون (iOS)');
     }
-    if (s.toLowerCase().contains('web') || s.contains('مرورگر')) {
-      return 'مرورگر وب';
+    if (labelLooksWebBrowser(s)) {
+      return tr('مرورگر وب');
     }
     // اگر دستگاه خود عنوان مدل دقیق است (مثل «SM-G991B» از device_info_plus)،
     // مستقیم آن را نمایش می‌دهیم؛ به این ترتیب مدیر مدل دقیق گوشی را می‌بیند.
@@ -3362,14 +3362,14 @@ class _SessionsTabState extends State<_SessionsTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('🚫 لیست سیاه دستگاه‌ها',
+                Text(tr('🚫 لیست سیاه دستگاه‌ها'),
               style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
                   color: Brand.navy)),
           const SizedBox(height: 6),
           if (Blocklist.devices.isEmpty)
-            const Text('دستگاهی مسدود نشده است.',
+                  Text(tr('دستگاهی مسدود نشده است.'),
                 style: TextStyle(fontSize: 11, color: Brand.textMuted))
           else
             for (final d in Blocklist.devices)
@@ -3380,7 +3380,7 @@ class _SessionsTabState extends State<_SessionsTab> {
                     size: 16, color: Brand.coral),
                 title: Text(d, style: const TextStyle(fontSize: 11)),
                 trailing: TextButton(
-                  child: const Text('خروج از لیست سیاه',
+                  child:       Text(tr('خروج از لیست سیاه'),
                       style: TextStyle(fontSize: 10.5)),
                   onPressed: () async {
                     await Blocklist.unblock(d);
@@ -3463,15 +3463,15 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
       'ty': 'msg',
       'id': 'ap_$now',
       'to': uid,
-      'n': '✅ اطلاعات شما آپدیت شد',
-      'x': 'گزارش شجره‌نامه شما توسط مدیر بررسی و تأیید شد. در بخش «اطلاعات خانوار» می‌توانید اطلاعات را ببینید.',
+      'n': tr('✅ اطلاعات شما آپدیت شد'),
+      'x': tr('گزارش شجره‌نامه شما توسط مدیر بررسی و تأیید شد. در بخش «اطلاعات خانوار» می‌توانید اطلاعات را ببینید.'),
       'i': 'admin',
       't': now,
     });
     if (mounted) {
       setState(() => approvedAt[uid] = now);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('گزارش تأیید شد و به کاربر اطلاع داده شد ✓')));
+      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+          content: Text(tr('گزارش تأیید شد و به کاربر اطلاع داده شد ✓'))));
     }
   }
 
@@ -3484,14 +3484,14 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
             child: ListView(
               padding: const EdgeInsets.all(12),
               children: [
-                Text('گزارش‌های شجره‌نامه (${reports.length} مورد)',
+                Text(trf('گزارش‌های شجره‌نامه ({0} مورد)', [reports.length]),
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 8),
                 if (reports.isEmpty)
-                  const Padding(
+                        Padding(
                     padding: EdgeInsets.all(20),
-                    child: Text('هنوز گزارشی ثبت نشده است.',
+                    child: Text(tr('هنوز گزارشی ثبت نشده است.'),
                         style: TextStyle(color: Brand.textMuted)),
                   ),
                 for (final r in reports) _reportCard(r),
@@ -3546,7 +3546,7 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
                                 ? const Color(0xFF2E9E5B)
                                 : Brand.coral)),
                     child: Text(
-                        okT != null ? '✓ تأیید شد' : 'در انتظار تأیید',
+                        okT != null ? tr('✓ تأیید شد') : tr('در انتظار تأیید'),
                         style: TextStyle(
                             fontSize: 9.5,
                             fontWeight: FontWeight.bold,
@@ -3564,7 +3564,7 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
               const Divider(height: 12),
               for (final it in items.take(3)) _itemRow(it),
               if (items.length > 3)
-                Text('… و ${items.length - 3} مورد دیگر (برای دیدن کامل بزنید)',
+                Text(trf('… و {0} مورد دیگر (برای دیدن کامل بزنید)', [items.length - 3]),
                     style: const TextStyle(
                         fontSize: 10, color: Brand.textMuted)),
               const SizedBox(height: 6),
@@ -3579,7 +3579,7 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
                                 approvedAt: okT,
                                 onApprove: () => _approve(r)))),
                     icon: const Icon(Icons.visibility_rounded, size: 15),
-                    label: const Text('جزئیات نسبت‌ها',
+                    label:       Text(tr('جزئیات نسبت‌ها'),
                         style: TextStyle(fontSize: 11)),
                   ),
                   if (okT == null)
@@ -3590,7 +3590,7 @@ class _FamilyReportsTabState extends State<_FamilyReportsTab> {
                               horizontal: 10, vertical: 8)),
                       onPressed: () => _approve(r),
                       icon: const Icon(Icons.verified_rounded, size: 15),
-                      label: const Text('تأیید و اعمال + اطلاع به کاربر',
+                      label:       Text(tr('تأیید و اعمال + اطلاع به کاربر'),
                           style: TextStyle(fontSize: 10.5)),
                     ),
                 ],
@@ -3635,23 +3635,23 @@ Widget familyReportItemRow(Map<String, dynamic> it) {
   if (st == 'add') {
     buf.write('«$name»');
     if (role.isNotEmpty) buf.write(' — $role');
-    if (father.isNotEmpty) buf.write(' — پدرش: $father');
-    if (mother.isNotEmpty) buf.write(' — مادرش: $mother');
+    if (father.isNotEmpty) buf.write(trf(' — پدرش: {0}', [father]));
+    if (mother.isNotEmpty) buf.write(trf(' — مادرش: {0}', [mother]));
     return line(Icons.person_add_rounded, const Color(0xFF2E9E5B),
-        '➕ افزودن: $buf');
+        trf('➕ افزودن: {0}', [buf]));
   }
   if (st == 'spouseinfo') {
     buf.write(name);
-    if (bagz) buf.write(' — از طایفه (پدرش: $father)');
+    if (bagz) buf.write(trf(' — از طایفه (پدرش: {0})', [father]));
     return line(
-        Icons.favorite_rounded, Brand.coral, '🌹 مادر/همسر: $buf');
+        Icons.favorite_rounded, Brand.coral, trf('🌹 مادر/همسر: {0}', [buf]));
   }
   // ok یا fix
   final title = pid.isNotEmpty && name.isEmpty ? pid : (name.isNotEmpty ? name : pid);
   if (st == 'fix') {
-    buf.write('«${title.isEmpty ? '—' : title}» ← نام درست: «$fix»');
+    buf.write(trf('«{0}» ← نام درست: «{1}»', [title.isEmpty ? '—' : title, fix]));
   } else {
-    buf.write('«${title.isEmpty ? '—' : title}» ✓ تأیید شد');
+    buf.write(trf('«{0}» ✓ تأیید شد', [title.isEmpty ? '—' : title]));
   }
   final txt = role.isNotEmpty ? '$role: $buf' : '$buf';
   final rows = <Widget>[
@@ -3660,10 +3660,10 @@ Widget familyReportItemRow(Map<String, dynamic> it) {
   ];
   if (father.isNotEmpty || mother.isNotEmpty || tribe) {
     final sub = StringBuffer();
-    if (father.isNotEmpty) sub.write('پدر: $father');
+    if (father.isNotEmpty) sub.write(trf('پدر: {0}', [father]));
     if (mother.isNotEmpty) {
       if (sub.isNotEmpty) sub.write('  ·  ');
-      sub.write('مادر: $mother');
+      sub.write(trf('مادر: {0}', [mother]));
     }
     if (sub.isNotEmpty) {
       rows.add(Padding(
@@ -3675,7 +3675,7 @@ Widget familyReportItemRow(Map<String, dynamic> it) {
     if (tribe) {
       rows.add(Padding(
         padding: const EdgeInsets.only(right: 22, bottom: 6),
-        child: Text('◆ ${role.isEmpty ? 'این نسبت' : role} از طایفه میرمحمدخان — وارد شجره‌نامه شود',
+        child: Text(trf('◆ {0} از طایفه میرمحمدخان — وارد شجره‌نامه شود', [role.isEmpty ? tr('این نسبت') : role]),
             style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
@@ -3715,7 +3715,7 @@ class FamilyReportDetailScreen extends StatelessWidget {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text('گزارش: ${report['name'] ?? report['uid'] ?? ''}'),
+        title: Text(trf('گزارش: {0}', [report['name'] ?? report['uid'] ?? ''])),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
@@ -3734,7 +3734,7 @@ class FamilyReportDetailScreen extends StatelessWidget {
                         fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 4),
                 Text(
-                    'ارسال: ${FundRegistry.faJalaliDateTime(d)}'
+                    trf('ارسال: {0}', [FundRegistry.faJalaliDateTime(d)])
                     '${approvedAt != null ? '  ·  ✓ تأیید شد' : '  ·  در انتظار تأیید'}',
                     style: const TextStyle(
                         fontSize: 11,
@@ -3743,7 +3743,7 @@ class FamilyReportDetailScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          const Text('نسبت‌ها:',
+                Text(tr('نسبت‌ها:'),
               style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 12.5,
@@ -3770,25 +3770,25 @@ class FamilyReportDetailScreen extends StatelessWidget {
                     backgroundColor: const Color(0xFF2E9E5B),
                     padding: const EdgeInsets.symmetric(vertical: 13)),
                 icon: const Icon(Icons.verified_rounded, size: 18),
-                label: const Text(
-                    'تأیید و اعمال + اطلاع «اطلاعات شما آپدیت شد» به کاربر',
+                label:       Text(
+                    tr('تأیید و اعمال + اطلاع «اطلاعات شما آپدیت شد» به کاربر'),
                     style: TextStyle(fontSize: 12)),
                 onPressed: () async {
                   final ok = await showDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
-                      title: const Text('تأیید گزارش'),
-                      content: const Text(
-                          'گزارش بررسی و اطلاعات شجره‌نامه اعمال شود و به کاربر اطلاع داده شود؟'),
+                      title:       Text(tr('تأیید گزارش')),
+                      content:       Text(
+                          tr('گزارش بررسی و اطلاعات شجره‌نامه اعمال شود و به کاربر اطلاع داده شود؟')),
                       actions: [
                         TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('انصراف')),
+                            child:       Text(tr('انصراف'))),
                         ElevatedButton(
                             style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF2E9E5B)),
                             onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('تأیید')),
+                            child:       Text(tr('تأیید'))),
                       ],
                     ),
                   );
@@ -3806,7 +3806,7 @@ class FamilyReportDetailScreen extends StatelessWidget {
                   color: const Color(0xFFE7F6EC),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: const Color(0xFF2E9E5B))),
-              child: const Text('✓ این گزارش تأیید و اعمال شد و به کاربر اطلاع داده شد.',
+              child:       Text(tr('✓ این گزارش تأیید و اعمال شد و به کاربر اطلاع داده شد.'),
                   style: TextStyle(fontSize: 12, color: Brand.navy)),
             ),
           const SizedBox(height: 24),
@@ -3841,7 +3841,7 @@ class _AdminPresenceAnalyticsPageState
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('آمار کاربران و حضور زنده')),
+        appBar: AppBar(title:       Text(tr('آمار کاربران و حضور زنده'))),
         body: ValueListenableBuilder<int>(
           valueListenable: PresenceService.version,
           builder: (_, __, ___) => ListView(
@@ -3881,58 +3881,58 @@ class _SettingsTabState extends State<_SettingsTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('درگاه پرداخت صندوق‌ها',
+                Text(tr('درگاه پرداخت صندوق‌ها'),
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
           const SizedBox(height: 8),
           DropdownButton<String>(
             value: Gateway.config.provider,
             isExpanded: true,
-            items: const [
-              DropdownMenuItem(value: 'mock', child: Text('درگاه آزمایشی')),
-              DropdownMenuItem(value: 'zarinpal', child: Text('زرین‌پال')),
-              DropdownMenuItem(value: 'idpay', child: Text('آیدی‌پی')),
-              DropdownMenuItem(value: 'zibal', child: Text('زیبال')),
+            items:       [
+              DropdownMenuItem(value: 'mock', child: Text(tr('درگاه آزمایشی'))),
+              DropdownMenuItem(value: 'zarinpal', child: Text(tr('زرین‌پال'))),
+              DropdownMenuItem(value: 'idpay', child: Text(tr('آیدی‌پی'))),
+              DropdownMenuItem(value: 'zibal', child: Text(tr('زیبال'))),
             ],
             onChanged: (v) =>
                 setState(() => Gateway.config.provider = v ?? 'mock'),
           ),
           TextField(
-            decoration: const InputDecoration(
-                labelText: 'شناسه‌ی پذیرنده (Merchant ID)'),
+            decoration:       InputDecoration(
+                labelText: tr('شناسه‌ی پذیرنده (Merchant ID)')),
             onChanged: (v) => Gateway.config.merchantId = v.trim(),
             controller: TextEditingController(text: Gateway.config.merchantId),
           ),
           const SizedBox(height: 8),
           ElevatedButton.icon(
             icon: const Icon(Icons.save_rounded, size: 16),
-            label: const Text('ذخیره‌ی تنظیمات درگاه'),
+            label:       Text(tr('ذخیره‌ی تنظیمات درگاه')),
             onPressed: () async {
               await Gateway.save();
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تنظیمات درگاه ذخیره شد')));
+                          SnackBar(content: Text(tr('تنظیمات درگاه ذخیره شد'))));
                 setState(() {});
               }
             },
           ),
           const Divider(height: 22),
-          const Text('تنظیمات اختصاصی هر صندوق',
+                Text(tr('تنظیمات اختصاصی هر صندوق'),
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
           const SizedBox(height: 4),
-          const Text(
-              'هر صندوق می‌تواند شماره حساب/کارت و لینک پرداخت جداگانه داشته باشد؛ ابتدا صندوق را انتخاب کنید.',
+                Text(
+              tr('هر صندوق می‌تواند شماره حساب/کارت و لینک پرداخت جداگانه داشته باشد؛ ابتدا صندوق را انتخاب کنید.'),
               style: TextStyle(fontSize: 10.5, color: Brand.textMuted)),
           const SizedBox(height: 8),
           DropdownButton<String>(
             value: _gwFundId,
             isExpanded: true,
-            hint: const Text('…انتخاب صندوق'),
+            hint:       Text(tr('…انتخاب صندوق')),
             items: [
               for (final f in fundList)
                 DropdownMenuItem(
                     value: f.id,
                     child: Text(
-                        f.no > 0 ? 'صندوق ${f.no} — ${f.title}' : f.title,
+                        f.no > 0 ? trf('صندوق {0} — {1}', [f.no, f.title]) : f.title,
                         style: const TextStyle(fontSize: 12.5))),
             ],
             onChanged: _pickGwFund,
@@ -3940,22 +3940,22 @@ class _SettingsTabState extends State<_SettingsTab> {
           if (_gwFundId != null) ...[
             TextField(
               controller: gwCardCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'شماره حساب/کارت شورا برای این صندوق',
+              decoration:       InputDecoration(
+                  labelText: tr('شماره حساب/کارت شورا برای این صندوق'),
                   isDense: true),
               keyboardType: TextInputType.number,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: gwLinkCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'لینک پرداخت اختصاصی این صندوق',
+              decoration:       InputDecoration(
+                  labelText: tr('لینک پرداخت اختصاصی این صندوق'),
                   isDense: true),
             ),
             const SizedBox(height: 8),
             ElevatedButton.icon(
               icon: const Icon(Icons.save_rounded, size: 16),
-              label: const Text('ذخیرهٔ اطلاعات صندوق انتخاب‌شده'),
+              label:       Text(tr('ذخیرهٔ اطلاعات صندوق انتخاب‌شده')),
               onPressed: () async {
                 final hit = FundRegistry.funds
                     .where((x) => x.id == _gwFundId);
@@ -3966,7 +3966,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                 final ok = await FundRegistry.saveFund(f);
                 if (mounted) {
                   setState(() => gwMsg =
-                      ok ? 'ذخیره شد ✓' : 'ذخیره ناموفق — دوباره تلاش کنید');
+                      ok ? tr('ذخیره شد ✓') : tr('ذخیره ناموفق — دوباره تلاش کنید'));
                 }
               },
             ),
@@ -4032,13 +4032,13 @@ class _SettingsTabState extends State<_SettingsTab> {
           child: ListTile(
             leading: const Icon(Icons.security_rounded,
                 color: Color(0xFF1D3557), size: 26),
-            title: const Text('امنیت و حریم خصوصی',
+            title:       Text(tr('امنیت و حریم خصوصی'),
                 style: TextStyle(
                     color: Brand.navy,
                     fontWeight: FontWeight.bold,
                     fontSize: 14)),
-            subtitle: const Text(
-                'محدودیت دیدن اطلاعات خانم‌ها، شماره تلفن، دستگاه‌ها و رمز پنل',
+            subtitle:       Text(
+                tr('محدودیت دیدن اطلاعات خانم‌ها، شماره تلفن، دستگاه‌ها و رمز پنل'),
                 style: TextStyle(color: Brand.textMuted, fontSize: 10.5)),
             trailing: ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -4051,7 +4051,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                   context,
                   MaterialPageRoute(
                       builder: (_) => const SecuritySettingsScreen())),
-              child: const Text('ورود', style: TextStyle(fontSize: 12)),
+              child:       Text(tr('ورود'), style: TextStyle(fontSize: 12)),
             ),
           ),
         ),
@@ -4063,20 +4063,20 @@ class _SettingsTabState extends State<_SettingsTab> {
             padding: const EdgeInsets.all(14),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
+              children:       [
                 Icon(Icons.verified_user_rounded, color: Brand.teal, size: 24),
                 SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('امنیت ورود پنل مدیریت',
+                      Text(tr('امنیت ورود پنل مدیریت'),
                           style: TextStyle(fontWeight: FontWeight.bold)),
                       SizedBox(height: 6),
                       Text(
-                        'ورود به پنل مدیریت با رمز مدیریت یا تأیید کد ۶ رقمی جیمیل '
-                        'reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین ورود، '
-                        'ورود سریع با اثر انگشت نیز فعال خواهد بود.',
+                        tr('ورود به پنل مدیریت با رمز مدیریت یا تأیید کد ۶ رقمی جیمیل ')
+                        tr('reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین ورود، ')
+                        tr('ورود سریع با اثر انگشت نیز فعال خواهد بود.'),
                         style: TextStyle(fontSize: 12, height: 1.7, color: Brand.textMuted),
                       ),
                     ],
@@ -4092,13 +4092,13 @@ class _SettingsTabState extends State<_SettingsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('همگام‌سازی و به‌روزرسانی',
+                      Text(tr('همگام‌سازی و به‌روزرسانی'),
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 ValueListenableBuilder<String>(
                   valueListenable: FamilyEchoSync.status,
                   builder: (ctx, s, _) => Text(
-                      s.isEmpty ? 'وضعیت Family Echo: —' : s,
+                      s.isEmpty ? tr('وضعیت Family Echo: —') : s,
                       style: const TextStyle(
                           fontSize: 11.5, color: Brand.textMuted)),
                 ),
@@ -4108,9 +4108,9 @@ class _SettingsTabState extends State<_SettingsTab> {
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.cloud_sync_rounded),
-                        label: const Text('همگام‌سازی Family Echo'),
+                        label:       Text(tr('همگام‌سازی Family Echo')),
                         onPressed: () async {
-                          FamilyEchoSync.status.value = 'در حال بررسی…';
+                          FamilyEchoSync.status.value = tr('در حال بررسی…');
                           await Updater.checkAll(forceFeSync: true);
                         },
                       ),
@@ -4119,22 +4119,22 @@ class _SettingsTabState extends State<_SettingsTab> {
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.system_update_rounded),
-                        label: const Text('بررسی به‌روزرسانی'),
+                        label:       Text(tr('بررسی به‌روزرسانی')),
                         onPressed: () async {
                           await Updater.checkAll();
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               content: Text(Updater.updateDownloadUrl.value !=
                                       null
-                                  ? 'نسخه‌ی جدید موجود است — به‌روزرسانی خودکار در حال انجام است.'
-                                  : 'شما از آخرین نسخه استفاده می‌کنید ✓')));
+                                  ? tr('نسخه‌ی جدید موجود است — به‌روزرسانی خودکار در حال انجام است.')
+                                  : tr('شما از آخرین نسخه استفاده می‌کنید ✓'))));
                         },
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text('نسخه‌ی فعلی برنامه: ${Updater.currentAppVersion}',
+                Text(trf('نسخه‌ی فعلی برنامه: {0}', [Updater.currentAppVersion]),
                     style: const TextStyle(
                         fontSize: 11, color: Brand.textMuted)),
               ],
@@ -4219,7 +4219,7 @@ class _EventsTabState extends State<_EventsTab> {
     if (!mounted) return;
     setState(() => busy = false);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok ? 'رویداد اعلام شد ✓' : 'ارسال نشد؛ اینترنت را بررسی کنید')));
+        content: Text(ok ? tr('رویداد اعلام شد ✓') : tr('ارسال نشد؛ اینترنت را بررسی کنید'))));
   }
 
   Future<void> _repost() async {
@@ -4231,7 +4231,7 @@ class _EventsTabState extends State<_EventsTab> {
     if (!mounted) return;
     setState(() => busy = false);
     ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$n رویداد دوباره اعلام شد ✓')));
+        SnackBar(content: Text(trf('{0} رویداد دوباره اعلام شد ✓', [n]))));
   }
 
   Future<void> _delete(Map<String, dynamic> e) async {
@@ -4254,44 +4254,44 @@ class _EventsTabState extends State<_EventsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('اعلام برنامه‌ی جدید',
+                      Text(tr('اعلام برنامه‌ی جدید'),
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 10),
                 TextField(
                     controller: ti,
-                    decoration: const InputDecoration(
-                        labelText: 'عنوان برنامه', border: OutlineInputBorder())),
+                    decoration:       InputDecoration(
+                        labelText: tr('عنوان برنامه'), border: OutlineInputBorder())),
                 const SizedBox(height: 8),
                 TextField(
                     controller: wh,
-                    decoration: const InputDecoration(
-                        labelText: 'زمان (مثلاً: جمعه ۱۵ دی — ساعت ۱۰)',
+                    decoration:       InputDecoration(
+                        labelText: tr('زمان (مثلاً: جمعه ۱۵ دی — ساعت ۱۰)'),
                         border: OutlineInputBorder())),
                 const SizedBox(height: 8),
                 TextField(
                     controller: pl,
-                    decoration: const InputDecoration(
-                        labelText: 'مکان', border: OutlineInputBorder())),
+                    decoration:       InputDecoration(
+                        labelText: tr('مکان'), border: OutlineInputBorder())),
                 const SizedBox(height: 8),
                 TextField(
                     controller: de,
                     maxLines: 3,
-                    decoration: const InputDecoration(
-                        labelText: 'توضیحات', border: OutlineInputBorder())),
+                    decoration:       InputDecoration(
+                        labelText: tr('توضیحات'), border: OutlineInputBorder())),
                 const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: ElevatedButton.icon(
                         icon: const Icon(Icons.campaign_rounded),
-                        label: Text(busy ? 'در حال ارسال…' : 'اعلام به همه'),
+                        label: Text(busy ? tr('در حال ارسال…') : tr('اعلام به همه')),
                         onPressed: busy ? null : _publish,
                       ),
                     ),
                     const SizedBox(width: 10),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.repeat_rounded),
-                      label: const Text('انتشار مجدد'),
+                      label:       Text(tr('انتشار مجدد')),
                       onPressed: busy || mine.isEmpty ? null : _repost,
                     ),
                   ],
@@ -4301,11 +4301,11 @@ class _EventsTabState extends State<_EventsTab> {
           ),
         ),
         const SizedBox(height: 12),
-        const Text('رویدادهای اعلام‌شده',
+              Text(tr('رویدادهای اعلام‌شده'),
             style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         if (mine.isEmpty)
-          const Text('هنوز رویدادی ثبت نکرده‌اید.',
+                Text(tr('هنوز رویدادی ثبت نکرده‌اید.'),
               style: TextStyle(color: Brand.textMuted, fontSize: 12))
         else
           for (final e in mine)
@@ -4363,21 +4363,21 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
   static String _fieldLabel(String f) {
     switch (f) {
       case 'f':
-        return 'نام پدر';
+        return tr('نام پدر');
       case 'm':
-        return 'نام مادر';
+        return tr('نام مادر');
       case 'pid':
-        return 'نام همسر';
+        return tr('نام همسر');
       case 'alive':
-        return 'زنده/فوت';
+        return tr('زنده/فوت');
       case 'surname':
-        return 'فامیلی';
+        return tr('فامیلی');
       case 'children':
-        return 'فرزند';
+        return tr('فرزند');
       case 'siblings':
-        return 'خواهر/برادر';
+        return tr('خواهر/برادر');
       case 'name':
-        return 'نام';
+        return tr('نام');
     }
     return f;
   }
@@ -4394,7 +4394,7 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
     if (role.isNotEmpty) return role;
     final an = '${r['anchorName'] ?? ''}';
     if (an.isNotEmpty) return an;
-    return 'نامشخص';
+    return tr('نامشخص');
   }
 
   List<Map<String, dynamic>> _groups() {
@@ -4478,20 +4478,20 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('شاخه‌های اطراف «${p.name}»',
+            Text(trf('شاخه‌های اطراف «{0}»', [p.name]),
                 style: const TextStyle(
                     fontWeight: FontWeight.bold, fontSize: 13)),
             const SizedBox(height: 6),
-            _row('پدر', nm(f)),
-            _row('مادر', nm(m)),
-            _row('همسر',
+            _row(tr('پدر'), nm(f)),
+            _row(tr('مادر'), nm(m)),
+            _row(tr('همسر'),
                 sp != null ? sp.name : (p.partnerName.isNotEmpty ? p.partnerName : '—')),
-            _row('فرزندان (${kidIds.length})', namesOf(kidIds)),
-            _row('خواهران و برادران (${sibIds.length})', namesOf(sibIds.toList())),
-            _row('پدربزرگ پدری', nm(gff)),
-            _row('مادرزرگ پدری', nm(gfm)),
-            _row('پدربزرگ مادری', nm(gmf)),
-            _row('مادرزرگ مادری', nm(gmm)),
+            _row(trf('فرزندان ({0})', [kidIds.length]), namesOf(kidIds)),
+            _row(trf('خواهران و برادران ({0})', [sibIds.length]), namesOf(sibIds.toList())),
+            _row(tr('پدربزرگ پدری'), nm(gff)),
+            _row(tr('مادرزرگ پدری'), nm(gfm)),
+            _row(tr('پدربزرگ مادری'), nm(gmf)),
+            _row(tr('مادرزرگ مادری'), nm(gmm)),
           ],
         ),
       ),
@@ -4525,7 +4525,7 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
         children: [
           Row(
             children: [
-              Text(isMismatch ? '⚠️ مغایرت' : '✏️ اسم جدید',
+              Text(isMismatch ? tr('⚠️ مغایرت') : tr('✏️ اسم جدید'),
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -4542,14 +4542,14 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
           const SizedBox(height: 6),
           Text(
             isMismatch
-                ? 'شجره‌نامه: ${treeV.isEmpty ? '—' : treeV}'
-                : 'در شجره نبوده ← پر شد',
+                ? trf('شجره‌نامه: {0}', [treeV.isEmpty ? '—' : treeV])
+                : tr('در شجره نبوده ← پر شد'),
             style: const TextStyle(fontSize: 13),
           ),
-          Text('کاربر: ${userV.isEmpty ? '—' : userV}',
+          Text(trf('کاربر: {0}', [userV.isEmpty ? '—' : userV]),
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           if (rname.isNotEmpty)
-            Text('گزارش‌دهنده: $rname',
+            Text(trf('گزارش‌دهنده: {0}', [rname]),
                 style: const TextStyle(
                     fontSize: 11.5, color: Brand.textMuted)),
           for (final n in notes)
@@ -4582,7 +4582,7 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
             style:
                 const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         subtitle: Text(
-            '${rows.length} گزارش${reporters.isEmpty ? '' : ' • ${reporters.length} گزارش‌دهنده'}',
+            trf('{0} گزارش{1}', [rows.length, reporters.isEmpty ? '' : trf(' • {0} گزارش‌دهنده', [reporters.length])]),
             style: const TextStyle(fontSize: 11.5, color: Brand.textMuted)),
         children: [
           if (person != null) _contextCard(person),
@@ -4608,14 +4608,14 @@ class _TreeReportsTabState extends State<_TreeReportsTab> {
         padding: const EdgeInsets.all(12),
         children: [
           Text(
-              'گزارش‌های مغایرت شجره‌نامه (${reports.length} گزارش در ${groups.length} گروه)',
+              trf('گزارش‌های مغایرت شجره‌نامه ({0} گزارش در {1} گروه)', [reports.length, groups.length]),
               style:
                   const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
           const SizedBox(height: 8),
           if (reports.isEmpty)
-            const Padding(
+                  Padding(
               padding: EdgeInsets.all(20),
-              child: Text('هنوز گزارشی ثبت نشده است.',
+              child: Text(tr('هنوز گزارشی ثبت نشده است.'),
                   style: TextStyle(color: Brand.textMuted)),
             ),
           for (final g in groups) _groupCard(g),
@@ -4710,8 +4710,8 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
     setState(() {
       busy = false;
       msg = ok
-          ? 'منتشر شد ✓ — روی همهٔ دستگاه‌ها اعمال می‌شود'
-          : 'ذخیرهٔ محلی شد؛ انتشار ناموفق بود (اتصال اینترنت را چک کنید)';
+          ? tr('منتشر شد ✓ — روی همهٔ دستگاه‌ها اعمال می‌شود')
+          : tr('ذخیرهٔ محلی شد؛ انتشار ناموفق بود (اتصال اینترنت را چک کنید)');
     });
   }
 
@@ -4723,7 +4723,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
       children: [
         for (final d in options)
           ChoiceChip(
-            label: Text(d == 0 ? 'بدون محدودیت' : 'درجهٔ ${_fa(d)}',
+            label: Text(d == 0 ? tr('بدون محدودیت') : trf('درجهٔ {0}', [_fa(d)]),
                 style: const TextStyle(fontSize: 12)),
             selected: value == d,
             selectedColor: const Color(0xFFDCEBF7),
@@ -4735,15 +4735,15 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
 
   String get _preview {
     if (degree <= 0) {
-      return 'بدون محدودیت: جزئیات پروفایل و توضیحاتِ همه برای همه قابل مشاهده است.';
+      return tr('بدون محدودیت: جزئیات پروفایل و توضیحاتِ همه برای همه قابل مشاهده است.');
     }
     if (mode == 'women') {
-      return 'پروفایل، توضیحات و جزئیات خانم‌ها فقط برای بستگان درجهٔ '
-          '${_fa(degree)} و نزدیک‌تر (به‌علاوهٔ مدیر و شورا) نمایش داده می‌شود؛ '
-          'اطلاعات مردان برای همهٔ کاربران قابل مشاهده است.';
+      return tr('پروفایل، توضیحات و جزئیات خانم‌ها فقط برای بستگان درجهٔ ')
+          trf('{0} و نزدیک‌تر (به‌علاوهٔ مدیر و شورا) نمایش داده می‌شود؛ ', [_fa(degree)])
+          tr('اطلاعات مردان برای همهٔ کاربران قابل مشاهده است.');
     }
-    return 'پروفایل و توضیحاتِ همه (زن و مرد) فقط برای بستگان درجهٔ '
-        '${_fa(degree)} و نزدیک‌تر نمایش داده می‌شود (رفتار کلاسیک).';
+    return tr('پروفایل و توضیحاتِ همه (زن و مرد) فقط برای بستگان درجهٔ ')
+        trf('{0} و نزدیک‌تر نمایش داده می‌شود (رفتار کلاسیک).', [_fa(degree)]);
   }
 
   @override
@@ -4755,7 +4755,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('🔐 امنیت و حریم خصوصی'),
+        title:       Text(tr('🔐 امنیت و حریم خصوصی')),
       ),
       backgroundColor: const Color(0xFFF4F1EC),
       body: ListView(
@@ -4768,26 +4768,26 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('محدودیت دیدن پروفایل و اطلاعات',
+                        Text(tr('محدودیت دیدن پروفایل و اطلاعات'),
                       style: TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13.5)),
                   const SizedBox(height: 4),
-                  const Text(
-                      'این محدودیت تعیین می‌کند جزئیات پروفایل و «توضیحات» هر فرد برای چه کسی نمایش داده شود.',
+                        Text(
+                      tr('این محدودیت تعیین می‌کند جزئیات پروفایل و «توضیحات» هر فرد برای چه کسی نمایش داده شود.'),
                       style: TextStyle(fontSize: 11, color: Colors.black54)),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 7,
                     children: [
                       ChoiceChip(
-                        label: const Text('فقط خانم‌ها (پیش‌فرض)',
+                        label:       Text(tr('فقط خانم‌ها (پیش‌فرض)'),
                             style: TextStyle(fontSize: 12)),
                         selected: mode == 'women',
                         selectedColor: const Color(0xFFDCEBF7),
                         onSelected: (_) => setState(() => mode = 'women'),
                       ),
                       ChoiceChip(
-                        label: const Text('همه — زن و مرد (کلاسیک)',
+                        label:       Text(tr('همه — زن و مرد (کلاسیک)'),
                             style: TextStyle(fontSize: 12)),
                         selected: mode == 'all',
                         selectedColor: const Color(0xFFDCEBF7),
@@ -4820,7 +4820,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                               child: CircularProgressIndicator(
                                   strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.cloud_upload_rounded, size: 16),
-                      label: const Text('ذخیره و انتشار برای همه'),
+                      label:       Text(tr('ذخیره و انتشار برای همه')),
                       onPressed: busy ? null : _savePrivacy,
                     ),
                   ),
@@ -4841,15 +4841,15 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('شماره تلفن و نشانی',
+                        Text(tr('شماره تلفن و نشانی'),
                       style: TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13.5)),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('فقط تا درجهٔ مشخص نمایش داده شود',
+                    title:       Text(tr('فقط تا درجهٔ مشخص نمایش داده شود'),
                         style: TextStyle(fontSize: 12.5)),
-                    subtitle: const Text(
-                        'خاموش = شماره و نشانی برای همهٔ کاربران قابل مشاهده است',
+                    subtitle:       Text(
+                        tr('خاموش = شماره و نشانی برای همهٔ کاربران قابل مشاهده است'),
                         style: TextStyle(fontSize: 10.5)),
                     value: contactOn,
                     onChanged: (v) => setState(() => contactOn = v),
@@ -4861,7 +4861,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.save_rounded, size: 16),
-                      label: const Text('ذخیره و انتشار'),
+                      label:       Text(tr('ذخیره و انتشار')),
                       onPressed: busy ? null : _savePrivacy,
                     ),
                   ),
@@ -4876,11 +4876,11 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('حفاظت بانوان نسل‌های زنده جدید',
+                        Text(tr('حفاظت بانوان نسل‌های زنده جدید'),
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                   const SizedBox(height: 6),
-                  const Text(
-                    'بانوان متوفی و نسل‌های قدیمی‌تر (قبل از نسل انتخابی) در مقایسه نسبت‌ها و جستجو نمایش داده می‌شوند.',
+                        Text(
+                    tr('بانوان متوفی و نسل‌های قدیمی‌تر (قبل از نسل انتخابی) در مقایسه نسبت‌ها و جستجو نمایش داده می‌شوند.'),
                     style: TextStyle(fontSize: 11, color: Brand.textMuted, height: 1.6),
                   ),
                   const SizedBox(height: 8),
@@ -4890,7 +4890,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                     children: [
                       for (final g in const [10, 11, 12, 13, 14])
                         ChoiceChip(
-                          label: Text('از نسل ${_fa(g)} به بالا', style: const TextStyle(fontSize: 12)),
+                          label: Text(trf('از نسل {0} به بالا', [_fa(g)]), style: const TextStyle(fontSize: 12)),
                           selected: womenMinGen == g,
                           selectedColor: const Color(0xFFDCEBF7),
                           onSelected: (_) => setState(() => womenMinGen = g),
@@ -4899,16 +4899,16 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('مخفی‌سازی کامل برای فراتر از درجه مجاز',
+                    title:       Text(tr('مخفی‌سازی کامل برای فراتر از درجه مجاز'),
                         style: TextStyle(fontSize: 12.5)),
-                    subtitle: const Text(
-                        'حتی عنوان «بانوی خانواده» نمایش داده نمی‌شود و باز کردن پروفایل مسدود می‌شود',
+                    subtitle:       Text(
+                        tr('حتی عنوان «بانوی خانواده» نمایش داده نمی‌شود و باز کردن پروفایل مسدود می‌شود'),
                         style: TextStyle(fontSize: 10.5)),
                     value: hideProtectedWomen,
                     onChanged: (v) => setState(() => hideProtectedWomen = v),
                   ),
                   const Divider(),
-                  const Text('محدودیت گفتگوی مستقیم (DM) بانوان',
+                        Text(tr('محدودیت گفتگوی مستقیم (DM) بانوان'),
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                   const SizedBox(height: 6),
                   Wrap(
@@ -4916,19 +4916,19 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                     runSpacing: 7,
                     children: [
                       ChoiceChip(
-                        label: const Text('فقط محارم (پسرعمو مسدود)', style: TextStyle(fontSize: 11.5)),
+                        label:       Text(tr('فقط محارم (پسرعمو مسدود)'), style: TextStyle(fontSize: 11.5)),
                         selected: chatWomanRule == 'mahram',
                         selectedColor: const Color(0xFFD7EFEA),
                         onSelected: (_) => setState(() => chatWomanRule = 'mahram'),
                       ),
                       ChoiceChip(
-                        label: const Text('تا پسرعمو/دخترعمو', style: TextStyle(fontSize: 11.5)),
+                        label:       Text(tr('تا پسرعمو/دخترعمو'), style: TextStyle(fontSize: 11.5)),
                         selected: chatWomanRule == 'cousins',
                         selectedColor: const Color(0xFFDCEBF7),
                         onSelected: (_) => setState(() => chatWomanRule = 'cousins'),
                       ),
                       ChoiceChip(
-                        label: const Text('آزاد', style: TextStyle(fontSize: 11.5)),
+                        label:       Text(tr('آزاد'), style: TextStyle(fontSize: 11.5)),
                         selected: chatWomanRule == 'open',
                         selectedColor: const Color(0xFFFFE6D6),
                         onSelected: (_) => setState(() => chatWomanRule = 'open'),
@@ -4937,17 +4937,17 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('گفتگوی هم‌جنس (خانم با خانم) آزاد باشد',
+                    title:       Text(tr('گفتگوی هم‌جنس (خانم با خانم) آزاد باشد'),
                         style: TextStyle(fontSize: 12)),
                     value: chatFemaleSameSexOpen,
                     onChanged: (v) => setState(() => chatFemaleSameSexOpen = v),
                   ),
                   const Divider(),
-                  const Text('محدودیت صدور کد دعوت',
+                        Text(tr('محدودیت صدور کد دعوت'),
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('فقط اطرافیان نزدیک بتوانند برای هم کد دعوت بسازند',
+                    title:       Text(tr('فقط اطرافیان نزدیک بتوانند برای هم کد دعوت بسازند'),
                         style: TextStyle(fontSize: 12)),
                     value: inviteLimitOn,
                     onChanged: (v) => setState(() => inviteLimitOn = v),
@@ -4957,10 +4957,10 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                       spacing: 7,
                       runSpacing: 7,
                       children: [
-                        for (final opt in const [
-                          [2, 'فقط خانواده (درجه ۲)'],
-                          [3, 'تا عمو/عمه/دایی/خاله'],
-                          [4, 'تا عموزاده (پیش‌فرض)'],
+                        for (final opt in       [
+                          [2, tr('فقط خانواده (درجه ۲)')],
+                          [3, tr('تا عمو/عمه/دایی/خاله')],
+                          [4, tr('تا عموزاده (پیش‌فرض)')],
                         ])
                           ChoiceChip(
                             label: Text(opt[1] as String, style: const TextStyle(fontSize: 11.5)),
@@ -4975,7 +4975,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                     width: double.infinity,
                     child: FilledButton.icon(
                       icon: const Icon(Icons.publish_rounded, size: 17),
-                      label: const Text('ذخیره و اعمال فوری روی سرور و همهٔ دستگاه‌ها'),
+                      label:       Text(tr('ذخیره و اعمال فوری روی سرور و همهٔ دستگاه‌ها')),
                       onPressed: busy ? null : _savePrivacy,
                     ),
                   ),
@@ -4990,15 +4990,15 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('تغییر رمز ورود به پنل مدیریت',
+                        Text(tr('تغییر رمز ورود به پنل مدیریت'),
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                   const SizedBox(height: 8),
                   TextField(
                     controller: newCtrl,
                     obscureText: true,
                     textDirection: TextDirection.ltr,
-                    decoration: const InputDecoration(
-                      labelText: 'رمز جدید (حداقل ۸ کاراکتر)',
+                    decoration:       InputDecoration(
+                      labelText: tr('رمز جدید (حداقل ۸ کاراکتر)'),
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -5008,8 +5008,8 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                     controller: new2Ctrl,
                     obscureText: true,
                     textDirection: TextDirection.ltr,
-                    decoration: const InputDecoration(
-                      labelText: 'تکرار رمز جدید',
+                    decoration:       InputDecoration(
+                      labelText: tr('تکرار رمز جدید'),
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -5023,23 +5023,23 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.password_rounded, size: 17),
-                      label: const Text('به‌روزرسانی رمز مدیریت روی سرور'),
+                      label:       Text(tr('به‌روزرسانی رمز مدیریت روی سرور')),
                       onPressed: () async {
                         final p1 = newCtrl.text;
                         final p2 = new2Ctrl.text;
                         if (p1.length < 8) {
-                          setState(() => passMsg = 'رمز باید حداقل ۸ کاراکتر باشد.');
+                          setState(() => passMsg = tr('رمز باید حداقل ۸ کاراکتر باشد.'));
                           return;
                         }
                         if (p1 != p2) {
-                          setState(() => passMsg = 'رمز جدید و تکرار آن یکسان نیستند.');
+                          setState(() => passMsg = tr('رمز جدید و تکرار آن یکسان نیستند.'));
                           return;
                         }
                         final apiBase = ChatBackendConfig.resolvedApiBase();
                         final prefs = await SharedPreferences.getInstance();
                         final tok = prefs.getString('admin_email_token') ?? '';
                         if (apiBase == null || tok.isEmpty) {
-                          setState(() => passMsg = 'ابتدا با نشست معتبر مدیر وارد شوید.');
+                          setState(() => passMsg = tr('ابتدا با نشست معتبر مدیر وارد شوید.'));
                           return;
                         }
                         try {
@@ -5051,12 +5051,12 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                           if (resp.statusCode == 200) {
                             newCtrl.clear();
                             new2Ctrl.clear();
-                            if (mounted) setState(() => passMsg = 'رمز عبور مدیریت با موفقیت تغییر یافت ✓');
+                            if (mounted) setState(() => passMsg = tr('رمز عبور مدیریت با موفقیت تغییر یافت ✓'));
                           } else {
-                            if (mounted) setState(() => passMsg = 'تغییر رمز ناموفق بود (نشست نامعتبر).');
+                            if (mounted) setState(() => passMsg = tr('تغییر رمز ناموفق بود (نشست نامعتبر).'));
                           }
                         } catch (_) {
-                          if (mounted) setState(() => passMsg = 'خطا در ارتباط با سرور.');
+                          if (mounted) setState(() => passMsg = tr('خطا در ارتباط با سرور.'));
                         }
                       },
                     ),
@@ -5071,14 +5071,14 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               padding: const EdgeInsets.all(14),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
+                children:       [
                   Icon(Icons.verified_user_rounded, color: Brand.teal, size: 22),
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'ورود به پنل مدیریت منحصراً با تأیید ایمیل '
-                      'reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین تأیید، '
-                      'اثر انگشت برای ورود سریع فعال می‌ماند.',
+                      tr('ورود به پنل مدیریت منحصراً با تأیید ایمیل ')
+                      tr('reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین تأیید، ')
+                      tr('اثر انگشت برای ورود سریع فعال می‌ماند.'),
                       style: TextStyle(fontSize: 11.5, height: 1.7, color: Colors.black87),
                     ),
                   ),
@@ -5093,10 +5093,10 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                 ListTile(
                   leading:
                       const Icon(Icons.security_rounded, color: Brand.teal),
-                  title: const Text('نشست‌های فعال سرور (چنددستگاهی)',
+                  title:       Text(tr('نشست‌های فعال سرور (چنددستگاهی)'),
                       style: TextStyle(fontSize: 13)),
-                  subtitle: const Text(
-                      'مشاهده و ابطال ورودهای هم‌زمان از دیتابیس سرور',
+                  subtitle:       Text(
+                      tr('مشاهده و ابطال ورودهای هم‌زمان از دیتابیس سرور'),
                       style: TextStyle(fontSize: 10.5)),
                   trailing: const Icon(Icons.chevron_left_rounded),
                   onTap: () => Navigator.push(
@@ -5108,9 +5108,9 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                 ListTile(
                   leading:
                       const Icon(Icons.phonelink_lock_rounded, color: Brand.navy),
-                  title: const Text('نشست‌های فعال (محلی/گزارش)',
+                  title:       Text(tr('نشست‌های فعال (محلی/گزارش)'),
                       style: TextStyle(fontSize: 13)),
-                  subtitle: const Text('ورودها و دستگاه‌های متصل',
+                  subtitle:       Text(tr('ورودها و دستگاه‌های متصل'),
                       style: TextStyle(fontSize: 10.5)),
                   trailing: const Icon(Icons.chevron_left_rounded),
                   onTap: () => Navigator.push(
@@ -5122,16 +5122,16 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                 ExpansionTile(
                   leading:
                       const Icon(Icons.block_rounded, color: Color(0xFFE53935)),
-                  title: Text('دستگاه‌های مسدودشده (${_fa(blocked.length)})',
+                  title: Text(trf('دستگاه‌های مسدودشده ({0})', [_fa(blocked.length)]),
                       style: const TextStyle(fontSize: 13)),
-                  subtitle: const Text(
-                      'مسدودسازی از «جزئیات دستگاه» در نشست‌ها انجام می‌شود؛ اینجا آزاد می‌شود.',
+                  subtitle:       Text(
+                      tr('مسدودسازی از «جزئیات دستگاه» در نشست‌ها انجام می‌شود؛ اینجا آزاد می‌شود.'),
                       style: TextStyle(fontSize: 10.5)),
                   children: [
                     if (blocked.isEmpty)
-                      const Padding(
+                            Padding(
                         padding: EdgeInsets.all(12),
-                        child: Text('دستگاه مسدودشده‌ای وجود ندارد.',
+                        child: Text(tr('دستگاه مسدودشده‌ای وجود ندارد.'),
                             style:
                                 TextStyle(fontSize: 12, color: Colors.black54)),
                       ),
@@ -5142,7 +5142,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                             style: const TextStyle(
                                 fontSize: 12, fontFamily: 'monospace')),
                         trailing: TextButton(
-                          child: const Text('آزادسازی',
+                          child:       Text(tr('آزادسازی'),
                               style: TextStyle(fontSize: 12)),
                           onPressed: () async {
                             await Blocklist.unblock(d);
@@ -5154,7 +5154,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: TextButton.icon(
                         icon: const Icon(Icons.refresh_rounded, size: 16),
-                        label: const Text('به‌روزرسانی فهرست',
+                        label:       Text(tr('به‌روزرسانی فهرست'),
                             style: TextStyle(fontSize: 12)),
                         onPressed: () async {
                           await Blocklist.load();
@@ -5174,7 +5174,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('همگام‌سازی تنظیمات امنیتی',
+                        Text(tr('همگام‌سازی تنظیمات امنیتی'),
                       style: TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13.5)),
                   const SizedBox(height: 4),
@@ -5194,7 +5194,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.cloud_download_rounded,
                               size: 16),
-                          label: const Text('دریافت از سرور',
+                          label:       Text(tr('دریافت از سرور'),
                               style: TextStyle(fontSize: 12)),
                           onPressed: () async {
                             await SecuritySettings.load();
@@ -5210,7 +5210,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                               chatFemaleSameSexOpen = SecuritySettings.I.chatFemaleSameSexOpen;
                               inviteLimitOn = SecuritySettings.I.inviteLimitOn;
                               inviteDegree = SecuritySettings.I.inviteDegree;
-                              syncMsg = 'تنظیمات از سرور دریافت شد ✓';
+                              syncMsg = tr('تنظیمات از سرور دریافت شد ✓');
                             });
                           },
                         ),
@@ -5220,14 +5220,14 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                         child: OutlinedButton.icon(
                           icon:
                               const Icon(Icons.publish_rounded, size: 16),
-                          label: const Text('انتشار دوباره',
+                          label:       Text(tr('انتشار دوباره'),
                               style: TextStyle(fontSize: 12)),
                           onPressed: () async {
                             final ok = await SecuritySettings.publish();
                             if (!mounted) return;
                             setState(() => syncMsg = ok
-                                ? 'منتشر شد ✓'
-                                : 'انتشار ناموفق بود');
+                                ? tr('منتشر شد ✓')
+                                : tr('انتشار ناموفق بود'));
                           },
                         ),
                       ),
@@ -5283,13 +5283,13 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
           : _items.isEmpty
               ? ListView(
                   padding: const EdgeInsets.all(24),
-                  children: const [
+                  children:       [
                     SizedBox(height: 60),
                     Icon(Icons.verified_rounded,
                         size: 56, color: Brand.teal),
                     SizedBox(height: 12),
                     Text(
-                      'درخواست بازِ ساخت کانال طایفه‌ای وجود ندارد',
+                      tr('درخواست بازِ ساخت کانال طایفه‌ای وجود ندارد'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
@@ -5299,7 +5299,7 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                     ),
                     SizedBox(height: 6),
                     Text(
-                      'هر کاربری که هنوز کانال طایفه‌ای و شورا نداشته باشد و در بخش گفتگو درخواست بفرستد، اینجا نمایش داده می‌شود. پس از ساخت کانال، درخواست به‌صورت خودکار بسته می‌شود.',
+                      tr('هر کاربری که هنوز کانال طایفه‌ای و شورا نداشته باشد و در بخش گفتگو درخواست بفرستد، اینجا نمایش داده می‌شود. پس از ساخت کانال، درخواست به‌صورت خودکار بسته می‌شود.'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,
@@ -5320,8 +5320,8 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                             ? const Color(0xFFD97706)
                             : const Color(0xFFDC2626));
                     final stateLabel = item.done
-                        ? 'انجام شد'
-                        : (item.seen ? 'در انتظار اقدام' : 'جدید');
+                        ? tr('انجام شد')
+                        : (item.seen ? tr('در انتظار اقدام') : tr('جدید'));
                     final dt = item.ts > 0
                         ? ServerClock.tehranDateTime(item.ts)
                         : null;
@@ -5388,7 +5388,7 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                         ),
                         subtitle: Text(
                           '${item.branch.isNotEmpty ? 'شاخه: ${item.branch} · ' : ''}'
-                          'کد: ${item.uid}'
+                          trf('کد: {0}', [item.uid])
                           '${timeStr.isNotEmpty ? ' · $timeStr' : ''}',
                           style: const TextStyle(
                             fontSize: 11.2,
@@ -5423,7 +5423,7 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                                 OutlinedButton.icon(
                                   icon: const Icon(Icons.person_outline_rounded,
                                       size: 16),
-                                  label: const Text('مشاهده پروفایل',
+                                  label:       Text(tr('مشاهده پروفایل'),
                                       style: TextStyle(fontSize: 11.5)),
                                   onPressed: () => openView(
                                     context,
@@ -5434,7 +5434,7 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                                 icon: const Icon(
                                     Icons.chat_bubble_outline_rounded,
                                     size: 16),
-                                label: const Text('پیام به کاربر',
+                                label:       Text(tr('پیام به کاربر'),
                                     style: TextStyle(fontSize: 11.5)),
                                 onPressed: () => openView(
                                   context,
@@ -5444,7 +5444,7 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                               OutlinedButton.icon(
                                 icon: const Icon(Icons.add_circle_outline,
                                     size: 16),
-                                label: const Text('رفتن به ساخت کانال',
+                                label:       Text(tr('رفتن به ساخت کانال'),
                                     style: TextStyle(fontSize: 11.5)),
                                 onPressed: () => shell?.openSection(2, 2),
                               ),
@@ -5456,7 +5456,7 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                                   ),
                                   icon: const Icon(Icons.check_rounded,
                                       size: 16),
-                                  label: const Text('انجام شد',
+                                  label:       Text(tr('انجام شد'),
                                       style: TextStyle(fontSize: 11.5)),
                                   onPressed: () async {
                                     final ok =
@@ -5475,8 +5475,8 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                                       SnackBar(
                                         content: Text(
                                           ok
-                                              ? 'وضعیت درخواست ثبت و به کاربر اطلاع داده شد ✓'
-                                              : 'ثبت وضعیت انجام نشد.',
+                                              ? tr('وضعیت درخواست ثبت و به کاربر اطلاع داده شد ✓')
+                                              : tr('ثبت وضعیت انجام نشد.'),
                                         ),
                                       ),
                                     );

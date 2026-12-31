@@ -1,10 +1,11 @@
 import 'data.dart';
+import 'i18n.dart';
 
-const titleTokens = {
-  'حاج', 'حاجی', 'حاجیه', 'مام', 'ماما', 'وستا', 'میر', 'میرزا',
-  'خان', 'خانم', 'بیگم', 'بگ', 'آغا', 'آقا', 'شیخ', 'ملا', 'مولانا',
-  'سید', 'سیده', 'بابا', 'دکتر', 'مهندس', 'استاد', 'شازاده', 'سردار',
-  'سرهنگ', 'ستوان', 'استوار', 'گروهبان', 'سرباز', 'نایب', 'والی',
+final titleTokens = {
+  tr('حاج'), tr('حاجی'), tr('حاجیه'), tr('مام'), tr('ماما'), tr('وستا'), tr('میر'), tr('میرزا'),
+  tr('خان'), tr('خانم'), tr('بیگم'), tr('بگ'), tr('آغا'), tr('آقا'), tr('شیخ'), tr('ملا'), tr('مولانا'),
+  tr('سید'), tr('سیده'), tr('بابا'), tr('دکتر'), tr('مهندس'), tr('استاد'), tr('شازاده'), tr('سردار'),
+  tr('سرهنگ'), tr('ستوان'), tr('استوار'), tr('گروهبان'), tr('سرباز'), tr('نایب'), tr('والی'),
 };
 
 List<String> normTokens(String s) {
@@ -170,7 +171,7 @@ String smartGender(Person p) {
   if (n.contains('خانم') || n.contains('بیگم') || n.contains('سیده')) {
     return 'Female';
   }
-  const maleTokens = ['بگ', 'خان', 'آقا', 'میرزا', 'ملا', 'سرهنگ', 'نایب'];
+  final maleTokens = ['بگ', 'خان', 'آقا', 'میرزا', 'ملا', 'سرهنگ', 'نایب'];
   for (final t in maleTokens) {
     if (n.contains(t)) return 'Male';
   }
@@ -212,10 +213,10 @@ List<QuizItem> buildQuiz(Person p) {
 
   final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
   final mother = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
-  add('نام پدر شما چیست؟', father, 'easy');
-  add('نام مادر شما چیست؟', mother, 'easy');
+  add(tr('نام پدر شما چیست؟'), father, 'easy');
+  add(tr('نام مادر شما چیست؟'), mother, 'easy');
   if (father != null && father.fatherId.isNotEmpty) {
-    add('نام پدربزرگ پدری شما چیست؟', data.byId(father.fatherId), 'hard');
+    add(tr('نام پدربزرگ پدری شما چیست؟'), data.byId(father.fatherId), 'hard');
   }
   if (father != null) {
     final names = <String>[];
@@ -228,12 +229,12 @@ List<QuizItem> buildQuiz(Person p) {
       }
     }
     if (names.isNotEmpty) {
-      facts.add(QuizItem('نام یکی از عموهای خود را بنویسید.', names, 'hard'));
+      facts.add(QuizItem(tr('نام یکی از عموهای خود را بنویسید.'), names, 'hard'));
     }
   }
-  addName('نام روستا یا محله‌ی اصلی خانواده‌ی پدری شما (نام خانوادگی در زمان تولد) چیست؟',
+  addName(tr('نام روستا یا محله‌ی اصلی خانواده‌ی پدری شما (نام خانوادگی در زمان تولد) چیست؟'),
       p.surnameAtBirth, 'hard');
-  addName('نام همسر شما چیست؟', p.partnerName, 'easy');
+  addName(tr('نام همسر شما چیست؟'), p.partnerName, 'easy');
   final kidNames = <String>[];
   for (final kid in data.childrenIds(p.id)) {
     final k = data.byId(kid);
@@ -244,7 +245,7 @@ List<QuizItem> buildQuiz(Person p) {
     }
   }
   if (kidNames.isNotEmpty) {
-    facts.add(QuizItem('نام یکی از فرزندان خود را بنویسید.', kidNames, 'easy'));
+    facts.add(QuizItem(tr('نام یکی از فرزندان خود را بنویسید.'), kidNames, 'easy'));
   }
   final sibNames = <String>[];
   for (final sid in data.siblingsIds(p.id)) {
@@ -256,9 +257,9 @@ List<QuizItem> buildQuiz(Person p) {
     }
   }
   if (sibNames.isNotEmpty) {
-    facts.add(QuizItem('نام یکی از برادران یا خواهران خود را بنویسید.', sibNames, 'easy'));
+    facts.add(QuizItem(tr('نام یکی از برادران یا خواهران خود را بنویسید.'), sibNames, 'easy'));
   }
-  addName('محل تولد شما کجاست؟', p.birthPlace, 'hard');
+  addName(tr('محل تولد شما کجاست؟'), p.birthPlace, 'hard');
 
   final easy = facts.where((f) => f.difficulty == 'easy').toList();
   final hard = facts.where((f) => f.difficulty == 'hard').toList();
@@ -346,8 +347,8 @@ List<String>? lineageToRootMaternal(Person p, {String rootId = 'START'}) {
 
 String relationship(Person a, Person b) {
   final data = AppData.instance;
-  if (a.id == b.id) return 'خود شخص';
-  if (a.partnerId == b.id || b.partnerId == a.id) return 'همسر';
+  if (a.id == b.id) return tr('خود شخص');
+  if (a.partnerId == b.id || b.partnerId == a.id) return tr('همسر');
   final ancA = ancestorMap(a);
   final ancB = ancestorMap(b);
   String? commonId;
@@ -362,9 +363,9 @@ String relationship(Person a, Person b) {
     }
   });
   if (commonId == null) {
-    return 'خویشاوند از راه ازدواج یا پیوند ثبت‌نشده (نیای مشترک پیدا نشد)';
+    return tr('خویشاوند از راه ازدواج یا پیوند ثبت‌نشده (نیای مشترک پیدا نشد)');
   }
-  final cname = data.byId(commonId!)?.displayName ?? 'نامشخص';
+  final cname = data.byId(commonId!)?.displayName ?? tr('نامشخص');
   final gb = b.gender;
 
   String label(String g, String m, String f) {
@@ -376,48 +377,48 @@ String relationship(Person a, Person b) {
   String childWord(Person child, int gens) {
     final g = smartGender(child);
     if (gens == 1) {
-      return g == 'Male' ? 'پسر' : g == 'Female' ? 'دختر' : 'فرزند';
+      return g == 'Male' ? tr('پسر') : g == 'Female' ? tr('دختر') : tr('فرزند');
     }
     if (gens == 2) {
-      return g == 'Male' ? 'نوه‌ی پسری' : g == 'Female' ? 'نوه‌ی دختری' : 'نوه';
+      return g == 'Male' ? tr('نوه‌ی پسری') : g == 'Female' ? tr('نوه‌ی دختری') : tr('نوه');
     }
     return g == 'Male'
-        ? 'نواده‌ی پسری'
+        ? tr('نواده‌ی پسری')
         : g == 'Female'
-            ? 'نواده‌ی دختری'
-            : 'نواده‌ی $gens نسلی';
+            ? tr('نواده‌ی دختری')
+            : trf('نواده‌ی {0} نسلی', [gens]);
   }
 
   if (da == 0) {
     final g = smartGender(b);
     final lbl = db == 1
-        ? (g == 'Male' ? 'پدر' : g == 'Female' ? 'مادر' : 'والد')
+        ? (g == 'Male' ? tr('پدر') : g == 'Female' ? tr('مادر') : tr('والد'))
         : db == 2
-            ? (g == 'Male' ? 'پدربزرگ' : g == 'Female' ? 'مادربزرگ' : 'جد')
-            : 'جدّ $db نسلی';
-    return '$lbl ${b.displayName} — یعنی ${a.displayName} ${childWord(a, db)} ${b.displayName} است';
+            ? (g == 'Male' ? tr('پدربزرگ') : g == 'Female' ? tr('مادربزرگ') : tr('جد'))
+            : trf('جدّ {0} نسلی', [db]);
+    return trf('{0} {1} — یعنی {2} {3} {4} است', [lbl, b.displayName, a.displayName, childWord(a, db), b.displayName]);
   }
   if (db == 0) {
     final g = smartGender(a);
     final lbl = da == 1
-        ? (g == 'Male' ? 'پدر' : g == 'Female' ? 'مادر' : 'والد')
+        ? (g == 'Male' ? tr('پدر') : g == 'Female' ? tr('مادر') : tr('والد'))
         : da == 2
-            ? (g == 'Male' ? 'پدربزرگ' : g == 'Female' ? 'مادربزرگ' : 'جد')
-            : 'جدّ $da نسلی';
-    return '$lbl ${a.displayName} — یعنی ${b.displayName} ${childWord(b, da)} ${a.displayName} است';
+            ? (g == 'Male' ? tr('پدربزرگ') : g == 'Female' ? tr('مادربزرگ') : tr('جد'))
+            : trf('جدّ {0} نسلی', [da]);
+    return trf('{0} {1} — یعنی {2} {3} {4} است', [lbl, a.displayName, b.displayName, childWord(b, da), a.displayName]);
   }
-  if (da == 1 && db == 1) return label(gb, 'برادر', 'خواهر');
-  if (da == 1 && db == 2) return label(gb, 'برادرزاده', 'خواهرزاده');
+  if (da == 1 && db == 1) return label(gb, tr('برادر'), tr('خواهر'));
+  if (da == 1 && db == 2) return label(gb, tr('برادرزاده'), tr('خواهرزاده'));
   if (da == 2 && db == 1) {
-    return '${label(gb, 'عمو/دایی', 'عمه/خاله')} (نیای مشترک: $cname)';
+    return trf('{0} (نیای مشترک: {1})', [label(gb, tr('عمو/دایی'), tr('عمه/خاله')), cname]);
   }
   if (da == 2 && db == 2) {
-    return 'عموزاده/دایی‌زاده/عمه‌زاده/خاله‌زاده (پسرعمو درجه ۱ — نیای مشترک: $cname)';
+    return trf('عموزاده/دایی‌زاده/عمه‌زاده/خاله‌زاده (پسرعمو درجه ۱ — نیای مشترک: {0})', [cname]);
   }
   if (da == db) {
-    return 'پسرعمو/عموزاده درجه ${da - 1} (نیای مشترک: $cname)';
+    return trf('پسرعمو/عموزاده درجه {0} (نیای مشترک: {1})', [da - 1, cname]);
   }
-  return 'خویشاوند با نیای مشترک «$cname» — فاصله تا نیا: $da و $db نسل';
+  return trf('خویشاوند با نیای مشترک «{0}» — فاصله تا نیا: {1} و {2} نسل', [cname, da, db]);
 }
 
 List<String>? bestLineage(Person p, {String rootId = 'START'}) {

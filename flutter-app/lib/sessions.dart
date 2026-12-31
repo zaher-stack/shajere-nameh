@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'net_client.dart';
@@ -71,18 +72,18 @@ class Sessions {
   static String? currentId;
 
   static String deviceLabel() {
-    if (kIsWeb) return 'مرورگر وب';
+    if (kIsWeb) return tr('مرورگر وب');
     try {
       final os = Platform.operatingSystem.toLowerCase();
       final raw = Platform.operatingSystemVersion.trim();
       if (os == 'android') {
         final clean = raw.replaceAll(RegExp(r'\s*\(.*\)$'), '').trim();
-        return clean.isNotEmpty ? 'گوشی اندروید · $clean' : 'گوشی اندروید';
+        return clean.isNotEmpty ? trf('گوشی اندروید · {0}', [clean]) : tr('گوشی اندروید');
       }
-      if (os == 'ios') return 'آیفون (iOS)';
+      if (os == 'ios') return tr('آیفون (iOS)');
       return '$os ${raw.split(' ').first}';
     } catch (_) {
-      return 'نامشخص';
+      return tr('نامشخص');
     }
   }
 
@@ -90,7 +91,7 @@ class Sessions {
   /// از device_info_plus می‌گیرد؛ در وب یا در صورت عدم دسترسی،
   /// به deviceLabel م پسرفت می‌کند.
   static Future<String> deviceModel() async {
-    if (kIsWeb) return 'مرورگر وب';
+    if (kIsWeb) return tr('مرورگر وب');
     try {
       final plugin = DeviceInfoPlugin();
       if (Platform.operatingSystem.toLowerCase() == 'android') {
@@ -141,7 +142,7 @@ class Sessions {
     try {
       await Blocklist.load();
       final dl = deviceLabel();
-      if (!kIsWeb && dl != 'نامشخص' && Blocklist.isBlocked(dl)) return true;
+      if (!kIsWeb && dl != 'نامشخص' && dl != tr('نامشخص') && Blocklist.isBlocked(dl)) return true;
       final du = await deviceId();
       return Blocklist.isBlocked(du);
     } catch (_) {
@@ -168,7 +169,7 @@ class Sessions {
     final inv = (prefs.getString('inviter') ?? '').trim();
     final em = (prefs.getString('entry_method') ?? '').trim().isNotEmpty
         ? prefs.getString('entry_method')!
-        : (inv.isNotEmpty ? 'کد دعوت' : 'ورود مستقیم');
+        : (inv.isNotEmpty ? tr('کد دعوت') : tr('ورود مستقیم'));
     final id = 'sn${DateTime.now().millisecondsSinceEpoch}';
     currentId = id;
     await prefs.setString('session_id', id);
@@ -227,8 +228,8 @@ class Sessions {
           .join('\n');
       // ۱) هشدار به مدیر (صندوق پیام)
       await sendToAdmin(
-        '⚠️ هشدار امنیتی: ورود چند دستگاهی',
-        'کاربر «$name» در ۷ روز اخیر با ${devices.length} دستگاه وارد شده است:\n$detail\n\nلطفاً بررسی کنید آیا خودش بوده است.',
+        tr('⚠️ هشدار امنیتی: ورود چند دستگاهی'),
+        trf('کاربر «{0}» در ۷ روز اخیر با {1} دستگاه وارد شده است:\n{2}\n\nلطفاً بررسی کنید آیا خودش بوده است.', [name, devices.length, detail]),
         uid: uid,
       );
       // ۲) هشدار به خود کاربر + پیام چت از نام مدیر و سوال: آیا این ورود به شماست؟
@@ -260,7 +261,7 @@ class Sessions {
         'ty': 'msg',
         'k': 'mdchk_${now}_$uid',
         'id': 'mdchk_${now}_$uid',
-        'n': 'هشدار ورود چند دستگاهی',
+        'n': tr('هشدار ورود چند دستگاهی'),
         'x': question,
         'i': adminId,
         't': now,
@@ -270,8 +271,8 @@ class Sessions {
     if (!kIsWeb) {
       try {
         await NotifService.showAlert(
-          'هشدار ورود چند دستگاهی',
-          'این حساب با $deviceCount دستگاه وارد شده است. لطفاً در چت پاسخ دهید.',
+          tr('هشدار ورود چند دستگاهی'),
+          trf('این حساب با {0} دستگاه وارد شده است. لطفاً در چت پاسخ دهید.', [deviceCount]),
         );
       } catch (_) {}
     }

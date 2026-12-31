@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'i18n.dart';
 import 'data.dart';
 import 'engine.dart';
 import 'kinship.dart';
@@ -53,9 +54,9 @@ class RelationPathsCard extends StatelessWidget {
     final b = data.byId(bId);
     if (a == null || b == null) return const SizedBox.shrink();
     final k = kinship(a, b,
-        you: a.id == Session.myId ? 'شما' : _nameOf(a.id));
+        you: a.id == Session.myId ? tr('شما') : _nameOf(a.id));
     if (a.id == b.id) {
-      return _note('هر دو نفر یک شخص هستید.');
+      return _note(tr('هر دو نفر یک شخص هستید.'));
     }
     // خانوادهٔ مستقیم (پدر/فرزند، برادر/خواهر): نسبت مستقیم کافی است؛
     // نقطهٔ اشتراک نیاکان فقط برای بستگان دورتر نمایش داده می‌شود.
@@ -66,8 +67,8 @@ class RelationPathsCard extends StatelessWidget {
           _kinshipBox(a, b, k),
           const SizedBox(height: 6),
           _note(
-              'شما عضو خانوادهٔ مستقیم هستید؛ نسبت شما همین‌جا روشن است و '
-              'نقطهٔ اشتراک نیاکان برای بستگان دورتر نمایش داده می‌شود.'),
+              tr('شما عضو خانوادهٔ مستقیم هستید؛ نسبت شما همین‌جا روشن است و ')
+              tr('نقطهٔ اشتراک نیاکان برای بستگان دورتر نمایش داده می‌شود.')),
         ],
       );
     }
@@ -120,8 +121,8 @@ class RelationPathsCard extends StatelessWidget {
         children: [
           Text(
             a.id == Session.myId
-                ? 'نسبت شما با ${_nameOf(b.id)}: ${k.term}'
-                : 'نسبت ${_nameOf(b.id)} به ${_nameOf(a.id)}: ${k.term}',
+                ? trf('نسبت شما با {0}: {1}', [_nameOf(b.id), k.term])
+                : trf('نسبت {0} به {1}: {2}', [_nameOf(b.id), _nameOf(a.id), k.term]),
             style: const TextStyle(
                 fontSize: 13.5, fontWeight: FontWeight.w900, color: Brand.navy),
           ),
@@ -183,14 +184,14 @@ class _Section extends StatelessWidget {
     final mothersPaternal =
         sa == 'M' && sb == 'M' && secA == 'P' && secB == 'P';
     final sideLabel = link.isPurePatrilineal
-        ? 'مستقیم خط پدری (اولویت اول)'
+        ? tr('مستقیم خط پدری (اولویت اول)')
         : link.type == 'P'
-            ? 'از طرف پدری'
+            ? tr('از طرف پدری')
             : link.type == 'M'
                 ? (mothersPaternal
-                    ? 'از طرف مادری (از خط پدری مادر)'
-                    : 'از طرف مادری')
-                : 'ترکیبی (پدری و مادری)';
+                    ? tr('از طرف مادری (از خط پدری مادر)')
+                    : tr('از طرف مادری'))
+                : tr('ترکیبی (پدری و مادری)');
     final accent = link.isPurePatrilineal
         ? Brand.teal
         : (primary ? Brand.coral : Brand.plum);
@@ -225,7 +226,7 @@ class _Section extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'نقطه‌ی اشتراک $sideLabel',
+                  trf('نقطه‌ی اشتراک {0}', [sideLabel]),
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 12.5,
@@ -242,7 +243,7 @@ class _Section extends StatelessWidget {
             children: [
               _commonBox(commonName, accent),
               Text(
-                '— ${link.dA} نسل از طرف ${_nameOf(a.id)} و ${link.dB} نسل از طرف ${_nameOf(b.id)}',
+                trf('— {0} نسل از طرف {1} و {2} نسل از طرف {3}', [link.dA, _nameOf(a.id), link.dB, _nameOf(b.id)]),
                 style: const TextStyle(fontSize: 10.5, color: Brand.textMuted),
               ),
             ],
@@ -260,7 +261,7 @@ class _Section extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'نحوه‌ی اتصال: ${_nameOf(a.id)} از راه ${sa == 'M' ? 'مادرش' : 'پدرش'} و ${_nameOf(b.id)} از راه ${sb == 'M' ? 'مادرش' : 'پدرش'} — هر دو به ${commonName} می‌رسند.',
+                  trf('نحوه‌ی اتصال: {0} از راه {1} و {2} از راه {3} — هر دو به {4} می‌رسند.', [_nameOf(a.id), sa == 'M' ? tr('مادرش') : tr('پدرش'), _nameOf(b.id), sb == 'M' ? tr('مادرش') : tr('پدرش'), commonName]),
                   style: const TextStyle(fontSize: 11, height: 1.9),
                 ),
                 if (link.dA >= 1 && link.dB >= 1) ...[
@@ -270,7 +271,7 @@ class _Section extends StatelessWidget {
                 if (common != null && common.gender == 'Female') ...[
                   const SizedBox(height: 4),
                   Text(
-                    'این اشتراک از طریق یک بانو (${commonName}) است؛ نَسَب از طریق ${secA == 'P' || secB == 'P' ? 'پدر' : 'خانواده'} او ادامه می‌یابد.',
+                    trf('این اشتراک از طریق یک بانو ({0}) است؛ نَسَب از طریق {1} او ادامه می‌یابد.', [commonName, secA == 'P' || secB == 'P' ? tr('پدر') : tr('خانواده')]),
                     style: const TextStyle(
                         fontSize: 11,
                         height: 1.9,
@@ -283,7 +284,7 @@ class _Section extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _PersonBlock(
-            title: 'شجره‌ی کامل ${_nameOf(a.id)}',
+            title: trf('شجره‌ی کامل {0}', [_nameOf(a.id)]),
             chain: chainA,
             commonId: link.id,
             sibIds: sibIds,
@@ -294,7 +295,7 @@ class _Section extends StatelessWidget {
           Divider(height: 1, color: accent.withOpacity(0.25)),
           const SizedBox(height: 14),
           _PersonBlock(
-            title: 'شجره‌ی کامل ${_nameOf(b.id)}',
+            title: trf('شجره‌ی کامل {0}', [_nameOf(b.id)]),
             chain: chainB,
             commonId: link.id,
             sibIds: sibIds,
@@ -313,15 +314,15 @@ class _Section extends StatelessWidget {
     final x = data.byId(link.pathB[link.dB - 1]);
     if (y == null || x == null || y.id == x.id) return const SizedBox.shrink();
     final sw = (y.gender == 'Male' && x.gender == 'Male')
-        ? 'برادر'
+        ? tr('برادر')
         : (y.gender == 'Female' && x.gender == 'Female')
-            ? 'خواهر'
-            : 'خواهر و برادر';
+            ? tr('خواهر')
+            : tr('خواهر و برادر');
     return Text.rich(
       TextSpan(
         children: [
           TextSpan(
-            text: '${_nameOf(y.id)} و ${_nameOf(x.id)} ',
+            text: trf('{0} و {1} ', [_nameOf(y.id), _nameOf(x.id)]),
             style: const TextStyle(
                 fontSize: 11.5,
                 height: 1.9,
@@ -329,7 +330,7 @@ class _Section extends StatelessWidget {
                 color: Brand.navy),
           ),
           TextSpan(
-            text: '$sw بودند',
+            text: trf('{0} بودند', [sw]),
             style: const TextStyle(
                 fontSize: 11.5,
                 height: 1.9,
@@ -337,7 +338,7 @@ class _Section extends StatelessWidget {
                 color: Brand.coral),
           ),
           TextSpan(
-            text: ' — همین دو نفر، پل ارتباطی خانوادهٔ شما هستند.',
+            text: tr(' — همین دو نفر، پل ارتباطی خانوادهٔ شما هستند.'),
             style: const TextStyle(fontSize: 11, height: 1.9),
           ),
         ],
@@ -440,7 +441,7 @@ class _PersonBlock extends StatelessWidget {
       ));
       if (!isEnd) {
         final g = per?.gender ?? '';
-        final conn = g == 'Male' ? 'پسر' : g == 'Female' ? 'دختر' : 'فرزند';
+        final conn = g == 'Male' ? tr('پسر') : g == 'Female' ? tr('دختر') : tr('فرزند');
         spans.add(TextSpan(
             text: i == 0 ? ' $conn ' : '، $conn ',
             style: const TextStyle(fontSize: 10.5, color: Brand.textMuted)));
@@ -558,9 +559,9 @@ class _OtherPathsState extends State<_OtherPaths> {
     final matCount = widget.others.where((c) => c.type == 'M').length;
     final mixCount = widget.others.where((c) => c.type == 'X').length;
     final kinds = <String>[
-      if (patCount > 0) '$patCount پدری',
-      if (mixCount > 0) '$mixCount ترکیبی',
-      if (matCount > 0) '$matCount مادری',
+      if (patCount > 0) trf('{0} پدری', [patCount]),
+      if (mixCount > 0) trf('{0} ترکیبی', [mixCount]),
+      if (matCount > 0) trf('{0} مادری', [matCount]),
     ].join(' · ');
     return Container(
       decoration: BoxDecoration(
@@ -593,7 +594,7 @@ class _OtherPathsState extends State<_OtherPaths> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${widget.others.length} نسبت و مسیر مشترک دیگر نیز وجود دارد',
+                          trf('{0} نسبت و مسیر مشترک دیگر نیز وجود دارد', [widget.others.length]),
                           style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w900,
@@ -601,7 +602,7 @@ class _OtherPathsState extends State<_OtherPaths> {
                         ),
                         if (kinds.isNotEmpty)
                           Text(
-                            '$kinds — برای باز کردن ضربه بزنید',
+                            trf('{0} — برای باز کردن ضربه بزنید', [kinds]),
                             style: TextStyle(
                                 fontSize: 11, color: Colors.grey.shade700),
                           ),
@@ -618,7 +619,7 @@ class _OtherPathsState extends State<_OtherPaths> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          open ? 'بستن' : 'مشاهده',
+                          open ? tr('بستن') : tr('مشاهده'),
                           style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,

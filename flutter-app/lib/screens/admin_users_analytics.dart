@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../i18n.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -141,9 +142,9 @@ class _AdminPresenceAnalyticsPanelState
             children: [
               Row(
                 children: [
-                  const Expanded(
+                        Expanded(
                     child: Text(
-                      'آمار زندهٔ کاربران و بازدیدها',
+                      tr('آمار زندهٔ کاربران و بازدیدها'),
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 15,
@@ -177,7 +178,7 @@ class _AdminPresenceAnalyticsPanelState
                             const Icon(Icons.refresh_rounded,
                                 size: 14, color: Colors.white),
                           const SizedBox(width: 4),
-                          const Text('بروزرسانی',
+                                Text(tr('بروزرسانی'),
                               style:
                                   TextStyle(color: Colors.white, fontSize: 11)),
                         ],
@@ -191,27 +192,27 @@ class _AdminPresenceAnalyticsPanelState
                 children: [
                   _heroMetric(
                     value: toFaDigits(a.registeredCount),
-                    label: 'کل نصب‌کرده‌ها',
-                    sub: 'شاخه MMK: ${toFaDigits(a.mmkRegisteredCount)} (\u2066${mmkAdoptionPct.toStringAsFixed(1)}%\u2069)',
+                    label: tr('کل نصب‌کرده‌ها'),
+                    sub: trf('شاخه MMK: {0} (\u2066{1}%\u2069)', [toFaDigits(a.mmkRegisteredCount), mmkAdoptionPct.toStringAsFixed(1)]),
                     onTap: () => widget.onPickFilter('registered'),
                   ),
                   _heroMetric(
                     value: toFaDigits(a.onlineUsers.length),
-                    label: 'آنلاین الان',
-                    sub: 'لحظه‌ای',
+                    label: tr('آنلاین الان'),
+                    sub: tr('لحظه‌ای'),
                     dotColor: const Color(0xFF4ADE80),
                     onTap: () => widget.onPickFilter('online'),
                   ),
                   _heroMetric(
                     value: toFaDigits(a.todayUnique),
-                    label: 'بازدید امروز',
-                    sub: '${toFaDigits(a.todayOpens)} ورود',
+                    label: tr('بازدید امروز'),
+                    sub: trf('{0} ورود', [toFaDigits(a.todayOpens)]),
                     onTap: () => widget.onPickFilter('today'),
                   ),
                   _heroMetric(
                     value: toFaDigits(a.weekUnique),
-                    label: '۷ روز اخیر',
-                    sub: '${toFaDigits(a.weekOpens)} ورود',
+                    label: tr('۷ روز اخیر'),
+                    sub: trf('{0} ورود', [toFaDigits(a.weekOpens)]),
                     onTap: () => widget.onPickFilter('week'),
                   ),
                 ],
@@ -226,24 +227,24 @@ class _AdminPresenceAnalyticsPanelState
           children: [
             Expanded(
               child: _compareCard(
-                title: 'امروز در برابر دیروز',
-                primaryValue: '${toFaDigits(a.todayUnique)} نفر',
-                prevLabel: 'دیروز: ${toFaDigits(a.yesterdayUnique)} نفر',
+                title: tr('امروز در برابر دیروز'),
+                primaryValue: trf('{0} نفر', [toFaDigits(a.todayUnique)]),
+                prevLabel: trf('دیروز: {0} نفر', [toFaDigits(a.yesterdayUnique)]),
                 deltaPct: todayDelta,
                 secondary:
-                    '${toFaDigits(a.todayOpens)} ورود (\u2066${_signedPct(todayOpensDelta)}\u2069)',
+                    trf('{0} ورود (\u2066{1}\u2069)', [toFaDigits(a.todayOpens), _signedPct(todayOpensDelta)]),
                 accent: const Color(0xFF2AABEE),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: _compareCard(
-                title: 'این هفته در برابر هفته قبل',
-                primaryValue: '${toFaDigits(a.weekUnique)} نفر',
-                prevLabel: 'هفته قبل: ${toFaDigits(a.prevWeekUnique)} نفر',
+                title: tr('این هفته در برابر هفته قبل'),
+                primaryValue: trf('{0} نفر', [toFaDigits(a.weekUnique)]),
+                prevLabel: trf('هفته قبل: {0} نفر', [toFaDigits(a.prevWeekUnique)]),
                 deltaPct: weekDelta,
                 secondary:
-                    '${toFaDigits(a.weekOpens)} ورود (\u2066${_signedPct(weekOpensDelta)}\u2069)',
+                    trf('{0} ورود (\u2066{1}\u2069)', [toFaDigits(a.weekOpens), _signedPct(weekOpensDelta)]),
                 accent: const Color(0xFF10B981),
               ),
             ),
@@ -276,7 +277,7 @@ class _AdminPresenceAnalyticsPanelState
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      'کاربران آنلاین هم‌اکنون (${toFaDigits(a.onlineUsers.length)})',
+                      trf('کاربران آنلاین هم‌اکنون ({0})', [toFaDigits(a.onlineUsers.length)]),
                       style: _numStyle(size: 12.5),
                     ),
                   ],
@@ -325,9 +326,9 @@ class _AdminPresenceAnalyticsPanelState
               children: [
                 const Icon(Icons.analytics_rounded, size: 18, color: Brand.navy),
                 const SizedBox(width: 6),
-                const Expanded(
+                      Expanded(
                   child: Text(
-                    'نمودارها، قیف میرمحمد خان، کاوش شاخه‌ها و امنیت چنددستگاهی',
+                    tr('نمودارها، قیف میرمحمد خان، کاوش شاخه‌ها و امنیت چنددستگاهی'),
                     style: TextStyle(
                       fontSize: 12.2,
                       fontWeight: FontWeight.bold,
@@ -361,9 +362,9 @@ class _AdminPresenceAnalyticsPanelState
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                          Expanded(
                       child: Text(
-                        'روند بازدید و کاربران فعال',
+                        tr('روند بازدید و کاربران فعال'),
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.bold,
@@ -375,7 +376,7 @@ class _AdminPresenceAnalyticsPanelState
                       Padding(
                         padding: const EdgeInsets.only(right: 4),
                         child: ChoiceChip(
-                          label: Text('${toFaDigits(d)} روز',
+                          label: Text(trf('{0} روز', [toFaDigits(d)]),
                               style: _numStyle(
                                   size: 11, weight: FontWeight.w600)),
                           selected: _rangeDays == d,
@@ -394,18 +395,18 @@ class _AdminPresenceAnalyticsPanelState
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    _legendDot(const Color(0xFF2AABEE), 'کاربران یکتا'),
+                    _legendDot(const Color(0xFF2AABEE), tr('کاربران یکتا')),
                     const SizedBox(width: 12),
-                    _legendDot(const Color(0xFF93C5FD), 'کل ورودها'),
+                    _legendDot(const Color(0xFF93C5FD), tr('کل ورودها')),
                     const Spacer(),
                     if (selected != null)
                       Text(
-                        '${selected.shortLabel}: ${toFaDigits(selected.uniqueUsers)} نفر · ${toFaDigits(selected.totalOpens)} ورود',
+                        trf('{0}: {1} نفر · {2} ورود', [selected.shortLabel, toFaDigits(selected.uniqueUsers), toFaDigits(selected.totalOpens)]),
                         style: _numStyle(size: 11),
                       )
                     else
-                      const Text(
-                        'برای جزئیات روی ستون بزنید',
+                            Text(
+                        tr('برای جزئیات روی ستون بزنید'),
                         style: TextStyle(fontSize: 10, color: Brand.textMuted),
                       ),
                   ],
@@ -452,9 +453,9 @@ class _AdminPresenceAnalyticsPanelState
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                          Expanded(
                       child: Text(
-                        'الگوی ساعتی فعالیت (۳۰ روز اخیر)',
+                        tr('الگوی ساعتی فعالیت (۳۰ روز اخیر)'),
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.bold,
@@ -471,7 +472,7 @@ class _AdminPresenceAnalyticsPanelState
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          'اوج: ساعت ${toFaDigits(a.peakHour.toString().padLeft(2, '0'))}',
+                          trf('اوج: ساعت {0}', [toFaDigits(a.peakHour.toString().padLeft(2, '0'))]),
                           style: _numStyle(
                               size: 10.5, color: const Color(0xFF92400E)),
                         ),
@@ -507,9 +508,9 @@ class _AdminPresenceAnalyticsPanelState
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                          Expanded(
                       child: Text(
-                        'قیف عضویت و فعال‌بودن شاخهٔ میرمحمد خان',
+                        tr('قیف عضویت و فعال‌بودن شاخهٔ میرمحمد خان'),
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.bold,
@@ -524,8 +525,8 @@ class _AdminPresenceAnalyticsPanelState
                         color: const Color(0xFFE0F2FE),
                         borderRadius: BorderRadius.circular(99),
                       ),
-                      child: const Text(
-                        'فقط خط پدری میرمحمد خان',
+                      child:       Text(
+                        tr('فقط خط پدری میرمحمد خان'),
                         style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.bold,
@@ -536,17 +537,17 @@ class _AdminPresenceAnalyticsPanelState
                   ],
                 ),
                 const SizedBox(height: 10),
-                _funnelRow('کل اعضای شاخهٔ میرمحمد خان', a.mmkTotalCount,
+                _funnelRow(tr('کل اعضای شاخهٔ میرمحمد خان'), a.mmkTotalCount,
                     max(1, a.mmkTotalCount), const Color(0xFF64748B)),
-                _funnelRow('ثبت‌نام / وارد برنامه شده', a.mmkRegisteredCount,
+                _funnelRow(tr('ثبت‌نام / وارد برنامه شده'), a.mmkRegisteredCount,
                     max(1, a.mmkTotalCount), const Color(0xFF0284C7)),
-                _funnelRow('فعال ۳۰ روز اخیر', a.mmkMonthUnique,
+                _funnelRow(tr('فعال ۳۰ روز اخیر'), a.mmkMonthUnique,
                     max(1, a.mmkRegisteredCount), const Color(0xFF2AABEE)),
-                _funnelRow('فعال ۷ روز اخیر', a.mmkWeekUnique,
+                _funnelRow(tr('فعال ۷ روز اخیر'), a.mmkWeekUnique,
                     max(1, a.mmkRegisteredCount), const Color(0xFF10B981)),
-                _funnelRow('بازدید امروز', a.mmkTodayUnique,
+                _funnelRow(tr('بازدید امروز'), a.mmkTodayUnique,
                     max(1, a.mmkRegisteredCount), const Color(0xFFF59E0B)),
-                _funnelRow('آنلاین همین الان', a.mmkOnlineCount,
+                _funnelRow(tr('آنلاین همین الان'), a.mmkOnlineCount,
                     max(1, a.mmkRegisteredCount), const Color(0xFF22C55E)),
                 const Divider(height: 18),
                 Row(
@@ -556,7 +557,7 @@ class _AdminPresenceAnalyticsPanelState
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '${toFaDigits(a.mmkUnknownCount)} نفر از شاخهٔ میرمحمد خان هنوز وارد برنامه نشده‌اند (نامشخص)',
+                        trf('{0} نفر از شاخهٔ میرمحمد خان هنوز وارد برنامه نشده‌اند (نامشخص)', [toFaDigits(a.mmkUnknownCount)]),
                         style: _numStyle(
                             size: 11.2,
                             weight: FontWeight.normal,
@@ -565,7 +566,7 @@ class _AdminPresenceAnalyticsPanelState
                     ),
                     TextButton(
                       onPressed: () => widget.onPickFilter('unknown'),
-                      child: const Text('مشاهده', style: TextStyle(fontSize: 11.5)),
+                      child:       Text(tr('مشاهده'), style: TextStyle(fontSize: 11.5)),
                     ),
                   ],
                 ),
@@ -604,9 +605,9 @@ class _AdminPresenceAnalyticsPanelState
               const Icon(Icons.account_tree_rounded,
                   size: 18, color: Color(0xFF0284C7)),
               const SizedBox(width: 6),
-              const Expanded(
+                    Expanded(
                 child: Text(
-                  'مقایسه و کاوش پله‌به‌پلهٔ شاخه‌ها (بر اساس درصد ورود)',
+                  tr('مقایسه و کاوش پله‌به‌پلهٔ شاخه‌ها (بر اساس درصد ورود)'),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
@@ -618,7 +619,7 @@ class _AdminPresenceAnalyticsPanelState
                 TextButton.icon(
                   onPressed: () => setState(() => _branchPath.removeLast()),
                   icon: const Icon(Icons.arrow_forward_rounded, size: 15),
-                  label: const Text('پله قبل', style: TextStyle(fontSize: 11)),
+                  label:       Text(tr('پله قبل'), style: TextStyle(fontSize: 11)),
                 ),
             ],
           ),
@@ -651,7 +652,7 @@ class _AdminPresenceAnalyticsPanelState
                       ),
                       child: Text(
                         _branchPath[i] == PresenceService.rootAnchorId
-                            ? 'میرمحمد خان'
+                            ? tr('میرمحمد خان')
                             : (AppData.instance.byId(_branchPath[i])?.displayName ??
                                 _branchPath[i]),
                         style: TextStyle(
@@ -680,7 +681,7 @@ class _AdminPresenceAnalyticsPanelState
               children: [
                 Expanded(
                   child: Text(
-                    '${anchor.name}: ${toFaDigits(anchor.enteredCount)} از ${toFaDigits(anchor.totalDescendants)} نفر وارد برنامه شده‌اند',
+                    trf('{0}: {1} از {2} نفر وارد برنامه شده‌اند', [anchor.name, toFaDigits(anchor.enteredCount), toFaDigits(anchor.totalDescendants)]),
                     style: _numStyle(size: 11.5),
                   ),
                 ),
@@ -691,7 +692,7 @@ class _AdminPresenceAnalyticsPanelState
                 ),
                 const SizedBox(width: 6),
                 IconButton(
-                  tooltip: 'مشاهده پروفایل کامل',
+                  tooltip: tr('مشاهده پروفایل کامل'),
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -705,11 +706,11 @@ class _AdminPresenceAnalyticsPanelState
           ),
           const SizedBox(height: 8),
           if (children.isEmpty)
-            const Padding(
+                  Padding(
               padding: EdgeInsets.symmetric(vertical: 14),
               child: Center(
                 child: Text(
-                  'این شخص زیرمجموعهٔ ثبت‌شده‌ای ندارد.',
+                  tr('این شخص زیرمجموعهٔ ثبت‌شده‌ای ندارد.'),
                   style: TextStyle(fontSize: 11.5, color: Brand.textMuted),
                 ),
               ),
@@ -788,7 +789,7 @@ class _AdminPresenceAnalyticsPanelState
                         ),
                       ),
                       Text(
-                        '${toFaDigits(b.enteredCount)} از ${toFaDigits(b.totalDescendants)} نفر${b.onlineCount > 0 ? ' · ${toFaDigits(b.onlineCount)} آنلاین' : ''}',
+                        trf('{0} از {1} نفر{2}', [toFaDigits(b.enteredCount), toFaDigits(b.totalDescendants), b.onlineCount > 0 ? trf(' · {0} آنلاین', [toFaDigits(b.onlineCount)]) : '']),
                         style: _numStyle(
                             size: 10.5,
                             weight: FontWeight.normal,
@@ -885,7 +886,7 @@ class _AdminPresenceAnalyticsPanelState
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'امنیت: ورود هم‌زمان از چند دستگاه (${toFaDigits(alerts.length)})',
+                  trf('امنیت: ورود هم‌زمان از چند دستگاه ({0})', [toFaDigits(alerts.length)]),
                   style: _numStyle(size: 13),
                 ),
               ),
@@ -898,7 +899,7 @@ class _AdminPresenceAnalyticsPanelState
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    '${toFaDigits(newCount)} جدید',
+                    trf('{0} جدید', [toFaDigits(newCount)]),
                     style: _numStyle(size: 9.8, color: const Color(0xFFB91C1C)),
                   ),
                 ),
@@ -910,7 +911,7 @@ class _AdminPresenceAnalyticsPanelState
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    '${toFaDigits(pendingCount)} پیگیری‌نشده',
+                    trf('{0} پیگیری‌نشده', [toFaDigits(pendingCount)]),
                     style: _numStyle(size: 9.8, color: const Color(0xFFB45309)),
                   ),
                 ),
@@ -923,10 +924,10 @@ class _AdminPresenceAnalyticsPanelState
               runSpacing: 4,
               children: [
                 for (final f in [
-                  ['open', 'همه باز', newCount + pendingCount],
-                  ['new', 'جدید', newCount],
-                  ['pending', 'پیگیری‌نشده', pendingCount],
-                  ['done', 'بررسی‌شده', doneCount],
+                  ['open', tr('همه باز'), newCount + pendingCount],
+                  ['new', tr('جدید'), newCount],
+                  ['pending', tr('پیگیری‌نشده'), pendingCount],
+                  ['done', tr('بررسی‌شده'), doneCount],
                 ])
                   ChoiceChip(
                     label: Text(
@@ -950,13 +951,13 @@ class _AdminPresenceAnalyticsPanelState
           ],
           const SizedBox(height: 6),
           if (alerts.isEmpty)
-            const Text(
-              'فعلاً هیچ کاربری با بیش از یک گوشی مجزا ثبت نشده است ✓',
+                  Text(
+              tr('فعلاً هیچ کاربری با بیش از یک گوشی مجزا ثبت نشده است ✓'),
               style: TextStyle(fontSize: 11.5, color: Color(0xFF15803D)),
             )
           else if (shown.isEmpty)
-            const Text(
-              'موردی در این دسته‌بندی وجود ندارد ✓',
+                  Text(
+              tr('موردی در این دسته‌بندی وجود ندارد ✓'),
               style: TextStyle(fontSize: 11.5, color: Color(0xFF15803D)),
             )
           else
@@ -982,7 +983,7 @@ class _AdminPresenceAnalyticsPanelState
                         ? const Color(0xFFDC2626)
                         : const Color(0xFFD97706));
                 final tagTxt =
-                    isDone ? 'بررسی‌شده' : (isNew ? 'جدید' : 'پیگیری‌نشده');
+                    isDone ? tr('بررسی‌شده') : (isNew ? tr('جدید') : tr('پیگیری‌نشده'));
                 final tagFg = isDone ? const Color(0xFF15803D) : Colors.white;
                 return Container(
                   margin: const EdgeInsets.only(top: 8),
@@ -1043,7 +1044,7 @@ class _AdminPresenceAnalyticsPanelState
                                 borderRadius: BorderRadius.circular(99),
                               ),
                               child: Text(
-                                '${toFaDigits(alert.devices.length)} دستگاه${alert.recentSimultaneous ? ' هم‌زمان' : ''}',
+                                trf('{0} دستگاه{1}', [toFaDigits(alert.devices.length), alert.recentSimultaneous ? tr(' هم‌زمان') : '']),
                                 style: _numStyle(
                                   size: 10,
                                   color: alert.recentSimultaneous
@@ -1075,7 +1076,7 @@ class _AdminPresenceAnalyticsPanelState
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
-                                    'روش ورود: ${d.em.isNotEmpty ? d.em : 'ثبت‌شده قبلی'}',
+                                    trf('روش ورود: {0}', [d.em.isNotEmpty ? d.em : tr('ثبت‌شده قبلی')]),
                                     style: const TextStyle(
                                         fontSize: 10, color: Brand.textMuted),
                                   ),
@@ -1084,7 +1085,7 @@ class _AdminPresenceAnalyticsPanelState
                                       onTap: () => openView(context,
                                           PersonScreen(personId: d.inv)),
                                       child: Text(
-                                        'دعوت‌شده توسط: ${AppData.instance.byId(d.inv)?.displayName ?? d.inv} ↗',
+                                        trf('دعوت‌شده توسط: {0} ↗', [AppData.instance.byId(d.inv)?.displayName ?? d.inv]),
                                         style: const TextStyle(
                                           fontSize: 10.2,
                                           fontWeight: FontWeight.bold,
@@ -1094,8 +1095,8 @@ class _AdminPresenceAnalyticsPanelState
                                       ),
                                     )
                                   else if (d.inv == 'ADMIN')
-                                    const Text(
-                                      'دعوت‌شده توسط: مدیر برنامه',
+                                          Text(
+                                      tr('دعوت‌شده توسط: مدیر برنامه'),
                                       style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.bold,
@@ -1121,7 +1122,7 @@ class _AdminPresenceAnalyticsPanelState
                               ),
                               icon:
                                   const Icon(Icons.visibility_rounded, size: 15),
-                              label: const Text('دیدم (پیگیری‌نشده)',
+                              label:       Text(tr('دیدم (پیگیری‌نشده)'),
                                   style: TextStyle(
                                       fontSize: 10.6,
                                       fontWeight: FontWeight.bold)),
@@ -1139,7 +1140,7 @@ class _AdminPresenceAnalyticsPanelState
                               icon: const Icon(
                                   Icons.check_circle_outline_rounded,
                                   size: 15),
-                              label: const Text('بررسی و تأیید شد',
+                              label:       Text(tr('بررسی و تأیید شد'),
                                   style: TextStyle(
                                       fontSize: 10.6,
                                       fontWeight: FontWeight.bold)),
@@ -1307,7 +1308,7 @@ class _AdminPresenceAnalyticsPanelState
                     style: const TextStyle(fontSize: 11.5, color: Brand.navy)),
               ),
               Text(
-                '${toFaDigits(val)} نفر (\u2066$pct%\u2069)',
+                trf('{0} نفر (\u2066{1}%\u2069)', [toFaDigits(val), pct]),
                 style: _numStyle(size: 11),
               ),
             ],

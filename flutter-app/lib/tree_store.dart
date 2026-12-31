@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -133,9 +134,9 @@ class TreeProgress {
   static const kSectionsOrder = ['family', 'paternal', 'maternal'];
 
   static String sectionTitle(String s) => switch (s) {
-        'family' => 'خانواده خودم',
-        'paternal' => 'شجره پدری',
-        'maternal' => 'شجره مادری',
+        'family' => tr('خانواده خودم'),
+        'paternal' => tr('شجره پدری'),
+        'maternal' => tr('شجره مادری'),
         _ => s,
       };
 

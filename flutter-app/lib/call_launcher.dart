@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'i18n.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat_transport.dart';
 import 'incoming_call.dart';
@@ -44,7 +45,7 @@ class CallLauncher {
         : (dur > 0 || _activeAnsweredMs > 0 ? 'answered' : 'missed');
     final peerId = _activePeerId ?? fromUid;
     final callerUid = _activeIsCaller ? Session.myId : fromUid;
-    final callerName = _activeIsCaller ? _myName() : (_activePeerName ?? 'کاربر');
+    final callerName = _activeIsCaller ? _myName() : (_activePeerName ?? tr('کاربر'));
     CallLogHelper.post(
       peerId: peerId,
       callerUid: callerUid,
@@ -68,7 +69,7 @@ class CallLauncher {
 
   static String _myName() {
     final me = AppData.instance.persons[Session.myId];
-    return me?.displayName ?? 'کاربر';
+    return me?.displayName ?? tr('کاربر');
   }
 
   static String dmRoomId(String a, String b) {
@@ -91,6 +92,7 @@ class CallLauncher {
       'uid': Session.myId,
       'name': _myName(),
       'video': video ? '1' : '0',
+      'lang': currentLang.name,
       if (peerId.isNotEmpty) 'peer': peerId,
       if (peerName.isNotEmpty) 'peerName': peerName,
       if (roomTitle.isNotEmpty) 'title': roomTitle,
@@ -112,8 +114,8 @@ class CallLauncher {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(video
-                ? 'تماس تصویری در حال حاضر برای شما فعال نیست'
-                : 'تماس صوتی در حال حاضر برای شما فعال نیست'),
+                ? tr('تماس تصویری در حال حاضر برای شما فعال نیست')
+                : tr('تماس صوتی در حال حاضر برای شما فعال نیست')),
           ),
         );
       }
@@ -159,8 +161,8 @@ class CallLauncher {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(video
-                ? 'تماس تصویری در حال حاضر برای شما فعال نیست'
-                : 'تماس صوتی در حال حاضر برای شما فعال نیست'),
+                ? tr('تماس تصویری در حال حاضر برای شما فعال نیست')
+                : tr('تماس صوتی در حال حاضر برای شما فعال نیست')),
           ),
         );
       }
@@ -219,7 +221,7 @@ class CallLauncher {
       }
       if (!ok && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('باز کردن صفحه تماس ممکن نشد.')),
+                SnackBar(content: Text(tr('باز کردن صفحه تماس ممکن نشد.'))),
         );
       }
     } catch (_) {
@@ -228,7 +230,7 @@ class CallLauncher {
       } catch (_) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('خطا در اتصال به سرور تماس.')),
+                  SnackBar(content: Text(tr('خطا در اتصال به سرور تماس.'))),
           );
         }
       }

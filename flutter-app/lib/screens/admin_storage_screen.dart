@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import '../net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -129,7 +130,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'خطا در دریافت وضعیت حافظه سرور: $e';
+          _error = trf('خطا در دریافت وضعیت حافظه سرور: {0}', [e]);
           _loading = false;
         });
       }
@@ -165,14 +166,14 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
       if (res.statusCode != 200) throw Exception('http_${res.statusCode}');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تنظیمات رسانه و فشرده‌سازی با موفقیت ذخیره شد.')),
+                SnackBar(content: Text(tr('تنظیمات رسانه و فشرده‌سازی با موفقیت ذخیره شد.'))),
         );
       }
       await _load();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ذخیره نشد: $e')),
+          SnackBar(content: Text(trf('ذخیره نشد: {0}', [e]))),
         );
       }
     } finally {
@@ -193,7 +194,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'فشرده‌سازی بدون اتلاف انجام شد: $comp پیام فشرده شد ($savedKb KB آزاد شد). هیچ پیامی حذف نشد.',
+              trf('فشرده‌سازی بدون اتلاف انجام شد: {0} پیام فشرده شد ({1} KB آزاد شد). هیچ پیامی حذف نشد.', [comp, savedKb]),
             ),
           ),
         );
@@ -201,7 +202,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطا: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(trf('خطا: {0}', [e]))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -216,12 +217,12 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
   }
 
   String _policyLabel(String cat) => switch (cat) {
-        'img' => 'ارسال عکس',
-        'vid' => 'ارسال ویدیو',
-        'aud' => 'ارسال پیام صوتی',
-        'fil' => 'ارسال فایل و سند',
-        'call_aud' => 'تماس صوتی',
-        'call_vid' => 'تماس تصویری',
+        'img' => tr('ارسال عکس'),
+        'vid' => tr('ارسال ویدیو'),
+        'aud' => tr('ارسال پیام صوتی'),
+        'fil' => tr('ارسال فایل و سند'),
+        'call_aud' => tr('تماس صوتی'),
+        'call_vid' => tr('تماس تصویری'),
         _ => cat,
       };
 
@@ -248,7 +249,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                 child: Text(_policyLabel(cat),
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
               ),
-              const Text('کاربران عادی', style: TextStyle(fontSize: 12)),
+                    Text(tr('کاربران عادی'), style: TextStyle(fontSize: 12)),
               const SizedBox(width: 4),
               Switch(
                 value: pol['normal'] == true,
@@ -258,7 +259,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
           ),
           Row(
             children: [
-              const Text('شوراها:', style: TextStyle(fontSize: 12)),
+                    Text(tr('شوراها:'), style: TextStyle(fontSize: 12)),
               const SizedBox(width: 8),
               Expanded(
                 child: DropdownButton<String>(
@@ -266,11 +267,11 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                       ? mode
                       : 'all',
                   isExpanded: true,
-                  items: const [
-                    DropdownMenuItem(value: 'all', child: Text('همه اعضای شوراها')),
+                  items:       [
+                    DropdownMenuItem(value: 'all', child: Text(tr('همه اعضای شوراها'))),
                     DropdownMenuItem(
-                        value: 'selected', child: Text('فقط افراد منتخب شورا')),
-                    DropdownMenuItem(value: 'none', child: Text('هیچ‌کدام')),
+                        value: 'selected', child: Text(tr('فقط افراد منتخب شورا'))),
+                    DropdownMenuItem(value: 'none', child: Text(tr('هیچ‌کدام'))),
                   ],
                   onChanged: (v) => setState(() => pol['council'] = v ?? 'all'),
                 ),
@@ -280,7 +281,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
           if (mode == 'selected') ...[
             const SizedBox(height: 6),
             if (members.isEmpty)
-              const Text('عضو شورایی پیدا نشد؛ اول کانال‌های شورا را بررسی کنید.',
+                    Text(tr('عضو شورایی پیدا نشد؛ اول کانال‌های شورا را بررسی کنید.'),
                   style: TextStyle(fontSize: 12))
             else
               Wrap(
@@ -334,7 +335,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('حافظه سرور و محدودیت رسانه‌ها'),
+          title:       Text(tr('حافظه سرور و محدودیت رسانه‌ها')),
           actions: [
             IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
           ],
@@ -350,7 +351,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                         children: [
                           Text(_error!, textAlign: TextAlign.center),
                           const SizedBox(height: 12),
-                          FilledButton(onPressed: _load, child: const Text('تلاش مجدد')),
+                          FilledButton(onPressed: _load, child:       Text(tr('تلاش مجدد'))),
                         ],
                       ),
                     ),
@@ -372,12 +373,12 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                     color: usedPct >= 80 ? Colors.red : Brand.teal,
                                   ),
                                   const SizedBox(width: 8),
-                                  const Expanded(
-                                    child: Text('فضای دیسک سرور',
+                                        Expanded(
+                                    child: Text(tr('فضای دیسک سرور'),
                                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                                   ),
                                   Text(
-                                    '${ServerClock.faDigits(usedPct.toStringAsFixed(1))}% پر',
+                                    trf('{0}% پر', [ServerClock.faDigits(usedPct.toStringAsFixed(1))]),
                                     style: TextStyle(
                                       fontWeight: FontWeight.w800,
                                       color: usedPct >= 80 ? Colors.red : Brand.teal,
@@ -402,24 +403,24 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                 spacing: 12,
                                 runSpacing: 6,
                                 children: [
-                                  _statChip('کل', _fmtBytes(disk['total_bytes'] ?? 0)),
-                                  _statChip('مصرف‌شده', _fmtBytes(disk['used_bytes'] ?? 0)),
-                                  _statChip('آزاد', _fmtBytes(disk['free_bytes'] ?? 0)),
-                                  _statChip('پیام‌ها', '${db['message_count'] ?? 0}'),
-                                  _statChip('فشرده‌شده', '${db['compressed_count'] ?? 0}'),
-                                  _statChip('حجم دیتابیس', _fmtBytes(db['db_bytes'] ?? 0)),
-                                  _statChip('فایل‌های رسانه', '${media['count'] ?? 0} (${_fmtBytes(media['total_bytes'] ?? 0)})'),
+                                  _statChip(tr('کل'), _fmtBytes(disk['total_bytes'] ?? 0)),
+                                  _statChip(tr('مصرف‌شده'), _fmtBytes(disk['used_bytes'] ?? 0)),
+                                  _statChip(tr('آزاد'), _fmtBytes(disk['free_bytes'] ?? 0)),
+                                  _statChip(tr('پیام‌ها'), '${db['message_count'] ?? 0}'),
+                                  _statChip(tr('فشرده‌شده'), '${db['compressed_count'] ?? 0}'),
+                                  _statChip(tr('حجم دیتابیس'), _fmtBytes(db['db_bytes'] ?? 0)),
+                                  _statChip(tr('فایل‌های رسانه'), '${media['count'] ?? 0} (${_fmtBytes(media['total_bytes'] ?? 0)})'),
                                 ],
                               ),
                               const SizedBox(height: 12),
                               FilledButton.icon(
                                 onPressed: _busy ? null : _runCompress,
                                 icon: const Icon(Icons.compress_rounded),
-                                label: const Text('فشرده‌سازی بدون اتلاف پیام‌های قدیمی'),
+                                label:       Text(tr('فشرده‌سازی بدون اتلاف پیام‌های قدیمی')),
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                'تضمین: هیچ پیام و هیچ رسانه‌ای هرگز حذف نمی‌شود؛ فقط در صورت پر شدن فضا به‌صورت بدون اتلاف فشرده می‌شوند و به شما هشدار ارتقای حافظه نمایش داده می‌شود.',
+                                tr('تضمین: هیچ پیام و هیچ رسانه‌ای هرگز حذف نمی‌شود؛ فقط در صورت پر شدن فضا به‌صورت بدون اتلاف فشرده می‌شوند و به شما هشدار ارتقای حافظه نمایش داده می‌شود.'),
                                 style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
                               ),
                             ],
@@ -434,7 +435,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('محدودیت رسانه‌ها و آستانه‌ها',
+                                    Text(tr('محدودیت رسانه‌ها و آستانه‌ها'),
                                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                               const SizedBox(height: 10),
                               Row(
@@ -443,8 +444,8 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                     child: TextField(
                                       controller: _maxFileCtl,
                                       keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'حداکثر هر فایل (MB)',
+                                      decoration:       InputDecoration(
+                                        labelText: tr('حداکثر هر فایل (MB)'),
                                         border: OutlineInputBorder(),
                                       ),
                                     ),
@@ -454,8 +455,8 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                     child: TextField(
                                       controller: _maxTotalCtl,
                                       keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'سقف کل رسانه (MB)',
+                                      decoration:       InputDecoration(
+                                        labelText: tr('سقف کل رسانه (MB)'),
                                         border: OutlineInputBorder(),
                                       ),
                                     ),
@@ -469,8 +470,8 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                     child: TextField(
                                       controller: _compPctCtl,
                                       keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'آستانه فشرده‌سازی (%)',
+                                      decoration:       InputDecoration(
+                                        labelText: tr('آستانه فشرده‌سازی (%)'),
                                         border: OutlineInputBorder(),
                                       ),
                                     ),
@@ -480,8 +481,8 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                     child: TextField(
                                       controller: _alertPctCtl,
                                       keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'آستانه هشدار مدیر (%)',
+                                      decoration:       InputDecoration(
+                                        labelText: tr('آستانه هشدار مدیر (%)'),
                                         border: OutlineInputBorder(),
                                       ),
                                     ),
@@ -490,25 +491,25 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                               ),
                               const SizedBox(height: 6),
                               SwitchListTile(
-                                title: const Text('اجازه ارسال ویدیو'),
+                                title:       Text(tr('اجازه ارسال ویدیو')),
                                 value: _allowVideo,
                                 onChanged: (v) => setState(() => _allowVideo = v),
                                 dense: true,
                               ),
                               SwitchListTile(
-                                title: const Text('اجازه ارسال ویس / صوت'),
+                                title:       Text(tr('اجازه ارسال ویس / صوت')),
                                 value: _allowVoice,
                                 onChanged: (v) => setState(() => _allowVoice = v),
                                 dense: true,
                               ),
                               SwitchListTile(
-                                title: const Text('اجازه ارسال فایل و سند'),
+                                title:       Text(tr('اجازه ارسال فایل و سند')),
                                 value: _allowFiles,
                                 onChanged: (v) => setState(() => _allowFiles = v),
                                 dense: true,
                               ),
                               SwitchListTile(
-                                title: const Text('فشرده‌سازی خودکار بدون اتلاف هنگام پر شدن'),
+                                title:       Text(tr('فشرده‌سازی خودکار بدون اتلاف هنگام پر شدن')),
                                 value: _autoCompress,
                                 onChanged: (v) => setState(() => _autoCompress = v),
                                 dense: true,
@@ -519,7 +520,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                 child: FilledButton.icon(
                                   onPressed: _busy ? null : _saveSettings,
                                   icon: const Icon(Icons.save_rounded),
-                                  label: const Text('ذخیره تنظیمات در سرور'),
+                                  label:       Text(tr('ذخیره تنظیمات در سرور')),
                                 ),
                               ),
                             ],
@@ -534,12 +535,12 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('مجوز ارسال رسانه و تماس (به‌تفکیک گروه)',
+                                    Text(tr('مجوز ارسال رسانه و تماس (به‌تفکیک گروه)'),
                                   style: TextStyle(
                                       fontWeight: FontWeight.w800, fontSize: 15)),
                               const SizedBox(height: 4),
-                              const Text(
-                                'برای هر مورد، دسترسی کاربران عادی و شوراها جداگانه تنظیم می‌شود؛ شوراها می‌توانند «همه» باشند یا فقط افراد منتخب از بین همه شوراها. مدیر همیشه و در همه شرایط مجاز است. برای اعمال، دکمهٔ «ذخیره تنظیمات در سرور» در کارت بالا را بزنید.',
+                                    Text(
+                                tr('برای هر مورد، دسترسی کاربران عادی و شوراها جداگانه تنظیم می‌شود؛ شوراها می‌توانند «همه» باشند یا فقط افراد منتخب از بین همه شوراها. مدیر همیشه و در همه شرایط مجاز است. برای اعمال، دکمهٔ «ذخیره تنظیمات در سرور» در کارت بالا را بزنید.'),
                                 style: TextStyle(fontSize: 12),
                               ),
                               for (final c in _policyCats) _policyRow(c),
@@ -555,11 +556,11 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('هشدارهای حافظه و ارتقا',
+                                    Text(tr('هشدارهای حافظه و ارتقا'),
                                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                               const SizedBox(height: 8),
                               if (alerts.isEmpty)
-                                Text('هیچ هشدار فعالی وجود ندارد — حافظه سرور سالم است.',
+                                Text(tr('هیچ هشدار فعالی وجود ندارد — حافظه سرور سالم است.'),
                                     style: TextStyle(color: Colors.green.shade700, fontSize: 13))
                               else
                                 for (final raw in alerts)
@@ -621,7 +622,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
           if (!acked)
             TextButton(
               onPressed: () => _ackAlert('${a['id']}'),
-              child: const Text('تأیید'),
+              child:       Text(tr('تأیید')),
             ),
         ],
       ),

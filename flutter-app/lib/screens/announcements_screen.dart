@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import '../channels.dart';
 import '../chat.dart';
@@ -137,14 +138,14 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('حذف اعلان'),
-          content: const Text('این اعلان از دید کاربران برداشته می‌شود. مطمئن هستید؟'),
+          title:       Text(tr('حذف اعلان')),
+          content:       Text(tr('این اعلان از دید کاربران برداشته می‌شود. مطمئن هستید؟')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child:       Text(tr('انصراف'))),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Brand.coral),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف'),
+              child:       Text(tr('حذف')),
             ),
           ],
         ),
@@ -191,8 +192,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   backgroundColor: Color(0xFF1F2937),
                   child: Icon(Icons.sentiment_very_dissatisfied, color: Colors.white),
                 ),
-                title: const Text('ثبت اعلان فوت', style: TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: const Text('با پیوند خودکار بستگان در شجره و تعریف صندوق تعزیه'),
+                title:       Text(tr('ثبت اعلان فوت'), style: TextStyle(fontWeight: FontWeight.w800)),
+                subtitle:       Text(tr('با پیوند خودکار بستگان در شجره و تعریف صندوق تعزیه')),
                 onTap: () => Navigator.pop(ctx, 'obituary'),
               ),
               ListTile(
@@ -200,8 +201,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   backgroundColor: Brand.teal,
                   child: const Icon(Icons.campaign_rounded, color: Colors.white),
                 ),
-                title: const Text('ارسال اعلان عمومی', style: TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: const Text('اطلاعیه، خبر، یا پیام رسمی شورا / مدیر'),
+                title:       Text(tr('ارسال اعلان عمومی'), style: TextStyle(fontWeight: FontWeight.w800)),
+                subtitle:       Text(tr('اطلاعیه، خبر، یا پیام رسمی شورا / مدیر')),
                 onTap: () => Navigator.pop(ctx, 'general'),
               ),
               const SizedBox(height: 8),
@@ -234,12 +235,12 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
           final expLabel = expiresAt == null || expiresAt == 0
-              ? 'بدون تاریخ انقضا'
-              : 'انقضا: ${ServerClock.faDateTime(expiresAt!)}';
+              ? tr('بدون تاریخ انقضا')
+              : trf('انقضا: {0}', [ServerClock.faDateTime(expiresAt!)]);
           return Directionality(
             textDirection: TextDirection.rtl,
             child: AlertDialog(
-              title: Text(existing == null ? 'اعلان عمومی جدید' : 'ویرایش اعلان'),
+              title: Text(existing == null ? tr('اعلان عمومی جدید') : tr('ویرایش اعلان')),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -247,15 +248,15 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   children: [
                     TextField(
                       controller: titleCtl,
-                      decoration: const InputDecoration(labelText: 'عنوان اعلان'),
+                      decoration:       InputDecoration(labelText: tr('عنوان اعلان')),
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: bodyCtl,
                       minLines: 3,
                       maxLines: 6,
-                      decoration: const InputDecoration(
-                        labelText: 'متن اطلاعیه',
+                      decoration:       InputDecoration(
+                        labelText: tr('متن اطلاعیه'),
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -283,13 +284,13 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                     if (expiresAt != null && expiresAt! > 0)
                       TextButton(
                         onPressed: () => setDlg(() => expiresAt = 0),
-                        child: const Text('حذف تاریخ انقضا'),
+                        child:       Text(tr('حذف تاریخ انقضا')),
                       ),
                   ],
                 ),
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child:       Text(tr('انصراف'))),
                 FilledButton(
                   onPressed: () async {
                     final text = bodyCtl.text.trim();
@@ -303,17 +304,17 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                       'kind': isEdit ? 'ann_edit' : 'announcement',
                       if (isEdit) 'targetId': '${existing['id']}',
                       'title': titleCtl.text.trim().isEmpty
-                          ? 'اطلاعیه رسمی'
+                          ? tr('اطلاعیه رسمی')
                           : titleCtl.text.trim(),
                       'text': text,
                       'expiresAt': expiresAt ?? 0,
                       'from': Session.myId,
-                      'fromName': me?.displayName ?? 'مدیریت',
+                      'fromName': me?.displayName ?? tr('مدیریت'),
                       't': ServerClock.nowMs(),
                     });
                     if (ctx.mounted) Navigator.pop(ctx, true);
                   },
-                  child: Text(existing == null ? 'انتشار' : 'ذخیره تغییرات'),
+                  child: Text(existing == null ? tr('انتشار') : tr('ذخیره تغییرات')),
                 ),
               ],
             ),
@@ -332,7 +333,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('اعلان‌ها'),
+          title:       Text(tr('اعلان‌ها')),
           actions: [
             if (expiredCount > 0)
               TextButton.icon(
@@ -341,7 +342,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   _showExpired ? Icons.visibility_off_outlined : Icons.history_rounded,
                   size: 18,
                 ),
-                label: Text(_showExpired ? 'مخفی‌سازی منقضی' : 'منقضی ($expiredCount)'),
+                label: Text(_showExpired ? tr('مخفی‌سازی منقضی') : trf('منقضی ({0})', [expiredCount])),
               ),
             IconButton(onPressed: () => _load(), icon: const Icon(Icons.refresh)),
           ],
@@ -350,7 +351,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
             ? FloatingActionButton.extended(
                 onPressed: _openComposerMenu,
                 icon: const Icon(Icons.add_alert_rounded),
-                label: const Text('ثبت اعلان'),
+                label:       Text(tr('ثبت اعلان')),
               )
             : null,
         body: _loading
@@ -366,15 +367,15 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                           const SizedBox(height: 10),
                           Text(
                             _items.isNotEmpty && expiredCount > 0
-                                ? 'اعلان فعالی وجود ندارد ($expiredCount اعلان منقضی‌شده)'
-                                : 'هنوز اعلانی ثبت نشده است',
+                                ? trf('اعلان فعالی وجود ندارد ({0} اعلان منقضی‌شده)', [expiredCount])
+                                : tr('هنوز اعلانی ثبت نشده است'),
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             canPost
-                                ? 'از دکمه «ثبت اعلان» برای ارسال اطلاعیه یا اعلان فوت استفاده کنید.'
-                                : 'این کانال برای اطلاع‌رسانی رسمی شوراها و مدیر اصلی است.',
+                                ? tr('از دکمه «ثبت اعلان» برای ارسال اطلاعیه یا اعلان فوت استفاده کنید.')
+                                : tr('این کانال برای اطلاع‌رسانی رسمی شوراها و مدیر اصلی است.'),
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                           ),
@@ -449,7 +450,7 @@ class _GeneralAnnouncementCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '${data['title'] ?? 'اطلاعیه'}',
+                    convertDatesInText(data['title'] ?? tr('اطلاعیه')),
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                 ),
@@ -457,18 +458,18 @@ class _GeneralAnnouncementCard extends StatelessWidget {
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
                 if (canManage)
                   PopupMenuButton<String>(
-                    tooltip: 'مدیریت اعلان',
+                    tooltip: tr('مدیریت اعلان'),
                     onSelected: (v) {
                       if (v == 'edit') onEdit();
                       if (v == 'delete') onDelete();
                     },
-                    itemBuilder: (_) => const [
+                    itemBuilder: (_) =>       [
                       PopupMenuItem(
                         value: 'edit',
                         child: Row(children: [
                           Icon(Icons.edit_rounded, size: 18),
                           SizedBox(width: 8),
-                          Text('ویرایش'),
+                          Text(tr('ویرایش')),
                         ]),
                       ),
                       PopupMenuItem(
@@ -477,7 +478,7 @@ class _GeneralAnnouncementCard extends StatelessWidget {
                           Icon(Icons.delete_outline_rounded,
                               size: 18, color: Brand.coral),
                           SizedBox(width: 8),
-                          Text('حذف', style: TextStyle(color: Brand.coral)),
+                          Text(tr('حذف'), style: TextStyle(color: Brand.coral)),
                         ]),
                       ),
                     ],
@@ -492,29 +493,29 @@ class _GeneralAnnouncementCard extends StatelessWidget {
                 children: [
                   if (expired)
                     Chip(
-                      label: const Text('منقضی شده', style: TextStyle(fontSize: 10.5)),
+                      label:       Text(tr('منقضی شده'), style: TextStyle(fontSize: 10.5)),
                       backgroundColor: Colors.red.shade50,
                       visualDensity: VisualDensity.compact,
                     ),
                   if (expiresAt > 0)
                     Chip(
-                      label: Text('انقضا: ${ServerClock.faDateTime(expiresAt)}',
+                      label: Text(trf('انقضا: {0}', [ServerClock.faDateTime(expiresAt)]),
                           style: const TextStyle(fontSize: 10.5)),
                       visualDensity: VisualDensity.compact,
                     ),
                   if (editedAt > 0)
                     Chip(
-                      label: const Text('ویرایش‌شده', style: TextStyle(fontSize: 10.5)),
+                      label:       Text(tr('ویرایش‌شده'), style: TextStyle(fontSize: 10.5)),
                       visualDensity: VisualDensity.compact,
                     ),
                 ],
               ),
             ],
             const SizedBox(height: 8),
-            Text('${data['text'] ?? ''}', style: const TextStyle(height: 1.7, fontSize: 13.5)),
+            Text(convertDatesInText('${data['text'] ?? ''}'), style: const TextStyle(height: 1.7, fontSize: 13.5)),
             if ('${data['fromName'] ?? ''}'.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text('از طرف: ${data['fromName']}',
+              Text(trf('از طرف: {0}', [data['fromName']]),
                   style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
             ],
           ],
@@ -625,7 +626,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
     final me = AppData.instance.persons[Session.myId];
     final dec = AppData.instance.persons[deceasedId];
     final Kinship? rel = (me != null && dec != null && me.id != dec.id)
-        ? kinship(me, dec, you: 'شما')
+        ? kinship(me, dec, you: tr('شما'))
         : null;
 
     return Card(
@@ -648,15 +649,15 @@ class _ObituaryCardState extends State<_ObituaryCard> {
             ),
             child: Column(
               children: [
-                const Text(
-                  'انا لله و انا الیه راجعون',
+                      Text(
+                  tr('انا لله و انا الیه راجعون'),
                   style: TextStyle(color: Color(0xFFFDE68A), fontSize: 13.5, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 InkWell(
                   onTap: dec != null ? () => _openPerson(context, dec.id) : null,
                   child: Text(
-                    'اعلان فوت مرحوم / مرحومه $deceasedName',
+                    trf('اعلان فوت مرحوم / مرحومه {0}', [deceasedName]),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Colors.white,
@@ -678,10 +679,10 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                   const SizedBox(height: 4),
                   Text(
                     [
-                      if (widget.expired) 'منقضی شده',
+                      if (widget.expired) tr('منقضی شده'),
                       if (((d['expiresAt'] as num?)?.toInt() ?? 0) > 0)
-                        'انقضا: ${ServerClock.faDateTime((d['expiresAt'] as num).toInt())}',
-                      if (((d['editedAt'] as num?)?.toInt() ?? 0) > 0) 'ویرایش‌شده',
+                        trf('انقضا: {0}', [ServerClock.faDateTime((d['expiresAt'] as num).toInt())]),
+                      if (((d['editedAt'] as num?)?.toInt() ?? 0) > 0) tr('ویرایش‌شده'),
                     ].join(' · '),
                     style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 10.5),
                   ),
@@ -695,14 +696,14 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                         style: TextButton.styleFrom(foregroundColor: Colors.white),
                         onPressed: widget.onEdit,
                         icon: const Icon(Icons.edit_rounded, size: 16),
-                        label: const Text('ویرایش', style: TextStyle(fontSize: 12)),
+                        label:       Text(tr('ویرایش'), style: TextStyle(fontSize: 12)),
                       ),
                       TextButton.icon(
                         style: TextButton.styleFrom(
                             foregroundColor: const Color(0xFFFCA5A5)),
                         onPressed: widget.onDelete,
                         icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                        label: const Text('حذف', style: TextStyle(fontSize: 12)),
+                        label:       Text(tr('حذف'), style: TextStyle(fontSize: 12)),
                       ),
                     ],
                   ),
@@ -732,7 +733,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'نسبت شما با متوفی: ${rel.term}',
+                                trf('نسبت شما با متوفی: {0}', [rel.term]),
                                 style: TextStyle(
                                   fontWeight: FontWeight.w900,
                                   fontSize: 13,
@@ -742,7 +743,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                             ),
                             TextButton(
                               onPressed: () => setState(() => _showPaths = !_showPaths),
-                              child: Text(_showPaths ? 'بستن مسیر' : 'نیاهای مشترک'),
+                              child: Text(_showPaths ? tr('بستن مسیر') : tr('نیاهای مشترک')),
                             ),
                           ],
                         ),
@@ -758,10 +759,10 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                   const SizedBox(height: 10),
                 ],
                 // بستگان کلیک‌پذیر
-                _relRow(context, 'والدین', parents),
-                _relRow(context, 'همسر', spouses),
-                _relRow(context, 'فرزندان', children),
-                _relRow(context, 'دامادها', sonsInLaw),
+                _relRow(context, tr('والدین'), parents),
+                _relRow(context, tr('همسر'), spouses),
+                _relRow(context, tr('فرزندان'), children),
+                _relRow(context, tr('دامادها'), sonsInLaw),
                 const Divider(height: 20),
                 // متن تسلیت
                 Text(
@@ -779,12 +780,12 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _infoLine('زمان فوت', '${d['deathDateTime'] ?? ''}'),
-                      _infoLine('زمان دفن', '${d['burialDateTime'] ?? ''}'),
-                      _infoLine('مکان دفن', '${d['burialPlace'] ?? ''}'),
-                      _infoLine('زمان مراسم ترحیم', '${d['ceremonyDateTime'] ?? ''}'),
-                      _infoLine('مکان مراسم آقایان', '${d['menVenue'] ?? ''}'),
-                      _infoLine('مکان مراسم بانوان', '${d['womenVenue'] ?? ''}'),
+                      _infoLine(tr('زمان فوت'), '${d['deathDateTime'] ?? ''}'),
+                      _infoLine(tr('زمان دفن'), '${d['burialDateTime'] ?? ''}'),
+                      _infoLine(tr('مکان دفن'), '${d['burialPlace'] ?? ''}'),
+                      _infoLine(tr('زمان مراسم ترحیم'), '${d['ceremonyDateTime'] ?? ''}'),
+                      _infoLine(tr('مکان مراسم آقایان'), '${d['menVenue'] ?? ''}'),
+                      _infoLine(tr('مکان مراسم بانوان'), '${d['womenVenue'] ?? ''}'),
                     ],
                   ),
                 ),
@@ -807,7 +808,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'صندوق تعزیه شماره ${ServerClock.faDigits(fundNo.toString().padLeft(2, '0'))} — $fundTitle',
+                                trf('صندوق تعزیه شماره {0} — {1}', [ServerClock.faDigits(fundNo.toString().padLeft(2, '0')), fundTitle]),
                                 style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5),
                               ),
                             ),
@@ -815,10 +816,10 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                         ),
                         const SizedBox(height: 6),
                         if (fundAmount > 0)
-                          Text('مبلغ پیشنهادی: ${ServerClock.faDigits(fundAmount.toString())} تومان',
+                          Text(trf('مبلغ پیشنهادی: {0} تومان', [ServerClock.faDigits(fundAmount.toString())]),
                               style: const TextStyle(fontSize: 12.5)),
                         if (fundDeadline.isNotEmpty)
-                          Text('مهلت پرداخت: $fundDeadline',
+                          Text(trf('مهلت پرداخت: {0}', [fundDeadline]),
                               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 8),
                         SizedBox(
@@ -830,7 +831,7 @@ class _ObituaryCardState extends State<_ObituaryCard> {
                               );
                             },
                             icon: const Icon(Icons.account_balance_wallet_rounded, size: 18),
-                            label: const Text('ورود به صندوق و مشارکت'),
+                            label:       Text(tr('ورود به صندوق و مشارکت')),
                           ),
                         ),
                       ],
@@ -879,7 +880,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
   final _womenVenueCtl = TextEditingController();
   final _condolenceCtl = TextEditingController(
     text:
-        'با نهایت تأسف و تأثر درگذشت این عزیز را به خانواده محترم ایشان و تمامی بستگان تسلیت عرض می‌نماییم. برای آن مرحوم علو درجات و برای بازماندگان صبر جمیل مسئلت داریم.',
+        tr('با نهایت تأسف و تأثر درگذشت این عزیز را به خانواده محترم ایشان و تمامی بستگان تسلیت عرض می‌نماییم. برای آن مرحوم علو درجات و برای بازماندگان صبر جمیل مسئلت داریم.'),
   );
 
   // بخش صندوق تعزیه
@@ -1005,7 +1006,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
     final dec = _selected;
     if (dec == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لطفاً ابتدا متوفی را از جستجو انتخاب کنید.')),
+              SnackBar(content: Text(tr('لطفاً ابتدا متوفی را از جستجو انتخاب کنید.'))),
       );
       return;
     }
@@ -1028,15 +1029,17 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
         fundNo = _nextFundNo();
         fundAmount = int.tryParse(_fundAmountCtl.text.replaceAll(',', '').trim()) ?? 0;
         fundTitle = _fundTitleCtl.text.trim().isEmpty
-            ? 'تعزیه مرحوم/مرحومه ${dec.displayName}'
+            ? trf('تعزیه مرحوم/مرحومه {0}', [dec.displayName])
             : _fundTitleCtl.text.trim();
         fundId = 'taziye_${ServerClock.nowMs()}';
         final f = FundDef(
           id: fundId,
           no: fundNo,
           title: fundTitle,
-          desc: 'صندوق تعزیه مرتبط با اعلان فوت ${dec.displayName}'
-              '${_fundDeadlineCtl.text.trim().isNotEmpty ? ' — مهلت: ${_fundDeadlineCtl.text.trim()}' : ''}',
+          desc: trf('صندوق تعزیه مرتبط با اعلان فوت {0}', [dec.displayName]) +
+              (_fundDeadlineCtl.text.trim().isNotEmpty
+                  ? trf(' — مهلت: {0}', [_fundDeadlineCtl.text.trim()])
+                  : ''),
           kind: 'occasion',
           amount: fundAmount,
           urgent: true,
@@ -1102,7 +1105,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
           padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 24),
           children: [
             Text(
-              widget.existing == null ? 'ثبت اعلان فوت' : 'ویرایش اعلان فوت',
+              widget.existing == null ? tr('ثبت اعلان فوت') : tr('ویرایش اعلان فوت'),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 10),
@@ -1110,8 +1113,8 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
               controller: _searchCtl,
               initialOptions: const SearchOptions(),
               textDirection: TextDirection.rtl,
-              decoration: const InputDecoration(
-                hintText: 'نام، سال، مکان یا اطلاعات مجاز متوفی را بنویسید…',
+              decoration:       InputDecoration(
+                hintText: tr('نام، سال، مکان یا اطلاعات مجاز متوفی را بنویسید…'),
                 prefixIcon: Icon(Icons.search_rounded),
               ),
               onChanged: _onSearch,
@@ -1148,7 +1151,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                                     isAdmin: Session.isAdmin);
                                 if (_fundTitleCtl.text.isEmpty) {
                                   _fundTitleCtl.text =
-                                      'تعزیه مرحوم/مرحومه ${p.displayName}';
+                                      trf('تعزیه مرحوم/مرحومه {0}', [p.displayName]);
                                 }
                               });
                             },
@@ -1160,54 +1163,54 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
               const SizedBox(height: 8),
               Chip(
                 avatar: const Icon(Icons.check_circle, color: Colors.teal),
-                label: Text('متوفی انتخاب‌شده: ${_selected!.displayName}'),
+                label: Text(trf('متوفی انتخاب‌شده: {0}', [_selected!.displayName])),
               ),
             ],
             const SizedBox(height: 12),
             TextField(
               controller: _deathDtCtl,
-              decoration: const InputDecoration(
-                labelText: 'تاریخ و ساعت فوت',
+              decoration:       InputDecoration(
+                labelText: tr('تاریخ و ساعت فوت'),
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _burialDtCtl,
-              decoration: const InputDecoration(
-                labelText: 'تاریخ و ساعت دفن',
+              decoration:       InputDecoration(
+                labelText: tr('تاریخ و ساعت دفن'),
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _burialPlaceCtl,
-              decoration: const InputDecoration(
-                labelText: 'مکان دفن (آرامستان)',
+              decoration:       InputDecoration(
+                labelText: tr('مکان دفن (آرامستان)'),
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _ceremonyDtCtl,
-              decoration: const InputDecoration(
-                labelText: 'تاریخ و ساعت مراسم ترحیم',
+              decoration:       InputDecoration(
+                labelText: tr('تاریخ و ساعت مراسم ترحیم'),
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _menVenueCtl,
-              decoration: const InputDecoration(
-                labelText: 'مکان مراسم آقایان',
+              decoration:       InputDecoration(
+                labelText: tr('مکان مراسم آقایان'),
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _womenVenueCtl,
-              decoration: const InputDecoration(
-                labelText: 'مکان مراسم بانوان',
+              decoration:       InputDecoration(
+                labelText: tr('مکان مراسم بانوان'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1216,8 +1219,8 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
               controller: _condolenceCtl,
               minLines: 3,
               maxLines: 5,
-              decoration: const InputDecoration(
-                labelText: 'متن تسلیت',
+              decoration:       InputDecoration(
+                labelText: tr('متن تسلیت'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1226,8 +1229,8 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
               icon: const Icon(Icons.event_rounded, size: 18),
               label: Text(
                 _expiresAt > 0
-                    ? 'تاریخ انقضا: ${ServerClock.faDateTime(_expiresAt)}'
-                    : 'تعیین تاریخ انقضا (اختیاری)',
+                    ? trf('تاریخ انقضا: {0}', [ServerClock.faDateTime(_expiresAt)])
+                    : tr('تعیین تاریخ انقضا (اختیاری)'),
               ),
               onPressed: () async {
                 final now = DateTime.now();
@@ -1249,7 +1252,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
             if (_expiresAt > 0)
               TextButton(
                 onPressed: () => setState(() => _expiresAt = 0),
-                child: const Text('حذف تاریخ انقضا'),
+                child:       Text(tr('حذف تاریخ انقضا')),
               ),
             const SizedBox(height: 14),
             Container(
@@ -1265,18 +1268,18 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      'تعریف / اتصال صندوق تعزیه (شماره بعدی: $nextNo)',
+                      trf('تعریف / اتصال صندوق تعزیه (شماره بعدی: {0})', [nextNo]),
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                     ),
-                    subtitle: const Text('به محض ثبت، اعلان صندوق برای اعضای مشمول ارسال می‌شود'),
+                    subtitle:       Text(tr('به محض ثبت، اعلان صندوق برای اعضای مشمول ارسال می‌شود')),
                     value: _attachFund,
                     onChanged: (v) => setState(() => _attachFund = v),
                   ),
                   if (_attachFund) ...[
                     TextField(
                       controller: _fundTitleCtl,
-                      decoration: const InputDecoration(
-                        labelText: 'عنوان صندوق تعزیه',
+                      decoration:       InputDecoration(
+                        labelText: tr('عنوان صندوق تعزیه'),
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -1284,16 +1287,16 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                     TextField(
                       controller: _fundAmountCtl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'مبلغ پیشنهادی (تومان)',
+                      decoration:       InputDecoration(
+                        labelText: tr('مبلغ پیشنهادی (تومان)'),
                         border: OutlineInputBorder(),
                       ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _fundDeadlineCtl,
-                      decoration: const InputDecoration(
-                        labelText: 'مهلت پرداخت (مثلاً ۱۴۰۵/۱۰/۰۵)',
+                      decoration:       InputDecoration(
+                        labelText: tr('مهلت پرداخت (مثلاً ۱۴۰۵/۱۰/۰۵)'),
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -1301,8 +1304,8 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                     TextField(
                       controller: _fundCardCtl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'شماره کارت (اختیاری)',
+                      decoration:       InputDecoration(
+                        labelText: tr('شماره کارت (اختیاری)'),
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -1320,7 +1323,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
                   : const Icon(Icons.send_rounded),
-              label: const Text('انتشار اعلان فوت در کانال اعلان‌ها'),
+              label:       Text(tr('انتشار اعلان فوت در کانال اعلان‌ها')),
             ),
           ],
         ),

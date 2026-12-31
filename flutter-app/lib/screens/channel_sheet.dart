@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../channels.dart';
 import '../chat_transport.dart';
 import '../data.dart';
@@ -73,12 +74,12 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
     if (mounted) setState(() => saving = false);
     if (ok && mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('تغییرات ذخیره شد ✓')));
+          .showSnackBar(      SnackBar(content: Text(tr('تغییرات ذخیره شد ✓'))));
     }
   }
 
   Future<void> _addMember() async {
-    final id = await showPersonPicker(context, title: 'افزودن عضو');
+    final id = await showPersonPicker(context, title: tr('افزودن عضو'));
     if (id == null) return;
     setState(() {
       if (!c.included.contains(id)) c.included.add(id);
@@ -90,7 +91,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
   Future<void> _bulkAddBranch() async {
     final anchor = await showPersonPicker(
       context,
-      title: 'انتخاب سرشاخه برای افزودن دسته‌ای',
+      title: tr('انتخاب سرشاخه برای افزودن دسته‌ای'),
     );
     if (anchor == null) return;
     final sub = <String>{anchor};
@@ -110,7 +111,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
     await _save();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${toFaDigits(sub.length)} عضو به صورت دسته‌ای اضافه شدند ✓')),
+        SnackBar(content: Text(trf('{0} عضو به صورت دسته‌ای اضافه شدند ✓', [toFaDigits(sub.length)]))),
       );
     }
   }
@@ -127,14 +128,14 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
   }
 
   Future<void> _createElection() async {
-    final titleCtrl = TextEditingController(text: 'انتخاب شورای ${c.name}');
+    final titleCtrl = TextEditingController(text: trf('انتخاب شورای {0}', [c.name]));
     final cands = <String>[];
     var hours = 48;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: const Text('شروع رأی‌گیری شورا'),
+          title:       Text(tr('شروع رأی‌گیری شورا')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -142,10 +143,10 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
               children: [
                 TextField(
                   controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'عنوان رأی‌گیری'),
+                  decoration:       InputDecoration(labelText: tr('عنوان رأی‌گیری')),
                 ),
                 const SizedBox(height: 12),
-                const Text('نامزدها:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                      Text(tr('نامزدها:'), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
@@ -161,9 +162,9 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                       ),
                     ActionChip(
                       avatar: const Icon(Icons.person_add_rounded, size: 15),
-                      label: const Text('افزودن نامزد', style: TextStyle(fontSize: 11)),
+                      label:       Text(tr('افزودن نامزد'), style: TextStyle(fontSize: 11)),
                       onPressed: () async {
-                        final id = await showPersonPicker(ctx, title: 'انتخاب نامزد شورا');
+                        final id = await showPersonPicker(ctx, title: tr('انتخاب نامزد شورا'));
                         if (id != null && !cands.contains(id)) {
                           setS(() => cands.add(id));
                         }
@@ -174,12 +175,12 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                 const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
                   initialValue: hours,
-                  decoration: const InputDecoration(labelText: 'مهلت رأی‌گیری'),
-                  items: const [
-                    DropdownMenuItem(value: 24, child: Text('۲۴ ساعت')),
-                    DropdownMenuItem(value: 48, child: Text('۴۸ ساعت')),
-                    DropdownMenuItem(value: 72, child: Text('۷۲ ساعت')),
-                    DropdownMenuItem(value: 168, child: Text('یک هفته')),
+                  decoration:       InputDecoration(labelText: tr('مهلت رأی‌گیری')),
+                  items:       [
+                    DropdownMenuItem(value: 24, child: Text(tr('۲۴ ساعت'))),
+                    DropdownMenuItem(value: 48, child: Text(tr('۴۸ ساعت'))),
+                    DropdownMenuItem(value: 72, child: Text(tr('۷۲ ساعت'))),
+                    DropdownMenuItem(value: 168, child: Text(tr('یک هفته'))),
                   ],
                   onChanged: (v) => setS(() => hours = v ?? 48),
                 ),
@@ -187,13 +188,13 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child:       Text(tr('انصراف'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2AABEE)),
               onPressed: cands.length >= 2 && titleCtrl.text.trim().isNotEmpty
                   ? () => Navigator.pop(ctx, true)
                   : null,
-              child: const Text('شروع رأی‌گیری'),
+              child:       Text(tr('شروع رأی‌گیری')),
             ),
           ],
         ),
@@ -212,7 +213,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(saved ? 'رأی‌گیری شورا آغاز شد ✓' : 'ثبت نشد؛ اتصال را بررسی کنید')),
+        SnackBar(content: Text(saved ? tr('رأی‌گیری شورا آغاز شد ✓') : tr('ثبت نشد؛ اتصال را بررسی کنید'))),
       );
     }
   }
@@ -316,7 +317,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${toFaDigits(allMembers.length)} عضو · ${c.kind == 'channel' ? 'کانال' : 'گروه'} ${c.mode == 'open' ? 'باز' : 'خصوصی'}',
+                  trf('{0} عضو · {1} {2}', [toFaDigits(allMembers.length), c.kind == 'channel' ? tr('کانال') : tr('گروه'), c.mode == 'open' ? tr('باز') : tr('خصوصی')]),
                   style: TextStyle(fontSize: 12, color: p.muted),
                 ),
                 const SizedBox(height: 6),
@@ -338,7 +339,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                           Icon(Icons.verified_rounded, size: 13, color: p.brand),
                           const SizedBox(width: 4),
                           Text(
-                            '${toFaDigits(installedCount)} نفر نصب کرده‌اند',
+                            trf('{0} نفر نصب کرده‌اند', [toFaDigits(installedCount)]),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -368,7 +369,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            '${toFaDigits(onlineCount)} آنلاین الان',
+                            trf('{0} آنلاین الان', [toFaDigits(onlineCount)]),
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -398,7 +399,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                       MuteStore.isMuted(c.id)
                           ? Icons.notifications_off_rounded
                           : Icons.notifications_active_rounded,
-                      MuteStore.isMuted(c.id) ? 'بی‌صدا' : 'اعلان',
+                      MuteStore.isMuted(c.id) ? tr('بی‌صدا') : tr('اعلان'),
                       () async {
                         await MuteStore.toggle(c.id);
                         setState(() {});
@@ -409,21 +410,21 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                       _quickAction(
                         p,
                         Icons.person_add_rounded,
-                        'افزودن',
+                        tr('افزودن'),
                         _addMember,
                       ),
                       const SizedBox(width: 14),
                       _quickAction(
                         p,
                         Icons.account_tree_rounded,
-                        'شاخه‌ای',
+                        tr('شاخه‌ای'),
                         _bulkAddBranch,
                       ),
                       const SizedBox(width: 14),
                       _quickAction(
                         p,
                         Icons.edit_rounded,
-                        'ویرایش',
+                        tr('ویرایش'),
                         () {
                           Navigator.pop(context);
                           openView(context, ChannelAdminScreen(existing: c));
@@ -441,8 +442,8 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
             unselectedLabelColor: p.muted,
             indicatorColor: p.brand,
             tabs: [
-              Tab(text: 'اعضا (${toFaDigits(allMembers.length)})'),
-              Tab(text: 'رأی‌گیری شورا (${toFaDigits(elections.length)})'),
+              Tab(text: trf('اعضا ({0})', [toFaDigits(allMembers.length)])),
+              Tab(text: trf('رأی‌گیری شورا ({0})', [toFaDigits(elections.length)])),
             ],
           ),
           Expanded(
@@ -455,7 +456,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                   children: [
                     if (_canManage) ...[
                       _box(p, [
-                        Text('نوع گفتگو (قانون ارسال)',
+                        Text(tr('نوع گفتگو (قانون ارسال)'),
                             style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
@@ -463,12 +464,12 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                         const SizedBox(height: 8),
                         Row(
                           children: [
-                            _chip(p, '📣 کانال (فقط مدیران)', c.kind == 'channel', () {
+                            _chip(p, tr('📣 کانال (فقط مدیران)'), c.kind == 'channel', () {
                               setState(() => c.kind = 'channel');
                               _save();
                             }),
                             const SizedBox(width: 8),
-                            _chip(p, '💬 گروه (همه)', c.kind != 'channel', () {
+                            _chip(p, tr('💬 گروه (همه)'), c.kind != 'channel', () {
                               setState(() => c.kind = 'group');
                               _save();
                             }),
@@ -477,7 +478,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                       ]),
                       const SizedBox(height: 10),
                       _box(p, [
-                        Text('ادمین‌های تعیین‌شده توسط شورا/مدیر',
+                        Text(tr('ادمین‌های تعیین‌شده توسط شورا/مدیر'),
                             style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
@@ -500,11 +501,11 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                               ),
                             ActionChip(
                               avatar: const Icon(Icons.person_add_rounded, size: 15),
-                              label: const Text('افزودن ادمین',
+                              label:       Text(tr('افزودن ادمین'),
                                   style: TextStyle(fontSize: 11)),
                               onPressed: () async {
                                 final id = await showPersonPicker(context,
-                                    title: 'تعیین ادمین');
+                                    title: tr('تعیین ادمین'));
                                 if (id != null && !c.admins.contains(id)) {
                                   setState(() => c.admins.add(id));
                                   await _save();
@@ -524,7 +525,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                         isDense: true,
                         filled: true,
                         fillColor: p.surfaceSoft,
-                        hintText: 'جستجو در اعضا…',
+                        hintText: tr('جستجو در اعضا…'),
                         hintStyle: TextStyle(color: p.muted, fontSize: 13),
                         prefixIcon: Icon(Icons.search_rounded, color: p.muted),
                         border: OutlineInputBorder(
@@ -540,17 +541,17 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                         final inst = rec != null && rec.hasEverEntered;
                         final onl = onlineMap[id] ?? false;
                         final roleTxt = id == c.councilId
-                            ? 'شورای منتخب'
+                            ? tr('شورای منتخب')
                             : id == c.managerId
-                                ? 'مدیر'
+                                ? tr('مدیر')
                                 : c.admins.contains(id)
-                                    ? 'ادمین'
+                                    ? tr('ادمین')
                                     : '';
                         final statusTxt = onl
-                            ? 'آنلاین'
+                            ? tr('آنلاین')
                             : (inst
                                 ? PresenceService.formatLastSeenMs(rec.lastSeen)
-                                : 'هنوز برنامه را نصب نکرده');
+                                : tr('هنوز برنامه را نصب نکرده'));
                         final subTxt = roleTxt.isEmpty ? statusTxt : '$roleTxt · $statusTxt';
                         return ListTile(
                           dense: true,
@@ -593,7 +594,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                                       Icon(Icons.verified_rounded, size: 11, color: p.brand),
                                       const SizedBox(width: 2),
                                       Text(
-                                        'نصب‌شده',
+                                        tr('نصب‌شده'),
                                         style: TextStyle(
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w600,
@@ -635,16 +636,16 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                                   },
                                   itemBuilder: (_) => [
                                     if (Session.isAdmin) ...[
-                                      const PopupMenuItem(
+                                            PopupMenuItem(
                                           value: 'mgr',
-                                          child: Text('تعیین به‌عنوان مدیر')),
-                                      const PopupMenuItem(
+                                          child: Text(tr('تعیین به‌عنوان مدیر'))),
+                                            PopupMenuItem(
                                           value: 'cnc',
-                                          child: Text('تعیین به‌عنوان شورا')),
+                                          child: Text(tr('تعیین به‌عنوان شورا'))),
                                     ],
-                                    const PopupMenuItem(
+                                          PopupMenuItem(
                                         value: 'del',
-                                        child: Text('حذف از کانال/گروه')),
+                                        child: Text(tr('حذف از کانال/گروه'))),
                                   ],
                                 )
                               : null,
@@ -658,23 +659,23 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                           side: const BorderSide(color: Brand.coral),
                         ),
                         icon: const Icon(Icons.delete_forever_rounded, size: 18),
-                        label: const Text('حذف کامل کانال/گروه'),
+                        label:       Text(tr('حذف کامل کانال/گروه')),
                         onPressed: () async {
                           final ok = await showDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
-                              title: const Text('حذف کامل کانال؟'),
-                              content: const Text(
-                                  'برای همه‌ی اعضا حذف می‌شود و قابل بازگشت نیست.'),
+                              title:       Text(tr('حذف کامل کانال؟')),
+                              content:       Text(
+                                  tr('برای همه‌ی اعضا حذف می‌شود و قابل بازگشت نیست.')),
                               actions: [
                                 TextButton(
                                     onPressed: () => Navigator.pop(ctx, false),
-                                    child: const Text('انصراف')),
+                                    child:       Text(tr('انصراف'))),
                                 ElevatedButton(
                                   style: ElevatedButton.styleFrom(
                                       backgroundColor: Brand.coral),
                                   onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('حذف'),
+                                  child:       Text(tr('حذف')),
                                 ),
                               ],
                             ),
@@ -702,7 +703,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                             minimumSize: const Size.fromHeight(44),
                           ),
                           icon: const Icon(Icons.how_to_vote_rounded),
-                          label: const Text('ایجاد رأی‌گیری جدید شورا'),
+                          label:       Text(tr('ایجاد رأی‌گیری جدید شورا')),
                           onPressed: _createElection,
                         ),
                       ),
@@ -710,7 +711,7 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                       Padding(
                         padding: const EdgeInsets.all(24),
                         child: Text(
-                          'هنوز رأی‌گیری شورایی در این ${c.kind == 'channel' ? 'کانال' : 'گروه'} ثبت نشده است.',
+                          trf('هنوز رأی‌گیری شورایی در این {0} ثبت نشده است.', [c.kind == 'channel' ? tr('کانال') : tr('گروه')]),
                           textAlign: TextAlign.center,
                           style: TextStyle(color: p.muted, fontSize: 13),
                         ),
@@ -731,8 +732,8 @@ class _ChannelSettingsSheetState extends State<ChannelSettingsSheet>
                           if (mounted) {
                             setState(() {});
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('رأی‌گیری بسته و شورا تعیین شد ✓')),
+                                    SnackBar(
+                                  content: Text(tr('رأی‌گیری بسته و شورا تعیین شد ✓'))),
                             );
                           }
                         },

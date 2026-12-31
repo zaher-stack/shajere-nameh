@@ -1,4 +1,5 @@
 import 'data.dart';
+import 'i18n.dart';
 import 'tree_scope.dart';
 import 'tree_store.dart';
 
@@ -24,7 +25,7 @@ class TreeLineageBuilder {
   }) {
     final root = data.byId(rootId);
     _profileLabel =
-        '${root == null ? 'شما' : scope.nameFor(root)} (کاربر پروفایل)';
+        trf('{0} (کاربر پروفایل)', [root == null ? tr('شما') : scope.nameFor(root)]);
     _build();
   }
 
@@ -89,7 +90,7 @@ class TreeLineageBuilder {
           child.id,
           parentId,
           '$parentRoleِ ${_nameOf(child.id)}',
-          'فرزندِ ${_nameOf(parentId)}',
+          trf('فرزندِ {0}', [_nameOf(parentId)]),
         );
       }
     }
@@ -108,8 +109,8 @@ class TreeLineageBuilder {
       _connect(
         person.id,
         partnerId,
-        'همسرِ ${_nameOf(person.id)}',
-        'همسرِ ${_nameOf(partnerId)}',
+        trf('همسرِ {0}', [_nameOf(person.id)]),
+        trf('همسرِ {0}', [_nameOf(partnerId)]),
       );
     }
 
@@ -149,16 +150,16 @@ class TreeLineageBuilder {
             _connect(
               targetKey,
               anchorKey,
-              'فرزندِ ${_nameOf(targetKey)}',
-              'پدرِ ${_nameOf(anchorKey)}',
+              trf('فرزندِ {0}', [_nameOf(targetKey)]),
+              trf('پدرِ {0}', [_nameOf(anchorKey)]),
               proposed: true,
             );
           } else if (task.slotField == 'm') {
             _connect(
               targetKey,
               anchorKey,
-              'فرزندِ ${_nameOf(targetKey)}',
-              'مادرِ ${_nameOf(anchorKey)}',
+              trf('فرزندِ {0}', [_nameOf(targetKey)]),
+              trf('مادرِ {0}', [_nameOf(anchorKey)]),
               proposed: true,
             );
           }
@@ -173,7 +174,7 @@ class TreeLineageBuilder {
           _connect(
             anchorKey,
             targetKey,
-            'فرزندِ ${_nameOf(anchorKey)}',
+            trf('فرزندِ {0}', [_nameOf(anchorKey)]),
             '$parentRoleِ ${_nameOf(targetKey)}',
             proposed: true,
           );
@@ -191,8 +192,8 @@ class TreeLineageBuilder {
           _connect(
             anchorKey,
             targetKey,
-            'همسرِ ${_nameOf(anchorKey)}',
-            'همسرِ ${_nameOf(targetKey)}',
+            trf('همسرِ {0}', [_nameOf(anchorKey)]),
+            trf('همسرِ {0}', [_nameOf(targetKey)]),
             proposed: true,
           );
           break;
@@ -215,8 +216,8 @@ class TreeLineageBuilder {
       _connect(
         ownerKey,
         spouseKey,
-        'همسرِ ${_nameOf(ownerKey)}',
-        'همسرِ ${_nameOf(spouseKey)}',
+        trf('همسرِ {0}', [_nameOf(ownerKey)]),
+        trf('همسرِ {0}', [_nameOf(spouseKey)]),
         proposed: true,
       );
     }
@@ -309,16 +310,16 @@ class TreeLineageBuilder {
     final path =
         anchorKey == null ? <String>[_profileLabel] : _pathTo(anchorKey);
     if (path == null) return _unlinkedPath();
-    final anchorName = anchorKey == null ? 'این شخص' : _nameOf(anchorKey);
+    final anchorName = anchorKey == null ? tr('این شخص') : _nameOf(anchorKey);
     final relation = _roleForSlot(task.slotField, anchorName);
     final proposedName =
         occupant == null ? pendingName.trim() : _nameOf(occupant.id);
     final suffix = occupant != null
-        ? ' (در انتظار تأیید)'
+        ? tr(' (در انتظار تأیید)')
         : proposedName.isNotEmpty
-            ? ' (پیش‌نویس؛ در انتظار ثبت)'
+            ? tr(' (پیش‌نویس؛ در انتظار ثبت)')
             : '';
-    final value = proposedName.isEmpty ? 'نام در انتظار پاسخ' : proposedName;
+    final value = proposedName.isEmpty ? tr('نام در انتظار پاسخ') : proposedName;
     return <String>[...path, '$relation: $value$suffix'];
   }
 
@@ -348,13 +349,13 @@ class TreeLineageBuilder {
     final savedDraft = (task.aux['spPersonId'] ?? '').isEmpty &&
         (task.aux['spName'] ?? '').trim().isNotEmpty;
     final suffix = savedDraft
-        ? ' (پیشنهادی · در انتظار بررسی)'
+        ? tr(' (پیشنهادی · در انتظار بررسی)')
         : spouseName.isNotEmpty
-            ? ' (پیش‌نویس؛ در انتظار ثبت)'
+            ? tr(' (پیش‌نویس؛ در انتظار ثبت)')
             : '';
     return <String>[
       ...ownerPath,
-      'همسرِ $ownerName: ${spouseName.isEmpty ? 'نام در انتظار پاسخ' : spouseName}$suffix',
+      trf('همسرِ {0}: {1}{2}', [ownerName, spouseName.isEmpty ? tr('نام در انتظار پاسخ') : spouseName, suffix]),
     ];
   }
 
@@ -368,7 +369,7 @@ class TreeLineageBuilder {
     final isMother = step == 'mother' || step == 'spMother';
     final personName = step.startsWith('sp')
         ? ((task.aux['spName'] ?? '').trim().isEmpty
-            ? 'همسر'
+            ? tr('همسر')
             : (task.aux['spName'] ?? '').trim())
         : _taskPersonName(task);
     final relation = '${isMother ? 'مادر' : 'پدر'}ِ $personName';
@@ -380,7 +381,7 @@ class TreeLineageBuilder {
         scope.canSee(knownParent.id)) {
       return <String>[
         ...path,
-        '$relation: ${scope.nameFor(knownParent)} (در انتظار تأیید)',
+        trf('{0}: {1} (در انتظار تأیید)', [relation, scope.nameFor(knownParent)]),
       ];
     }
     final typed = pendingName.trim();
@@ -430,7 +431,7 @@ class TreeLineageBuilder {
     for (final key in keys.skip(1)) {
       final step = previous[key];
       if (step == null) return null;
-      final status = step.proposed ? ' (پیشنهادی · در انتظار بررسی)' : '';
+      final status = step.proposed ? tr(' (پیشنهادی · در انتظار بررسی)') : '';
       segments.add('${step.relation}: ${_nameOf(key)}$status');
     }
     return segments;
@@ -438,16 +439,16 @@ class TreeLineageBuilder {
 
   List<String> _unlinkedPath() => <String>[
         _profileLabel,
-        'مسیر رابطه‌ایِ این فرد در دادهٔ قابل‌نمایش ثبت نشده است',
+        tr('مسیر رابطه‌ایِ این فرد در دادهٔ قابل‌نمایش ثبت نشده است'),
       ];
 
   String _roleForSlot(String field, String anchorName) => switch (field) {
-        'f' => 'پدرِ $anchorName',
-        'm' => 'مادرِ $anchorName',
-        'pid' => 'همسرِ $anchorName',
-        'child' => 'فرزندِ $anchorName',
-        'sib' => 'خواهر یا برادرِ $anchorName',
-        _ => 'فردِ مرتبط با $anchorName',
+        'f' => trf('پدرِ {0}', [anchorName]),
+        'm' => trf('مادرِ {0}', [anchorName]),
+        'pid' => trf('همسرِ {0}', [anchorName]),
+        'child' => trf('فرزندِ {0}', [anchorName]),
+        'sib' => trf('خواهر یا برادرِ {0}', [anchorName]),
+        _ => trf('فردِ مرتبط با {0}', [anchorName]),
       };
 
   String _taskPersonName(TNode task) {
@@ -459,42 +460,42 @@ class TreeLineageBuilder {
   }
 
   String _roleForTask(TNode task) => switch (task.kind) {
-        'ancestry' => task.slotField == 'f' ? 'پدر' : 'مادر',
-        'child' => 'فرزند',
-        'sibling' => 'خواهر یا برادر',
-        'marriedin' => 'همسر',
-        _ => 'این فرد',
+        'ancestry' => task.slotField == 'f' ? tr('پدر') : tr('مادر'),
+        'child' => tr('فرزند'),
+        'sibling' => tr('خواهر یا برادر'),
+        'marriedin' => tr('همسر'),
+        _ => tr('این فرد'),
       };
 
   String _parentRole(Person child, String parentId) {
     if (child.fatherId == parentId && child.motherId == parentId) {
       final parent = data.byId(parentId);
-      return parent?.gender == 'Female' ? 'مادر' : 'پدر';
+      return parent?.gender == 'Female' ? tr('مادر') : tr('پدر');
     }
-    if (child.fatherId == parentId) return 'پدر';
-    if (child.motherId == parentId) return 'مادر';
-    return 'والد';
+    if (child.fatherId == parentId) return tr('پدر');
+    if (child.motherId == parentId) return tr('مادر');
+    return tr('والد');
   }
 
   String _parentRoleFromGender(String? gender) => switch (gender) {
-        'Male' => 'پدر',
-        'Female' => 'مادر',
-        _ => 'والد',
+        'Male' => tr('پدر'),
+        'Female' => tr('مادر'),
+        _ => tr('والد'),
       };
 
   String _siblingWord(String gender) => switch (gender) {
-        'Male' => 'برادر',
-        'Female' => 'خواهر',
-        _ => 'خواهر یا برادر',
+        'Male' => tr('برادر'),
+        'Female' => tr('خواهر'),
+        _ => tr('خواهر یا برادر'),
       };
 
   String _siblingWordForKey(String key) {
     final person = data.byId(key);
     if (person != null) return _siblingWord(person.gender);
-    return 'خواهر یا برادر';
+    return tr('خواهر یا برادر');
   }
 
-  String _nameOf(String key) => _names[key] ?? 'فرد';
+  String _nameOf(String key) => _names[key] ?? tr('فرد');
 }
 
 class _LineageEdge {

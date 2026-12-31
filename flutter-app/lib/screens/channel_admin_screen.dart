@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../channels.dart';
 import '../chat_transport.dart';
 import '../data.dart';
@@ -160,7 +161,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
   Future<void> _bulkAddExtraBranch() async {
     final picked = await showPersonPicker(
       context,
-      title: 'انتخاب سرشاخه برای افزودن دسته‌ای',
+      title: tr('انتخاب سرشاخه برای افزودن دسته‌ای'),
     );
     if (picked == null || !mounted) return;
     final sub = _subtreeOf(picked);
@@ -171,21 +172,21 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('افزودن دسته‌ای شاخه'),
+        title:       Text(tr('افزودن دسته‌ای شاخه')),
         content: Text(
-          'شخص «$label» و تمام ${toFaDigits(sub.length)} عضو زیرمجموعهٔ او به‌صورت دسته‌ای به این ${def.kind == 'channel' ? 'کانال' : 'گروه'} اضافه شوند؟',
+          trf('شخص «{0}» و تمام {1} عضو زیرمجموعهٔ او به‌صورت دسته‌ای به این {2} اضافه شوند؟', [label, toFaDigits(sub.length), def.kind == 'channel' ? tr('کانال') : tr('گروه')]),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('انصراف'),
+            child:       Text(tr('انصراف')),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF2AABEE),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('افزودن ${toFaDigits(sub.length)} نفر'),
+            child: Text(trf('افزودن {0} نفر', [toFaDigits(sub.length)])),
           ),
         ],
       ),
@@ -200,7 +201,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
     });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${toFaDigits(sub.length)} عضو با موفقیت اضافه شدند ✓')),
+        SnackBar(content: Text(trf('{0} عضو با موفقیت اضافه شدند ✓', [toFaDigits(sub.length)]))),
       );
     }
   }
@@ -319,7 +320,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                 ),
                 if (kids.isNotEmpty)
                   Text(
-                    'شاخه شامل ${toFaDigits(subCount)} نفر',
+                    trf('شاخه شامل {0} نفر', [toFaDigits(subCount)]),
                     style: const TextStyle(fontSize: 10, color: Brand.textMuted),
                   ),
               ],
@@ -346,7 +347,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'نام ${def.kind == 'channel' ? 'کانال' : 'گروه'} را بنویسید',
+            trf('نام {0} را بنویسید', [def.kind == 'channel' ? tr('کانال') : tr('گروه')]),
           ),
         ),
       );
@@ -360,7 +361,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
     if (!mounted) return;
     setState(() => saving = false);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(ok ? 'تغییرات ذخیره شد ✓' : 'ذخیره نشد؛ اتصال را بررسی کنید'),
+      content: Text(ok ? tr('تغییرات ذخیره شد ✓') : tr('ذخیره نشد؛ اتصال را بررسی کنید')),
     ));
     if (ok) backView(context);
   }
@@ -384,8 +385,8 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
         ),
         title: Text(
           widget.existing == null
-              ? 'ایجاد ${def.kind == 'channel' ? 'کانال' : 'گروه'} جدید'
-              : 'ویرایش ${def.kind == 'channel' ? 'کانال' : 'گروه'}',
+              ? trf('ایجاد {0} جدید', [def.kind == 'channel' ? tr('کانال') : tr('گروه')])
+              : trf('ویرایش {0}', [def.kind == 'channel' ? tr('کانال') : tr('گروه')]),
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         actions: [
@@ -399,7 +400,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(
-                  '${toFaDigits(totalMembers)} عضو',
+                  trf('{0} عضو', [toFaDigits(totalMembers)]),
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.bold,
@@ -423,7 +424,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                   children: [
                     TelegramAvatar(
                       seed: def.id,
-                      label: nameCtrl.text.isEmpty ? 'گ' : nameCtrl.text,
+                      label: nameCtrl.text.isEmpty ? tr('گ') : nameCtrl.text,
                       size: 52,
                       icon: def.kind == 'channel'
                           ? Icons.campaign_rounded
@@ -435,8 +436,8 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                         controller: nameCtrl,
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
-                          labelText: def.kind == 'channel' ? 'نام کانال' : 'نام گروه',
-                          hintText: 'مثلاً: گروه شاخه آغال بگ',
+                          labelText: def.kind == 'channel' ? tr('نام کانال') : tr('نام گروه'),
+                          hintText: tr('مثلاً: گروه شاخه آغال بگ'),
                         ),
                       ),
                     ),
@@ -446,40 +447,40 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                 TextField(
                   controller: descCtrl,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'توضیحات',
-                    hintText: 'توضیح کوتاه دربارهٔ این گفتگو…',
+                  decoration:       InputDecoration(
+                    labelText: tr('توضیحات'),
+                    hintText: tr('توضیح کوتاه دربارهٔ این گفتگو…'),
                   ),
                 ),
                 const SizedBox(height: 14),
-                _label('نوع گفتگو (قوانین ارسال پیام)'),
+                _label(tr('نوع گفتگو (قوانین ارسال پیام)')),
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    _chip('📣 کانال', def.kind == 'channel',
+                    _chip(tr('📣 کانال'), def.kind == 'channel',
                         () => setState(() => def.kind = 'channel')),
                     const SizedBox(width: 8),
-                    _chip('💬 گروه', def.kind == 'group',
+                    _chip(tr('💬 گروه'), def.kind == 'group',
                         () => setState(() => def.kind = 'group')),
                   ],
                 ),
                 const SizedBox(height: 5),
                 Text(
                   def.kind == 'channel'
-                      ? 'در کانال فقط مدیر، شورا و ادمین‌ها پیام می‌فرستند.'
-                      : 'در گروه همهٔ اعضا می‌توانند پیام بفرستند.',
+                      ? tr('در کانال فقط مدیر، شورا و ادمین‌ها پیام می‌فرستند.')
+                      : tr('در گروه همهٔ اعضا می‌توانند پیام بفرستند.'),
                   style: const TextStyle(fontSize: 10.5, color: Brand.textMuted),
                 ),
                 const SizedBox(height: 12),
-                _label('نحوهٔ عضویت'),
+                _label(tr('نحوهٔ عضویت')),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    _chip('🔒 خصوصی (فقط اعضا)', def.mode == 'private',
+                    _chip(tr('🔒 خصوصی (فقط اعضا)'), def.mode == 'private',
                         () => setState(() => def.mode = 'private')),
-                    _chip('🌐 باز (عضویت اختیاری)', def.mode == 'open',
+                    _chip(tr('🌐 باز (عضویت اختیاری)'), def.mode == 'open',
                         () => setState(() => def.mode = 'open')),
                   ],
                 ),
@@ -491,10 +492,10 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: _card([
-                _label('افزودن دسته‌ای اعضا بر اساس شاخهٔ خونی'),
+                _label(tr('افزودن دسته‌ای اعضا بر اساس شاخهٔ خونی')),
                 const SizedBox(height: 4),
-                const Text(
-                  'هر شاخه‌ای را انتخاب یا تیک بزنید؛ همهٔ زیرمجموعه‌ها به‌طور خودکار تیک می‌خورند.',
+                      Text(
+                  tr('هر شاخه‌ای را انتخاب یا تیک بزنید؛ همهٔ زیرمجموعه‌ها به‌طور خودکار تیک می‌خورند.'),
                   style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
                 ),
                 const SizedBox(height: 10),
@@ -510,7 +511,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                         ),
                         child: Text(
                           anchor == null
-                              ? 'سرگروه اصلی انتخاب نشده'
+                              ? tr('سرگروه اصلی انتخاب نشده')
                               : displayNameFor(anchor,
                                   myId: Session.myId, isAdmin: Session.isAdmin),
                           style: const TextStyle(
@@ -523,10 +524,10 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.account_tree_rounded, size: 18),
-                      label: const Text('انتخاب سرشاخه'),
+                      label:       Text(tr('انتخاب سرشاخه')),
                       onPressed: () async {
                         final id = await showPersonPicker(context,
-                            title: 'انتخاب سرگروه (مثلاً آغال بگ)');
+                            title: tr('انتخاب سرگروه (مثلاً آغال بگ)'));
                         if (id != null) {
                           setState(() {
                             def.anchorId = id;
@@ -544,7 +545,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                   width: double.infinity,
                   child: FilledButton.tonalIcon(
                     icon: const Icon(Icons.group_add_rounded, size: 18),
-                    label: const Text('افزودن دسته‌ای یک شاخهٔ دیگر به اعضا'),
+                    label:       Text(tr('افزودن دسته‌ای یک شاخهٔ دیگر به اعضا')),
                     onPressed: _bulkAddExtraBranch,
                   ),
                 ),
@@ -555,7 +556,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: 'جستجو در اعضای شاخه…',
+                      hintText: tr('جستجو در اعضای شاخه…'),
                       prefixIcon: const Icon(Icons.search_rounded, size: 19),
                       suffixIcon: treeSearchCtrl.text.isNotEmpty
                           ? IconButton(
@@ -573,23 +574,23 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                     children: [
                       TextButton.icon(
                         icon: const Icon(Icons.done_all_rounded, size: 16),
-                        label: const Text('انتخاب همه', style: TextStyle(fontSize: 11)),
+                        label:       Text(tr('انتخاب همه'), style: TextStyle(fontSize: 11)),
                         onPressed: () => _selectAllSubtree(true),
                       ),
                       TextButton.icon(
                         icon: const Icon(Icons.remove_done_rounded, size: 16),
-                        label: const Text('حذف همه', style: TextStyle(fontSize: 11)),
+                        label:       Text(tr('حذف همه'), style: TextStyle(fontSize: 11)),
                         onPressed: () => _selectAllSubtree(false),
                       ),
                       TextButton.icon(
                         icon: const Icon(Icons.unfold_more_rounded, size: 16),
-                        label: const Text('بازکردن همه', style: TextStyle(fontSize: 11)),
+                        label:       Text(tr('بازکردن همه'), style: TextStyle(fontSize: 11)),
                         onPressed: () =>
                             setState(() => expanded.addAll(childMap.keys)),
                       ),
                       TextButton.icon(
                         icon: const Icon(Icons.unfold_less_rounded, size: 16),
-                        label: const Text('بستن همه', style: TextStyle(fontSize: 11)),
+                        label:       Text(tr('بستن همه'), style: TextStyle(fontSize: 11)),
                         onPressed: () => setState(() => expanded.clear()),
                       ),
                     ],
@@ -611,12 +612,12 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                   children: [
                     Expanded(
                       child: _label(
-                          'اعضای اضافه‌شده دستی (${toFaDigits(def.included.length)} نفر)'),
+                          trf('اعضای اضافه‌شده دستی ({0} نفر)', [toFaDigits(def.included.length)])),
                     ),
                     if (def.included.isNotEmpty)
                       TextButton(
                         onPressed: () => setState(() => def.included.clear()),
-                        child: const Text('پاک کردن',
+                        child:       Text(tr('پاک کردن'),
                             style: TextStyle(fontSize: 11, color: Brand.coral)),
                       ),
                   ],
@@ -641,13 +642,13 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
                     if (def.included.length > 40)
                       Chip(
                         label: Text(
-                          'و ${toFaDigits(def.included.length - 40)} نفر دیگر…',
+                          trf('و {0} نفر دیگر…', [toFaDigits(def.included.length - 40)]),
                           style: const TextStyle(fontSize: 11),
                         ),
                       ),
                     ActionChip(
                       avatar: const Icon(Icons.person_add_rounded, size: 16),
-                      label: const Text('افزودن یک نفر'),
+                      label:       Text(tr('افزودن یک نفر')),
                       onPressed: () async {
                         final id = await showPersonPicker(context);
                         if (id != null && !def.included.contains(id)) {
@@ -665,21 +666,21 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: _card([
-                _label('مدیریت و شورا'),
+                _label(tr('مدیریت و شورا')),
                 const SizedBox(height: 8),
-                const Text('مدیر کانال/گروه',
+                      Text(tr('مدیر کانال/گروه'),
                     style: TextStyle(fontSize: 11, color: Brand.textMuted)),
                 const SizedBox(height: 4),
                 _pickRow(data.byId(def.managerId), () async {
-                  final id = await showPersonPicker(context, title: 'مدیر');
+                  final id = await showPersonPicker(context, title: tr('مدیر'));
                   if (id != null) setState(() => def.managerId = id);
                 }),
                 const SizedBox(height: 10),
-                const Text('شورای منتخب',
+                      Text(tr('شورای منتخب'),
                     style: TextStyle(fontSize: 11, color: Brand.textMuted)),
                 const SizedBox(height: 4),
                 _pickRow(data.byId(def.councilId), () async {
-                  final id = await showPersonPicker(context, title: 'شورا');
+                  final id = await showPersonPicker(context, title: tr('شورا'));
                   if (id != null) setState(() => def.councilId = id);
                 }),
               ]),
@@ -699,8 +700,8 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
               icon: const Icon(Icons.save_rounded),
               label: Text(
                 saving
-                    ? 'در حال ذخیره…'
-                    : 'ذخیره (${toFaDigits(totalMembers)} عضو)',
+                    ? tr('در حال ذخیره…')
+                    : trf('ذخیره ({0} عضو)', [toFaDigits(totalMembers)]),
                 style: const TextStyle(fontSize: 14),
               ),
               onPressed: saving ? null : _save,
@@ -727,7 +728,7 @@ class _ChannelAdminScreenState extends State<ChannelAdminScreen> {
             Expanded(
               child: Text(
                 p == null
-                    ? 'انتخاب کنید…'
+                    ? tr('انتخاب کنید…')
                     : displayNameFor(p,
                         myId: Session.myId, isAdmin: Session.isAdmin),
                 style: const TextStyle(fontSize: 12.5),

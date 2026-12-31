@@ -2,6 +2,7 @@ import 'dart:math';
 import 'contacts.dart';
 import 'data.dart';
 import 'engine.dart';
+import 'i18n.dart';
 
 /// نرمال‌سازی ارقام فارسی/عربی/انگلیسی برای مقایسهٔ شماره موبایل و سال تولد
 String normalizeDigitsOnly(String raw) {
@@ -41,17 +42,20 @@ bool matchPhoneOrLast4(String userInput, String storedPhone) {
 }
 
 /// تبدیل ارقام لاتین به فارسی (برای نمایش سال در متن سؤال)
-String _toFaDigits(String s) => s.replaceAllMapped(
-    RegExp(r'[0-9]'), (m) => '۰۱۲۳۴۵۶۷۸۹'[int.parse(m.group(0) ?? '0')]);
+String _toFaDigits(String s) => localizeDigits(s);
 
 /// برچسب دوتقویمی سال تولد: «۱۳۷۰ شمسی (۱۹۹۱ میلادی)» یا برعکس — تا کاربر
 /// سال را به هر تقویمی که می‌شناسد پیدا کند.
 String birthYearFaLabel(int y) {
+  if (currentCalendar == AppCalendar.gregorian) {
+    if (y >= 1100 && y <= 1600) return _toFaDigits('${y + 621}');
+    return _toFaDigits('$y');
+  }
   if (y >= 1700 && y <= 2200) {
-    return '${_toFaDigits('$y')} میلادی (${_toFaDigits('${y - 621}')} شمسی)';
+    return trf('{0} میلادی ({1} شمسی)', [_toFaDigits('$y'), _toFaDigits('${y - 621}')]);
   }
   if (y >= 1100 && y <= 1600) {
-    return '${_toFaDigits('$y')} شمسی (${_toFaDigits('${y + 621}')} میلادی)';
+    return trf('{0} شمسی ({1} میلادی)', [_toFaDigits('$y'), _toFaDigits('${y + 621}')]);
   }
   return _toFaDigits('$y');
 }
@@ -151,7 +155,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
     }
     if (answers.isEmpty) return;
     pool.add(QuizItem(
-      'شماره موبایل $label چیست؟ (کامل یا ۴ رقم آخر)',
+      trf('شماره موبایل {0} چیست؟ (کامل یا ۴ رقم آخر)', [label]),
       answers,
       'qP',
     ));
@@ -180,18 +184,18 @@ List<QuizItem> buildIdentityQuestions(Person p,
   for (final sp in spouses) {
     final spFather = sp.fatherId.isNotEmpty ? data.byId(sp.fatherId) : null;
     final spMother = sp.motherId.isNotEmpty ? data.byId(sp.motherId) : null;
-    addPersonQ(inlaws, 'نام پدر همسرتان چیست؟', spFather, male: true);
-    addPersonQ(inlaws, 'نام مادر همسرتان چیست؟', spMother, female: true);
+    addPersonQ(inlaws, tr('نام پدر همسرتان چیست؟'), spFather, male: true);
+    addPersonQ(inlaws, tr('نام مادر همسرتان چیست؟'), spMother, female: true);
     final spSibs = data
         .siblingsIds(sp.id)
         .map((e) => data.byId(e))
         .whereType<Person>()
         .where(usableName)
         .toList();
-    addMultiQ(inlaws, 'نام یکی از برادران همسرتان را بنویسید.',
+    addMultiQ(inlaws, tr('نام یکی از برادران همسرتان را بنویسید.'),
         spSibs.where((x) => x.gender != 'Female').toList(),
         male: true);
-    addMultiQ(inlaws, 'نام یکی از خواهران همسرتان را بنویسید.',
+    addMultiQ(inlaws, tr('نام یکی از خواهران همسرتان را بنویسید.'),
         spSibs.where((x) => x.gender == 'Female').toList(),
         female: true);
     if (spFather != null) inlawRelatives.add(spFather);
@@ -218,14 +222,14 @@ List<QuizItem> buildIdentityQuestions(Person p,
         grandViaDaughters.where((x) => x.gender == 'Female').toList();
     if (grandDaughters.isNotEmpty) {
       addMultiQ(grandDaughterKids,
-          'نام یکی از نوه‌های دختری خود را بنویسید.', grandDaughters,
+          tr('نام یکی از نوه‌های دختری خود را بنویسید.'), grandDaughters,
           female: true);
     }
     addMultiQ(grandDaughterKids,
-        'نام یکی از فرزندان دخترتان (نوهٔ دختری) را بنویسید.', grandViaDaughters);
+        tr('نام یکی از فرزندان دخترتان (نوهٔ دختری) را بنویسید.'), grandViaDaughters);
   }
   if (grandViaSons.isNotEmpty) {
-    addMultiQ(grandSonKids, 'نام یکی از نوه‌های پسری خود را بنویسید.',
+    addMultiQ(grandSonKids, tr('نام یکی از نوه‌های پسری خود را بنویسید.'),
         grandViaSons, male: true);
   }
   final daughtersInLaw = <Person>[];
@@ -241,47 +245,47 @@ List<QuizItem> buildIdentityQuestions(Person p,
     }
   }
   if (daughtersInLaw.isNotEmpty) {
-    addMultiQ(inlaws, 'نام یکی از عروس‌های خود را بنویسید.', daughtersInLaw,
+    addMultiQ(inlaws, tr('نام یکی از عروس‌های خود را بنویسید.'), daughtersInLaw,
         female: true);
   }
   if (sonsInLaw.isNotEmpty) {
-    addMultiQ(inlaws, 'نام یکی از دامادهای خود را بنویسید.', sonsInLaw,
+    addMultiQ(inlaws, tr('نام یکی از دامادهای خود را بنویسید.'), sonsInLaw,
         male: true);
   }
 
   if (!exclude.contains('father')) {
-    addPersonQ(first, 'نام پدر شما چیست؟', father, male: true);
+    addPersonQ(first, tr('نام پدر شما چیست؟'), father, male: true);
   }
   if (!exclude.contains('mother')) {
-    addPersonQ(first, 'نام مادر شما چیست؟', mother, female: true);
+    addPersonQ(first, tr('نام مادر شما چیست؟'), mother, female: true);
   }
   if (!exclude.contains('spouse')) {
     if (spouses.isNotEmpty) {
-      addMultiQ(first, 'نام همسر خود را بنویسید.', spouses,
+      addMultiQ(first, tr('نام همسر خود را بنویسید.'), spouses,
           female: p.gender != 'Female', male: p.gender == 'Female');
     } else if (p.partnerName.isNotEmpty) {
-      first.add(QuizItem('نام همسر شما چیست؟', [p.partnerName], 'q'));
+      first.add(QuizItem(tr('نام همسر شما چیست؟'), [p.partnerName], 'q'));
     }
   }
   if (!exclude.contains('child') && kids.isNotEmpty) {
-    addMultiQ(first, 'نام یکی از فرزندان خود را بنویسید.', kids);
+    addMultiQ(first, tr('نام یکی از فرزندان خود را بنویسید.'), kids);
   }
   if (!exclude.contains('sibling')) {
     if (sibs.isNotEmpty) {
       final brothers = sibs.where((x) => x.gender != 'Female').toList();
       final sisters = sibs.where((x) => x.gender == 'Female').toList();
       if (brothers.isNotEmpty) {
-        addMultiQ(first, 'نام یکی از برادران خود را بنویسید.', brothers,
+        addMultiQ(first, tr('نام یکی از برادران خود را بنویسید.'), brothers,
             male: true);
       }
       if (sisters.isNotEmpty) {
-        addMultiQ(first, 'نام یکی از خواهران خود را بنویسید.', sisters,
+        addMultiQ(first, tr('نام یکی از خواهران خود را بنویسید.'), sisters,
             female: true);
       }
     }
     final daughters = kids.where((x) => x.gender == 'Female').toList();
     if (daughters.isNotEmpty) {
-      addMultiQ(first, 'نام یکی از دختران خود را بنویسید.', daughters,
+      addMultiQ(first, tr('نام یکی از دختران خود را بنویسید.'), daughters,
           female: true);
     }
   }
@@ -289,7 +293,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
   // سوالات سخت‌تر: مادربزرگ پدری و مادری، دخترعمو/عمه‌زاده، دخترخاله/دایی‌زاده، سال تولد
   if (father != null) {
     final pgm = father.motherId.isNotEmpty ? data.byId(father.motherId) : null;
-    addPersonQ(hard, 'نام مادربزرگ پدری شما چیست؟', pgm, female: true);
+    addPersonQ(hard, tr('نام مادربزرگ پدری شما چیست؟'), pgm, female: true);
     if (!exclude.contains('uncle')) {
       final uncles = data
           .siblingsIds(father.id)
@@ -298,7 +302,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Male')
           .toList();
       if (uncles.isNotEmpty) {
-        addMultiQ(paternal, 'نام یکی از عموهای خود را بنویسید.', uncles,
+        addMultiQ(paternal, tr('نام یکی از عموهای خود را بنویسید.'), uncles,
             male: true);
       }
       final aunts = data
@@ -308,13 +312,13 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Female')
           .toList();
       if (aunts.isNotEmpty) {
-        addMultiQ(paternal, 'نام یکی از عمه‌های خود را بنویسید.', aunts,
+        addMultiQ(paternal, tr('نام یکی از عمه‌های خود را بنویسید.'), aunts,
             female: true);
       }
     }
     if (!exclude.contains('gf')) {
       final gf = father.fatherId.isNotEmpty ? data.byId(father.fatherId) : null;
-      addPersonQ(paternal, 'نام پدربزرگ پدری شما چیست؟', gf, male: true);
+      addPersonQ(paternal, tr('نام پدربزرگ پدری شما چیست؟'), gf, male: true);
     }
     final fSibs = data
         .siblingsIds(father.id)
@@ -329,7 +333,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
       }
     }
     if (patCousins.isNotEmpty) {
-      addMultiQ(hard, 'نام یکی از دخترعمو یا عمه‌زاده‌های خود را بنویسید.',
+      addMultiQ(hard, tr('نام یکی از دخترعمو یا عمه‌زاده‌های خود را بنویسید.'),
           patCousins,
           female: true);
     }
@@ -337,7 +341,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
 
   if (mother != null) {
     final mgm = mother.motherId.isNotEmpty ? data.byId(mother.motherId) : null;
-    addPersonQ(hard, 'نام مادربزرگ مادری شما چیست؟', mgm, female: true);
+    addPersonQ(hard, tr('نام مادربزرگ مادری شما چیست؟'), mgm, female: true);
     if (!exclude.contains('muncle')) {
       final uncles = data
           .siblingsIds(mother.id)
@@ -346,13 +350,13 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Male')
           .toList();
       if (uncles.isNotEmpty) {
-        addMultiQ(maternal, 'نام یکی از دایی‌های خود را بنویسید.', uncles,
+        addMultiQ(maternal, tr('نام یکی از دایی‌های خود را بنویسید.'), uncles,
             male: true);
       }
     }
     if (!exclude.contains('mgf')) {
       final mgf = mother.fatherId.isNotEmpty ? data.byId(mother.fatherId) : null;
-      addPersonQ(maternal, 'نام پدربزرگ مادری شما چیست؟', mgf, male: true);
+      addPersonQ(maternal, tr('نام پدربزرگ مادری شما چیست؟'), mgf, male: true);
     }
     if (!exclude.contains('aunt')) {
       final aunts = data
@@ -362,7 +366,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .where((x) => usableName(x) && x.gender == 'Female')
           .toList();
       if (aunts.isNotEmpty) {
-        addMultiQ(maternal, 'نام یکی از خاله‌های خود را بنویسید.', aunts,
+        addMultiQ(maternal, tr('نام یکی از خاله‌های خود را بنویسید.'), aunts,
             female: true);
       }
     }
@@ -379,7 +383,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
       }
     }
     if (matCousins.isNotEmpty) {
-      addMultiQ(hard, 'نام یکی از دخترخاله یا دایی‌زاده‌های خود را بنویسید.',
+      addMultiQ(hard, tr('نام یکی از دخترخاله یا دایی‌زاده‌های خود را بنویسید.'),
           matCousins,
           female: true);
     }
@@ -388,7 +392,7 @@ List<QuizItem> buildIdentityQuestions(Person p,
   // سوال سال تولد (اگر ثبت شده باشد)
   final by = normalizeDigitsOnly(p.birthYear);
   if (by.length == 4) {
-    hard.add(QuizItem('سال تولد شما چند است؟ (شمسی یا میلادی)', [by], 'qN'));
+    hard.add(QuizItem(tr('سال تولد شما چند است؟ (شمسی یا میلادی)'), [by], 'qN'));
   }
 
   // سال تولد بستگان نزدیک و نام فرزند با سال تولد مشخص (پاسخ‌های دقیق و کم‌حدس)
@@ -396,14 +400,14 @@ List<QuizItem> buildIdentityQuestions(Person p,
     if (x == null) return;
     final y = normalizeDigitsOnly(x.birthYear);
     if (y.length == 4) {
-      hard.add(QuizItem('$q (شمسی یا میلادی)', [y], 'qN'));
+      hard.add(QuizItem(trf('{0} (شمسی یا میلادی)', [q]), [y], 'qN'));
     }
   }
 
-  addBirthYearQ('سال تولد پدر شما چند است؟', father);
-  addBirthYearQ('سال تولد مادر شما چند است؟', mother);
+  addBirthYearQ(tr('سال تولد پدر شما چند است؟'), father);
+  addBirthYearQ(tr('سال تولد مادر شما چند است؟'), mother);
   for (final sp in spouses) {
-    addBirthYearQ('سال تولد همسرتان چند است؟', sp);
+    addBirthYearQ(tr('سال تولد همسرتان چند است؟'), sp);
   }
   final kidsByYear = <String, List<Person>>{};
   for (final k in kids) {
@@ -415,10 +419,10 @@ List<QuizItem> buildIdentityQuestions(Person p,
     final allMale = group.every((x) => x.gender != 'Female');
     final yLabel = birthYearFaLabel(int.tryParse(y) ?? 0);
     final label = allFemale
-        ? 'نام دخترتان که سال تولدش $yLabel است چیست؟'
+        ? trf('نام دخترتان که سال تولدش {0} است چیست؟', [yLabel])
         : allMale
-            ? 'نام پسرتان که سال تولدش $yLabel است چیست؟'
-            : 'نام فرزندتان که سال تولدش $yLabel است چیست؟';
+            ? trf('نام پسرتان که سال تولدش {0} است چیست؟', [yLabel])
+            : trf('نام فرزندتان که سال تولدش {0} است چیست؟', [yLabel]);
     addMultiQ(hard, label, group, female: allFemale, male: allMale);
   });
 
@@ -438,32 +442,32 @@ List<QuizItem> buildIdentityQuestions(Person p,
           .map(data.byId)
           .whereType<Person>()
           .toList();
-  addPhoneGroup(phoneFemale, 'خودتان', [p]);
-  addPhoneGroup(phoneFemale, 'مادرتان', [mother]);
+  addPhoneGroup(phoneFemale, tr('خودتان'), [p]);
+  addPhoneGroup(phoneFemale, tr('مادرتان'), [mother]);
   addPhoneGroup(
-      phoneFemale, 'همسرتان', spouses.where((x) => x.gender == 'Female'));
-  addPhoneGroup(phoneFemale, 'یکی از خواهرانتان',
+      phoneFemale, tr('همسرتان'), spouses.where((x) => x.gender == 'Female'));
+  addPhoneGroup(phoneFemale, tr('یکی از خواهرانتان'),
       sibs.where((x) => x.gender == 'Female'));
-  addPhoneGroup(phoneFemale, 'یکی از دخترانتان',
+  addPhoneGroup(phoneFemale, tr('یکی از دخترانتان'),
       kids.where((x) => x.gender == 'Female'));
-  addPhoneGroup(phoneFemale, 'یکی از عمه‌هایتان',
+  addPhoneGroup(phoneFemale, tr('یکی از عمه‌هایتان'),
       paternalSibs.where((x) => x.gender == 'Female'));
-  addPhoneGroup(phoneFemale, 'یکی از خاله‌هایتان',
+  addPhoneGroup(phoneFemale, tr('یکی از خاله‌هایتان'),
       maternalSibs.where((x) => x.gender == 'Female'));
-  addPhoneGroup(phoneFemale, 'یکی از بستگان زن همسرتان',
+  addPhoneGroup(phoneFemale, tr('یکی از بستگان زن همسرتان'),
       inlawRelatives.where((x) => x.gender == 'Female'));
-  addPhoneGroup(phoneOther, 'پدرتان', [father]);
+  addPhoneGroup(phoneOther, tr('پدرتان'), [father]);
   addPhoneGroup(
-      phoneOther, 'همسرتان', spouses.where((x) => x.gender != 'Female'));
-  addPhoneGroup(phoneOther, 'یکی از برادرانتان',
+      phoneOther, tr('همسرتان'), spouses.where((x) => x.gender != 'Female'));
+  addPhoneGroup(phoneOther, tr('یکی از برادرانتان'),
       sibs.where((x) => x.gender != 'Female'));
-  addPhoneGroup(phoneOther, 'یکی از پسرانتان',
+  addPhoneGroup(phoneOther, tr('یکی از پسرانتان'),
       kids.where((x) => x.gender != 'Female'));
-  addPhoneGroup(phoneOther, 'یکی از عموهایتان',
+  addPhoneGroup(phoneOther, tr('یکی از عموهایتان'),
       paternalSibs.where((x) => x.gender != 'Female'));
-  addPhoneGroup(phoneOther, 'یکی از دایی‌هایتان',
+  addPhoneGroup(phoneOther, tr('یکی از دایی‌هایتان'),
       maternalSibs.where((x) => x.gender != 'Female'));
-  addPhoneGroup(phoneOther, 'یکی از بستگان مرد همسرتان',
+  addPhoneGroup(phoneOther, tr('یکی از بستگان مرد همسرتان'),
       inlawRelatives.where((x) => x.gender != 'Female'));
 
   final picked = <QuizItem>[];

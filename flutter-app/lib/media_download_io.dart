@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'i18n.dart';
 import 'net_client.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -35,7 +36,7 @@ Future<MediaDownloadResult> saveMediaFile({
       if (await src.exists()) bytes = await src.readAsBytes();
     }
     if (bytes == null || bytes.isEmpty) {
-      return const MediaDownloadResult(false, 'فایل در دسترس نیست.');
+      return       MediaDownloadResult(false, tr('فایل در دسترس نیست.'));
     }
 
     Directory? targetDir;
@@ -68,10 +69,10 @@ Future<MediaDownloadResult> saveMediaFile({
     }
     await outFile.writeAsBytes(bytes, flush: true);
     final displayFolder = Platform.isAndroid && outFile.path.contains('/Download')
-        ? 'پوشهٔ دانلودها'
-        : 'حافظهٔ برنامه';
-    return MediaDownloadResult(true, 'در $displayFolder ذخیره شد ✓');
+        ? tr('پوشهٔ دانلودها')
+        : tr('حافظهٔ برنامه');
+    return MediaDownloadResult(true, trf('در {0} ذخیره شد ✓', [displayFolder]));
   } catch (_) {
-    return const MediaDownloadResult(false, 'ذخیرهٔ فایل ناموفق بود — از دکمهٔ اشتراک استفاده کنید.');
+    return       MediaDownloadResult(false, tr('ذخیرهٔ فایل ناموفق بود — از دکمهٔ اشتراک استفاده کنید.'));
   }
 }

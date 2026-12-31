@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -38,7 +39,7 @@ Future<void> _firebaseBgHandler(RemoteMessage message) async {
         NotificationDetails(
           android: AndroidNotificationDetails(
             'calls_v2',
-            'تماس‌های ورودی',
+            tr('تماس‌های ورودی'),
             icon: 'ic_stat_notify',
             largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             color: const Color(0xFF145DA0),
@@ -67,7 +68,7 @@ Future<void> _firebaseBgHandler(RemoteMessage message) async {
         NotificationDetails(
           android: AndroidNotificationDetails(
             'chat',
-            'پیام‌ها و اعلان‌ها',
+            tr('پیام‌ها و اعلان‌ها'),
             icon: 'ic_stat_notify',
             color: const Color(0xFF145DA0),
             tag: tag,
@@ -89,6 +90,10 @@ class FcmService {
   static StreamSubscription<RemoteMessage>? _fgSub;
 
   static String? get currentToken => _token;
+  static Future<void> refreshLang() async {
+    final t = _token;
+    if (t != null && t.isNotEmpty) await _registerWithServer(t);
+  }
 
   static Future<String> _deviceId() async {
     final prefs = await SharedPreferences.getInstance();
@@ -169,6 +174,7 @@ class FcmService {
               'uid': uid,
               'device_id': deviceId,
               'token': token,
+              'lang': currentLang.name,
             }),
           )
           .timeout(const Duration(seconds: 10));

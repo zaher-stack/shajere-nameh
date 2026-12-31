@@ -1,4 +1,5 @@
 import 'data.dart';
+import 'i18n.dart';
 import 'tree_store.dart';
 
 /// Privacy policy shared by the chart and the step-by-step interview.
@@ -111,7 +112,7 @@ class TreeScope {
 
   String nameFor(Person p) {
     if (isNameOnlyAncestor(p.id)) return p.displayName;
-    if (!canSee(p.id)) return 'اطلاعات محفوظ';
+    if (!canSee(p.id)) return tr('اطلاعات محفوظ');
     return p.displayName;
   }
 

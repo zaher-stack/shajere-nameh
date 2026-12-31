@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../i18n.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -127,7 +128,7 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+            .showSnackBar(      SnackBar(content: Text(tr('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.'))));
       }
       return;
     }
@@ -295,7 +296,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (cid == null || cid == 'local') return;
     if (nowHas && (_typingThrottle == null || !_typingThrottle!.isActive)) {
       _typingThrottle = Timer(const Duration(seconds: 3), () {});
-      final name = AppData.instance.byId(Session.myId)?.displayName ?? 'عضو';
+      final name = AppData.instance.byId(Session.myId)?.displayName ?? tr('عضو');
       WsChatTransport.instance.sendTyping(cid, name, recording: recording);
     }
   }
@@ -309,7 +310,7 @@ class _ChatScreenState extends State<ChatScreen> {
         final name = '${ev.data['name'] ?? 'کاربر'}';
         final rec = ev.data['rec'] == true;
         typingLabelN.value =
-            rec ? '$name در حال ضبط صدا…' : '$name در حال نوشتن…';
+            rec ? trf('{0} در حال ضبط صدا…', [name]) : trf('{0} در حال نوشتن…', [name]);
         _typingExpireTimer?.cancel();
         _typingExpireTimer = Timer(const Duration(seconds: 5), () {
           if (mounted) typingLabelN.value = null;
@@ -401,16 +402,16 @@ class _ChatScreenState extends State<ChatScreen> {
       final isVid = '${m['callMode'] ?? ''}' == 'video';
       final st = '${m['callState'] ?? 'answered'}';
       final dur = ((m['dur'] ?? 0) as num).toInt();
-      if (st == 'missed') return isVid ? 'تماس تصویری بی‌پاسخ' : 'تماس صوتی بی‌پاسخ';
-      if (st == 'rejected') return isVid ? 'تماس تصویری رد شده' : 'تماس صوتی رد شده';
+      if (st == 'missed') return isVid ? tr('تماس تصویری بی‌پاسخ') : tr('تماس صوتی بی‌پاسخ');
+      if (st == 'rejected') return isVid ? tr('تماس تصویری رد شده') : tr('تماس صوتی رد شده');
       return '${isVid ? 'تماس تصویری' : 'تماس صوتی'} (${formatCallDurationFa(dur)})';
     }
-    if ('${m['img'] ?? ''}'.isNotEmpty) return '🖼 تصویر';
-    if ('${m['aud'] ?? ''}'.isNotEmpty) return '🎙 پیام صوتی';
+    if ('${m['img'] ?? ''}'.isNotEmpty) return tr('🖼 تصویر');
+    if ('${m['aud'] ?? ''}'.isNotEmpty) return tr('🎙 پیام صوتی');
     if ('${m['fil'] ?? ''}'.isNotEmpty) return '📎 ${m['filn'] ?? 'فایل'}';
     if (m['poll'] is Map) return '📊 ${(m['poll'] as Map)['q'] ?? 'نظرسنجی'}';
     final x = '${m['x'] ?? m['body'] ?? ''}'.replaceAll('**', '').replaceAll('||', '');
-    return x.isEmpty ? 'پیام جدید' : x;
+    return x.isEmpty ? tr('پیام جدید') : x;
   }
 
   Future<void> _loadEntries({
@@ -473,13 +474,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
     // اجرای موازی بارگذاری همهٔ گفتگوها به‌جای خواندن ترتیبی از دیسک
     final specs = <({String id, String title, String folder, String? peer, ChannelDef? def, bool joinable})>[
-      (id: 'public', title: 'عمومی طایفه', folder: 'group', peer: null, def: null, joinable: false),
+      (id: 'public', title: tr('عمومی طایفه'), folder: 'group', peer: null, def: null, joinable: false),
     ];
 
     if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin)) {
       specs.add((
         id: ChannelRegistry.councilChannelId,
-        title: 'شوراها',
+        title: tr('شوراها'),
         folder: 'channel',
         peer: null,
         def: ChannelRegistry.councilChannel(),
@@ -525,7 +526,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ));
     }
 
-    specs.add((id: 'local', title: 'پیام‌های ذخیره‌شده', folder: 'saved', peer: null, def: null, joinable: false));
+    specs.add((id: 'local', title: tr('پیام‌های ذخیره‌شده'), folder: 'saved', peer: null, def: null, joinable: false));
 
     list.addAll(await Future.wait(specs.map((s) => buildEntry(
           id: s.id,
@@ -795,7 +796,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (to.isNotEmpty && to != Session.myId) continue;
         await Reminders.notifyNow(
           id: 6000 + (DateTime.now().millisecondsSinceEpoch & 0x7fff),
-          title: _activeEntry?.title ?? 'گفتگو',
+          title: _activeEntry?.title ?? tr('گفتگو'),
           body: _previewOf(m),
         );
         break;
@@ -912,7 +913,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = input.text.trim();
     if (cid == null || text.isEmpty || sending) return;
 
-    final meName = AppData.instance.byId(Session.myId)?.displayName ?? 'عضو';
+    final meName = AppData.instance.byId(Session.myId)?.displayName ?? tr('عضو');
     final ts = DateTime.now().millisecondsSinceEpoch;
 
     // ویرایش پیام قبلی
@@ -940,7 +941,7 @@ class _ChatScreenState extends State<ChatScreen> {
             await ChatService.postOrQueuePersisted(cid, updated);
         if (editRes.persistFailed && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('صف ارسال پر است؛ ویرایش ذخیره نشد. دوباره تلاش کنید.'),
+            content: Text(tr('صف ارسال پر است؛ ویرایش ذخیره نشد. دوباره تلاش کنید.')),
           ));
         }
         if (dmWith != null) await DmStore.add(dmWith!);
@@ -990,7 +991,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-            'صف ارسال پر است؛ پیام شما حفظ نشد و در کادر نوشته باقی ماند.'),
+            tr('صف ارسال پر است؛ پیام شما حفظ نشد و در کادر نوشته باقی ماند.')),
       ));
       return;
     }
@@ -1017,17 +1018,17 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!res.confirmed) {
       final msg = switch (sendErr) {
         'not_mahram' || 'mahram_only' || 'chat_restricted_mahram' =>
-          'ارسال پیام مجاز نیست (محدودیت چت محارم)',
+          tr('ارسال پیام مجاز نیست (محدودیت چت محارم)'),
         'chat_restricted_degree' =>
-          'ارسال پیام مجاز نیست (محدودیت درجه فامیلی)',
-        'female_closed' => 'گفتگوی خصوصی برای این پروفایل بسته است',
+          tr('ارسال پیام مجاز نیست (محدودیت درجه فامیلی)'),
+        'female_closed' => tr('گفتگوی خصوصی برای این پروفایل بسته است'),
         'forbidden_channel' || 'forbidden_private_dm' =>
-          'دسترسی ارسال در این گفتگو مجاز نیست',
-        'bad_body' => 'قالب پیام نامعتبر است؛ لطفاً دوباره تلاش کنید',
+          tr('دسترسی ارسال در این گفتگو مجاز نیست'),
+        'bad_body' => tr('قالب پیام نامعتبر است؛ لطفاً دوباره تلاش کنید'),
         '' => WsChatTransport.instance.isConnected
-            ? 'سرور پاسخ نداد؛ پیام در صف ذخیره شد و دوباره ارسال می‌شود'
-            : 'آفلاین: پیام در صف ذخیره شد و با اتصال اینترنت ارسال می‌شود',
-        _ => 'ارسال پیام توسط سرور رد شد ($sendErr)',
+            ? tr('سرور پاسخ نداد؛ پیام در صف ذخیره شد و دوباره ارسال می‌شود')
+            : tr('آفلاین: پیام در صف ذخیره شد و با اتصال اینترنت ارسال می‌شود'),
+        _ => trf('ارسال پیام توسط سرور رد شد ({0})', [sendErr]),
       };
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(msg)));
@@ -1061,7 +1062,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final payload = <String, dynamic>{
       'k': '${Session.myId}-$ts',
       'i': Session.myId,
-      'n': me?.displayName ?? 'عضو',
+      'n': me?.displayName ?? tr('عضو'),
       't': ts,
       'x': input.text.trim(),
       if (kind == 'img') 'img': name,
@@ -1087,7 +1088,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (dmWith != null) await DmStore.add(dmWith!);
       if (!ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ارسال نشد؛ اتصال اینترنت را بررسی کنید')),
+                SnackBar(content: Text(tr('ارسال نشد؛ اتصال اینترنت را بررسی کنید'))),
         );
       }
     }
@@ -1105,17 +1106,17 @@ class _ChatScreenState extends State<ChatScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('ایجاد نظرسنجی در گفتگو'),
+        title:       Text(tr('ایجاد نظرسنجی در گفتگو')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: qCtrl, decoration: const InputDecoration(labelText: 'سؤال نظرسنجی')),
+              TextField(controller: qCtrl, decoration:       InputDecoration(labelText: tr('سؤال نظرسنجی'))),
               const SizedBox(height: 8),
               for (var i = 0; i < optCtrls.length; i++) ...[
                 TextField(
                   controller: optCtrls[i],
-                  decoration: InputDecoration(labelText: 'گزینه ${toFaDigits(i + 1)}${i >= 2 ? ' (اختیاری)' : ''}'),
+                  decoration: InputDecoration(labelText: trf('گزینه {0}{1}', [toFaDigits(i + 1), i >= 2 ? tr(' (اختیاری)') : ''])),
                 ),
                 const SizedBox(height: 6),
               ],
@@ -1123,11 +1124,11 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child:       Text(tr('انصراف'))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2AABEE)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ارسال نظرسنجی'),
+            child:       Text(tr('ارسال نظرسنجی')),
           ),
         ],
       ),
@@ -1143,7 +1144,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final payload = <String, dynamic>{
       'k': '${Session.myId}-$ts',
       'i': Session.myId,
-      'n': AppData.instance.byId(Session.myId)?.displayName ?? 'عضو',
+      'n': AppData.instance.byId(Session.myId)?.displayName ?? tr('عضو'),
       't': ts,
       'x': '',
       'poll': {'q': qCtrl.text.trim(), 'opts': opts},
@@ -1165,7 +1166,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!recording && !ChatService.mediaCan('aud')) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ارسال پیام صوتی در حال حاضر برای شما فعال نیست')),
+                  SnackBar(content: Text(tr('ارسال پیام صوتی در حال حاضر برای شما فعال نیست'))),
           );
         }
         return;
@@ -1192,8 +1193,8 @@ class _ChatScreenState extends State<ChatScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(_webRec.lastWasSilent
-                    ? 'صدایی ضبط نشد؛ میکروفون صدا نمی‌گیرد و بی‌صداست — دسترسی میکروفون و وسیلهٔ ورودی صدا را بررسی کنید و دوباره ضبط کنید'
-                    : 'صدایی ضبط نشد؛ دوباره امتحان کنید'),
+                    ? tr('صدایی ضبط نشد؛ میکروفون صدا نمی‌گیرد و بی‌صداست — دسترسی میکروفون و وسیلهٔ ورودی صدا را بررسی کنید و دوباره ضبط کنید')
+                    : tr('صدایی ضبط نشد؛ دوباره امتحان کنید')),
               ),
             );
           }
@@ -1203,8 +1204,8 @@ class _ChatScreenState extends State<ChatScreen> {
         if (!ok) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('دسترسی به میکروفون داده نشد یا مرورگر از ضبط صوت پشتیبانی نمی‌کند'),
+                    SnackBar(
+                content: Text(tr('دسترسی به میکروفون داده نشد یا مرورگر از ضبط صوت پشتیبانی نمی‌کند')),
               ),
             );
           }
@@ -1240,8 +1241,8 @@ class _ChatScreenState extends State<ChatScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(_webRec.lastWasSilent
-                    ? 'صدایی ضبط نشد؛ میکروفون صدا نمی‌گیرد و بی‌صداست — دسترسی میکروفون و وسیلهٔ ورودی صدا را بررسی کنید و دوباره ضبط کنید'
-                    : 'صدایی ضبط نشد؛ دوباره امتحان کنید'),
+                    ? tr('صدایی ضبط نشد؛ میکروفون صدا نمی‌گیرد و بی‌صداست — دسترسی میکروفون و وسیلهٔ ورودی صدا را بررسی کنید و دوباره ضبط کنید')
+                    : tr('صدایی ضبط نشد؛ دوباره امتحان کنید')),
               ),
             );
           }
@@ -1334,7 +1335,7 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.all(14),
-                child: Text('فوروارد به…',
+                child: Text(tr('فوروارد به…'),
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: p.textStrong)),
               ),
               Expanded(
@@ -1365,7 +1366,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ...orig,
         'k': '${Session.myId}-$ts',
         'i': Session.myId,
-        'n': AppData.instance.byId(Session.myId)?.displayName ?? 'عضو',
+        'n': AppData.instance.byId(Session.myId)?.displayName ?? tr('عضو'),
         't': ts,
         'fw': '${orig['n'] ?? 'عضو'}',
       };
@@ -1382,7 +1383,7 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('به «${dest.title}» فوروارد شد ↗')),
+        SnackBar(content: Text(trf('به «{0}» فوروارد شد ↗', [dest.title]))),
       );
     }
   }
@@ -1458,7 +1459,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.reply_rounded, color: p.muted),
-                title: Text('پاسخ', style: TextStyle(color: p.text)),
+                title: Text(tr('پاسخ'), style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() => replyTarget = m);
@@ -1468,12 +1469,12 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.copy_rounded, color: p.muted),
-                title: Text('کپی متن', style: TextStyle(color: p.text)),
+                title: Text(tr('کپی متن'), style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
                   Clipboard.setData(ClipboardData(text: '${m['x'] ?? _previewOf(m)}'));
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('متن کپی شد')),
+                          SnackBar(content: Text(tr('متن کپی شد'))),
                   );
                 },
               ),
@@ -1481,7 +1482,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.edit_rounded, color: p.muted),
-                title: Text('ویرایش پیام', style: TextStyle(color: p.text)),
+                title: Text(tr('ویرایش پیام'), style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() {
@@ -1494,7 +1495,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.push_pin_rounded, color: p.muted),
-                title: Text(isPin ? 'برداشتن سنجاق' : 'سنجاق کردن پیام',
+                title: Text(isPin ? tr('برداشتن سنجاق') : tr('سنجاق کردن پیام'),
                     style: TextStyle(color: p.text)),
                 onTap: () async {
                   Navigator.pop(ctx);
@@ -1516,7 +1517,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.forward_rounded, color: p.muted),
-                title: Text('فوروارد پیام', style: TextStyle(color: p.text)),
+                title: Text(tr('فوروارد پیام'), style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _forwardMessages([m], p);
@@ -1526,7 +1527,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.check_circle_outline_rounded, color: p.muted),
-                title: Text('انتخاب چندتایی', style: TextStyle(color: p.text)),
+                title: Text(tr('انتخاب چندتایی'), style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() {
@@ -1538,7 +1539,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ListTile(
               dense: true,
               leading: Icon(Icons.person_rounded, color: p.muted),
-              title: Text('مشاهدهٔ پروفایل و نسبت', style: TextStyle(color: p.text)),
+              title: Text(tr('مشاهدهٔ پروفایل و نسبت'), style: TextStyle(color: p.text)),
               onTap: () {
                 Navigator.pop(ctx);
                 final pid = '${m['i'] ?? ''}';
@@ -1549,7 +1550,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ListTile(
                 dense: true,
                 leading: Icon(Icons.delete_rounded, color: p.danger),
-                title: Text('حذف پیام (برای همه)', style: TextStyle(color: p.danger)),
+                title: Text(tr('حذف پیام (برای همه)'), style: TextStyle(color: p.danger)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _deleteMsg(m);
@@ -1626,8 +1627,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   children: [
                     Text(
                       pending
-                          ? 'درخواست ساخت کانال طایفه‌ای ارسال شده'
-                          : 'کانال طایفه‌ای و شورا ندارید',
+                          ? tr('درخواست ساخت کانال طایفه‌ای ارسال شده')
+                          : tr('کانال طایفه‌ای و شورا ندارید'),
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 12.5,
@@ -1637,8 +1638,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(height: 2),
                     Text(
                       pending
-                          ? 'درخواست شما در پنل مدیریت ثبت شده و پس از بررسی مدیر، کانال و شورا ساخته خواهد شد.'
-                          : 'برای ساخت کانال طایفه‌ای خود و تعیین شورا باید اقدام کرده و با مدیر در ارتباط باشید.',
+                          ? tr('درخواست شما در پنل مدیریت ثبت شده و پس از بررسی مدیر، کانال و شورا ساخته خواهد شد.')
+                          : tr('برای ساخت کانال طایفه‌ای خود و تعیین شورا باید اقدام کرده و با مدیر در ارتباط باشید.'),
                       style: TextStyle(
                         fontSize: 11.2,
                         color: p.muted,
@@ -1669,7 +1670,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   size: 16,
                 ),
                 label: Text(
-                  pending ? 'ارسال توضیح بیشتر' : 'درخواست ساخت کانال',
+                  pending ? tr('ارسال توضیح بیشتر') : tr('درخواست ساخت کانال'),
                   style: const TextStyle(fontSize: 11.5),
                 ),
                 onPressed: _openChannelRequestDialog,
@@ -1685,8 +1686,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
-                  label: const Text(
-                    'پیام به مدیر',
+                  label:       Text(
+                    tr('پیام به مدیر'),
                     style: TextStyle(fontSize: 11.5),
                   ),
                   onPressed: () {
@@ -1716,14 +1717,14 @@ class _ChatScreenState extends State<ChatScreen> {
     final send = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('درخواست ساخت کانال طایفه‌ای و شورا'),
+        title:       Text(tr('درخواست ساخت کانال طایفه‌ای و شورا')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'درخواست شما همراه با مشخصات ($name${branch.isNotEmpty ? ' · شاخه $branch' : ''}) به پنل مدیریت ارسال می‌شود.',
+                trf('درخواست شما همراه با مشخصات ({0}{1}) به پنل مدیریت ارسال می‌شود.', [name, branch.isNotEmpty ? trf(' · شاخه {0}', [branch]) : '']),
                 style: const TextStyle(fontSize: 12, height: 1.6),
               ),
               const SizedBox(height: 12),
@@ -1731,10 +1732,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 controller: noteCtrl,
                 maxLines: 4,
                 minLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'توضیحات / نام شورا یا اعضای پیشنهادی (اختیاری)',
+                decoration:       InputDecoration(
+                  labelText: tr('توضیحات / نام شورا یا اعضای پیشنهادی (اختیاری)'),
                   hintText:
-                      'مثلاً: لطفاً کانال طایفه ما را بسازید و آقای ... را به‌عنوان شورا تعیین کنید.',
+                      tr('مثلاً: لطفاً کانال طایفه ما را بسازید و آقای ... را به‌عنوان شورا تعیین کنید.'),
                 ),
               ),
             ],
@@ -1743,11 +1744,11 @@ class _ChatScreenState extends State<ChatScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('انصراف'),
+            child:       Text(tr('انصراف')),
           ),
           ElevatedButton.icon(
             icon: const Icon(Icons.send_rounded, size: 17),
-            label: const Text('ارسال به مدیر'),
+            label:       Text(tr('ارسال به مدیر')),
             onPressed: () => Navigator.pop(ctx, true),
           ),
         ],
@@ -1768,8 +1769,8 @@ class _ChatScreenState extends State<ChatScreen> {
       SnackBar(
         content: Text(
           ok
-              ? 'درخواست ساخت کانال شما برای مدیر ارسال شد ✓'
-              : 'ارسال درخواست انجام نشد. لطفاً دوباره تلاش کنید.',
+              ? tr('درخواست ساخت کانال شما برای مدیر ارسال شد ✓')
+              : tr('ارسال درخواست انجام نشد. لطفاً دوباره تلاش کنید.'),
         ),
       ),
     );
@@ -1797,7 +1798,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: activeChatId == null
                         ? Center(
                             child: Text(
-                              'یک گفتگو را از فهرست انتخاب کنید',
+                              tr('یک گفتگو را از فهرست انتخاب کنید'),
                               style: TextStyle(color: p.muted, fontSize: 14),
                             ),
                           )
@@ -1825,11 +1826,11 @@ class _ChatScreenState extends State<ChatScreen> {
       return e.folder == activeFolder;
     }).toList();
 
-    final folders = const [
-      ['all', 'همه'],
-      ['dm', 'شخصی'],
-      ['group', 'گروه‌ها'],
-      ['channel', 'کانال‌ها'],
+    final folders =       [
+      ['all', tr('همه')],
+      ['dm', tr('شخصی')],
+      ['group', tr('گروه‌ها')],
+      ['channel', tr('کانال‌ها')],
     ];
 
     return Container(
@@ -1858,10 +1859,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             : 1.0;
                         return Tooltip(
                           message: st == RealtimeState.connected
-                              ? 'متصل به سرور'
+                              ? tr('متصل به سرور')
                               : (st == RealtimeState.connecting
-                                  ? 'در حال اتصال'
-                                  : 'قطع شد'),
+                                  ? tr('در حال اتصال')
+                                  : tr('قطع شد')),
                           child: Container(
                             width: 9,
                             height: 9,
@@ -1900,7 +1901,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               focusedBorder: InputBorder.none,
                               filled: false,
                               contentPadding: EdgeInsets.zero,
-                              hintText: 'جستجو در گفتگوها…',
+                              hintText: tr('جستجو در گفتگوها…'),
                               hintStyle: TextStyle(color: p.muted, fontSize: 13),
                             ),
                           ),
@@ -1910,12 +1911,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'تغییر رنگ آبی/بنفش',
+                  tooltip: tr('تغییر رنگ آبی/بنفش'),
                   icon: Icon(Icons.palette_rounded, color: p.brand, size: 21),
                   onPressed: ChatThemeStore.toggleAccent,
                 ),
                 IconButton(
-                  tooltip: 'تم روشن/تاریک',
+                  tooltip: tr('تم روشن/تاریک'),
                   icon: Icon(
                     p.dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
                     color: p.muted,
@@ -1998,7 +1999,7 @@ class _ChatScreenState extends State<ChatScreen> {
               } catch (_) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+                      .showSnackBar(      SnackBar(content: Text(tr('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.'))));
                 }
                 return;
               }
@@ -2028,10 +2029,10 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('اعلان‌ها',
+                        Text(tr('اعلان‌ها'),
                             style: TextStyle(
                                 fontWeight: FontWeight.w800, fontSize: 13.5, color: p.textStrong)),
-                        Text('اعلان فوت، صندوق تعزیه و اطلاعیه‌های رسمی',
+                        Text(tr('اعلان فوت، صندوق تعزیه و اطلاعیه‌های رسمی'),
                             style: TextStyle(fontSize: 11.5, color: p.muted),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
@@ -2168,7 +2169,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                               ? Text.rich(
                                                   TextSpan(children: [
                                                     TextSpan(
-                                                      text: 'پیش‌نویس: ',
+                                                      text: tr('پیش‌نویس: '),
                                                       style: TextStyle(
                                                         color: isActive
                                                             ? const Color(0xFFFFD6D6)
@@ -2187,8 +2188,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 )
                                               : Text(
                                                   e.joinable
-                                                      ? '🌐 کانال/گروه باز — برای عضویت لمس کنید'
-                                                      : (e.preview.isEmpty ? 'بدون پیام' : e.preview),
+                                                      ? tr('🌐 کانال/گروه باز — برای عضویت لمس کنید')
+                                                      : (e.preview.isEmpty ? tr('بدون پیام') : e.preview),
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
                                                   style: TextStyle(
@@ -2274,7 +2275,7 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             ListTile(
               leading: Icon(Icons.push_pin_rounded, color: p.muted),
-              title: Text(e.pinned ? 'برداشتن سنجاق چت' : 'سنجاق چت به بالا',
+              title: Text(e.pinned ? tr('برداشتن سنجاق چت') : tr('سنجاق چت به بالا'),
                   style: TextStyle(color: p.text)),
               onTap: () async {
                 Navigator.pop(ctx);
@@ -2286,7 +2287,7 @@ class _ChatScreenState extends State<ChatScreen> {
               leading: Icon(
                   e.muted ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
                   color: p.muted),
-              title: Text(e.muted ? 'فعال‌سازی اعلان' : 'بی‌صدا کردن گفتگو',
+              title: Text(e.muted ? tr('فعال‌سازی اعلان') : tr('بی‌صدا کردن گفتگو'),
                   style: TextStyle(color: p.text)),
               onTap: () async {
                 Navigator.pop(ctx);
@@ -2297,7 +2298,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if (e.def != null && e.id != ChannelRegistry.councilChannelId)
               ListTile(
                 leading: Icon(Icons.info_outline_rounded, color: p.muted),
-                title: Text('اطلاعات، اعضا و رأی‌گیری', style: TextStyle(color: p.text)),
+                title: Text(tr('اطلاعات، اعضا و رأی‌گیری'), style: TextStyle(color: p.text)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _openChannelSettings(context, e.def!);
@@ -2322,10 +2323,10 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             ListTile(
               leading: Icon(Icons.person_add_rounded, color: p.brand),
-              title: Text('شروع گفتگوی شخصی جدید', style: TextStyle(color: p.text)),
+              title: Text(tr('شروع گفتگوی شخصی جدید'), style: TextStyle(color: p.text)),
               onTap: () async {
                 Navigator.pop(ctx);
-                final pid = await showPersonPicker(context, title: 'چت شخصی با چه کسی؟');
+                final pid = await showPersonPicker(context, title: tr('چت شخصی با چه کسی؟'));
                 if (pid == null) return;
                 final targetPerson = AppData.instance.byId(pid);
                 if (targetPerson != null) {
@@ -2353,7 +2354,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if (Session.isAdmin || ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin))
               ListTile(
                 leading: Icon(Icons.group_add_rounded, color: p.brand),
-                title: Text('ایجاد کانال یا گروه جدید (با افزودن دسته‌ای شاخه)',
+                title: Text(tr('ایجاد کانال یا گروه جدید (با افزودن دسته‌ای شاخه)'),
                     style: TextStyle(color: p.text)),
                 onTap: () async {
                   Navigator.pop(ctx);
@@ -2362,7 +2363,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   } catch (_) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context)
-                          .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+                          .showSnackBar(      SnackBar(content: Text(tr('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.'))));
                     }
                     return;
                   }
@@ -2386,7 +2387,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildConversation(TelegramPalette p, {required bool showBack}) {
     final entry = _activeEntry;
     final def = _currentDef;
-    final title = entry?.title ?? (dmWith != null ? _personName(dmWith!) : 'گفتگو');
+    final title = entry?.title ?? (dmWith != null ? _personName(dmWith!) : tr('گفتگو'));
     final searchQ = inChatSearchCtrl.text.trim();
     final pinnedMsg = pinnedMsgId != null
         ? items.where((m) => '${m['k']}' == pinnedMsgId).firstOrNull
@@ -2440,8 +2441,8 @@ class _ChatScreenState extends State<ChatScreen> {
                         SnackBar(
                           duration: const Duration(seconds: 2),
                           content: Text(nowMuted
-                              ? 'اعلان این گفتگو بی‌صدا شد'
-                              : 'اعلان این گفتگو فعال شد'),
+                              ? tr('اعلان این گفتگو بی‌صدا شد')
+                              : tr('اعلان این گفتگو فعال شد')),
                         ),
                       );
                     }
@@ -2546,10 +2547,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                           final rec = PresenceService.recordOfSync(dmWith!);
                                           final onlineNow = rec?.isOnlineNow() ?? false;
                                           final txt = onlineNow
-                                              ? 'آنلاین'
+                                              ? tr('آنلاین')
                                               : (rec != null && rec.hasEverEntered
                                                   ? PresenceService.formatLastSeenMs(rec.lastSeen)
-                                                  : 'نامشخص');
+                                                  : tr('نامشخص'));
                                           return Text(
                                             txt,
                                             maxLines: 1,
@@ -2568,7 +2569,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                       )
                                     else if (def != null)
                                       Text(
-                                        '${toFaDigits(ChannelRegistry.memberIds(def).length)} عضو · ${def.kind == 'channel' ? 'کانال' : 'گروه'}',
+                                        trf('{0} عضو · {1}', [toFaDigits(ChannelRegistry.memberIds(def).length), def.kind == 'channel' ? tr('کانال') : tr('گروه')]),
                                         maxLines: 1,
                                         softWrap: false,
                                         overflow: TextOverflow.ellipsis,
@@ -2578,8 +2579,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     else
                                       Text(
                                         activeChatId == 'local'
-                                            ? 'فضای شخصی محلی'
-                                            : 'گفتگوی همگانی طایفه',
+                                            ? tr('فضای شخصی محلی')
+                                            : tr('گفتگوی همگانی طایفه'),
                                         maxLines: 1,
                                         softWrap: false,
                                         overflow: TextOverflow.ellipsis,
@@ -2609,7 +2610,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _HeaderCallButton(
-                                tooltip: 'تماس صوتی',
+                                tooltip: tr('تماس صوتی'),
                                 bg: p.brandSoft,
                                 color: p.brand,
                                 kind: _CallIconKind.voice,
@@ -2622,7 +2623,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               ),
                               const SizedBox(width: 4),
                               _HeaderCallButton(
-                                tooltip: 'تماس تصویری',
+                                tooltip: tr('تماس تصویری'),
                                 bg: p.brandSoft,
                                 color: p.brand,
                                 kind: _CallIconKind.video,
@@ -2638,13 +2639,13 @@ class _ChatScreenState extends State<ChatScreen> {
                         }
                         if (activeChatId != null && !isLocal) {
                           final roomTitle = activeChatId == 'public'
-                              ? 'عمومی طایفه'
-                              : (def?.name ?? 'گفتگوی گروهی');
+                              ? tr('عمومی طایفه')
+                              : (def?.name ?? tr('گفتگوی گروهی'));
                           return Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _HeaderCallButton(
-                                tooltip: 'تماس صوتی گروهی',
+                                tooltip: tr('تماس صوتی گروهی'),
                                 bg: p.brandSoft,
                                 color: p.brand,
                                 kind: _CallIconKind.voice,
@@ -2657,7 +2658,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               ),
                               const SizedBox(width: 4),
                               _HeaderCallButton(
-                                tooltip: 'تماس تصویری گروهی',
+                                tooltip: tr('تماس تصویری گروهی'),
                                 bg: p.brandSoft,
                                 color: p.brand,
                                 kind: _CallIconKind.video,
@@ -2677,8 +2678,8 @@ class _ChatScreenState extends State<ChatScreen> {
                         if (activeChatId != null && !isLocal)
                           IconButton(
                             tooltip: isMuted
-                                ? 'فعال‌سازی اعلان این گفتگو'
-                                : 'بی‌صدا کردن این گفتگو',
+                                ? tr('فعال‌سازی اعلان این گفتگو')
+                                : tr('بی‌صدا کردن این گفتگو'),
                             icon: Icon(
                               isMuted
                                   ? Icons.notifications_off_rounded
@@ -2689,20 +2690,20 @@ class _ChatScreenState extends State<ChatScreen> {
                             onPressed: toggleMute,
                           ),
                         IconButton(
-                          tooltip: 'جستجو در گفتگو',
+                          tooltip: tr('جستجو در گفتگو'),
                           icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
                           onPressed: toggleSearch,
                         ),
                         if (def != null)
                           IconButton(
-                            tooltip: 'رأی‌گیری شورا',
+                            tooltip: tr('رأی‌گیری شورا'),
                             icon: Icon(Icons.how_to_vote_rounded, color: p.muted, size: 21),
                             onPressed: () =>
                                 _openChannelSettings(context, def, initialTab: 1),
                           ),
                         if (def != null)
                           IconButton(
-                            tooltip: 'اطلاعات و اعضا',
+                            tooltip: tr('اطلاعات و اعضا'),
                             icon: Icon(Icons.more_vert_rounded, color: p.muted, size: 22),
                             onPressed: () => _openChannelSettings(context, def),
                           ),
@@ -2712,13 +2713,13 @@ class _ChatScreenState extends State<ChatScreen> {
                           padding: const EdgeInsets.all(6),
                           constraints:
                               const BoxConstraints(minWidth: 36, minHeight: 36),
-                          tooltip: 'جستجو در گفتگو',
+                          tooltip: tr('جستجو در گفتگو'),
                           icon: Icon(Icons.search_rounded, color: p.muted, size: 22),
                           onPressed: toggleSearch,
                         )
                       else
                         PopupMenuButton<String>(
-                          tooltip: 'گزینه‌های بیشتر',
+                          tooltip: tr('گزینه‌های بیشتر'),
                           padding: EdgeInsets.zero,
                           iconSize: 22,
                           icon: Icon(Icons.more_vert_rounded, color: p.muted),
@@ -2739,13 +2740,13 @@ class _ChatScreenState extends State<ChatScreen> {
                             }
                           },
                           itemBuilder: (_) => [
-                            const PopupMenuItem(
+                                  PopupMenuItem(
                               value: 'search',
                               child: Row(
                                 children: [
                                   Icon(Icons.search_rounded, size: 20),
                                   SizedBox(width: 10),
-                                  Text('جستجو در گفتگو'),
+                                  Text(tr('جستجو در گفتگو')),
                                 ],
                               ),
                             ),
@@ -2761,29 +2762,29 @@ class _ChatScreenState extends State<ChatScreen> {
                                     color: isMuted ? Colors.amber.shade700 : null,
                                   ),
                                   const SizedBox(width: 10),
-                                  Text(isMuted ? 'فعال‌سازی اعلان' : 'بی‌صدا کردن اعلان'),
+                                  Text(isMuted ? tr('فعال‌سازی اعلان') : tr('بی‌صدا کردن اعلان')),
                                 ],
                               ),
                             ),
                             if (def != null)
-                              const PopupMenuItem(
+                                    PopupMenuItem(
                                 value: 'vote',
                                 child: Row(
                                   children: [
                                     Icon(Icons.how_to_vote_rounded, size: 20),
                                     SizedBox(width: 10),
-                                    Text('رأی‌گیری شورا'),
+                                    Text(tr('رأی‌گیری شورا')),
                                   ],
                                 ),
                               ),
                             if (def != null)
-                              const PopupMenuItem(
+                                    PopupMenuItem(
                                 value: 'info',
                                 child: Row(
                                   children: [
                                     Icon(Icons.info_outline_rounded, size: 20),
                                     SizedBox(width: 10),
-                                    Text('اطلاعات و اعضا'),
+                                    Text(tr('اطلاعات و اعضا')),
                                   ],
                                 ),
                               ),
@@ -2809,13 +2810,13 @@ class _ChatScreenState extends State<ChatScreen> {
                         }),
                       ),
                       Text(
-                        '${toFaDigits(selectedIds.length)} انتخاب شده',
+                        trf('{0} انتخاب شده', [toFaDigits(selectedIds.length)]),
                         style: TextStyle(fontWeight: FontWeight.bold, color: p.textStrong),
                       ),
                       const Spacer(),
                       TextButton.icon(
                         icon: Icon(Icons.forward_rounded, size: 18, color: p.brand),
-                        label: Text('فوروارد', style: TextStyle(color: p.brand)),
+                        label: Text(tr('فوروارد'), style: TextStyle(color: p.brand)),
                         onPressed: () {
                           final sel = items.where((m) => selectedIds.contains('${m['k']}')).toList();
                           _forwardMessages(sel, p);
@@ -2823,7 +2824,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       TextButton.icon(
                         icon: Icon(Icons.delete_rounded, size: 18, color: p.danger),
-                        label: Text('حذف', style: TextStyle(color: p.danger)),
+                        label: Text(tr('حذف'), style: TextStyle(color: p.danger)),
                         onPressed: () async {
                           final sel = items.where((m) => selectedIds.contains('${m['k']}')).toList();
                           for (final m in sel) {
@@ -2856,7 +2857,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             isDense: true,
                             filled: true,
                             fillColor: p.surfaceSoft,
-                            hintText: 'جستجو در پیام‌های این گفتگو…',
+                            hintText: tr('جستجو در پیام‌های این گفتگو…'),
                             hintStyle: TextStyle(color: p.muted),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(99),
@@ -2898,7 +2899,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('پیام سنجاق‌شده',
+                              Text(tr('پیام سنجاق‌شده'),
                                   style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.bold,
@@ -2941,8 +2942,8 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                           child: Text(
                             activeChatId == 'local'
-                                ? 'یادداشت‌ها و پیام‌های ذخیره‌شدهٔ شخصی شما'
-                                : 'هنوز پیامی ثبت نشده — اولین پیام را بنویسید!',
+                                ? tr('یادداشت‌ها و پیام‌های ذخیره‌شدهٔ شخصی شما')
+                                : tr('هنوز پیامی ثبت نشده — اولین پیام را بنویسید!'),
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                           ),
                         ),
@@ -2993,9 +2994,9 @@ class _ChatScreenState extends State<ChatScreen> {
                               final failed = st == 'missed' || st == 'rejected';
                               final cColor = failed ? const Color(0xFFE53935) : const Color(0xFF2E9F4C);
                               final label = st == 'missed'
-                                  ? (isVid ? 'تماس تصویری بی‌پاسخ' : 'تماس صوتی بی‌پاسخ')
+                                  ? (isVid ? tr('تماس تصویری بی‌پاسخ') : tr('تماس صوتی بی‌پاسخ'))
                                   : st == 'rejected'
-                                      ? (isVid ? 'تماس تصویری رد شده' : 'تماس صوتی رد شده')
+                                      ? (isVid ? tr('تماس تصویری رد شده') : tr('تماس صوتی رد شده'))
                                       : '${isVid ? 'تماس تصویری' : 'تماس صوتی'} · ${formatCallDurationFa(dur)}';
                               return Column(
                                 children: [
@@ -3123,7 +3124,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   color: p.surface,
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                   child: Text(
-                    'فقط مدیر، شورا و ادمین‌های این کانال می‌توانند پیام ارسال کنند',
+                    tr('فقط مدیر، شورا و ادمین‌های این کانال می‌توانند پیام ارسال کنند'),
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12.5, color: p.muted),
                   ),
@@ -3194,7 +3195,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   Icon(Icons.group_add_rounded, color: p.brand),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text('به «${def.name}» بپیوندید',
+                    child: Text(trf('به «{0}» بپیوندید', [def.name]),
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: p.textStrong)),
                   ),
                   ElevatedButton(
@@ -3208,7 +3209,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       _loadEntries();
                       _loadConversation(def.id);
                     },
-                    child: const Text('عضویت', style: TextStyle(fontSize: 12)),
+                    child:       Text(tr('عضویت'), style: TextStyle(fontSize: 12)),
                   ),
                 ],
               ),
@@ -3241,7 +3242,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 leading: Icon(Icons.payments_rounded, color: p.unread),
                 title: Text('💰 ${r.title}',
                     style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: p.textStrong)),
-                subtitle: Text('${toFaDigits(r.amount)} تومان',
+                subtitle: Text(trf('{0} تومان', [toFaDigits(r.amount)]),
                     style: TextStyle(fontSize: 11, color: p.muted)),
                 trailing: Icon(Icons.chevron_left_rounded, color: p.muted),
                 onTap: () async {
@@ -3250,7 +3251,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   } catch (_) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context)
-                          .showSnackBar(const SnackBar(content: Text('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.')));
+                          .showSnackBar(      SnackBar(content: Text(tr('بارگذاری انجام نشد. اتصال اینترنت را بررسی کنید.'))));
                     }
                     return;
                   }
@@ -3310,7 +3311,7 @@ class _ChatScreenState extends State<ChatScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if ('${m['ed'] ?? 0}' == '1')
-          Text('ویرایش‌شده ',
+          Text(tr('ویرایش‌شده '),
               style: TextStyle(fontSize: 9.5, fontStyle: FontStyle.italic, color: metaColor)),
         Text(timeText, style: TextStyle(fontSize: 10.5, color: metaColor)),
         if (mine) ...[
@@ -3388,7 +3389,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 3),
                           child: Text(
-                            '↗ فوروارد شده از ${m['fw']}',
+                            trf('↗ فوروارد شده از {0}', [m['fw']]),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -3588,8 +3589,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                 children: [
                                   Text(
                                     editingId != null
-                                        ? 'ویرایش پیام'
-                                        : 'پاسخ به ${replyTarget!['n'] ?? ''}',
+                                        ? tr('ویرایش پیام')
+                                        : trf('پاسخ به {0}', [replyTarget!['n'] ?? '']),
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.bold,
@@ -3626,7 +3627,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           children: [
                             GestureDetector(
                               onTap: _cancelRecord,
-                              child: Text('لغو ضبط',
+                              child: Text(tr('لغو ضبط'),
                                   style: TextStyle(
                                       color: p.danger, fontWeight: FontWeight.bold)),
                             ),
@@ -3664,7 +3665,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               style: TextStyle(fontSize: 14.5, color: p.text),
                               textInputAction: TextInputAction.newline,
                               decoration: InputDecoration(
-                                hintText: activeChatId == 'local' ? 'یادداشت…' : 'پیام',
+                                hintText: activeChatId == 'local' ? tr('یادداشت…') : tr('پیام'),
                                 hintStyle: TextStyle(color: p.muted, fontSize: 14.5),
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
@@ -3747,27 +3748,27 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             ListTile(
               leading: Icon(Icons.photo_library_rounded, color: p.brand),
-              title: Text('انتخاب عکس از گالری', style: TextStyle(color: p.text)),
+              title: Text(tr('انتخاب عکس از گالری'), style: TextStyle(color: p.text)),
               onTap: () => Navigator.pop(ctx, 'img'),
             ),
             ListTile(
               leading: Icon(Icons.photo_camera_rounded, color: p.brand),
-              title: Text('گرفتن عکس با دوربین', style: TextStyle(color: p.text)),
+              title: Text(tr('گرفتن عکس با دوربین'), style: TextStyle(color: p.text)),
               onTap: () => Navigator.pop(ctx, 'cam'),
             ),
             ListTile(
               leading: Icon(Icons.insert_drive_file_rounded, color: p.brand),
-              title: Text('ارسال فایل / سند', style: TextStyle(color: p.text)),
+              title: Text(tr('ارسال فایل / سند'), style: TextStyle(color: p.text)),
               onTap: () => Navigator.pop(ctx, 'fil'),
             ),
             ListTile(
               leading: Icon(Icons.bar_chart_rounded, color: p.brand),
-              title: Text('ایجاد نظرسنجی در گفتگو', style: TextStyle(color: p.text)),
+              title: Text(tr('ایجاد نظرسنجی در گفتگو'), style: TextStyle(color: p.text)),
               onTap: () => Navigator.pop(ctx, 'poll'),
             ),
             ListTile(
               leading: Icon(Icons.visibility_off_rounded, color: p.brand),
-              title: Text('درج متن مخفی (Spoiler)', style: TextStyle(color: p.text)),
+              title: Text(tr('درج متن مخفی (Spoiler)'), style: TextStyle(color: p.text)),
               onTap: () => Navigator.pop(ctx, 'spoiler'),
             ),
           ],
@@ -3784,8 +3785,8 @@ class _ChatScreenState extends State<ChatScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(pickCat == 'img'
-              ? 'ارسال عکس در حال حاضر برای شما فعال نیست'
-              : 'ارسال فایل در حال حاضر برای شما فعال نیست'),
+              ? tr('ارسال عکس در حال حاضر برای شما فعال نیست')
+              : tr('ارسال فایل در حال حاضر برای شما فعال نیست')),
         ),
       );
       return;
@@ -3817,11 +3818,11 @@ class _ChatScreenState extends State<ChatScreen> {
   String _dayLabel(DateTime dt) {
     final now = DateTime.now();
     if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
-      return 'امروز';
+      return tr('امروز');
     }
     final yest = now.subtract(const Duration(days: 1));
     if (dt.year == yest.year && dt.month == yest.month && dt.day == yest.day) {
-      return 'دیروز';
+      return tr('دیروز');
     }
     return FundRegistry.faJalaliDate(dt);
   }

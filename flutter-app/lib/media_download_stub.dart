@@ -1,3 +1,4 @@
+import 'i18n.dart';
 /// نتیجهٔ دانلود رسانه (تصویر، ویدیو، سند یا صدا)
 class MediaDownloadResult {
   final bool ok;
@@ -15,5 +16,5 @@ Future<MediaDownloadResult> saveMediaFile({
   required String pathOrUrl,
   required String fileName,
 }) async {
-  return const MediaDownloadResult(false, 'دانلود در این پلتفرم پشتیبانی نمی‌شود.');
+  return       MediaDownloadResult(false, tr('دانلود در این پلتفرم پشتیبانی نمی‌شود.'));
 }

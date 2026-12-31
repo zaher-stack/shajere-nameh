@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../view_scope.dart';
 import '../data.dart';
 import '../privacy.dart';
@@ -101,7 +102,7 @@ class BranchesScreen extends StatelessWidget {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: Text(
-                      'دیدین پروفایل اون',
+                      tr('دیدین پروفایل اون'),
                       style: TextStyle(
                         fontSize: 10.5,
                         color: depth == 0 ? Colors.white70 : Colors.black54,
@@ -115,7 +116,7 @@ class BranchesScreen extends StatelessWidget {
                 Row(
                   children: [
                     Chip(
-                      label: Text('${data.memberCount(c.id)} نفر'),
+                      label: Text(trf('{0} نفر', [data.memberCount(c.id)])),
                       visualDensity: VisualDensity.compact,
                       backgroundColor:
                           depth == 0 ? Colors.white.withOpacity(0.16) : null,
@@ -123,13 +124,13 @@ class BranchesScreen extends StatelessWidget {
                     const SizedBox(width: 6),
                     if (c.council != null)
                       Chip(
-                        label: const Text('شورا: تعیین‌شده'),
+                        label:       Text(tr('شورا: تعیین‌شده')),
                         visualDensity: VisualDensity.compact,
                         backgroundColor:
                             depth == 0 ? Colors.white.withOpacity(0.16) : null,
                       ),
                     const Spacer(),
-                    Text('جزئیات آماری ›',
+                    Text(tr('جزئیات آماری ›'),
                         style: TextStyle(
                             fontSize: 10.5,
                             color: depth == 0
@@ -160,7 +161,7 @@ class BranchesScreen extends StatelessWidget {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('شاخه‌های طایفه')),
+        title:       Text(tr('شاخه‌های طایفه'))),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 20),
         children: [
@@ -172,16 +173,16 @@ class BranchesScreen extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFF2A9D8F).withOpacity(0.35)),
             ),
-            child: const Text(
-              'شاخه‌های رسمی طایفه دقیقاً بر اساس پسران دارای فرزندِ «سلیمان بگ کنده سوره» (۸ پسر) به همراه شاخهٔ «X هواره خول» محاسبه می‌شوند. «میر محمد خان» و «سلیمان بگ» اجداد اصلی‌اند و شاخه محسوب نمی‌شوند.',
+            child:       Text(
+              tr('شاخه‌های رسمی طایفه دقیقاً بر اساس پسران دارای فرزندِ «سلیمان بگ کنده سوره» (۸ پسر) به همراه شاخهٔ «X هواره خول» محاسبه می‌شوند. «میر محمد خان» و «سلیمان بگ» اجداد اصلی‌اند و شاخه محسوب نمی‌شوند.'),
               style: TextStyle(fontSize: 11.5, height: 1.7, fontWeight: FontWeight.w600),
             ),
           ),
-          const Padding(
+                Padding(
             padding: EdgeInsets.all(12),
             child: Text(
-              'طایفه‌ی میر محمد خان — شاخه‌های فرزندان سلیمان بگ کنده سوره '
-              '(از بزرگ به کوچک) و زیرشاخه‌ها',
+              tr('طایفه‌ی میر محمد خان — شاخه‌های فرزندان سلیمان بگ کنده سوره ')
+              tr('(از بزرگ به کوچک) و زیرشاخه‌ها'),
               style: TextStyle(color: Colors.grey),
             ),
           ),

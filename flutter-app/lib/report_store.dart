@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ReportItem {
@@ -70,10 +71,10 @@ class ReportStore {
   static String buildMessage(String reporterName, String phone, String birth,
       List<ReportItem> items) {
     final buf = StringBuffer();
-    buf.writeln('📋 گزارش از طرف: $reporterName');
-    if (phone.isNotEmpty) buf.writeln('📱 شماره‌ی تماس: $phone');
-    if (birth.isNotEmpty) buf.writeln('🎂 تاریخ تولد: $birth');
-    buf.writeln('⏰ زمان: ${DateTime.now().toString().substring(0, 16)}');
+    buf.writeln(trf('📋 گزارش از طرف: {0}', [reporterName]));
+    if (phone.isNotEmpty) buf.writeln(trf('📱 شماره‌ی تماس: {0}', [phone]));
+    if (birth.isNotEmpty) buf.writeln(trf('🎂 تاریخ تولد: {0}', [birth]));
+    buf.writeln(trf('⏰ زمان: {0}', [DateTime.now().toString().substring(0, 16)]));
     buf.writeln('—————————————');
     for (final it in items.where((e) => !e.sent)) {
       final icon = it.type == 'member' ? '👤' : it.type == 'phone' ? '📱' : '⚠️';
@@ -81,7 +82,7 @@ class ReportStore {
       if (it.note.isNotEmpty) buf.writeln('   ${it.note}');
     }
     buf.writeln('—————————————');
-    buf.writeln('(گزارش خودکار از برنامه‌ی شجره‌نامه‌ی بگ‌زاده‌ها)');
+    buf.writeln(tr('(گزارش خودکار از برنامه‌ی شجره‌نامه‌ی بگ‌زاده‌ها)'));
     return buf.toString();
   }
 }

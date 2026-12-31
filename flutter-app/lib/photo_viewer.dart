@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'i18n.dart';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,12 +12,12 @@ class PhotoViewerScreen extends StatefulWidget {
   final String path;
   final Uint8List? bytes;
   final String title;
-  const PhotoViewerScreen({
+        PhotoViewerScreen({
     super.key,
     required this.path,
     this.bytes,
-    this.title = 'عکس پروفایل',
-  });
+    String? title,
+  }) : title = title ?? tr('عکس پروفایل');
 
   @override
   State<PhotoViewerScreen> createState() => _PhotoViewerScreenState();
@@ -34,8 +35,8 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
           const Icon(Icons.broken_image_rounded,
               color: Colors.white54, size: 48),
           const SizedBox(height: 12),
-          const Text(
-            'بارگذاری تصویر کامل انجام نشد',
+                Text(
+            tr('بارگذاری تصویر کامل انجام نشد'),
             style: TextStyle(color: Colors.white70, fontSize: 13.5),
           ),
           const SizedBox(height: 12),
@@ -46,7 +47,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
             ),
             onPressed: () => setState(() => _retry++),
             icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: const Text('تلاش دوباره'),
+            label:       Text(tr('تلاش دوباره')),
           ),
         ],
       ),
@@ -114,7 +115,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
         actions: [
           if (widget.path.isNotEmpty)
             IconButton(
-              tooltip: 'دانلود تصویر',
+              tooltip: tr('دانلود تصویر'),
               icon: const Icon(Icons.download_rounded),
               onPressed: () async {
                 final raw = widget.path.split('/').last.split('?').first;
@@ -132,7 +133,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
             ),
           if (isLocalFile)
             IconButton(
-              tooltip: 'اشتراک‌گذاری',
+              tooltip: tr('اشتراک‌گذاری'),
               icon: const Icon(Icons.share_rounded),
               onPressed: () async {
                 await SharePlus.instance.share(
@@ -151,12 +152,12 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
           child: Center(child: _buildImage()),
         ),
       ),
-      bottomNavigationBar: const SafeArea(
+      bottomNavigationBar:       SafeArea(
         child: Padding(
           padding: EdgeInsets.only(bottom: 12),
           child: Center(
             child: Text(
-              'برای بزرگ‌نمایی دو انگشت بگذارید',
+              tr('برای بزرگ‌نمایی دو انگشت بگذارید'),
               style: TextStyle(color: Colors.white54, fontSize: 11.5),
             ),
           ),

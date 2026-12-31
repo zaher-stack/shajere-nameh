@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -131,23 +132,23 @@ class _TreeScreenState extends State<TreeScreen> {
                   color: brandGreen, size: 28),
             ),
             const SizedBox(width: 12),
-            const Expanded(
+                  Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('چارت شجره‌نامه',
+                  Text(tr('چارت شجره‌نامه'),
                       style: TextStyle(
                           color: brandInkOn,
                           fontSize: 16,
                           fontWeight: FontWeight.bold)),
                   SizedBox(height: 4),
-                  Text('نمودار تعاملی · خانواده، پدری و مادری',
+                  Text(tr('نمودار تعاملی · خانواده، پدری و مادری'),
                       style: TextStyle(color: brandInkSub, fontSize: 11.5)),
                 ],
               ),
             ),
             IconButton.filled(
-              tooltip: 'باز کردن چارت شجره‌نامه',
+              tooltip: tr('باز کردن چارت شجره‌نامه'),
               style: IconButton.styleFrom(
                   backgroundColor: brandGreen, foregroundColor: Colors.white),
               onPressed: () async {
@@ -185,8 +186,8 @@ class _TreeScreenState extends State<TreeScreen> {
               style: TextStyle(fontSize: 44),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'کاربر عزیز، مارو در تکمیل شجره‌نامه یاری کن',
+                  Text(
+              tr('کاربر عزیز، مارو در تکمیل شجره‌نامه یاری کن'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: brandInkOn,
@@ -195,10 +196,10 @@ class _TreeScreenState extends State<TreeScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            const Text(
-              'این مصاحبه قدم‌به‌قدم پیش می‌رود؛ بعد از هر پاسخ، مرحلهٔ بعدی '
-              'بلافاصله باز می‌شود و در هر زمان می‌توانید برگردید و ادامه دهید. '
-              'پاسخ‌های شما فقط برای مغایرت‌ها به مدیر گزارش می‌شود.',
+                  Text(
+              tr('این مصاحبه قدم‌به‌قدم پیش می‌رود؛ بعد از هر پاسخ، مرحلهٔ بعدی ')
+              tr('بلافاصله باز می‌شود و در هر زمان می‌توانید برگردید و ادامه دهید. ')
+              tr('پاسخ‌های شما فقط برای مغایرت‌ها به مدیر گزارش می‌شود.'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 13.5, height: 1.7),
             ),
@@ -211,7 +212,7 @@ class _TreeScreenState extends State<TreeScreen> {
                 await TreeStore.save();
                 setState(() {});
               },
-              child: const Text('شروع',
+              child:       Text(tr('شروع'),
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             ),
           ],
@@ -230,16 +231,16 @@ class _TreeScreenState extends State<TreeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'آیا متاهل هستید؟',
+                  Text(
+              tr('آیا متاهل هستید؟'),
               textAlign: TextAlign.center,
               style: TextStyle(
                   color: brandInkOn, fontSize: 19, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'بر اساس پاسخ شما، قسمت‌های مصاحبه مشخص می‌شود:\n'
-              'مجرد ← شجره پدری و مادری\nمتاهل ← خانواده خود، پدری و مادری',
+                  Text(
+              tr('بر اساس پاسخ شما، قسمت‌های مصاحبه مشخص می‌شود:\n')
+              tr('مجرد ← شجره پدری و مادری\nمتاهل ← خانواده خود، پدری و مادری'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 13, height: 1.7),
             ),
@@ -252,7 +253,7 @@ class _TreeScreenState extends State<TreeScreen> {
                         backgroundColor: brandGreen,
                         foregroundColor: brandInkOn),
                     onPressed: () => _answerMarital(prog, 1),
-                    child: const Text('متاهل هستم'),
+                    child:       Text(tr('متاهل هستم')),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -262,7 +263,7 @@ class _TreeScreenState extends State<TreeScreen> {
                         foregroundColor: brandInkSub,
                         side: const BorderSide(color: brandInkSub)),
                     onPressed: () => _answerMarital(prog, 0),
-                    child: const Text('مجرد هستم'),
+                    child:       Text(tr('مجرد هستم')),
                   ),
                 ),
               ],
@@ -325,8 +326,8 @@ class _TreeScreenState extends State<TreeScreen> {
         children: [
           const Text('🌳', style: TextStyle(fontSize: 22, color: brandGreen)),
           const SizedBox(width: 8),
-          const Expanded(
-            child: Text('مصاحبهٔ شجره‌نامه',
+                Expanded(
+            child: Text(tr('مصاحبهٔ شجره‌نامه'),
                 style: TextStyle(
                     color: brandInk,
                     fontSize: 20,
@@ -340,7 +341,7 @@ class _TreeScreenState extends State<TreeScreen> {
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Text(
-                  '${prog.totalOpen} شاخهٔ ناتمام${prog.totalDeferred > 0 ? ' · ${prog.totalDeferred} برای بعد' : ''}',
+                  trf('{0} شاخهٔ ناتمام{1}', [prog.totalOpen, prog.totalDeferred > 0 ? trf(' · {0} برای بعد', [prog.totalDeferred]) : '']),
                   style: const TextStyle(color: brandInkSub, fontSize: 12)),
             ),
         ],
@@ -359,20 +360,20 @@ class _TreeScreenState extends State<TreeScreen> {
       out.add(Card(
         color: brandGreen.withOpacity(.15),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: const Padding(
+        child:       Padding(
           padding: EdgeInsets.all(16),
           child: Column(
             children: [
               Text('🎉', style: TextStyle(fontSize: 34)),
               SizedBox(height: 6),
-              Text('شجره‌نامه شما تکمیل شد!',
+              Text(tr('شجره‌نامه شما تکمیل شد!'),
                   style: TextStyle(
                       color: brandInk,
                       fontSize: 17,
                       fontWeight: FontWeight.bold)),
               SizedBox(height: 4),
               Text(
-                  'از این پس از منوی «بیشتر» در دسترس است — نسبت به جایگاه خودش بازگشت.',
+                  tr('از این پس از منوی «بیشتر» در دسترس است — نسبت به جایگاه خودش بازگشت.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: brandInkSub, fontSize: 13)),
             ],
@@ -441,10 +442,10 @@ class _TreeScreenState extends State<TreeScreen> {
                 ),
                 Text(
                   done
-                      ? 'تکمیل ✓'
+                      ? tr('تکمیل ✓')
                       : active == 0 && deferredCount > 0
-                          ? '$deferredCount نگه‌داشته‌شده'
-                          : '$open شاخه باز',
+                          ? trf('{0} نگه‌داشته‌شده', [deferredCount])
+                          : trf('{0} شاخه باز', [open]),
                   style: TextStyle(
                       color:
                           done || deferredCount > 0 ? brandGold : brandInkSub,
@@ -455,7 +456,7 @@ class _TreeScreenState extends State<TreeScreen> {
             const SizedBox(height: 12),
             if (deferredCount > 0) ...[
               Text(
-                '$deferredCount شاخه موقتاً کنار گذاشته شده؛ پاسخ‌ها و مرحلهٔ فعلی آن‌ها حفظ شده است.',
+                trf('{0} شاخه موقتاً کنار گذاشته شده؛ پاسخ‌ها و مرحلهٔ فعلی آن‌ها حفظ شده است.', [deferredCount]),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     color: brandInkSub, fontSize: 12, height: 1.6),
@@ -472,15 +473,15 @@ class _TreeScreenState extends State<TreeScreen> {
                 ),
                 child: Text(
                   active == 0 && firstDeferred != null
-                      ? 'ادامهٔ شاخهٔ کنارگذاشته‌شده'
+                      ? tr('ادامهٔ شاخهٔ کنارگذاشته‌شده')
                       : deferredCount == 0 &&
                               open ==
                                   prog.queue
                                       .where((n) => n.section == s)
                                       .length &&
                               prog.queue.where((n) => n.section == s).isNotEmpty
-                          ? 'شروع'
-                          : 'ادامه',
+                          ? tr('شروع')
+                          : tr('ادامه'),
                 ),
               ),
             if (!done && active > 0 && firstDeferred != null) ...[
@@ -491,7 +492,7 @@ class _TreeScreenState extends State<TreeScreen> {
                   resumeTask: firstDeferred,
                 ),
                 icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('ادامهٔ شاخهٔ نگه‌داشته‌شده'),
+                label:       Text(tr('ادامهٔ شاخهٔ نگه‌داشته‌شده')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: brandGold,
                   side: BorderSide(color: brandGold.withValues(alpha: .7)),
@@ -513,14 +514,14 @@ class _TreeScreenState extends State<TreeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('مرحلهٔ پایانی: شناخته‌شده‌ترین روستا یا منطقه',
+                  Text(tr('مرحلهٔ پایانی: شناخته‌شده‌ترین روستا یا منطقه'),
                 style: TextStyle(
                     color: brandInkOn,
                     fontSize: 15.5,
                     fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            const Text(
-              'روستا یا منطقه‌ای که خانواده‌تان به آن شناخته می‌شود را بنویسید.',
+                  Text(
+              tr('روستا یا منطقه‌ای که خانواده‌تان به آن شناخته می‌شود را بنویسید.'),
               style: TextStyle(color: brandInkSub, fontSize: 12.5),
             ),
             const SizedBox(height: 10),
@@ -532,7 +533,7 @@ class _TreeScreenState extends State<TreeScreen> {
                 unawaited(TreeStore.save().catchError((Object _) {}));
               },
               decoration: InputDecoration(
-                hintText: 'مثلاً: بیگ‌زاده‌کلا',
+                hintText: tr('مثلاً: بیگ‌زاده‌کلا'),
                 hintStyle: const TextStyle(color: brandInkSub),
                 filled: true,
                 fillColor: brandInkSub.withOpacity(.1),
@@ -550,7 +551,7 @@ class _TreeScreenState extends State<TreeScreen> {
               onPressed: () async {
                 final v = villageCtrl.text.trim();
                 if (v.isEmpty) {
-                  setState(() => err = 'لطفاً روستا یا منطقه را بنویسید');
+                  setState(() => err = tr('لطفاً روستا یا منطقه را بنویسید'));
                   return;
                 }
                 TreeStore.pushUndo(prog);
@@ -561,7 +562,7 @@ class _TreeScreenState extends State<TreeScreen> {
                 setState(() => err = '');
                 _maybeCelebrate();
               },
-              child: const Text('ثبت و پایان'),
+              child:       Text(tr('ثبت و پایان')),
             ),
           ],
         ),
@@ -696,18 +697,18 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         if (draft.id == id) {
           return draft.name.isNotEmpty
               ? draft.name
-              : (draft.prefill.isNotEmpty ? draft.prefill : 'این شخص');
+              : (draft.prefill.isNotEmpty ? draft.prefill : tr('این شخص'));
         }
       }
     }
     if (n != null && n.slotAnchor.startsWith('draft-spouse:')) {
       final id = n.slotAnchor.substring('draft-spouse:'.length);
       for (final draft in p?.queue ?? const <TNode>[]) {
-        if (draft.id == id) return draft.aux['spName'] ?? 'همسر';
+        if (draft.id == id) return draft.aux['spName'] ?? tr('همسر');
       }
     }
-    if ((n?.slotField ?? '') == 'self') return 'شما';
-    return 'این شخص';
+    if ((n?.slotField ?? '') == 'self') return tr('شما');
+    return tr('این شخص');
   }
 
   /// برچسب نقش نود (برای عنوان گام‌ها)
@@ -716,15 +717,15 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     if (n == null) return '';
     switch (n.slotField) {
       case 'f':
-        return 'پدر ${_anchorName()}';
+        return trf('پدر {0}', [_anchorName()]);
       case 'm':
-        return 'مادر ${_anchorName()}';
+        return trf('مادر {0}', [_anchorName()]);
       case 'pid':
-        return 'همسر ${_anchorName()}';
+        return trf('همسر {0}', [_anchorName()]);
       case 'child':
-        return 'فرزند ${_anchorName()}';
+        return trf('فرزند {0}', [_anchorName()]);
       case 'sib':
-        return 'خواهر/برادر ${_anchorName()}';
+        return trf('خواهر/برادر {0}', [_anchorName()]);
       default:
         return n.name.isNotEmpty
             ? n.name
@@ -741,9 +742,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
   }
 
   String _confirmationRole(TNode n) {
-    if (n.kind == 'chartperson') return 'این فرد';
+    if (n.kind == 'chartperson') return tr('این فرد');
     if (n.slotField == 'self' && n.personId == Session.myId) {
-      return 'خودِ شما';
+      return tr('خودِ شما');
     }
     return _roleForField(n.slotField, _anchorPerson());
   }
@@ -751,14 +752,14 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
   String _nameConfirmationQuestion(TNode n, Person candidate) {
     final identity = _identityLabel(candidate);
     final relation = switch (n.slotField) {
-      'f' => 'نام پدرِ ${_anchorName()}',
-      'm' => 'نام مادرِ ${_anchorName()}',
-      'pid' => 'نام همسرِ ${_anchorName()}',
-      'child' => 'نام فرزندِ ${_anchorName()}',
-      'sib' => 'نام خواهر یا برادرِ ${_anchorName()}',
-      _ => 'نام ${_confirmationRole(n)}',
+      'f' => trf('نام پدرِ {0}', [_anchorName()]),
+      'm' => trf('نام مادرِ {0}', [_anchorName()]),
+      'pid' => trf('نام همسرِ {0}', [_anchorName()]),
+      'child' => trf('نام فرزندِ {0}', [_anchorName()]),
+      'sib' => trf('نام خواهر یا برادرِ {0}', [_anchorName()]),
+      _ => trf('نام {0}', [_confirmationRole(n)]),
     };
-    return 'آیا $relation «$identity» است؟';
+    return trf('آیا {0} «{1}» است؟', [relation, identity]);
   }
 
   bool _nameNeedsCorrection(TNode n) =>
@@ -768,12 +769,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
       (n.aux['rejected_${n.step}'] ?? '').isNotEmpty;
 
   String _userName() =>
-      AppData.instance.byId(Session.myId)?.displayName ?? 'شما';
+      AppData.instance.byId(Session.myId)?.displayName ?? tr('شما');
 
   String _identityLabel(Person person) {
     final currentScope = scope;
     if (currentScope == null || !currentScope.canSee(person.id)) {
-      return 'اطلاعات محفوظ';
+      return tr('اطلاعات محفوظ');
     }
     final name = currentScope.nameFor(person);
     // Name-only direct ancestors must not leak their parents or other details.
@@ -781,7 +782,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     final father =
         person.fatherId.isEmpty ? null : AppData.instance.byId(person.fatherId);
     if (father != null && currentScope.canSee(father.id)) {
-      return '$name، فرزند ${currentScope.nameFor(father)}';
+      return trf('{0}، فرزند {1}', [name, currentScope.nameFor(father)]);
     }
     return name;
   }
@@ -795,18 +796,18 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     final father =
         person.fatherId.isEmpty ? null : AppData.instance.byId(person.fatherId);
     if (father != null && currentScope.canSee(father.id)) {
-      details.add('پدر: ${currentScope.nameFor(father)}');
+      details.add(trf('پدر: {0}', [currentScope.nameFor(father)]));
     }
     final mother =
         person.motherId.isEmpty ? null : AppData.instance.byId(person.motherId);
     if (mother != null && currentScope.canSee(mother.id)) {
-      details.add('مادر: ${currentScope.nameFor(mother)}');
+      details.add(trf('مادر: {0}', [currentScope.nameFor(mother)]));
     }
     final clanId = person.subClanId;
     if (clanId != null) {
       final clan = AppData.instance.clanById(clanId);
       if (clan != null && clan.name.trim().isNotEmpty) {
-        details.add('شاخهٔ طایفه: ${clan.name}');
+        details.add(trf('شاخهٔ طایفه: {0}', [clan.name]));
       }
     }
     return details;
@@ -850,12 +851,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
 
   String _kinshipToUser(Person person) {
     final me = AppData.instance.byId(Session.myId);
-    if (me == null) return 'نامشخص';
-    if (me.id == person.id) return 'خود شما';
+    if (me == null) return tr('نامشخص');
+    if (me.id == person.id) return tr('خود شما');
     try {
-      return kinship(me, person, you: 'شما').term;
+      return kinship(me, person, you: tr('شما')).term;
     } catch (_) {
-      return 'خویشاوند';
+      return tr('خویشاوند');
     }
   }
 
@@ -872,7 +873,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         anchorName = current.step.startsWith('sp')
             ? (current.aux['spName']?.isNotEmpty == true
                 ? current.aux['spName']!
-                : 'همسر')
+                : tr('همسر'))
             : _personName();
       } else {
         anchorName = _anchorName();
@@ -880,19 +881,19 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     }
     switch (field) {
       case 'f':
-        return 'پدرِ $anchorName';
+        return trf('پدرِ {0}', [anchorName]);
       case 'm':
-        return 'مادرِ $anchorName';
+        return trf('مادرِ {0}', [anchorName]);
       case 'pid':
-        return 'همسرِ $anchorName';
+        return trf('همسرِ {0}', [anchorName]);
       case 'child':
-        return 'فرزندِ $anchorName';
+        return trf('فرزندِ {0}', [anchorName]);
       case 'sib':
-        return 'خواهر یا برادرِ $anchorName';
+        return trf('خواهر یا برادرِ {0}', [anchorName]);
       case 'self':
-        if (node?.kind == 'chartperson') return 'این فرد';
+        if (node?.kind == 'chartperson') return tr('این فرد');
         if (node?.personId == Session.myId || anchor?.id == Session.myId) {
-          return 'خودِ شما';
+          return tr('خودِ شما');
         }
         return anchorName;
       default:
@@ -948,9 +949,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             children: [
               const Icon(Icons.route_rounded, color: brandGreen, size: 17),
               const SizedBox(width: 7),
-              const Expanded(
+                    Expanded(
                 child: Text(
-                  'مسیر رابطه‌ها تا این مرحله',
+                  tr('مسیر رابطه‌ها تا این مرحله'),
                   style: TextStyle(
                       color: brandInkOn,
                       fontSize: 12.5,
@@ -960,8 +961,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             ],
           ),
           const SizedBox(height: 5),
-          const Text(
-            'مسیر از پروفایل تا این فرد؛ پیش‌نویس‌های پیشنهادی با برچسب «پیشنهادی» از رابطه‌های ثبت‌شده جدا می‌شوند.',
+                Text(
+            tr('مسیر از پروفایل تا این فرد؛ پیش‌نویس‌های پیشنهادی با برچسب «پیشنهادی» از رابطه‌های ثبت‌شده جدا می‌شوند.'),
             style: TextStyle(color: brandInkSub, fontSize: 10.5, height: 1.5),
           ),
           const SizedBox(height: 10),
@@ -1031,7 +1032,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     return showDialog<_CandidateChoice>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('فرد یا نام مشابه در شجره پیدا شد'),
+        title:       Text(tr('فرد یا نام مشابه در شجره پیدا شد')),
         content: SizedBox(
           width: 460,
           child: SingleChildScrollView(
@@ -1039,12 +1040,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('شما «$entered» را برای $role وارد کردید.'),
+                Text(trf('شما «{0}» را برای {1} وارد کردید.', [entered, role])),
                 const SizedBox(height: 6),
                 Text(
-                  'آیا یکی از افراد زیر همان شخص است و همین نسبت را با $role دارد؟ '
-                  'نام پدر، مادر و شاخهٔ طایفه در صورت ثبت‌شدن زیر نام هر فرد آمده است. '
-                  'اگر هیچ‌کدام نیست، نام واردشده را نگه دارید؛ نام والدین در گام‌های بعد پرسیده می‌شود.',
+                  trf('آیا یکی از افراد زیر همان شخص است و همین نسبت را با {0} دارد؟ ', [role])
+                  tr('نام پدر، مادر و شاخهٔ طایفه در صورت ثبت‌شدن زیر نام هر فرد آمده است. ')
+                  tr('اگر هیچ‌کدام نیست، نام واردشده را نگه دارید؛ نام والدین در گام‌های بعد پرسیده می‌شود.'),
                   style: const TextStyle(height: 1.6),
                 ),
                 const SizedBox(height: 8),
@@ -1086,11 +1087,11 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             onPressed: () => Navigator.of(ctx).pop(
               const _CandidateChoice(continueWithTypedName: true),
             ),
-            child: const Text('هیچ‌کدام؛ نام واردشده فرد دیگری است'),
+            child:       Text(tr('هیچ‌کدام؛ نام واردشده فرد دیگری است')),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('برگشت و اصلاح'),
+            child:       Text(tr('برگشت و اصلاح')),
           ),
         ],
       ),
@@ -1421,8 +1422,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
       final deferred = prog.deferredCount(activeSection);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(deferred > 0
-            ? '${TreeProgress.sectionTitle(activeSection)}: $deferred شاخه برای ادامهٔ بعد نگه داشته شده است.'
-            : '${TreeProgress.sectionTitle(activeSection)} تکمیل شد ✓'),
+            ? trf('{0}: {1} شاخه برای ادامهٔ بعد نگه داشته شده است.', [TreeProgress.sectionTitle(activeSection), deferred])
+            : trf('{0} تکمیل شد ✓', [TreeProgress.sectionTitle(activeSection)])),
         backgroundColor: deferred > 0 ? Brand.gold : brandGreen,
         behavior: SnackBarBehavior.floating,
       ));
@@ -1517,8 +1518,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         navigator.pop();
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('صفحهٔ قبلی در این جریان در دسترس نیست.'),
+      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+        content: Text(tr('صفحهٔ قبلی در این جریان در دسترس نیست.')),
         behavior: SnackBarBehavior.floating,
       ));
     } finally {
@@ -1552,7 +1553,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
       unawaited(TreeStore.save());
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-            'این شاخه برای بعد نگه داشته شد؛ «${_taskDisplayName(next)}» را ادامه می‌دهیم.'),
+            trf('این شاخه برای بعد نگه داشته شد؛ «{0}» را ادامه می‌دهیم.', [_taskDisplayName(next)])),
         backgroundColor: brandGreen,
         behavior: SnackBarBehavior.floating,
       ));
@@ -1583,12 +1584,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     if (task.name.isNotEmpty) return task.name;
     if (task.prefill.isNotEmpty) return task.prefill;
     return switch (task.slotField) {
-      'f' => 'پدر',
-      'm' => 'مادر',
-      'pid' => 'همسر',
-      'child' => 'فرزند',
-      'sib' => 'خواهر یا برادر',
-      _ => 'شاخهٔ بعدی',
+      'f' => tr('پدر'),
+      'm' => tr('مادر'),
+      'pid' => tr('همسر'),
+      'child' => tr('فرزند'),
+      'sib' => tr('خواهر یا برادر'),
+      _ => tr('شاخهٔ بعدی'),
     };
   }
 
@@ -1620,8 +1621,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         _report(
           kind: 'mismatch',
           field: 'alive',
-          treeValue: occ.deceased ? 'فوت‌شده' : 'زنده',
-          userValue: v == 1 ? 'زنده' : 'فوت‌شده',
+          treeValue: occ.deceased ? tr('فوت‌شده') : tr('زنده'),
+          userValue: v == 1 ? tr('زنده') : tr('فوت‌شده'),
           person: occ,
           notes: notes,
         );
@@ -1688,8 +1689,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     final entered = nameVal.trim();
     if (entered.isEmpty) {
       setState(() => err = _nameNeedsCorrection(n)
-          ? 'نام درستِ ${_roleLabel()} را وارد کنید تا به مرحلهٔ بعد بروید.'
-          : 'نام را بنویسید، از شجره تأیید کنید یا شاخه را برای بعد نگه دارید');
+          ? trf('نام درستِ {0} را وارد کنید تا به مرحلهٔ بعد بروید.', [_roleLabel()])
+          : tr('نام را بنویسید، از شجره تأیید کنید یا شاخه را برای بعد نگه دارید'));
       return;
     }
     final m = _matchName(entered);
@@ -1764,7 +1765,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           'کاربر فرد «${_identityLabel(chosen)}» را برای جایگاه '
               '«${_roleLabel()}» تأیید کرد؛ پیوند برای بررسی مدیر است.',
           if (selectedDifferentPerson)
-            'فرد انتخاب‌شده با شخص ثبت‌شده در همین جایگاه متفاوت است.',
+            tr('فرد انتخاب‌شده با شخص ثبت‌شده در همین جایگاه متفاوت است.'),
         ],
       );
     } else if (chosen == null) {
@@ -1778,7 +1779,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           notes: <String>[
             ...m.notes,
             if (rejectedRecordedPerson)
-              'کاربر پس از دیدن مشخصات هویتی، این فرد ثبت‌شده را رد کرد.',
+              tr('کاربر پس از دیدن مشخصات هویتی، این فرد ثبت‌شده را رد کرد.'),
           ],
         );
       } else if (m.kind == 'newname') {
@@ -1873,8 +1874,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     final entered = parentVal.trim();
     if (entered.isEmpty) {
       setState(() => err = _parentNeedsCorrection(n)
-          ? 'نام درست را وارد کنید تا به مرحلهٔ بعد بروید.'
-          : 'نام را بنویسید یا «نمی‌دانم — برای بعد نگه دار» بزنید');
+          ? tr('نام درست را وارد کنید تا به مرحلهٔ بعد بروید.')
+          : tr('نام را بنویسید یا «نمی‌دانم — برای بعد نگه دار» بزنید'));
       return;
     }
     Person? anchorForMatch;
@@ -1961,7 +1962,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         notes: <String>[
           ...m.notes,
           if (rejectedSame)
-            'کاربر پس از دیدن مشخصات هویتی، این فرد ثبت‌شده را رد کرد.',
+            tr('کاربر پس از دیدن مشخصات هویتی، این فرد ثبت‌شده را رد کرد.'),
         ],
       );
     } else if (chosen == null && m.kind == 'newname') {
@@ -2069,7 +2070,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     final entered = surnameVal.trim();
     final occ = _occupantOf(n);
     if (occ == null && entered.isEmpty) {
-      setState(() => err = 'فامیلی را بنویسید یا «نداشت» بزنید');
+      setState(() => err = tr('فامیلی را بنویسید یا «نداشت» بزنید'));
       return;
     }
     TreeStore.pushUndo(p!);
@@ -2084,7 +2085,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           treeValue: occ.surnameNow,
           userValue: entered,
           person: occ,
-          notes: const ['فامیلی ثبت‌شده در شجره با فامیلی کاربر یکی نیست'],
+          notes: [tr('فامیلی ثبت‌شده در شجره با فامیلی کاربر یکی نیست')],
         );
       }
       n.surname = entered.isEmpty ? occ.surnameNow : entered;
@@ -2113,7 +2114,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     if (n == null) return;
     final entered = spVal.trim();
     if (entered.isEmpty) {
-      setState(() => err = 'لطفاً نام همسر را بنویسید');
+      setState(() => err = tr('لطفاً نام همسر را بنویسید'));
       return;
     }
     final anchor = _byId(n.personId) ?? _occupantOf(n) ?? _anchorPerson();
@@ -2180,9 +2181,9 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         notes: <String>[
           ...match.notes,
           'کاربر «${_identityLabel(chosen)}» را همسرِ ${_personName()} '
-              'انتخاب کرد؛ پیوند برای بررسی مدیر است.',
+              tr('انتخاب کرد؛ پیوند برای بررسی مدیر است.'),
           if (selectedDifferentPerson)
-            'فرد انتخاب‌شده با همسر ثبت‌شده در شجره متفاوت است.',
+            tr('فرد انتخاب‌شده با همسر ثبت‌شده در شجره متفاوت است.'),
         ],
       );
     } else if (match.kind == 'mismatch' || rejectedRecordedPerson) {
@@ -2195,7 +2196,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         notes: <String>[
           ...match.notes,
           if (rejectedRecordedPerson)
-            'کاربر پس از دیدن مشخصات هویتی، همسر ثبت‌شده را رد کرد.',
+            tr('کاربر پس از دیدن مشخصات هویتی، همسر ثبت‌شده را رد کرد.'),
         ],
       );
     } else if (match.kind == 'newname') {
@@ -2220,16 +2221,16 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
   void _listAdd() {
     final n = node!;
     if (!(scope?.canAddFromList(n) ?? false)) {
-      setState(() => err = 'افزودن این شاخه بیرون از محدودهٔ مجاز است');
+      setState(() => err = tr('افزودن این شاخه بیرون از محدودهٔ مجاز است'));
       return;
     }
     final v = listVal.trim();
     if (v.isEmpty) {
-      setState(() => err = 'نام را بنویسید');
+      setState(() => err = tr('نام را بنویسید'));
       return;
     }
     if (n.entries.any((e) => e['name'] == v)) {
-      setState(() => err = 'این نام قبلاً اضافه شده است');
+      setState(() => err = tr('این نام قبلاً اضافه شده است'));
       return;
     }
     TreeStore.pushUndo(p!);
@@ -2273,7 +2274,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           kind: 'mismatch',
           field: isChildren ? 'children' : 'siblings',
           treeValue: e['name'] ?? '',
-          userValue: 'حذف شد',
+          userValue: tr('حذف شد'),
           person: _byId(tid),
           notes: const ['کاربر این فرد را از فهرست حذف کرد'],
         );
@@ -2338,12 +2339,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         appBar: AppBar(
           backgroundColor: brandInk,
           foregroundColor: brandInkOn,
-          title: const Text('مصاحبهٔ شجره‌نامه'),
+          title:       Text(tr('مصاحبهٔ شجره‌نامه')),
           leading: IconButton(
             icon: const Icon(Icons.arrow_forward),
             tooltip: widget.returnToChart
-                ? 'بازگشت به نمودار'
-                : 'بازگشت به شجره‌نامه',
+                ? tr('بازگشت به نمودار')
+                : tr('بازگشت به شجره‌نامه'),
             onPressed: _returnToPreviousPage,
           ),
         ),
@@ -2371,17 +2372,17 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   const SizedBox(height: 12),
                   Text(
                     privacyBlocked
-                        ? 'این شاخه خارج از محدودهٔ مجاز است؛ جزئیات آن نمایش یا ویرایش نمی‌شود.'
+                        ? tr('این شاخه خارج از محدودهٔ مجاز است؛ جزئیات آن نمایش یا ویرایش نمی‌شود.')
                         : deferred != null
-                            ? 'شاخهٔ فعال دیگری در این بخش باقی نمانده است.'
-                            : 'در این بخش شاخهٔ بازی برای پاسخ‌گویی وجود ندارد.',
+                            ? tr('شاخهٔ فعال دیگری در این بخش باقی نمانده است.')
+                            : tr('در این بخش شاخهٔ بازی برای پاسخ‌گویی وجود ندارد.'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: brandInk, height: 1.7),
                   ),
                   if (!privacyBlocked && deferred != null) ...[
                     const SizedBox(height: 8),
                     Text(
-                      '${prog.deferredCount(activeSection)} شاخه بدون حذفِ پیش‌نویس برای ادامه نگه داشته شده است.',
+                      trf('{0} شاخه بدون حذفِ پیش‌نویس برای ادامه نگه داشته شده است.', [prog.deferredCount(activeSection)]),
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                           color: brandInkSub, height: 1.7, fontSize: 13),
@@ -2390,7 +2391,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                     FilledButton.icon(
                       onPressed: _resumeDeferredBranch,
                       icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text('ادامهٔ ${_taskDisplayName(deferred)}'),
+                      label: Text(trf('ادامهٔ {0}', [_taskDisplayName(deferred)])),
                       style: FilledButton.styleFrom(
                         backgroundColor: brandGreen,
                         foregroundColor: brandInkOn,
@@ -2400,7 +2401,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   const SizedBox(height: 12),
                   TextButton(
                     onPressed: _returnToPreviousPage,
-                    child: const Text('بازگشت'),
+                    child:       Text(tr('بازگشت')),
                   ),
                 ],
               ),
@@ -2416,13 +2417,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         backgroundColor: brandInk,
         foregroundColor: brandInkOn,
         title: Text(
-          '${TreeProgress.sectionTitle(activeSection)}  •  $openInSec شاخه باز',
+          trf('{0}  •  {1} شاخه باز', [TreeProgress.sectionTitle(activeSection), openInSec]),
           style: const TextStyle(fontSize: 15),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_forward),
           tooltip:
-              widget.returnToChart ? 'بازگشت به نمودار' : 'بازگشت به شجره‌نامه',
+              widget.returnToChart ? tr('بازگشت به نمودار') : tr('بازگشت به شجره‌نامه'),
           onPressed: _returnToPreviousPage,
         ),
       ),
@@ -2495,7 +2496,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     );
   }
 
-  Widget _nextBtn(VoidCallback onPressed, {String label = 'بعد'}) {
+  Widget _nextBtn(VoidCallback onPressed, {String label = tr('بعد')}) {
     return FilledButton(
       style: FilledButton.styleFrom(
           backgroundColor: brandGreen,
@@ -2561,7 +2562,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     switch (n.step) {
       case 'marital':
         return _card([
-          const Text('وضعیت تأهل',
+                Text(tr('وضعیت تأهل'),
               textAlign: TextAlign.center,
               style: TextStyle(
                   color: brandInkOn,
@@ -2576,20 +2577,20 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 16),
           _chips(
             current: n.marital,
-            yes: 'متاهل',
-            no: 'مجرد',
+            yes: tr('متاهل'),
+            no: tr('مجرد'),
             onYes: () => _answerMarital(1),
             onNo: () => _answerMarital(0),
           ),
           const SizedBox(height: 8),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
 
       case 'name':
         return _card([
-          Text('نام ${_roleLabel()}',
+          Text(trf('نام {0}', [_roleLabel()]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
@@ -2610,7 +2611,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
               ),
               child: Column(
                 children: [
-                  const Text('در شجره‌نامه ثبت شده:',
+                        Text(tr('در شجره‌نامه ثبت شده:'),
                       style: TextStyle(color: brandInkSub, fontSize: 12)),
                   const SizedBox(height: 4),
                   Text(_identityLabel(_occupantOf(n)!),
@@ -2625,7 +2626,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             _familyDetailsPanel(_occupantOf(n)!),
             const SizedBox(height: 8),
             Text(
-              'نسبت با ${_userName()}: ${_kinshipToUser(_occupantOf(n)!)}',
+              trf('نسبت با {0}: {1}', [_userName(), _kinshipToUser(_occupantOf(n)!)]),
               textAlign: TextAlign.center,
               style: const TextStyle(color: brandInkSub, fontSize: 13),
             ),
@@ -2650,7 +2651,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                         backgroundColor: brandGreen,
                         foregroundColor: brandInkOn),
                     onPressed: _nameConfirm,
-                    child: const Text('تأیید'),
+                    child:       Text(tr('تأیید')),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -2660,7 +2661,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                         foregroundColor: brandInkSub,
                         side: const BorderSide(color: brandInkSub)),
                     onPressed: _nameReject,
-                    child: const Text('رد — نام درست را می‌نویسم'),
+                    child:       Text(tr('رد — نام درست را می‌نویسم')),
                   ),
                 ),
               ],
@@ -2676,7 +2677,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   border: Border.all(color: brandGold.withOpacity(.7)),
                 ),
                 child: Text(
-                  'فرد ثبت‌شده را رد کردید. نام درستِ ${_roleLabel()} را بنویسید؛ تغییر در دادهٔ اصلی مستقیم اعمال نمی‌شود و برای بررسی ثبت می‌شود.',
+                  trf('فرد ثبت‌شده را رد کردید. نام درستِ {0} را بنویسید؛ تغییر در دادهٔ اصلی مستقیم اعمال نمی‌شود و برای بررسی ثبت می‌شود.', [_roleLabel()]),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                       color: brandInkOn, fontSize: 12.5, height: 1.6),
@@ -2687,8 +2688,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             if (scope?.permittedSteps(n).contains('father') == true &&
                 scope?.permittedSteps(n).contains('mother') == true &&
                 !_nameNeedsCorrection(n)) ...[
-              const Text(
-                'اگر این فرد در شجره پیدا نشد، نامش را وارد کنید؛ نام پدر و مادر برای تشخیص دقیق در گام‌های بعد پرسیده می‌شود.',
+                    Text(
+                tr('اگر این فرد در شجره پیدا نشد، نامش را وارد کنید؛ نام پدر و مادر برای تشخیص دقیق در گام‌های بعد پرسیده می‌شود.'),
                 textAlign: TextAlign.center,
                 style:
                     TextStyle(color: brandInkSub, fontSize: 12, height: 1.55),
@@ -2696,17 +2697,17 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
               const SizedBox(height: 10),
             ],
             _inputVal(nameVal, (v) => _draftInputChanged('name', v),
-                hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
+                hint: tr('نام و نام خانوادگی'), error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_nameNext),
             if (!_nameNeedsCorrection(n))
-              _ghostBtn('نمی‌دانم — برای بعد نگه دار', _nameUnknown),
+              _ghostBtn(tr('نمی‌دانم — برای بعد نگه دار'), _nameUnknown),
           ],
           if (nameShowTree)
-            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _nameUnknown),
+            _ghostBtn(tr('نمی‌دانم — برای بعد نگه دار'), _nameUnknown),
           _errLine(),
           const SizedBox(height: 6),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
@@ -2720,7 +2721,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   fontSize: 19,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          const Text('این شخص زنده است یا فوت شده؟',
+                Text(tr('این شخص زنده است یا فوت شده؟'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
           const SizedBox(height: 10),
@@ -2728,20 +2729,20 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 16),
           _chips(
             current: n.alive,
-            yes: 'زنده',
-            no: 'فوت شده',
+            yes: tr('زنده'),
+            no: tr('فوت شده'),
             onYes: () => _answerAlive(1),
             onNo: () => _answerAlive(0),
           ),
           const SizedBox(height: 8),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
 
       case 'surname':
         return _card([
-          Text('فامیلی ${_personName()}',
+          Text(trf('فامیلی {0}', [_personName()]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
@@ -2749,8 +2750,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           if (n.depth >= 5)
-            const Text(
-                'نسل‌های قدیمی اغلب فامیلی نداشته‌اند — در صورت نداشتن رد کنید.',
+                  Text(
+                tr('نسل‌های قدیمی اغلب فامیلی نداشته‌اند — در صورت نداشتن رد کنید.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: brandInkSub, fontSize: 12.5)),
           const SizedBox(height: 10),
@@ -2766,7 +2767,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
               ),
               child: Column(
                 children: [
-                  const Text('در شجره‌نامه ثبت شده:',
+                        Text(tr('در شجره‌نامه ثبت شده:'),
                       style: TextStyle(color: brandInkSub, fontSize: 12)),
                   const SizedBox(height: 4),
                   Text(surnameVal,
@@ -2791,7 +2792,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                       setState(() => surnameShowTree = false);
                       _advance();
                     },
-                    child: const Text('تأیید'),
+                    child:       Text(tr('تأیید')),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -2807,39 +2808,39 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                         surnameVal = '';
                       });
                     },
-                    child: const Text('رد — اصلاح'),
+                    child:       Text(tr('رد — اصلاح')),
                   ),
                 ),
               ],
             ),
           ] else ...[
             _inputVal(surnameVal, (v) => _draftInputChanged(n.step, v),
-                hint: 'فامیلی', error: err.isNotEmpty),
+                hint: tr('فامیلی'), error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_surnameNext),
             _ghostBtn(
                 (n.depth >= 5 || _occupantOf(n)?.surnameNow.isNotEmpty != true)
-                    ? 'نداشت — رد می‌کنم'
-                    : 'همین فامیلی شجره را نگه می‌دارم',
+                    ? tr('نداشت — رد می‌کنم')
+                    : tr('همین فامیلی شجره را نگه می‌دارم'),
                 _surnameSkip),
           ],
           _errLine(),
           const SizedBox(height: 6),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
 
       case 'tribe':
         return _card([
-          Text('خانوادهٔ ${_personName()}',
+          Text(trf('خانوادهٔ {0}', [_personName()]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          const Text('از طایفهٔ بیگ‌زاده‌هاست؟',
+                Text(tr('از طایفهٔ بیگ‌زاده‌هاست؟'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
           const SizedBox(height: 10),
@@ -2847,13 +2848,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 16),
           _chips(
             current: n.tribe,
-            yes: 'بله',
-            no: 'خیر',
+            yes: tr('بله'),
+            no: tr('خیر'),
             onYes: () => _answerTribe(1),
             onNo: () => _answerTribe(0),
           ),
           const SizedBox(height: 8),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
@@ -2862,12 +2863,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
       case 'mother':
       case 'spFather':
       case 'spMother':
-        final who = n.step == 'father' || n.step == 'spFather' ? 'پدر' : 'مادر';
+        final who = n.step == 'father' || n.step == 'spFather' ? tr('پدر') : tr('مادر');
         final ofWhom = n.step == 'spFather' || n.step == 'spMother'
-            ? (n.aux['spName']?.isNotEmpty == true ? n.aux['spName']! : 'همسر')
+            ? (n.aux['spName']?.isNotEmpty == true ? n.aux['spName']! : tr('همسر'))
             : _personName();
         return _card([
-          Text('نام $who $ofWhom',
+          Text(trf('نام {0} {1}', [who, ofWhom]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
@@ -2888,7 +2889,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
               ),
               child: Column(
                 children: [
-                  const Text('در شجره‌نامه ثبت شده:',
+                        Text(tr('در شجره‌نامه ثبت شده:'),
                       style: TextStyle(color: brandInkSub, fontSize: 12)),
                   const SizedBox(height: 4),
                   Text(
@@ -2905,14 +2906,14 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             _familyDetailsPanel(_parentOccupant(n, n.step)!),
             const SizedBox(height: 8),
             Text(
-              'نسبت با ${_userName()}: '
+              trf('نسبت با {0}: ', [_userName()])
               '${_kinshipToUser(_parentOccupant(n, n.step)!)}',
               textAlign: TextAlign.center,
               style: const TextStyle(color: brandInkSub, fontSize: 13),
             ),
             const SizedBox(height: 4),
             Text(
-              'آیا نام ${who == 'پدر' ? 'پدرِ' : 'مادرِ'} $ofWhom «${_identityLabel(_parentOccupant(n, n.step)!)}» است؟',
+              trf('آیا نام {0} {1} «{2}» است؟', [who == tr('پدر') ? tr('پدرِ') : tr('مادرِ'), ofWhom, _identityLabel(_parentOccupant(n, n.step)!)]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
@@ -2931,7 +2932,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                         backgroundColor: brandGreen,
                         foregroundColor: brandInkOn),
                     onPressed: _parentConfirm,
-                    child: const Text('تأیید'),
+                    child:       Text(tr('تأیید')),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -2941,13 +2942,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                         foregroundColor: brandInkSub,
                         side: const BorderSide(color: brandInkSub)),
                     onPressed: _parentReject,
-                    child: const Text('رد — نام درست را می‌نویسم'),
+                    child:       Text(tr('رد — نام درست را می‌نویسم')),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 4),
-            _ghostBtn('نمی‌دانم — برای بعد نگه دار', _parentUnknown),
+            _ghostBtn(tr('نمی‌دانم — برای بعد نگه دار'), _parentUnknown),
           ] else ...[
             if (_parentNeedsCorrection(n)) ...[
               Container(
@@ -2958,8 +2959,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   borderRadius: BorderRadius.circular(11),
                   border: Border.all(color: brandGold.withOpacity(.7)),
                 ),
-                child: const Text(
-                  'والد ثبت‌شده را رد کردید. نام درست را بنویسید؛ پاسخ به‌صورت پیش‌نویس محلی می‌ماند و دادهٔ اصلی را مستقیم تغییر نمی‌دهد.',
+                child:       Text(
+                  tr('والد ثبت‌شده را رد کردید. نام درست را بنویسید؛ پاسخ به‌صورت پیش‌نویس محلی می‌ماند و دادهٔ اصلی را مستقیم تغییر نمی‌دهد.'),
                   textAlign: TextAlign.center,
                   style:
                       TextStyle(color: brandInkOn, fontSize: 12.5, height: 1.6),
@@ -2968,15 +2969,15 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
               const SizedBox(height: 10),
             ],
             _inputVal(parentVal, (v) => _draftInputChanged(n.step, v),
-                hint: 'نام و نام خانوادگی', error: err.isNotEmpty),
+                hint: tr('نام و نام خانوادگی'), error: err.isNotEmpty),
             const SizedBox(height: 12),
             _nextBtn(_parentNext),
             if (!_parentNeedsCorrection(n))
-              _ghostBtn('نمی‌دانم — برای بعد نگه دار', _parentUnknown),
+              _ghostBtn(tr('نمی‌دانم — برای بعد نگه دار'), _parentUnknown),
           ],
           _errLine(),
           const SizedBox(height: 6),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
@@ -2985,8 +2986,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
       case 'childrenList':
         final isChildren = n.step == 'childrenList';
         final title = isChildren
-            ? 'فرزندان ${_personName()}'
-            : 'خواهران و برادران ${_personName()}';
+            ? trf('فرزندان {0}', [_personName()])
+            : trf('خواهران و برادران {0}', [_personName()]);
         return _card([
           Text(title,
               textAlign: TextAlign.center,
@@ -2997,8 +2998,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 6),
           Text(
             isChildren
-                ? 'نام هر فرزند را اضافه کنید؛ برای هرکدام مراحل بعد پرسیده می‌شود. وقتی تمام شد «پایان فهرست» را بزنید.'
-                : 'نام هر خواهر و برادر را اضافه کنید. افرادی که در شجره هستند از قبل آمده‌اند؛ رد کردن آن‌ها به مدیر گزارش می‌شود.',
+                ? tr('نام هر فرزند را اضافه کنید؛ برای هرکدام مراحل بعد پرسیده می‌شود. وقتی تمام شد «پایان فهرست» را بزنید.')
+                : tr('نام هر خواهر و برادر را اضافه کنید. افرادی که در شجره هستند از قبل آمده‌اند؛ رد کردن آن‌ها به مدیر گزارش می‌شود.'),
             textAlign: TextAlign.center,
             style: const TextStyle(
                 color: brandInkSub, fontSize: 12.5, height: 1.6),
@@ -3034,7 +3035,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                       ),
                     ),
                     subtitle: fromTree
-                        ? Text('از شجره‌نامه',
+                        ? Text(tr('از شجره‌نامه'),
                             style: TextStyle(
                                 color: kept ? brandGold : brandInkSub,
                                 fontSize: 11))
@@ -3054,13 +3055,13 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             children: [
               Expanded(
                 child: _inputVal(listVal, (v) => _draftInputChanged(n.step, v),
-                    hint: 'افزودن نام…', error: err.isNotEmpty),
+                    hint: tr('افزودن نام…'), error: err.isNotEmpty),
               ),
               const SizedBox(width: 8),
               IconButton(
                 onPressed: _listAdd,
                 icon: const Icon(Icons.add_circle, color: brandGreen, size: 38),
-                tooltip: 'افزودن',
+                tooltip: tr('افزودن'),
               ),
             ],
           ),
@@ -3068,17 +3069,17 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 12),
           _nextBtn(_listClose,
               label: n.entries.isEmpty
-                  ? (isChildren ? 'ندارن — پایان' : 'ندارد — پایان')
-                  : 'پایان فهرست و ادامه'),
+                  ? (isChildren ? tr('ندارن — پایان') : tr('ندارد — پایان'))
+                  : tr('پایان فهرست و ادامه')),
           const SizedBox(height: 6),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
 
       case 'spName':
         return _card([
-          Text('نام همسر ${_personName()}',
+          Text(trf('نام همسر {0}', [_personName()]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
@@ -3089,33 +3090,33 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 10),
           if (scope?.permittedSteps(n).contains('spFather') == true &&
               scope?.permittedSteps(n).contains('spMother') == true) ...[
-            const Text(
-              'اگر همسر در شجره پیدا نشد، نام او را وارد کنید؛ نام پدر و مادرش در گام‌های بعد پرسیده می‌شود.',
+                  Text(
+              tr('اگر همسر در شجره پیدا نشد، نام او را وارد کنید؛ نام پدر و مادرش در گام‌های بعد پرسیده می‌شود.'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 12, height: 1.55),
             ),
             const SizedBox(height: 10),
           ],
           _inputVal(spVal, (v) => _draftInputChanged('spName', v),
-              hint: 'نام و نام خانوادگی همسر', error: err.isNotEmpty),
+              hint: tr('نام و نام خانوادگی همسر'), error: err.isNotEmpty),
           const SizedBox(height: 12),
           _nextBtn(_spouseNameNext),
           const SizedBox(height: 6),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
 
       case 'spAlive':
         return _card([
-          Text(n.aux['spName'] ?? 'همسر',
+          Text(n.aux['spName'] ?? tr('همسر'),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
                   fontSize: 19,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          const Text('این شخص زنده است یا فوت شده؟',
+                Text(tr('این شخص زنده است یا فوت شده؟'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
           const SizedBox(height: 10),
@@ -3123,8 +3124,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 16),
           _chips(
             current: int.tryParse(n.aux['spAlive'] ?? '') ?? -1,
-            yes: 'زنده',
-            no: 'فوت شده',
+            yes: tr('زنده'),
+            no: tr('فوت شده'),
             onYes: () {
               TreeStore.pushUndo(p!);
               final spId = n.aux['spPersonId'] ?? '';
@@ -3135,8 +3136,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   _report(
                     kind: 'mismatch',
                     field: 'alive',
-                    treeValue: occ.deceased ? 'فوت‌شده' : 'زنده',
-                    userValue: 'زنده',
+                    treeValue: occ.deceased ? tr('فوت‌شده') : tr('زنده'),
+                    userValue: tr('زنده'),
                     person: occ,
                     notes: notes,
                   );
@@ -3155,8 +3156,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   _report(
                     kind: 'mismatch',
                     field: 'alive',
-                    treeValue: occ.deceased ? 'فوت‌شده' : 'زنده',
-                    userValue: 'فوت‌شده',
+                    treeValue: occ.deceased ? tr('فوت‌شده') : tr('زنده'),
+                    userValue: tr('فوت‌شده'),
                     person: occ,
                     notes: notes,
                   );
@@ -3167,14 +3168,14 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             },
           ),
           const SizedBox(height: 8),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
 
       case 'spSurname':
         return _card([
-          Text('فامیلی ${n.aux['spName'] ?? 'همسر'}',
+          Text(trf('فامیلی {0}', [n.aux['spName'] ?? tr('همسر')]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
@@ -3184,12 +3185,12 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           _lineagePanel(n),
           const SizedBox(height: 12),
           _inputVal(surnameVal, (v) => _draftInputChanged('spSurname', v),
-              hint: 'فامیلی', error: err.isNotEmpty),
+              hint: tr('فامیلی'), error: err.isNotEmpty),
           const SizedBox(height: 12),
           _nextBtn(() {
             final entered = surnameVal.trim();
             if (entered.isEmpty) {
-              setState(() => err = 'فامیلی را بنویسید یا «نداشت» بزنید');
+              setState(() => err = tr('فامیلی را بنویسید یا «نداشت» بزنید'));
               return;
             }
             TreeStore.pushUndo(p!);
@@ -3204,7 +3205,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                   treeValue: occ.surnameNow,
                   userValue: entered,
                   person: occ,
-                  notes: const ['فامیلی همسر در شجره با ورودی کاربر یکی نیست'],
+                  notes: [tr('فامیلی همسر در شجره با ورودی کاربر یکی نیست')],
                 );
               }
             }
@@ -3212,28 +3213,28 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             n.surname = entered;
             _advance();
           }),
-          _ghostBtn('نداشت — رد می‌کنم', () {
+          _ghostBtn(tr('نداشت — رد می‌کنم'), () {
             TreeStore.pushUndo(p!);
             n.aux.remove(_draftInputKey('spSurname'));
             n.aux['spSurname'] = '';
             _advance();
           }),
           const SizedBox(height: 6),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
 
       case 'spTribe':
         return _card([
-          Text('خانوادهٔ ${n.aux['spName'] ?? 'همسر'}',
+          Text(trf('خانوادهٔ {0}', [n.aux['spName'] ?? tr('همسر')]),
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: brandInkOn,
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          const Text('از طایفهٔ بیگ‌زاده‌هاست؟',
+                Text(tr('از طایفهٔ بیگ‌زاده‌هاست؟'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 14)),
           const SizedBox(height: 10),
@@ -3241,8 +3242,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
           const SizedBox(height: 16),
           _chips(
             current: int.tryParse(n.aux['spTribe'] ?? '') ?? -1,
-            yes: 'بله',
-            no: 'خیر',
+            yes: tr('بله'),
+            no: tr('خیر'),
             onYes: () {
               TreeStore.pushUndo(p!);
               n.aux['spTribe'] = '1';
@@ -3257,17 +3258,17 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             },
           ),
           const SizedBox(height: 8),
-          _ghostBtn('برگشت', () {
+          _ghostBtn(tr('برگشت'), () {
             _back();
           }),
         ]);
     }
     // ناشناخته — ایمنی
     return _card([
-      const Text('گام ناشناخته — لطفاً برگشت بزنید',
+            Text(tr('گام ناشناخته — لطفاً برگشت بزنید'),
           style: TextStyle(color: brandInkSub)),
       const SizedBox(height: 10),
-      _ghostBtn('برگشت', () {
+      _ghostBtn(tr('برگشت'), () {
         _back();
       }),
     ]);
@@ -3324,8 +3325,8 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                 children: [
                   const Text('🎉🌸', style: TextStyle(fontSize: 56)),
                   const SizedBox(height: 14),
-                  const Text(
-                    'شجره‌نامه شما تکمیل شد!',
+                        Text(
+                    tr('شجره‌نامه شما تکمیل شد!'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         color: brandInk,
@@ -3333,9 +3334,9 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                         fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 10),
-                  const Text(
-                    'به پاس همکاری شما، شجره‌نامه از این پس در منوی «بیشتر» '
-                    'در دسترس است و گزینهٔ «نسبت» به جایگاه خودش بازگشت.',
+                        Text(
+                    tr('به پاس همکاری شما، شجره‌نامه از این پس در منوی «بیشتر» ')
+                    tr('در دسترس است و گزینهٔ «نسبت» به جایگاه خودش بازگشت.'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         color: brandInkSub, fontSize: 14.5, height: 1.8),
@@ -3348,7 +3349,7 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                         padding: const EdgeInsets.symmetric(
                             horizontal: 34, vertical: 14)),
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('ممنون!',
+                    child:       Text(tr('ممنون!'),
                         style: TextStyle(
                             fontSize: 17, fontWeight: FontWeight.bold)),
                   ),

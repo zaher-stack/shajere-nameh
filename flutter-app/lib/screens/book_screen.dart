@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../view_scope.dart';
 import '../data.dart';
 import '../privacy.dart';
@@ -18,12 +19,12 @@ class BookScreen extends StatelessWidget {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('📖 نمای کتاب شجره‌نامه')),
+        title:       Text(tr('📖 نمای کتاب شجره‌نامه'))),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          const Text(
-            'خلاصه‌ی شاخه‌ها برای ساخت کتاب خانوادگی',
+                Text(
+            tr('خلاصه‌ی شاخه‌ها برای ساخت کتاب خانوادگی'),
             style: TextStyle(color: Colors.grey),
           ),
           const SizedBox(height: 8),
@@ -41,7 +42,7 @@ class BookScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     if (c.anchor.isNotEmpty && data.byId(c.anchor) != null) ...[
                       Text(
-                        'جدّ این شاخه: ${displayNameFor(data.byId(c.anchor)!, myId: Session.myId, isAdmin: Session.isAdmin)}',
+                        trf('جدّ این شاخه: {0}', [displayNameFor(data.byId(c.anchor)!, myId: Session.myId, isAdmin: Session.isAdmin)]),
                         style: const TextStyle(fontSize: 13),
                       ),
                       if (data.byId(c.anchor)!.bio.isNotEmpty)
@@ -60,7 +61,7 @@ class BookScreen extends StatelessWidget {
                     Row(
                       children: [
                         Chip(
-                          label: Text('${data.memberCount(c.id)} نفر زیرمجموعه‌ی خونی'),
+                          label: Text(trf('{0} نفر زیرمجموعه‌ی خونی', [data.memberCount(c.id)])),
                           visualDensity: VisualDensity.compact,
                         ),
                         const SizedBox(width: 8),
@@ -69,7 +70,7 @@ class BookScreen extends StatelessWidget {
                             onPressed: () => openView(
                                 context,
                                 PersonScreen(personId: c.anchor)),
-                            child: const Text('صفحه‌ی جد'),
+                            child:       Text(tr('صفحه‌ی جد')),
                           ),
                       ],
                     ),

@@ -5,6 +5,7 @@ import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_transport.dart';
 import 'jalali.dart';
+import 'i18n.dart';
 
 /// ساعت مرجع سرور (منطقهٔ زمانی رسمی ایران / تهران UTC+03:30).
 /// باعث می‌شود همهٔ کاربران بدون توجه به ساعت یا منطقهٔ زمانی گوشی،
@@ -91,15 +92,7 @@ class ServerClock {
     return Jalali.fromGregorian(t.year, t.month, t.day);
   }
 
-  static String faDigits(String s) {
-    const en = '0123456789';
-    const fa = '۰۱۲۳۴۵۶۷۸۹';
-    var out = s;
-    for (var i = 0; i < 10; i++) {
-      out = out.replaceAll(en[i], fa[i]);
-    }
-    return out;
-  }
+  static String faDigits(String s) => localizeDigits(s);
 
   static String _two(int n) => n < 10 ? '0$n' : '$n';
 
@@ -109,6 +102,10 @@ class ServerClock {
   }
 
   static String faDate(int epochMs) {
+    if (currentCalendar == AppCalendar.gregorian) {
+      final t = tehranDateTime(epochMs);
+      return faDigits('${t.year}/${_two(t.month)}/${_two(t.day)}');
+    }
     final j = jalaliFromMs(epochMs);
     return faDigits(j.format());
   }

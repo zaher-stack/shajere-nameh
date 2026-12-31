@@ -1,3 +1,4 @@
+import '../i18n.dart';
 enum SearchCategory { names, years, places, contact, biography }
 
 enum SearchMatchMode { allWords, anyWord }
@@ -71,25 +72,25 @@ class SearchOptions {
 }
 
 String searchCategoryLabel(SearchCategory category) => switch (category) {
-      SearchCategory.names => 'نام‌ها',
-      SearchCategory.years => 'سال‌ها',
-      SearchCategory.places => 'مکان‌ها',
-      SearchCategory.contact => 'تماس',
-      SearchCategory.biography => 'زندگینامه',
+      SearchCategory.names => tr('نام‌ها'),
+      SearchCategory.years => tr('سال‌ها'),
+      SearchCategory.places => tr('مکان‌ها'),
+      SearchCategory.contact => tr('تماس'),
+      SearchCategory.biography => tr('زندگینامه'),
     };
 
-const Map<String, String> _arabicToPersian = <String, String>{
-  'ي': 'ی',
-  'ى': 'ی',
-  'ك': 'ک',
-  'ة': 'ه',
-  'ۀ': 'ه',
-  'ؤ': 'و',
-  'إ': 'ا',
-  'أ': 'ا',
-  'ٱ': 'ا',
-  'آ': 'ا',
-  'ئ': 'ی',
+final Map<String, String> _arabicToPersian = <String, String>{
+  'ي': tr('ی'),
+  'ى': tr('ی'),
+  'ك': tr('ک'),
+  'ة': tr('ه'),
+  'ۀ': tr('ه'),
+  'ؤ': tr('و'),
+  'إ': tr('ا'),
+  'أ': tr('ا'),
+  'ٱ': tr('ا'),
+  'آ': tr('ا'),
+  'ئ': tr('ی'),
 };
 
 const Map<String, String> _latinDiacritics = <String, String>{

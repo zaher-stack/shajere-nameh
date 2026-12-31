@@ -1,4 +1,5 @@
 import 'dart:math';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
@@ -62,21 +63,21 @@ class _WizardScreenState extends State<WizardScreen> {
 
   void _buildSteps() {
     steps = [];
-    steps.add(_Step('نام شما چیست؟', 'مثلاً: علی', candsOf(p), true));
+    steps.add(_Step(tr('نام شما چیست؟'), tr('مثلاً: علی'), candsOf(p), true));
     final surnameCands = <String>[
       if (p.surnameNow.isNotEmpty) p.surnameNow,
       if (p.surnameAtBirth.isNotEmpty) p.surnameAtBirth,
     ];
-    steps.add(_Step('فامیلی شما چیست؟', 'مثلاً: لطفی', surnameCands,
+    steps.add(_Step(tr('فامیلی شما چیست؟'), tr('مثلاً: لطفی'), surnameCands,
         surnameCands.isNotEmpty));
     final father = p.fatherId.isNotEmpty ? AppData.instance.byId(p.fatherId) : null;
     final fatherCands = father != null ? candsOf(father) : <String>[];
-    steps.add(_Step('نام پدر شما چیست؟', 'مثلاً: محمد', fatherCands,
+    steps.add(_Step(tr('نام پدر شما چیست؟'), tr('مثلاً: محمد'), fatherCands,
         fatherCands.isNotEmpty));
     final gfId = father?.fatherId ?? '';
     final gf = gfId.isNotEmpty ? AppData.instance.byId(gfId) : null;
     final gfCands = gf != null ? candsOf(gf) : <String>[];
-    steps.add(_Step('نام پدربزرگ پدری شما چیست؟', 'مثلاً: حسن', gfCands,
+    steps.add(_Step(tr('نام پدربزرگ پدری شما چیست؟'), tr('مثلاً: حسن'), gfCands,
         gfCands.isNotEmpty));
   }
 
@@ -95,7 +96,7 @@ class _WizardScreenState extends State<WizardScreen> {
         return;
       }
       if (text.isEmpty) {
-        setState(() => message = 'لطفاً پاسخ را بنویسید.');
+        setState(() => message = tr('لطفاً پاسخ را بنویسید.'));
         return;
       }
       final ok = matchAnswer(text, st.accepted);
@@ -103,8 +104,8 @@ class _WizardScreenState extends State<WizardScreen> {
         setState(() {
           attempts++;
           message = attempts >= 3
-              ? 'پاسخ‌ها صحیح نبود. لطفاً با مدیر برنامه تماس بگیرید.'
-              : 'پاسخ با اطلاعات شجره مطابقت ندارد. دوباره تلاش کنید (تلاش باقی‌مانده: ${3 - attempts}).';
+              ? tr('پاسخ‌ها صحیح نبود. لطفاً با مدیر برنامه تماس بگیرید.')
+              : trf('پاسخ با اطلاعات شجره مطابقت ندارد. دوباره تلاش کنید (تلاش باقی‌مانده: {0}).', [3 - attempts]);
           if (attempts >= 3) {
             Navigator.pop(context);
           }
@@ -117,7 +118,7 @@ class _WizardScreenState extends State<WizardScreen> {
 
     if (!identityQuestionsSufficient(questions)) {
       setState(() => message =
-          'برای این پروفایل اطلاعات کافی برای احراز هویت با سؤال ثبت نشده است؛ با کد دعوت وارد شوید یا با مدیر برنامه تماس بگیرید.');
+          tr('برای این پروفایل اطلاعات کافی برای احراز هویت با سؤال ثبت نشده است؛ با کد دعوت وارد شوید یا با مدیر برنامه تماس بگیرید.'));
       return;
     }
     var allOk = true;
@@ -128,8 +129,8 @@ class _WizardScreenState extends State<WizardScreen> {
       setState(() {
         attempts++;
         message = attempts >= 3
-            ? 'متأسفانه هویت شما تأیید نشد. با مدیر برنامه تماس بگیرید.'
-            : 'برخی پاسخ‌ها صحیح نبود. دوباره بررسی کنید (تلاش باقی‌مانده: ${3 - attempts}).';
+            ? tr('متأسفانه هویت شما تأیید نشد. با مدیر برنامه تماس بگیرید.')
+            : trf('برخی پاسخ‌ها صحیح نبود. دوباره بررسی کنید (تلاش باقی‌مانده: {0}).', [3 - attempts]);
         if (attempts >= 3) {
           Navigator.pop(context);
         }
@@ -140,13 +141,13 @@ class _WizardScreenState extends State<WizardScreen> {
     if (!isLineageMember(me)) {
       setState(() {
         message =
-            'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد.';
+            tr('ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد.');
       });
       return;
     }
     if (me != null && me.deceased) {
       setState(() {
-        message = 'ورود به پروفایل افراد فوت‌شده امکان‌پذیر نیست.';
+        message = tr('ورود به پروفایل افراد فوت‌شده امکان‌پذیر نیست.');
       });
       return;
     }
@@ -215,13 +216,13 @@ class _WizardScreenState extends State<WizardScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
-                    const Text('🧩 تأیید هویت گام‌به‌گام',
+                          Text(tr('🧩 تأیید هویت گام‌به‌گام'),
                         style: TextStyle(
                             color: Colors.white,
                             fontSize: 18,
                             fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
-                    Text('گام $current از $total',
+                    Text(trf('گام {0} از {1}', [current, total]),
                         style:
                             const TextStyle(color: Colors.white70, fontSize: 12)),
                     const SizedBox(height: 10),
@@ -271,7 +272,7 @@ class _WizardScreenState extends State<WizardScreen> {
                                 if (autoSkip) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    'این مورد در شجره‌ی شما ثبت نشده است — به گام بعد می‌رویم…',
+                                    tr('این مورد در شجره‌ی شما ثبت نشده است — به گام بعد می‌رویم…'),
                                     style: const TextStyle(
                                         color: Brand.textMuted, fontSize: 12),
                                   ),
@@ -282,8 +283,8 @@ class _WizardScreenState extends State<WizardScreen> {
                                     value: iraqi,
                                     onChanged: (v) => setState(
                                         () => iraqi = v ?? false),
-                                    title: const Text(
-                                        'عراقی هستم و فامیلی ندارم (رد شود)',
+                                    title:       Text(
+                                        tr('عراقی هستم و فامیلی ندارم (رد شود)'),
                                         style: TextStyle(fontSize: 12.5)),
                                     controlAffinity:
                                         ListTileControlAffinity.leading,
@@ -295,7 +296,7 @@ class _WizardScreenState extends State<WizardScreen> {
                                     answers['0']!.isNotEmpty) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    'افراد منطبق تا این مرحله: ${soFarCount < 0 ? '—' : soFarCount} نفر',
+                                    trf('افراد منطبق تا این مرحله: {0} نفر', [soFarCount < 0 ? '—' : soFarCount]),
                                     style: const TextStyle(
                                         fontSize: 11, color: Brand.textMuted),
                                   ),
@@ -319,14 +320,14 @@ class _WizardScreenState extends State<WizardScreen> {
                         const SizedBox(height: 12),
                         ElevatedButton(
                           onPressed: autoSkip ? _autoSkip : _next,
-                          child: Text(autoSkip ? 'گام بعد' : 'تأیید و ادامه'),
+                          child: Text(autoSkip ? tr('گام بعد') : tr('تأیید و ادامه')),
                         ),
                       ] else ...[
-                        const Card(
+                              Card(
                           child: Padding(
                             padding: EdgeInsets.all(12),
                             child: Text(
-                              'برای اطمینان از هویت شما، چند سؤال درباره‌ی بستگانتان می‌پرسیم. همه باید درست باشند.',
+                              tr('برای اطمینان از هویت شما، چند سؤال درباره‌ی بستگانتان می‌پرسیم. همه باید درست باشند.'),
                               style: TextStyle(fontSize: 12.5, height: 1.8),
                             ),
                           ),
@@ -354,7 +355,7 @@ class _WizardScreenState extends State<WizardScreen> {
                           ),
                         ElevatedButton(
                           onPressed: _next,
-                          child: const Text('تأیید هویت'),
+                          child:       Text(tr('تأیید هویت')),
                         ),
                       ],
                     ],

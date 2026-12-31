@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'jalali.dart';
 import 'theme.dart';
+import 'i18n.dart';
 
 Future<Jalali?> showJalaliDatePicker(BuildContext context,
     {Jalali? initial}) async {
@@ -28,8 +29,14 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
   @override
   void initState() {
     super.initState();
-    year = widget.initial.jy;
-    month = widget.initial.jm;
+    if (currentCalendar == AppCalendar.gregorian) {
+      final g = widget.initial.toGregorian();
+      year = g[0];
+      month = g[1];
+    } else {
+      year = widget.initial.jy;
+      month = widget.initial.jm;
+    }
     today = Jalali.now();
     _scrollToYear();
   }
@@ -43,10 +50,39 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
   void _scrollToYear() {
     Future.delayed(const Duration(milliseconds: 250), () {
       if (!mounted || !yearScroll.hasClients) return;
-      final offset = (year - (today.jy - 110)) * 46.0 - 120;
+      final offset = (year - (_todayY - 110)) * 46.0 - 120;
       yearScroll
           .jumpTo(offset.clamp(0.0, yearScroll.position.maxScrollExtent));
     });
+  }
+
+  int get _todayY =>
+      currentCalendar == AppCalendar.gregorian ? today.toGregorian()[0] : today.jy;
+
+  int _monthLength() {
+    if (currentCalendar == AppCalendar.gregorian) {
+      const lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      if (month == 2) {
+        final leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        return leap ? 29 : 28;
+      }
+      return lengths[month - 1];
+    }
+    return Jalali(year, month, 1).monthLength();
+  }
+
+  int _startWeek() {
+    if (currentCalendar == AppCalendar.gregorian) {
+      return (DateTime(year, month, 1).weekday + 1) % 7;
+    }
+    return Jalali(year, month, 1).weekDay();
+  }
+
+  Jalali _resultForDay(int d) {
+    if (currentCalendar == AppCalendar.gregorian) {
+      return Jalali.fromGregorian(year, month, d);
+    }
+    return Jalali(year, month, d);
   }
 
   void _prev() => setState(() {
@@ -90,7 +126,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
                         child: Text(
-                          Jalali.monthNames[month - 1],
+                          monthNamesFor(currentCalendar, currentLang)[month - 1],
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
@@ -111,7 +147,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
                         child: Text(
-                          '$year',
+                          localizeDigits('$year'),
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
@@ -138,11 +174,11 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
               children: [
                 TextButton(
                   onPressed: () => Navigator.pop(context, today),
-                  child: const Text('امروز'),
+                  child: Text(tr('امروز')),
                 ),
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('انصراف'),
+                  child: Text(tr('انصراف')),
                 ),
               ],
             ),
@@ -153,19 +189,21 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
   }
 
   Widget _dayGrid() {
-    final len = Jalali(year, month, 1).monthLength();
-    final startWeek = Jalali(year, month, 1).weekDay();
+    final len = _monthLength();
+    final startWeek = _startWeek();
+    final todayG = today.toGregorian();
     final cells = <Widget>[];
     for (var i = 0; i < startWeek; i++) {
       cells.add(const SizedBox());
     }
     for (var d = 1; d <= len; d++) {
-      final isToday =
-          today.jy == year && today.jm == month && today.jd == d;
+      final isToday = currentCalendar == AppCalendar.gregorian
+          ? (todayG[0] == year && todayG[1] == month && todayG[2] == d)
+          : (today.jy == year && today.jm == month && today.jd == d);
       cells.add(
         InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: () => Navigator.pop(context, Jalali(year, month, d)),
+          onTap: () => Navigator.pop(context, _resultForDay(d)),
           child: Container(
             margin: const EdgeInsets.all(2),
             decoration: BoxDecoration(
@@ -174,7 +212,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
             ),
             child: Center(
               child: Text(
-                '$d',
+                localizeDigits('$d'),
                 style: TextStyle(
                   fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
                   color: isToday ? Colors.white : Brand.navy,
@@ -189,7 +227,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
       children: [
         Row(
           children: [
-            for (final w in Jalali.weekNames)
+            for (final w in weekdayShortNames(currentLang))
               Expanded(
                 child: Center(
                   child: Text(w,
@@ -235,7 +273,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
               ),
               child: Center(
                 child: Text(
-                  Jalali.monthNames[m - 1],
+                  monthNamesFor(currentCalendar, currentLang)[m - 1],
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: m == month ? Colors.white : Brand.navy,
@@ -249,8 +287,8 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
   }
 
   Widget _yearList() {
-    final start = today.jy - 110;
-    final end = today.jy + 10;
+    final start = _todayY - 110;
+    final end = _todayY + 10;
     return SizedBox(
       height: 280,
       child: ListView.builder(
@@ -274,7 +312,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
               ),
               child: Center(
                 child: Text(
-                  '$y',
+                  localizeDigits('$y'),
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight:

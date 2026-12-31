@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
@@ -323,7 +324,7 @@ class Updater {
       if (apkVersion.isNotEmpty &&
           apkVersion != currentAppVersion &&
           _isNewer(apkVersion, currentAppVersion)) {
-        phase.value = 'در حال دریافت آخرین نسخهٔ وب…';
+        phase.value = tr('در حال دریافت آخرین نسخهٔ وب…');
         await web_cache.clearWebCachesAndReload(once: true);
         phase.value = '';
       }
@@ -348,7 +349,7 @@ class Updater {
     if (remoteVersion > localVersion) {
       final dataUrl = '${meta['dataUrl'] ?? ''}';
       if (dataUrl.isNotEmpty) {
-        phase.value = 'در حال دریافت شجرهٔ سایت…';
+        phase.value = tr('در حال دریافت شجرهٔ سایت…');
         final ok = await _downloadData(dataUrl, prefs);
         phase.value = '';
         if (ok) {
@@ -376,13 +377,13 @@ class Updater {
       } else {
         // بدون پیکربندی، هیچ پیامی داده نمی‌شد و کاربر فکر می‌کرد همه‌چیز
         // بروز است در حالی که سایت هرگز همگام نشده بود.
-        FamilyEchoSync.status.value = 'پیکربندی Family Echo در دسترس نیست';
+        FamilyEchoSync.status.value = tr('پیکربندی Family Echo در دسترس نیست');
       }
     } else {
-      FamilyEchoSync.status.value = 'پیکربندی Family Echo در دسترس نیست';
+      FamilyEchoSync.status.value = tr('پیکربندی Family Echo در دسترس نیست');
     }
     dataInfo =
-        'برنامه $currentAppVersion · داده ${prefs.getInt('data_version') ?? 0} · FE ${prefs.getInt('fe_version') ?? 0}';
+        trf('برنامه {0} · داده {1} · FE {2}', [currentAppVersion, prefs.getInt('data_version') ?? 0, prefs.getInt('fe_version') ?? 0]);
     checkState.value = updateDownloadUrl.value != null ? 'update' : 'ok';
   }
 
@@ -467,7 +468,7 @@ class Updater {
       _lastTreeDeltaCheckMs = DateTime.now().millisecondsSinceEpoch;
       _treeRetryTimer?.cancel();
       _treeRetryTimer = null;
-      FamilyEchoSync.status.value = 'در حال بررسی تغییرات شجره‌نامه…';
+      FamilyEchoSync.status.value = tr('در حال بررسی تغییرات شجره‌نامه…');
 
       // تلاش اولیه فوری (بدون delay) و در صورت لزوم یک تلاش اضافی با تأخير کوتاه
       TreeSyncResult? res;
@@ -495,20 +496,20 @@ class Updater {
           final err = res?.error ?? '';
           FamilyEchoSync.status.value = switch (err) {
             'server_cache_empty' =>
-                'سرور در حال دریافت اطلاعات از Family Echo است',
+                tr('سرور در حال دریافت اطلاعات از Family Echo است'),
             'network_timeout' =>
-                'اتصال به سرور شجره‌نامه زمان‌بندی شد؛ در حال تلاش مجدد',
-            'no_api_base' => 'آدرس سرور شجره‌نامه در دسترس نیست',
-            'invalid_payload' => 'پاسخ سرور شجره‌نامه نامعتبر بود',
-            'save_failed' => 'ذخیرهٔ شجره‌نامه روی دستگاه ناموفق بود',
+                tr('اتصال به سرور شجره‌نامه زمان‌بندی شد؛ در حال تلاش مجدد'),
+            'no_api_base' => tr('آدرس سرور شجره‌نامه در دسترس نیست'),
+            'invalid_payload' => tr('پاسخ سرور شجره‌نامه نامعتبر بود'),
+            'save_failed' => tr('ذخیرهٔ شجره‌نامه روی دستگاه ناموفق بود'),
             _ => err.isEmpty
-                ? 'ارتباط با سرور شجره‌نامه برقرار نشد'
-                : 'همگام‌سازی شجره‌نامه ناموفق شد: $err',
+                ? tr('ارتباط با سرور شجره‌نامه برقرار نشد')
+                : trf('همگام‌سازی شجره‌نامه ناموفق شد: {0}', [err]),
           };
         } else if (AppData.instance.persons.length >= 1000) {
-          FamilyEchoSync.status.value = 'به‌روز است ✓';
+          FamilyEchoSync.status.value = tr('به‌روز است ✓');
         } else {
-          FamilyEchoSync.status.value = 'در حال دریافت…';
+          FamilyEchoSync.status.value = tr('در حال دریافت…');
         }
         return;
       }
@@ -518,21 +519,21 @@ class Updater {
         await prefs.setInt('fe_version', res.version);
       }
       if (res.mode == 'unchanged') {
-        FamilyEchoSync.status.value = 'به‌روز است ✓';
+        FamilyEchoSync.status.value = tr('به‌روز است ✓');
       } else if (res.mode == 'delta') {
         dataVersionNotifier.value++;
         FamilyEchoSync.status.value =
-            'تغییرات دریافت شد (${res.changes} مورد) ✓';
+            trf('تغییرات دریافت شد ({0} مورد) ✓', [res.changes]);
       } else if (res.mode == 'full') {
         dataVersionNotifier.value++;
-        FamilyEchoSync.status.value = 'شجره‌نامه به‌روزرسانی شد ✓';
+        FamilyEchoSync.status.value = tr('شجره‌نامه به‌روزرسانی شد ✓');
       }
     } catch (_) {
       _scheduleTreeRetry();
       if (manual) {
-        FamilyEchoSync.status.value = 'خطا در همگام‌سازی';
+        FamilyEchoSync.status.value = tr('خطا در همگام‌سازی');
       } else if (AppData.instance.persons.length >= 1000) {
-        FamilyEchoSync.status.value = 'به‌روز است ✓';
+        FamilyEchoSync.status.value = tr('به‌روز است ✓');
       }
     }
   }
@@ -726,7 +727,7 @@ class Updater {
       }
       if (!ok) {
         _deltaFailure(
-            'به‌روزرسانی انجام نشد؛ برنامه هنگام اجرای بعدی دوباره خودکار تلاش می‌کند.');
+            tr('به‌روزرسانی انجام نشد؛ برنامه هنگام اجرای بعدی دوباره خودکار تلاش می‌کند.'));
       }
     } finally {
       _autoRunning = false;
@@ -864,7 +865,7 @@ class Updater {
     if (_apkUpdateRunning) return false;
     _apkUpdateRunning = true;
     try {
-      updateStatus.value = 'در حال دانلود نسخه کامل…';
+      updateStatus.value = tr('در حال دانلود نسخه کامل…');
       var lastPct = -1;
       final bytes = await _fetchBytes(
         url,
@@ -876,7 +877,7 @@ class Updater {
             final pct = ((received * 100) ~/ tot).clamp(0, 100);
             if (pct != lastPct) {
               lastPct = pct;
-              updateStatus.value = 'در حال دانلود نسخه کامل… ٪$pct';
+              updateStatus.value = trf('در حال دانلود نسخه کامل… ٪{0}', [pct]);
             }
           }
         },
@@ -886,28 +887,28 @@ class Updater {
         // dialog «نسخهٔ جدید موجود است» دوباره نمایان نشود و کاربر مدام
         // مجبور به تأیید نباشد.
         updateDownloadUrl.value = null;
-        updateStatus.value = 'فایل کامل ناقص یا نامعتبر بود؛ نصب انجام نشد';
+        updateStatus.value = tr('فایل کامل ناقص یا نامعتبر بود؛ نصب انجام نشد');
         return false;
       }
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/update.apk');
       await file.writeAsBytes(bytes, flush: true);
-      updateStatus.value = 'در حال نصب…';
+      updateStatus.value = tr('در حال نصب…');
       const channel = MethodChannel('bagzadeh/install');
       final ok = await channel.invokeMethod('installApk', {'path': file.path});
       if (ok != true) {
         updateDownloadUrl.value = null;
-        updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
+        updateStatus.value = tr('پنجره‌ی نصب باز نشد — دوباره تلاش کنید');
         return false;
       }
       updateStatus.value =
-          'در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓';
+          tr('در حال نصب… با تأیید «نصب»، برنامه خودکار باز می‌شود ✓');
       _clearStatusLater();
       return true;
     } catch (error) {
       debugPrint('Full APK installation failed: $error');
       updateDownloadUrl.value = null;
-      updateStatus.value = 'به‌روزرسانی انجام نشد';
+      updateStatus.value = tr('به‌روزرسانی انجام نشد');
       return false;
     } finally {
       _apkUpdateRunning = false;
@@ -925,7 +926,7 @@ class Updater {
       final chain = _verifiedPatchChainForCurrent();
       if (chain == null || chain.isEmpty) {
         _deltaFailure(
-          'بستهٔ تغییرات سازگار برای این نسخه موجود نیست؛ فایل کامل دانلود نشد.',
+          tr('بستهٔ تغییرات سازگار برای این نسخه موجود نیست؛ فایل کامل دانلود نشد.'),
         );
         return false;
       }
@@ -935,7 +936,7 @@ class Updater {
           await channel.invokeMethod('getApkPath') as String? ?? '';
       if (installedPath.isEmpty || !await File(installedPath).exists()) {
         _deltaFailure(
-          'نسخهٔ نصب‌شده برای ساخت بستهٔ تغییرات در دسترس نیست؛ فایل کامل دانلود نشد.',
+          tr('نسخهٔ نصب‌شده برای ساخت بستهٔ تغییرات در دسترس نیست؛ فایل کامل دانلود نشد.'),
         );
         return false;
       }
@@ -962,7 +963,7 @@ class Updater {
         final nextVersion = patch['toVersion']?.toString() ?? '';
         if (fromVersion != currentVersion || nextVersion.isEmpty) {
           _deltaFailure(
-            'زنجیرهٔ بسته‌های تغییرات معتبر نیست؛ فایل کامل دانلود نشد.',
+            tr('زنجیرهٔ بسته‌های تغییرات معتبر نیست؛ فایل کامل دانلود نشد.'),
           );
           return false;
         }
@@ -979,7 +980,7 @@ class Updater {
             : int.tryParse('${patch['size']}') ?? 0;
         final expectedPatchSha =
             (patch['sha256'] ?? patch['patchSha256'] ?? '').toString();
-        updateStatus.value = 'در حال دریافت بستهٔ تغییرات…';
+        updateStatus.value = tr('در حال دریافت بستهٔ تغییرات…');
 
         Uint8List? patchBytes;
         for (var attempt = 0; attempt < 2; attempt++) {
@@ -994,7 +995,7 @@ class Updater {
                         .clamp(0, 100);
                 if (pct != lastPct) {
                   lastPct = pct;
-                  updateStatus.value = 'در حال دریافت بستهٔ تغییرات… ٪$pct';
+                  updateStatus.value = trf('در حال دریافت بستهٔ تغییرات… ٪{0}', [pct]);
                 }
               }
             },
@@ -1003,7 +1004,7 @@ class Updater {
         }
         if (patchBytes == null) {
           _deltaFailure(
-            'بستهٔ تغییرات ناقص یا نامعتبر بود؛ فایل کامل دانلود نشد.',
+            tr('بستهٔ تغییرات ناقص یا نامعتبر بود؛ فایل کامل دانلود نشد.'),
           );
           return false;
         }
@@ -1020,7 +1021,7 @@ class Updater {
         if (await newFile.exists()) await newFile.delete();
         await patchFile.writeAsBytes(patchBytes, flush: true);
 
-        updateStatus.value = 'در حال اعمال بستهٔ تغییرات…';
+        updateStatus.value = tr('در حال اعمال بستهٔ تغییرات…');
         await BsPatch.patch(
           oldFile: currentPath,
           patchFile: patchFile.path,
@@ -1028,7 +1029,7 @@ class Updater {
         );
         if (!await newFile.exists() || await newFile.length() == 0) {
           _deltaFailure(
-            'ساخت نسخه از بستهٔ تغییرات ناموفق بود؛ فایل کامل دانلود نشد.',
+            tr('ساخت نسخه از بستهٔ تغییرات ناموفق بود؛ فایل کامل دانلود نشد.'),
           );
           return false;
         }
@@ -1038,7 +1039,7 @@ class Updater {
                 .toString();
         if (!await _verifyFileSha(newFile, targetSha)) {
           _deltaFailure(
-            'نسخهٔ ساخته‌شده با کنترل‌جمع مقصد یکی نبود؛ فایل کامل دانلود نشد.',
+            tr('نسخهٔ ساخته‌شده با کنترل‌جمع مقصد یکی نبود؛ فایل کامل دانلود نشد.'),
           );
           return false;
         }
@@ -1046,7 +1047,7 @@ class Updater {
             apkSizeBytes > 0 &&
             await newFile.length() != apkSizeBytes) {
           _deltaFailure(
-            'اندازهٔ نسخهٔ ساخته‌شده با نسخهٔ منتشرشده یکی نبود؛ فایل کامل دانلود نشد.',
+            tr('اندازهٔ نسخهٔ ساخته‌شده با نسخهٔ منتشرشده یکی نبود؛ فایل کامل دانلود نشد.'),
           );
           return false;
         }
@@ -1058,16 +1059,16 @@ class Updater {
       if (currentVersion != target ||
           !await _verifyFileSha(File(currentPath), apkSha256)) {
         _deltaFailure(
-          'بررسی نهایی بستهٔ تغییرات موفق نبود؛ فایل کامل دانلود نشد.',
+          tr('بررسی نهایی بستهٔ تغییرات موفق نبود؛ فایل کامل دانلود نشد.'),
         );
         return false;
       }
 
-      updateStatus.value = 'در حال نصب…';
+      updateStatus.value = tr('در حال نصب…');
       final ok =
           await channel.invokeMethod('installApk', {'path': currentPath});
       if (ok != true) {
-        _deltaFailure('نصب بستهٔ تغییرات شروع نشد؛ فایل کامل دانلود نشد.');
+        _deltaFailure(tr('نصب بستهٔ تغییرات شروع نشد؛ فایل کامل دانلود نشد.'));
         return false;
       }
       // The native PackageInstaller normally copies the APK into its session,
@@ -1076,13 +1077,13 @@ class Updater {
       installerApkToKeep = currentPath;
       deltaUpdateFailed = false;
       updateStatus.value =
-          'در حال نصب… بستهٔ تغییرات نصب می‌شود؛ فایل کامل دریافت نشد ✓';
+          tr('در حال نصب… بستهٔ تغییرات نصب می‌شود؛ فایل کامل دریافت نشد ✓');
       _clearStatusLater();
       return true;
     } catch (error) {
       debugPrint('Delta patch application failed: $error');
       _deltaFailure(
-        'بستهٔ تغییرات قابل اعمال نبود؛ در حال تلاش با فایل کامل…',
+        tr('بستهٔ تغییرات قابل اعمال نبود؛ در حال تلاش با فایل کامل…'),
       );
       return false;
     } finally {
@@ -1098,7 +1099,7 @@ class Updater {
 
   static void _clearStatusLater() {
     Future.delayed(const Duration(seconds: 20), () {
-      if (updateStatus.value.contains('نصب')) {
+      if (statusLooksInstalling(updateStatus.value)) {
         updateStatus.value = '';
       }
     });

@@ -135,7 +135,24 @@ async function getFcmAccessToken() {
 
 const lastFcmByUserChan = new Map();
 
-async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', callData = null }) {
+// ===== دوزبانگی اعلان‌ها: زبانِ ذخیره‌شدهٔ هر دستگاه (push_tokens.lang) =====
+let _pushLangEnsured = false;
+async function ensurePushLangColumn() {
+  if (_pushLangEnsured || !pool) return;
+  try { await pool.query('ALTER TABLE push_tokens ADD COLUMN IF NOT EXISTS lang text'); } catch (_) {}
+  _pushLangEnsured = true;
+}
+function locPushTexts(lang, title, body, titleCkb, bodyCkb, isCall) {
+  const ckb = lang === 'ckb';
+  return {
+    title: ckb && titleCkb ? String(titleCkb) : String(title || 'بگ‌زاده‌های بانه'),
+    body: ckb
+      ? String(bodyCkb || (isCall ? 'پەیوەندی هاتووە' : 'نامەی نوێت هەیە'))
+      : String(body || (isCall ? 'تماس ورودی' : 'پیام جدید دارید')),
+  };
+}
+
+async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', callData = null, titleCkb = null, bodyCkb = null }) {
   if (!fcmCreds || !pool) return;
   const isCall = ch === 'call';
   if (!isCall && !isPushChatChannel(ch)) return;
@@ -149,16 +166,17 @@ async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, tit
       const peers = parseDmPeers(ch);
       if (peers) filterUsers = new Set(peers.filter((p) => p !== senderUid));
     }
+    await ensurePushLangColumn();
     let rows = [];
     if (filterUsers && filterUsers.size > 0) {
       const res = await pool.query(
-        'SELECT user_id, device_id, fcm_token FROM push_tokens WHERE user_id = ANY($1::text[])',
+        'SELECT user_id, device_id, fcm_token, lang FROM push_tokens WHERE user_id = ANY($1::text[])',
         [Array.from(filterUsers)]
       );
       rows = res.rows;
     } else if (!filterUsers) {
       const res = await pool.query(
-        'SELECT user_id, device_id, fcm_token FROM push_tokens WHERE user_id <> $1',
+        'SELECT user_id, device_id, fcm_token, lang FROM push_tokens WHERE user_id <> $1',
         [String(senderUid || '')]
       );
       rows = res.rows;
@@ -206,31 +224,31 @@ async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, tit
     const fcmUrl = `https://fcm.googleapis.com/v1/projects/${fcmCreds.project_id}/messages:send`;
     const stableTag = String(tag || (isCall ? `bgb-call-${now}` : `bgb-${ch || 'msg'}`));
     const channelId = isCall ? 'calls_v2' : 'chat';
-    const dataPayload = {
-      type: isCall ? 'call' : 'msg',
-      ch: String(ch || ''),
-      tag: stableTag,
-      url: String(url || '/'),
-      msgId: String(msgId || ''),
-      msgMs: String(effectiveMsgMs),
-      title: String(title || 'بگ‌زاده‌های بانه'),
-      body: String(body || (isCall ? 'تماس ورودی' : 'پیام جدید دارید')),
-      ...(isCall && callData ? {
-        room: String(callData.room || ''),
-        peer: String(callData.peer || ''),
-        peerName: String(callData.peerName || ''),
-        video: String(callData.video || '0'),
-      } : {}),
-    };
-
     await Promise.allSettled(targetRows.map(async (r) => {
       try {
+        const lt = locPushTexts(r.lang, title, body, titleCkb, bodyCkb, isCall);
+        const dataPayload = {
+          type: isCall ? 'call' : 'msg',
+          ch: String(ch || ''),
+          tag: stableTag,
+          url: String(url || '/'),
+          msgId: String(msgId || ''),
+          msgMs: String(effectiveMsgMs),
+          title: lt.title,
+          body: lt.body,
+          ...(isCall && callData ? {
+            room: String(callData.room || ''),
+            peer: String(callData.peer || ''),
+            peerName: String(callData.peerName || ''),
+            video: String(callData.video || '0'),
+          } : {}),
+        };
         const msgBody = {
           message: {
             token: String(r.fcm_token),
             notification: {
-              title: String(title || 'بگ‌زاده‌های بانه'),
-              body: String(body || (isCall ? 'تماس ورودی' : 'پیام جدید دارید')),
+              title: lt.title,
+              body: lt.body,
             },
             data: dataPayload,
             android: {
@@ -321,8 +339,8 @@ function isPushChatChannel(ch) {
   return true;
 }
 
-async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', actions = null, callData = null }) {
-  dispatchFcmPush({ ch, senderUid, targetUids, title, body, tag, url, msgMs, msgId, callData });
+async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', actions = null, callData = null, titleCkb = null, bodyCkb = null }) {
+  dispatchFcmPush({ ch, senderUid, targetUids, title, body, tag, url, msgMs, msgId, callData, titleCkb, bodyCkb });
   if (!webPush || !vapidKeys) return;
   const isCall = ch === 'call';
   if (!isCall && !isPushChatChannel(ch)) return;
@@ -407,25 +425,45 @@ async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, tit
     if (!targetRows.length) return;
 
     const stableTag = tag || (isCall ? `bgb-call-${now}` : `bgb-${ch || 'msg'}`);
-    const payload = JSON.stringify({
-      title: String(title || 'بگ‌زاده‌های بانه'),
-      body: String(body || 'پیام جدید دارید'),
-      icon: '/icons/Icon-192.png',
-      badge: '/icons/badge-96.png',
-      tag: String(stableTag),
-      renotify: isCall,
-      url: String(url || '/'),
-      ch: String(ch || ''),
-      id: String(msgId || ''),
-      ...(Array.isArray(actions) ? { actions } : {}),
-      t: now,
-    });
+    const langMap = new Map();
+    if (pool) {
+      try {
+        await ensurePushLangColumn();
+        const uids = Array.from(eligibleUsers);
+        if (uids.length) {
+          const lr = await pool.query('SELECT user_id, lang FROM push_tokens WHERE user_id = ANY($1::text[])', [uids]);
+          for (const rr of lr.rows) {
+            if (String(rr.lang || '') === 'ckb') langMap.set(String(rr.user_id), 'ckb');
+          }
+        }
+      } catch (_) {}
+    }
+    const ACTION_CKB = { 'پاسخ': 'وەڵامدانەوە', 'رد تماس': 'ڕەتکردنەوەی پەیوەندی' };
+    const mkPayload = (lang) => {
+      const lt = locPushTexts(lang, title, body, titleCkb, bodyCkb, isCall);
+      const acts = lang === 'ckb' && Array.isArray(actions)
+        ? actions.map((a) => ({ ...a, title: ACTION_CKB[a.title] || a.title }))
+        : actions;
+      return JSON.stringify({
+        title: lt.title,
+        body: lt.body,
+        icon: '/icons/Icon-192.png',
+        badge: '/icons/badge-96.png',
+        tag: String(stableTag),
+        renotify: isCall,
+        url: String(url || '/'),
+        ch: String(ch || ''),
+        id: String(msgId || ''),
+        ...(Array.isArray(acts) ? { actions: acts } : {}),
+        t: now,
+      });
+    };
     const opts = { TTL: isCall ? 60 : 3600, urgency: isCall ? 'high' : 'normal' };
     await Promise.allSettled(targetRows.map(async (r) => {
       try {
         await webPush.sendNotification(
           { endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth } },
-          payload,
+          mkPayload(langMap.get(String(r.user_id))),
           opts
         );
       } catch (e) {
@@ -441,12 +479,12 @@ async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, tit
 }
 
 function pushMetaForChannel(ch) {
-  if (ch === 'announcements') return { title: 'اطلاعیه جدید', body: 'یک اطلاعیه جدید در برنامه منتشر شد' };
-  if (ch === 'public') return { title: 'پیام جدید — عمومی طایفه', body: 'یک پیام جدید در گفتگوی عمومی ارسال شد' };
-  if (ch === 'darineh') return { title: 'پیام جدید — دارینه', body: 'یک پیام جدید در کانال دارینه ارسال شد' };
-  if (ch === 'council') return { title: 'پیام جدید — شورای طایفه', body: 'یک پیام جدید در گفتگوی شورا ارسال شد' };
-  if (ch && ch.startsWith('dm_')) return { title: 'پیام خصوصی جدید', body: 'یک پیام جدید در گفتگوی شخصی دریافت کردید' };
-  return { title: 'پیام جدید در گفتگو', body: 'یک پیام جدید در یکی از کانال‌ها یا گروه‌ها ارسال شد' };
+  if (ch === 'announcements') return { title: 'اطلاعیه جدید', body: 'یک اطلاعیه جدید در برنامه منتشر شد', titleCkb: 'ڕاگەیاندنێکی نوێ', bodyCkb: 'ڕاگەیاندنێکی نوێ لە بەرنامەکەدا بڵاوکرایەوە' };
+  if (ch === 'public') return { title: 'پیام جدید — عمومی طایفه', body: 'یک پیام جدید در گفتگوی عمومی ارسال شد', titleCkb: 'نامەی نوێ — گشتیی تیرە', bodyCkb: 'نامەیەکی نوێ لە گفتوگۆی گشتی نێردرا' };
+  if (ch === 'darineh') return { title: 'پیام جدید — دارینه', body: 'یک پیام جدید در کانال دارینه ارسال شد', titleCkb: 'نامەی نوێ — دارینە', bodyCkb: 'نامەیەکی نوێ لە کەناڵی دارینە نێردرا' };
+  if (ch === 'council') return { title: 'پیام جدید — شورای طایفه', body: 'یک پیام جدید در گفتگوی شورا ارسال شد', titleCkb: 'نامەی نوێ — شوراکانی تیرە', bodyCkb: 'نامەیەکی نوێ لە گفتوگۆی شورا نێردرا' };
+  if (ch && ch.startsWith('dm_')) return { title: 'پیام خصوصی جدید', body: 'یک پیام جدید در گفتگوی شخصی دریافت کردید', titleCkb: 'نامەی تایبەتی نوێ', bodyCkb: 'نامەیەکی نوێ لە گفتوگۆی تایبەتت وەرگرت' };
+  return { title: 'پیام جدید در گفتگو', body: 'یک پیام جدید در یکی از کانال‌ها یا گروه‌ها ارسال شد', titleCkb: 'نامەی نوێ لە گفتوگۆدا', bodyCkb: 'نامەیەکی نوێ لە یەکێک لە کەناڵەکان یان گرووپەکان نێردرا' };
 }
 
 // ===== تنظیمات ورود امن مدیر با کد تأیید ایمیل =====
@@ -2607,14 +2645,18 @@ const server = http.createServer(async (req, res) => {
       const uid = String(b.uid || '').trim();
       const deviceId = String(b.device_id || 'default').trim().slice(0, 80);
       const token = String(b.token || '').trim();
+      const langRaw = String(b.lang || '').trim().toLowerCase();
+      const lang = langRaw === 'ckb' ? 'ckb' : (langRaw === 'fa' ? 'fa' : null);
       if (!uid || !token) return sendJson(res, 400, { error: 'bad_push_token' });
       if (pool) {
+        await ensurePushLangColumn();
         await pool.query(
-          `INSERT INTO push_tokens (user_id, device_id, fcm_token, updated_ms)
-           VALUES ($1, $2, $3, $4)
+          `INSERT INTO push_tokens (user_id, device_id, fcm_token, updated_ms, lang)
+           VALUES ($1, $2, $3, $4, $5)
            ON CONFLICT (user_id, device_id) DO UPDATE
-             SET fcm_token = EXCLUDED.fcm_token, updated_ms = EXCLUDED.updated_ms`,
-          [uid, deviceId, token, Date.now()]
+             SET fcm_token = EXCLUDED.fcm_token, updated_ms = EXCLUDED.updated_ms,
+                 lang = COALESCE(EXCLUDED.lang, push_tokens.lang)`,
+          [uid, deviceId, token, Date.now(), lang]
         );
       }
       return sendJson(res, 200, { ok: true });
@@ -2709,7 +2751,7 @@ const server = http.createServer(async (req, res) => {
       deliverDmPeers(ch, frame);
       if (!b.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
+        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, titleCkb: pm.titleCkb, bodyCkb: pm.bodyCkb, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
       }
       return sendJson(res, 201, { ok: true, seq: Number(saved.seq), server_ms: Date.now() });
     } catch (_) {
@@ -3976,6 +4018,8 @@ wss.on('connection', async (ws, req) => {
           targetUids: [to],
           title: j.video ? `تماس تصویری ورودی` : `تماس صوتی ورودی`,
           body: `${caller} در حال تماس با شماست`,
+          titleCkb: j.video ? 'پەیوەندییەکی وێنەیی هاتووە' : 'پەیوەندییەکی دەنگی هاتووە',
+          bodyCkb: `${caller} لەگەڵت پەیوەندی دەکات`,
           tag: `bgb-call-${room || to}`,
           url: callUrl,
           callData: { room, peer: ws._uid || '', peerName: caller, video: vid },
@@ -4072,7 +4116,7 @@ wss.on('connection', async (ws, req) => {
       deliverDmPeers(ch, frame);
       if (!j.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
+        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, titleCkb: pm.titleCkb, bodyCkb: pm.bodyCkb, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
       }
       try {
         if (ws.readyState === WebSocket.OPEN) {

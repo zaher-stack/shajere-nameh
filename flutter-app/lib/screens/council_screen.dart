@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../i18n.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -52,7 +53,7 @@ class _CouncilScreenState extends State<CouncilScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('🏛 داشبورد شورا'),
+        title:       Text(tr('🏛 داشبورد شورا')),
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
@@ -63,14 +64,14 @@ class _CouncilScreenState extends State<CouncilScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                const Text('کانال‌های من',
+                      Text(tr('کانال‌های من'),
                     style:
                         TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 const Spacer(),
                 if (isAdmin)
                   TextButton.icon(
                     icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
-                    label: const Text('کانال جدید', style: TextStyle(fontSize: 11)),
+                    label:       Text(tr('کانال جدید'), style: TextStyle(fontSize: 11)),
                     onPressed: () async {
                       openView(context, const ChannelAdminScreen());
                       _refresh();
@@ -79,9 +80,9 @@ class _CouncilScreenState extends State<CouncilScreen> {
               ],
             ),
             if (mine.isEmpty)
-              const Padding(
+                    Padding(
                 padding: EdgeInsets.all(20),
-                child: Text('هنوز کانالی به شما سپرده نشده است.',
+                child: Text(tr('هنوز کانالی به شما سپرده نشده است.'),
                     style: TextStyle(color: Brand.textMuted)),
               ),
             for (final c in mine) _channelCard(c),
@@ -108,14 +109,14 @@ class _CouncilScreenState extends State<CouncilScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('پنل مدیریت شورا',
+                      Text(tr('پنل مدیریت شورا'),
                     style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                         fontSize: 14)),
                 const SizedBox(height: 4),
                 Text(
-                    '${ChannelRegistry.channels.where((c) => c.councilId == Session.myId).length} کانال زیرنظر شما · ${FundRegistry.funds.where((f) => f.managerId == Session.myId).length} صندوق مالی',
+                    trf('{0} کانال زیرنظر شما · {1} صندوق مالی', [ChannelRegistry.channels.where((c) => c.councilId == Session.myId).length, FundRegistry.funds.where((f) => f.managerId == Session.myId).length]),
                     style: const TextStyle(color: Colors.white70, fontSize: 11)),
               ],
             ),
@@ -152,7 +153,7 @@ class _CouncilScreenState extends State<CouncilScreen> {
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13)),
                 ),
-                Text('${members.length} عضو',
+                Text(trf('{0} عضو', [members.length]),
                     style:
                         const TextStyle(fontSize: 10.5, color: Brand.textMuted)),
               ],
@@ -160,16 +161,16 @@ class _CouncilScreenState extends State<CouncilScreen> {
             const SizedBox(height: 10),
             Row(
               children: [
-                _miniBtn(Icons.people_rounded, 'اعضا', () {
+                _miniBtn(Icons.people_rounded, tr('اعضا'), () {
                   openView(context, _MembersScreen(channel: c));
                 }),
                 const SizedBox(width: 6),
                 _miniBtn(Icons.account_balance_wallet_rounded,
-                    'صندوق‌ها (${funds.length})', () {
+                    trf('صندوق‌ها ({0})', [funds.length]), () {
                   openView(context, _FundsScreen(channel: c));
                 }),
                 const SizedBox(width: 6),
-                _miniBtn(Icons.how_to_vote_rounded, 'رأی‌گیری', () {
+                _miniBtn(Icons.how_to_vote_rounded, tr('رأی‌گیری'), () {
                   openView(context, _VotingScreen(channel: c));
                 }),
                 const Spacer(),
@@ -254,20 +255,20 @@ class _MembersScreenState extends State<_MembersScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('اعضای ${c.name}'),
+        title: Text(trf('اعضای {0}', [c.name])),
         actions: [
           TextButton(
             onPressed: () => setState(() {
               selectMode = !selectMode;
               selected.clear();
             }),
-            child: Text(selectMode ? 'لغو انتخاب' : 'انتخاب',
+            child: Text(selectMode ? tr('لغو انتخاب') : tr('انتخاب'),
                 style: const TextStyle(fontSize: 11)),
           ),
           IconButton(
             icon: const Icon(Icons.person_add_rounded),
             onPressed: () async {
-              final id = await showPersonPicker(context, title: 'افزودن عضو');
+              final id = await showPersonPicker(context, title: tr('افزودن عضو'));
               if (id != null) {
                 setState(() {
                   c.included.add(id);
@@ -286,10 +287,10 @@ class _MembersScreenState extends State<_MembersScreen> {
           final id = members[i];
           final p = data.byId(id);
           final role = id == c.councilId
-              ? 'شورا'
+              ? tr('شورا')
               : id == c.managerId
-                  ? 'مدیر'
-                  : 'عضو';
+                  ? tr('مدیر')
+                  : tr('عضو');
           final isSel = selected.contains(id);
           return Card(
             margin: const EdgeInsets.only(bottom: 6),
@@ -368,7 +369,7 @@ class _MembersScreenState extends State<_MembersScreen> {
                       backgroundColor: Brand.coral,
                       padding: const EdgeInsets.symmetric(vertical: 12)),
                   icon: const Icon(Icons.delete_rounded),
-                  label: Text('حذف ${selected.length} نفر از کانال'),
+                  label: Text(trf('حذف {0} نفر از کانال', [selected.length])),
                   onPressed: () => _remove([...selected]),
                 ),
               ),
@@ -401,7 +402,7 @@ class _FundsScreenState extends State<_FundsScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('صندوق‌های ${c.name}'),
+        title: Text(trf('صندوق‌های {0}', [c.name])),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
@@ -411,7 +412,7 @@ class _FundsScreenState extends State<_FundsScreen> {
                 backgroundColor: Brand.navy,
                 padding: const EdgeInsets.symmetric(vertical: 12)),
             icon: const Icon(Icons.add_card_rounded),
-            label: const Text('صندوق مالی جدید'),
+            label:       Text(tr('صندوق مالی جدید')),
             onPressed: () async {
               openView(context, FundEditScreen(channel: c));
               setState(() {});
@@ -420,9 +421,9 @@ class _FundsScreenState extends State<_FundsScreen> {
           const SizedBox(height: 10),
           for (final f in funds) _fundTile(f),
           if (funds.isEmpty)
-            const Padding(
+                  Padding(
               padding: EdgeInsets.all(20),
-              child: Text('هنوز صندوقی تعریف نشده است.',
+              child: Text(tr('هنوز صندوقی تعریف نشده است.'),
                   style: TextStyle(color: Brand.textMuted)),
             ),
         ],
@@ -441,7 +442,7 @@ class _FundsScreenState extends State<_FundsScreen> {
             style:
                 const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
         subtitle: Text(
-            'مبلغ پیشنهادی: ${f.amount == 0 ? 'آزاد' : '${f.amount} تومان'} · ${pays.length} پرداخت · $total تومان',
+            trf('مبلغ پیشنهادی: {0} · {1} پرداخت · {2} تومان', [f.amount == 0 ? tr('آزاد') : trf('{0} تومان', [f.amount]), pays.length, total]),
             style: const TextStyle(fontSize: 10.5)),
         children: [
           Padding(
@@ -450,15 +451,15 @@ class _FundsScreenState extends State<_FundsScreen> {
               children: [
                 Row(
                   children: [
-                    _miniA(Icons.request_page_rounded, 'درخواست پرداخت', () {
+                    _miniA(Icons.request_page_rounded, tr('درخواست پرداخت'), () {
                       openView(context, _ReqEditScreen(fund: f));
                     }),
                     const SizedBox(width: 6),
-                    _miniA(Icons.receipt_long_rounded, 'پرداخت‌ها', () {
+                    _miniA(Icons.receipt_long_rounded, tr('پرداخت‌ها'), () {
                       openView(context, _PaymentsScreen(fund: f));
                     }),
                     const SizedBox(width: 6),
-                    _miniA(Icons.file_download_done_rounded, 'خروجی CSV', () {
+                    _miniA(Icons.file_download_done_rounded, tr('خروجی CSV'), () {
                       Share.share(FundRegistry.exportCsv(f.id));
                     }),
                   ],
@@ -466,7 +467,7 @@ class _FundsScreenState extends State<_FundsScreen> {
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    _miniA(Icons.people_rounded, 'اعضا و معوقات', () async {
+                    _miniA(Icons.people_rounded, tr('اعضا و معوقات'), () async {
                       await Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -474,11 +475,11 @@ class _FundsScreenState extends State<_FundsScreen> {
                       if (mounted) setState(() {});
                     }),
                     const SizedBox(width: 6),
-                    _miniA(Icons.grid_on_rounded, 'گزارش ماهانه', () {
+                    _miniA(Icons.grid_on_rounded, tr('گزارش ماهانه'), () {
                       openView(context, FundReportScreen(fund: f));
                     }),
                     const SizedBox(width: 6),
-                    _miniA(Icons.settings_rounded, 'ویرایش شرایط', () {
+                    _miniA(Icons.settings_rounded, tr('ویرایش شرایط'), () {
                       openView(context,
                           FundEditScreen(channel: widget.channel, existing: f));
                     }),
@@ -489,20 +490,20 @@ class _FundsScreenState extends State<_FundsScreen> {
                   Row(
                     children: [
                       _miniA(Icons.notification_important_rounded,
-                          'تلنگر به بدهکاران', () async {
+                          tr('تلنگر به بدهکاران'), () async {
                         final ok = await showDialog<bool>(
                           context: context,
                           builder: (ctx) => AlertDialog(
-                            title: const Text('تلنگر پرداخت'),
+                            title:       Text(tr('تلنگر پرداخت')),
                             content: Text(
-                                'به همهٔ اعضای بدهکار «${f.title}» اعلان ارسال شود؟'),
+                                trf('به همهٔ اعضای بدهکار «{0}» اعلان ارسال شود؟', [f.title])),
                             actions: [
                               TextButton(
                                   onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('انصراف')),
+                                  child:       Text(tr('انصراف'))),
                               ElevatedButton(
                                   onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('ارسال تلنگر')),
+                                  child:       Text(tr('ارسال تلنگر'))),
                             ],
                           ),
                         );
@@ -511,8 +512,8 @@ class _FundsScreenState extends State<_FundsScreen> {
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                                 content: Text(sent
-                                    ? 'تلنگر ارسال شد — برای بدهکاران اعلان می‌رود'
-                                    : 'ارسال تلنگر نشد')));
+                                    ? tr('تلنگر ارسال شد — برای بدهکاران اعلان می‌رود')
+                                    : tr('ارسال تلنگر نشد'))));
                           }
                         }
                       }),
@@ -527,7 +528,7 @@ class _FundsScreenState extends State<_FundsScreen> {
                         size: 16, color: Brand.teal),
                     title: Text(r.title,
                         style: const TextStyle(fontSize: 11.5)),
-                    subtitle: Text('${r.amount} تومان',
+                    subtitle: Text(trf('{0} تومان', [r.amount]),
                         style: const TextStyle(fontSize: 10)),
                   ),
               ],
@@ -666,7 +667,7 @@ class FundEditScreenState extends State<FundEditScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('صندوق مالی'),
+        title:       Text(tr('صندوق مالی')),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
@@ -674,10 +675,10 @@ class FundEditScreenState extends State<FundEditScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.status != 'closed',
-            title: const Text('صندوق فعال است (در لیست اعضا دیده شود)',
+            title:       Text(tr('صندوق فعال است (در لیست اعضا دیده شود)'),
                 style: TextStyle(fontSize: 12)),
             subtitle: fund.status == 'closed'
-                ? const Text('غیرفعال — فقط مدیران می‌بینند',
+                ?       Text(tr('غیرفعال — فقط مدیران می‌بینند'),
                     style: TextStyle(fontSize: 10))
                 : null,
             onChanged: (v) =>
@@ -685,30 +686,30 @@ class FundEditScreenState extends State<FundEditScreen> {
           ),
           TextField(
               controller: titleCtrl,
-              decoration: const InputDecoration(labelText: 'عنوان صندوق')),
+              decoration:       InputDecoration(labelText: tr('عنوان صندوق'))),
           const SizedBox(height: 10),
           TextField(
               controller: descCtrl,
               maxLines: 2,
-              decoration: const InputDecoration(labelText: 'توضیحات')),
+              decoration:       InputDecoration(labelText: tr('توضیحات'))),
           const SizedBox(height: 10),
           const SizedBox(height: 10),
-          const Text('نوع صندوق:', style: TextStyle(fontSize: 12)),
+                Text(tr('نوع صندوق:'), style: TextStyle(fontSize: 12)),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             children: [
-              _kindChip('ماهیانه', 'monthly'),
-              _kindChip('مناسبتی', 'occasion'),
-              _kindChip('سفارشی', 'custom'),
+              _kindChip(tr('ماهیانه'), 'monthly'),
+              _kindChip(tr('مناسبتی'), 'occasion'),
+              _kindChip(tr('سفارشی'), 'custom'),
             ],
           ),
           const SizedBox(height: 10),
           TextField(
               controller: amountCtrl,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  labelText: 'مبلغ پیشنهادی (تومان) — خالی = دلخواه')),
+              decoration:       InputDecoration(
+                  labelText: tr('مبلغ پیشنهادی (تومان) — خالی = دلخواه'))),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -716,35 +717,35 @@ class FundEditScreenState extends State<FundEditScreen> {
                 child: TextField(
                     controller: minCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'کف مبلغ (تومان)')),
+                    decoration:       InputDecoration(labelText: tr('کف مبلغ (تومان)'))),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                     controller: maxCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'سقف مبلغ (تومان)')),
+                    decoration:       InputDecoration(labelText: tr('سقف مبلغ (تومان)'))),
               ),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              const Text('مهلت پرداخت هر قسط:',
+                    Text(tr('مهلت پرداخت هر قسط:'),
                   style: TextStyle(fontSize: 12)),
               const SizedBox(width: 10),
               DropdownButton<int>(
                 value: const [3, 5, 7, 10, 15, 30, 90].contains(deadlineDays)
                     ? deadlineDays
                     : 10,
-                items: const [
-                  DropdownMenuItem(value: 3, child: Text('۳ روز')),
-                  DropdownMenuItem(value: 5, child: Text('۵ روز')),
-                  DropdownMenuItem(value: 7, child: Text('۷ روز')),
-                  DropdownMenuItem(value: 10, child: Text('۱۰ روز')),
-                  DropdownMenuItem(value: 15, child: Text('۱۵ روز')),
-                  DropdownMenuItem(value: 30, child: Text('۳۰ روز')),
-                  DropdownMenuItem(value: 90, child: Text('۹۰ روز')),
+                items:       [
+                  DropdownMenuItem(value: 3, child: Text(tr('۳ روز'))),
+                  DropdownMenuItem(value: 5, child: Text(tr('۵ روز'))),
+                  DropdownMenuItem(value: 7, child: Text(tr('۷ روز'))),
+                  DropdownMenuItem(value: 10, child: Text(tr('۱۰ روز'))),
+                  DropdownMenuItem(value: 15, child: Text(tr('۱۵ روز'))),
+                  DropdownMenuItem(value: 30, child: Text(tr('۳۰ روز'))),
+                  DropdownMenuItem(value: 90, child: Text(tr('۹۰ روز'))),
                 ],
                 onChanged: (v) => setState(() => deadlineDays = v ?? 10),
               ),
@@ -753,7 +754,7 @@ class FundEditScreenState extends State<FundEditScreen> {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Text('روز شروع دورهٔ ماه:',
+                    Text(tr('روز شروع دورهٔ ماه:'),
                   style: TextStyle(fontSize: 12)),
               const SizedBox(width: 10),
               DropdownButton<int>(
@@ -773,28 +774,28 @@ class FundEditScreenState extends State<FundEditScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.gatewayOn,
-            title: const Text('پرداخت اینترنتی (درگاه) فعال',
+            title:       Text(tr('پرداخت اینترنتی (درگاه) فعال'),
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.gatewayOn = v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.cardOn,
-            title: const Text('پرداخت کارت به کارت فعال',
+            title:       Text(tr('پرداخت کارت به کارت فعال'),
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.cardOn = v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.allowLate,
-            title: const Text('پرداخت خارج از مهلت مجاز باشد (اجازهٔ شورا)',
+            title:       Text(tr('پرداخت خارج از مهلت مجاز باشد (اجازهٔ شورا)'),
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.allowLate = v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.alwaysOpen,
-            title: const Text('صندوق اختیاری (همیشه‌باز — بدون قسط و مهلت)',
+            title:       Text(tr('صندوق اختیاری (همیشه‌باز — بدون قسط و مهلت)'),
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.alwaysOpen = v),
           ),
@@ -802,41 +803,41 @@ class FundEditScreenState extends State<FundEditScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: fund.mandatory,
-              title: const Text(
-                  'پرداخت اجباری (تعهد اعضا) — خاموش = اختیاریِ یک‌بارمصرف',
+              title:       Text(
+                  tr('پرداخت اجباری (تعهد اعضا) — خاموش = اختیاریِ یک‌بارمصرف'),
                   style: TextStyle(fontSize: 12)),
               onChanged: (v) => setState(() => fund.mandatory = v),
             ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: fund.urgent,
-            title: const Text('فوری (اضطراری/تعزیه) — اعلان آنی برای همه',
+            title:       Text(tr('فوری (اضطراری/تعزیه) — اعلان آنی برای همه'),
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.urgent = v),
           ),
           Row(
             children: [
-              const Text('حذف خودکار بعد از:',
+                    Text(tr('حذف خودکار بعد از:'),
                   style: TextStyle(fontSize: 12)),
               const SizedBox(width: 10),
               DropdownButton<int>(
                 value: const [0, 1, 2, 3, 6].contains(fund.missLimit)
                     ? fund.missLimit
                     : 0,
-                items: const [
-                  DropdownMenuItem(value: 0, child: Text('بدون حذف')),
-                  DropdownMenuItem(value: 1, child: Text('۱ قسط')),
-                  DropdownMenuItem(value: 2, child: Text('۲ قسط')),
-                  DropdownMenuItem(value: 3, child: Text('۳ قسط')),
-                  DropdownMenuItem(value: 6, child: Text('۶ قسط')),
+                items:       [
+                  DropdownMenuItem(value: 0, child: Text(tr('بدون حذف'))),
+                  DropdownMenuItem(value: 1, child: Text(tr('۱ قسط'))),
+                  DropdownMenuItem(value: 2, child: Text(tr('۲ قسط'))),
+                  DropdownMenuItem(value: 3, child: Text(tr('۳ قسط'))),
+                  DropdownMenuItem(value: 6, child: Text(tr('۶ قسط'))),
                 ],
                 onChanged: (v) => setState(() => fund.missLimit = v ?? 0),
               ),
-              const Text('عقب‌افتاده', style: TextStyle(fontSize: 12)),
+                    Text(tr('عقب‌افتاده'), style: TextStyle(fontSize: 12)),
             ],
           ),
           const SizedBox(height: 8),
-          const Text('ماه‌های فعال (خالی = هر ماه):',
+                Text(tr('ماه‌های فعال (خالی = هر ماه):'),
               style: TextStyle(fontSize: 12)),
           const SizedBox(height: 6),
           Wrap(
@@ -862,17 +863,17 @@ class FundEditScreenState extends State<FundEditScreen> {
           const SizedBox(height: 10),
           TextField(
               controller: linkCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'لینک درگاه پرداخت اختصاصی (اختیاری)')),
+              decoration:       InputDecoration(
+                  labelText: tr('لینک درگاه پرداخت اختصاصی (اختیاری)'))),
           const SizedBox(height: 10),
           TextField(
               controller: cardCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'شماره کارت به کارت شورا')),
+              decoration:       InputDecoration(
+                  labelText: tr('شماره کارت به کارت شورا'))),
           const SizedBox(height: 14),
           SwitchListTile(
             value: fund.allMembers,
-            title: const Text('همه‌ی اعضای کانال واجد شرایط پرداخت‌اند',
+            title:       Text(tr('همه‌ی اعضای کانال واجد شرایط پرداخت‌اند'),
                 style: TextStyle(fontSize: 12)),
             onChanged: (v) => setState(() => fund.allMembers = v),
           ),
@@ -880,22 +881,22 @@ class FundEditScreenState extends State<FundEditScreen> {
             OutlinedButton.icon(
               icon: const Icon(Icons.playlist_add_check_rounded),
               label: Text(
-                  'اعضای واجد شرایط (${fund.memberIds.length} نفر)'),
+                  trf('اعضای واجد شرایط ({0} نفر)', [fund.memberIds.length])),
               onPressed: () async {
                 final id = await showPersonPicker(context,
-                    title: 'افزودن فرد واجد شرایط');
+                    title: tr('افزودن فرد واجد شرایط'));
                 if (id != null) setState(() => fund.memberIds.add(id));
               },
             ),
           const SizedBox(height: 12),
-          const Text(
-              'مدیران صندوق — امکانات کنترل این صندوق در پنل آن‌ها فعال می‌شود:',
+                Text(
+              tr('مدیران صندوق — امکانات کنترل این صندوق در پنل آن‌ها فعال می‌شود:'),
               style: TextStyle(fontSize: 12)),
           const SizedBox(height: 6),
           if (fund.managerId.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Text('• ${_nameOf(fund.managerId)} (سازنده)',
+              child: Text(trf('• {0} (سازنده)', [_nameOf(fund.managerId)]),
                   style: const TextStyle(fontSize: 11.5)),
             ),
           for (final mid in fund.managerIds)
@@ -915,10 +916,10 @@ class FundEditScreenState extends State<FundEditScreen> {
           OutlinedButton.icon(
             icon: const Icon(Icons.person_add_alt_rounded, size: 18),
             label:
-                const Text('افزودن مدیر صندوق', style: TextStyle(fontSize: 12)),
+                      Text(tr('افزودن مدیر صندوق'), style: TextStyle(fontSize: 12)),
             onPressed: () async {
               final id =
-                  await showPersonPicker(context, title: 'افزودن مدیر صندوق');
+                  await showPersonPicker(context, title: tr('افزودن مدیر صندوق'));
               if (id != null && !fund.managerIds.contains(id)) {
                 setState(() => fund.managerIds.add(id));
               }
@@ -932,21 +933,21 @@ class FundEditScreenState extends State<FundEditScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 11)),
               icon: const Icon(Icons.notification_important_rounded, size: 16),
               label:
-                  const Text('تلنگر به بدهکاران', style: TextStyle(fontSize: 12)),
+                        Text(tr('تلنگر به بدهکاران'), style: TextStyle(fontSize: 12)),
               onPressed: () async {
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('تلنگر پرداخت'),
+                    title:       Text(tr('تلنگر پرداخت')),
                     content: Text(
-                        'به همهٔ اعضای بدهکار «${fund.title}» اعلان ارسال شود؟'),
+                        trf('به همهٔ اعضای بدهکار «{0}» اعلان ارسال شود؟', [fund.title])),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('انصراف')),
+                          child:       Text(tr('انصراف'))),
                       ElevatedButton(
                           onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('ارسال تلنگر')),
+                          child:       Text(tr('ارسال تلنگر'))),
                     ],
                   ),
                 );
@@ -955,8 +956,8 @@ class FundEditScreenState extends State<FundEditScreen> {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                       content: Text(sent
-                          ? 'تلنگر ارسال شد — برای بدهکاران اعلان می‌رود'
-                          : 'ارسال تلنگر نشد')));
+                          ? tr('تلنگر ارسال شد — برای بدهکاران اعلان می‌رود')
+                          : tr('ارسال تلنگر نشد'))));
                 }
               },
             ),
@@ -967,7 +968,7 @@ class FundEditScreenState extends State<FundEditScreen> {
                 backgroundColor: Brand.navy,
                 padding: const EdgeInsets.symmetric(vertical: 13)),
             icon: const Icon(Icons.save_rounded),
-            label: const Text('ذخیره‌ی صندوق'),
+            label:       Text(tr('ذخیره‌ی صندوق')),
             onPressed: () async {
               fund.title = titleCtrl.text.trim();
               fund.desc = descCtrl.text.trim();
@@ -987,7 +988,7 @@ class FundEditScreenState extends State<FundEditScreen> {
               final ok = await FundRegistry.saveFund(fund);
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(ok ? 'صندوق ذخیره شد ✓' : 'ذخیره نشد')));
+                  content: Text(ok ? tr('صندوق ذخیره شد ✓') : tr('ذخیره نشد'))));
               if (ok) backView(context);
             },
           ),
@@ -1031,31 +1032,31 @@ class _ReqEditScreenState extends State<_ReqEditScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('درخواست پرداخت جدید'),
+        title:       Text(tr('درخواست پرداخت جدید')),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
           TextField(
               controller: titleCtrl,
-              decoration: const InputDecoration(labelText: 'عنوان (مثلاً: هزینه‌ی مراسم)')),
+              decoration:       InputDecoration(labelText: tr('عنوان (مثلاً: هزینه‌ی مراسم)'))),
           const SizedBox(height: 10),
           TextField(
               controller: descCtrl,
               maxLines: 2,
-              decoration: const InputDecoration(labelText: 'توضیحات')),
+              decoration:       InputDecoration(labelText: tr('توضیحات'))),
           const SizedBox(height: 10),
           TextField(
               controller: amountCtrl,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'مبلغ (تومان)')),
+              decoration:       InputDecoration(labelText: tr('مبلغ (تومان)'))),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
                 backgroundColor: Brand.navy,
                 padding: const EdgeInsets.symmetric(vertical: 13)),
             icon: const Icon(Icons.send_rounded),
-            label: const Text('ثبت درخواست و نمایش به اعضا'),
+            label:       Text(tr('ثبت درخواست و نمایش به اعضا')),
             onPressed: () async {
               final r = PaymentReq(
                 id: newId('rq'),
@@ -1068,7 +1069,7 @@ class _ReqEditScreenState extends State<_ReqEditScreen> {
               final ok = await FundRegistry.saveReq(r);
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(ok ? 'درخواست ثبت شد ✓' : 'ثبت نشد')));
+                  content: Text(ok ? tr('درخواست ثبت شد ✓') : tr('ثبت نشد'))));
               if (ok) backView(context);
             },
           ),
@@ -1093,7 +1094,7 @@ class _PaymentsScreen extends StatelessWidget {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('پرداخت‌های ${fund.title}'),
+        title: Text(trf('پرداخت‌های {0}', [fund.title])),
         actions: [
           IconButton(
             icon: const Icon(Icons.share_rounded),
@@ -1122,7 +1123,7 @@ class _PaymentsScreen extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.bold)),
               subtitle: Text(
-                  '${p.amount} تومان · کد ${p.refId}\n${FundRegistry.faJalaliDate(dt)}',
+                  trf('{0} تومان · کد {1}\n{2}', [p.amount, p.refId, FundRegistry.faJalaliDate(dt)]),
                   style: const TextStyle(fontSize: 10)),
             ),
           );
@@ -1153,7 +1154,7 @@ class _VotingScreenState extends State<_VotingScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('رأی‌گیری‌های ${widget.channel.name}'),
+        title: Text(trf('رأی‌گیری‌های {0}', [widget.channel.name])),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
@@ -1163,7 +1164,7 @@ class _VotingScreenState extends State<_VotingScreen> {
                 backgroundColor: Brand.navy,
                 padding: const EdgeInsets.symmetric(vertical: 12)),
             icon: const Icon(Icons.how_to_vote_rounded),
-            label: const Text('انتخابات جدید (تعیین شورا)'),
+            label:       Text(tr('انتخابات جدید (تعیین شورا)')),
             onPressed: () async {
               openView(
                   context, _ElectionEditScreen(channel: widget.channel));
@@ -1194,7 +1195,7 @@ class _VotingScreenState extends State<_VotingScreen> {
                                   ? Brand.teal.withOpacity(0.15)
                                   : const Color(0xFFEFEFEF),
                               borderRadius: BorderRadius.circular(10)),
-                          child: Text(e.status == 'open' ? 'در جریان' : 'بسته',
+                          child: Text(e.status == 'open' ? tr('در جریان') : tr('بسته'),
                               style: const TextStyle(fontSize: 9.5)),
                         ),
                       ],
@@ -1213,7 +1214,7 @@ class _VotingScreenState extends State<_VotingScreen> {
                                       isAdmin: Session.isAdmin),
                                   style: const TextStyle(fontSize: 11)),
                             ),
-                            Text('${e.tally()[c] ?? 0} رأی',
+                            Text(trf('{0} رأی', [e.tally()[c] ?? 0]),
                                 style: const TextStyle(
                                     fontSize: 10, color: Brand.textMuted)),
                           ],
@@ -1228,16 +1229,16 @@ class _VotingScreenState extends State<_VotingScreen> {
                               await VotingRegistry.close(e);
                               setState(() {});
                               ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
+                                        SnackBar(
                                       content: Text(
-                                          'رأی‌گیری بسته و شورا تعیین شد ✓')));
+                                          tr('رأی‌گیری بسته و شورا تعیین شد ✓'))));
                             },
-                            child: const Text('بستن و اعلام نتیجه',
+                            child:       Text(tr('بستن و اعلام نتیجه'),
                                 style: TextStyle(fontSize: 11)),
                           ),
                         if (e.status == 'closed' && e.winner() != null)
                           Text(
-                              'شورای منتخب: ${displayNameFor(data.byId(e.winner()!) ?? Person(id: e.winner()!, name: '', given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''), myId: Session.myId, isAdmin: Session.isAdmin)}',
+                              trf('شورای منتخب: {0}', [displayNameFor(data.byId(e.winner()!) ?? Person(id: e.winner()!, name: '', given: '', surnameNow: '', surnameAtBirth: '', nickname: '', gender: '', deceased: false, fatherId: '', motherId: '', partnerId: '', partnerName: '', birthYear: '', birthPlace: '', bio: '', mobile: '', address: '', profession: ''), myId: Session.myId, isAdmin: Session.isAdmin)]),
                               style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
@@ -1283,32 +1284,32 @@ class _ElectionEditScreenState extends State<_ElectionEditScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('انتخابات جدید'),
+        title:       Text(tr('انتخابات جدید')),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
           TextField(
               controller: titleCtrl,
-              decoration: const InputDecoration(labelText: 'عنوان انتخابات')),
+              decoration:       InputDecoration(labelText: tr('عنوان انتخابات'))),
           const SizedBox(height: 10),
           Row(
             children: [
-              const Text('مهلت رأی‌گیری:', style: TextStyle(fontSize: 12)),
+                    Text(tr('مهلت رأی‌گیری:'), style: TextStyle(fontSize: 12)),
               const SizedBox(width: 10),
               DropdownButton<int>(
                 value: deadlineDays,
-                items: const [
-                  DropdownMenuItem(value: 1, child: Text('۱ روز')),
-                  DropdownMenuItem(value: 3, child: Text('۳ روز')),
-                  DropdownMenuItem(value: 7, child: Text('۷ روز')),
+                items:       [
+                  DropdownMenuItem(value: 1, child: Text(tr('۱ روز'))),
+                  DropdownMenuItem(value: 3, child: Text(tr('۳ روز'))),
+                  DropdownMenuItem(value: 7, child: Text(tr('۷ روز'))),
                 ],
                 onChanged: (v) => setState(() => deadlineDays = v ?? 3),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          const Text('کاندیداها:',
+                Text(tr('کاندیداها:'),
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
           Wrap(
             spacing: 6,
@@ -1325,7 +1326,7 @@ class _ElectionEditScreenState extends State<_ElectionEditScreen> {
                 ),
               ActionChip(
                 avatar: const Icon(Icons.person_add_rounded, size: 16),
-                label: const Text('افزودن کاندیدا'),
+                label:       Text(tr('افزودن کاندیدا')),
                 onPressed: () async {
                   final id = await showPersonPicker(context);
                   if (id != null && !cands.contains(id)) {
@@ -1341,18 +1342,18 @@ class _ElectionEditScreenState extends State<_ElectionEditScreen> {
                 backgroundColor: Brand.navy,
                 padding: const EdgeInsets.symmetric(vertical: 13)),
             icon: const Icon(Icons.how_to_vote_rounded),
-            label: const Text('شروع رأی‌گیری'),
+            label:       Text(tr('شروع رأی‌گیری')),
             onPressed: () async {
               if (cands.length < 2) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('حداقل دو کاندیدا لازم است')));
+                ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+                    content: Text(tr('حداقل دو کاندیدا لازم است'))));
                 return;
               }
               final e = Election(
                 id: newId('el'),
                 channelId: widget.channel.id,
                 title: titleCtrl.text.trim().isEmpty
-                    ? 'انتخاب شورا'
+                    ? tr('انتخاب شورا')
                     : titleCtrl.text.trim(),
                 candidateIds: cands,
                 deadline: DateTime.now()
@@ -1363,7 +1364,7 @@ class _ElectionEditScreenState extends State<_ElectionEditScreen> {
               final ok = await VotingRegistry.save(e);
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(ok ? 'رأی‌گیری آغاز شد ✓' : 'ثبت نشد')));
+                  content: Text(ok ? tr('رأی‌گیری آغاز شد ✓') : tr('ثبت نشد'))));
               if (ok) backView(context);
             },
           ),
@@ -1396,24 +1397,24 @@ class FundMembersScreenState extends State<FundMembersScreen> {
   }
 
   Future<void> _addMember() async {
-    final id = await showPersonPicker(context, title: 'افزودن عضو');
+    final id = await showPersonPicker(context, title: tr('افزودن عضو'));
     if (id == null || !mounted) return;
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('تعهد پرداخت از چه زمانی؟'),
+        title:       Text(tr('تعهد پرداخت از چه زمانی؟')),
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.pop(ctx, 'all'),
-            child: const Text('از گذشته — همهٔ ماه‌های فعال'),
+            child:       Text(tr('از گذشته — همهٔ ماه‌های فعال')),
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(ctx, 'now'),
-            child: const Text('از این به بعد — ماه‌های گذشته حساب نمی‌شود'),
+            child:       Text(tr('از این به بعد — ماه‌های گذشته حساب نمی‌شود')),
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(ctx, 'manual'),
-            child: const Text('دستی — خودم ماه‌ها را تیک می‌زنم'),
+            child:       Text(tr('دستی — خودم ماه‌ها را تیک می‌زنم')),
           ),
         ],
       ),
@@ -1431,7 +1432,7 @@ class FundMembersScreenState extends State<FundMembersScreen> {
         builder: (ctx) {
           final sel = <String>{};
           return AlertDialog(
-            title: const Text('ماه‌هایی که قسط دارد'),
+            title:       Text(tr('ماه‌هایی که قسط دارد')),
             content: SizedBox(
               width: 320,
               child: ListView(
@@ -1454,13 +1455,13 @@ class FundMembersScreenState extends State<FundMembersScreen> {
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('انصراف')),
+                  child:       Text(tr('انصراف'))),
               ElevatedButton(
                   onPressed: () {
                     ticks.addAll(sel);
                     Navigator.pop(ctx, true);
                   },
-                  child: const Text('تأیید')),
+                  child:       Text(tr('تأیید'))),
             ],
           );
         },
@@ -1475,16 +1476,16 @@ class FundMembersScreenState extends State<FundMembersScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('حذف عضو؟'),
-        content: const Text(
-            'عضو از لیست فعال خارج می‌شود، اما تاریخچهٔ پرداخت‌های او باقی می‌ماند.'),
+        title:       Text(tr('حذف عضو؟')),
+        content:       Text(
+            tr('عضو از لیست فعال خارج می‌شود، اما تاریخچهٔ پرداخت‌های او باقی می‌ماند.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('انصراف')),
+              child:       Text(tr('انصراف'))),
           ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف')),
+              child:       Text(tr('حذف'))),
         ],
       ),
     );
@@ -1503,21 +1504,21 @@ class FundMembersScreenState extends State<FundMembersScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('اعضا و معوقات — ${f.title}'),
+        title: Text(trf('اعضا و معوقات — {0}', [f.title])),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addMember,
         icon: const Icon(Icons.person_add_rounded),
-        label: const Text('افزودن عضو'),
+        label:       Text(tr('افزودن عضو')),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
           if (f.allMembers && tracked.isEmpty)
-            const Padding(
+                  Padding(
               padding: EdgeInsets.all(12),
               child: Text(
-                  'همهٔ اعضای کانال واجد شرایط‌اند. برای گزارش قسطی، اعضا را اضافه کنید.',
+                  tr('همهٔ اعضای کانال واجد شرایط‌اند. برای گزارش قسطی، اعضا را اضافه کنید.'),
                   style: TextStyle(fontSize: 12, height: 1.8)),
             ),
           for (final id in tracked) _memberTile(id),
@@ -1544,9 +1545,9 @@ class FundMembersScreenState extends State<FundMembersScreen> {
             style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
         subtitle: Text(
           [
-            if (overdue > 0) '$overdue قسط عقب افتاده',
-            if (pend > 0) '$pend پرداخت در انتظار تأیید',
-            if (overdue == 0 && pend == 0) 'وضعیت مرتب',
+            if (overdue > 0) trf('{0} قسط عقب افتاده', [overdue]),
+            if (pend > 0) trf('{0} پرداخت در انتظار تأیید', [pend]),
+            if (overdue == 0 && pend == 0) tr('وضعیت مرتب'),
           ].join(' · '),
           style: TextStyle(
               fontSize: 11,
@@ -1559,7 +1560,7 @@ class FundMembersScreenState extends State<FundMembersScreen> {
               const Icon(Icons.chevron_left_rounded, color: Brand.textMuted),
             IconButton(
               icon: const Icon(Icons.delete_outline_rounded, size: 19),
-              tooltip: 'حذف عضو (تاریخچه می‌ماند)',
+              tooltip: tr('حذف عضو (تاریخچه می‌ماند)'),
               onPressed: () => _removeMember(id),
             ),
           ],
@@ -1603,7 +1604,7 @@ class _MemberDrillScreenState extends State<_MemberDrillScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('اقساط ${_nameOf(p)}'),
+        title: Text(trf('اقساط {0}', [_nameOf(p)])),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
@@ -1646,12 +1647,12 @@ class _MemberDrillScreenState extends State<_MemberDrillScreen> {
             style: const TextStyle(fontSize: 13)),
         subtitle: Text(
           paid
-              ? 'پرداخت شده'
+              ? tr('پرداخت شده')
               : pend != null
-                  ? 'گزارش کارت‌به‌کارت — ${pend.amount} تومان'
+                  ? trf('گزارش کارت‌به‌کارت — {0} تومان', [pend.amount])
                   : overdue
-                      ? 'عقب افتاده'
-                      : 'پرداخت‌نشده',
+                      ? tr('عقب افتاده')
+                      : tr('پرداخت‌نشده'),
           style: const TextStyle(fontSize: 11),
         ),
         trailing: pend != null
@@ -1664,7 +1665,7 @@ class _MemberDrillScreenState extends State<_MemberDrillScreen> {
                   await FundRegistry.confirmPending(pend.id);
                   if (mounted) setState(() {});
                 },
-                child: const Text('تأیید', style: TextStyle(fontSize: 11)),
+                child:       Text(tr('تأیید'), style: TextStyle(fontSize: 11)),
               )
             : null,
       ),
@@ -1707,8 +1708,8 @@ class FundReportScreenState extends State<FundReportScreen> {
     await WidgetsBinding.instance.endOfFrame;
     final object = _tblKey.currentContext?.findRenderObject();
     if (object is! RenderRepaintBoundary || object.size.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('جدول برای خروجی آماده نیست')));
+      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+          content: Text(tr('جدول برای خروجی آماده نیست'))));
       return;
     }
     final image = await object.toImage(pixelRatio: 1.6);
@@ -1720,17 +1721,17 @@ class FundReportScreenState extends State<FundReportScreen> {
         '${dir.path}/report-${f.id}-$period.png');
     await file.writeAsBytes(bytes.buffer.asUint8List());
     await Share.shareXFiles([XFile(file.path)],
-        text: 'گزارش ${f.title} — ${FundRegistry.faPeriodLabel(period)}');
+        text: trf('گزارش {0} — {1}', [f.title, FundRegistry.faPeriodLabel(period)]));
   }
 
   void _shareCsv() {
-    final buf = StringBuffer('نام,ماه,وضعیت\n');
+    final buf = StringBuffer(tr('نام,ماه,وضعیت\n'));
     for (final id in f.memberIds) {
       final st = switch (_statusOf(id)) {
-        'paid' => 'پرداخت شده',
-        'pending' => 'در انتظار تأیید',
-        'unpaid' => 'پرداخت نشده',
-        _ => 'نامتعهد',
+        'paid' => tr('پرداخت شده'),
+        'pending' => tr('در انتظار تأیید'),
+        'unpaid' => tr('پرداخت نشده'),
+        _ => tr('نامتعهد'),
       };
       buf.writeln('${_nameOf(id)},${FundRegistry.faPeriodLabel(period)},$st');
     }
@@ -1747,7 +1748,7 @@ class FundReportScreenState extends State<FundReportScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('گزارش ماهانه — ${f.title}'),
+        title: Text(trf('گزارش ماهانه — {0}', [f.title])),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
@@ -1766,10 +1767,10 @@ class FundReportScreenState extends State<FundReportScreen> {
             ),
           const SizedBox(height: 10),
           if (f.memberIds.isEmpty)
-            const Padding(
+                  Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                  'هنوز عضوی برای گزارش تیک نخورده است؛ از «اعضا و معوقات» اضافه کنید.',
+                  tr('هنوز عضوی برای گزارش تیک نخورده است؛ از «اعضا و معوقات» اضافه کنید.'),
                   style: TextStyle(fontSize: 12, height: 1.8)),
             ),
           if (f.memberIds.isNotEmpty)
@@ -1781,7 +1782,7 @@ class FundReportScreenState extends State<FundReportScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('گزارش ${f.title}',
+                    Text(trf('گزارش {0}', [f.title]),
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                             fontWeight: FontWeight.bold, fontSize: 15)),
@@ -1790,16 +1791,16 @@ class FundReportScreenState extends State<FundReportScreen> {
                         style: const TextStyle(
                             fontSize: 12, color: Brand.textMuted)),
                     const SizedBox(height: 10),
-                    const Row(
+                          Row(
                       children: [
                         Expanded(
                             flex: 3,
-                            child: Text('نام عضو',
+                            child: Text(tr('نام عضو'),
                                 style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12))),
                         Expanded(
-                            child: Text('وضعیت',
+                            child: Text(tr('وضعیت'),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                     fontWeight: FontWeight.bold,
@@ -1819,9 +1820,9 @@ class FundReportScreenState extends State<FundReportScreen> {
                             Expanded(
                               child: Text(
                                 switch (_statusOf(id)) {
-                                  'paid' => 'پرداخت ✓',
-                                  'pending' => 'در انتظار',
-                                  'unpaid' => 'پرداخت نشده',
+                                  'paid' => tr('پرداخت ✓'),
+                                  'pending' => tr('در انتظار'),
+                                  'unpaid' => tr('پرداخت نشده'),
                                   _ => '—',
                                 },
                                 textAlign: TextAlign.center,
@@ -1852,7 +1853,7 @@ class FundReportScreenState extends State<FundReportScreen> {
                       backgroundColor: Brand.navy,
                       padding: const EdgeInsets.symmetric(vertical: 11)),
                   icon: const Icon(Icons.image_rounded, size: 17),
-                  label: const Text('ارسال تصویر گزارش',
+                  label:       Text(tr('ارسال تصویر گزارش'),
                       style: TextStyle(fontSize: 12)),
                   onPressed: _sharePng,
                 ),
@@ -1864,7 +1865,7 @@ class FundReportScreenState extends State<FundReportScreen> {
                       backgroundColor: Brand.teal,
                       padding: const EdgeInsets.symmetric(vertical: 11)),
                   icon: const Icon(Icons.table_chart_rounded, size: 17),
-                  label: const Text('خروجی CSV', style: TextStyle(fontSize: 12)),
+                  label:       Text(tr('خروجی CSV'), style: TextStyle(fontSize: 12)),
                   onPressed: _shareCsv,
                 ),
               ),

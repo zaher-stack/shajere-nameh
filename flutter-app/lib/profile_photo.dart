@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'i18n.dart';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -107,8 +108,8 @@ class ProfilePhoto {
         SnackBar(
           content: Text(
             uploadedUrl != null
-                ? 'عکس پروفایل ذخیره و برای همه همگام‌سازی شد ✓'
-                : 'عکس روی این دستگاه ذخیره شد؛ اما همگام‌سازی با سرور انجام نشد.',
+                ? tr('عکس پروفایل ذخیره و برای همه همگام‌سازی شد ✓')
+                : tr('عکس روی این دستگاه ذخیره شد؛ اما همگام‌سازی با سرور انجام نشد.'),
           ),
         ),
       );

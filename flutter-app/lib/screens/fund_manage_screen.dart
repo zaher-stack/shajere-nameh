@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../data.dart';
 import '../funds.dart';
 import '../theme.dart';
@@ -52,9 +53,9 @@ class _FundManageScreenState extends State<FundManageScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok
             ? (next == 'active'
-                ? 'صندوق فعال شد ✓'
-                : 'صندوق غیرفعال شد — فقط مدیران می‌بینند')
-            : 'ذخیره نشد')));
+                ? tr('صندوق فعال شد ✓')
+                : tr('صندوق غیرفعال شد — فقط مدیران می‌بینند'))
+            : tr('ذخیره نشد'))));
     await _refresh();
   }
 
@@ -62,16 +63,16 @@ class _FundManageScreenState extends State<FundManageScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('تلنگر پرداخت'),
+        title:       Text(tr('تلنگر پرداخت')),
         content: Text(
-            'به همهٔ اعضای بدهکار «${f.title}» اعلان ارسال شود؟'),
+            trf('به همهٔ اعضای بدهکار «{0}» اعلان ارسال شود؟', [f.title])),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('انصراف')),
+              child:       Text(tr('انصراف'))),
           ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('ارسال تلنگر')),
+              child:       Text(tr('ارسال تلنگر'))),
         ],
       ),
     );
@@ -80,8 +81,8 @@ class _FundManageScreenState extends State<FundManageScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(sent
-            ? 'تلنگر ارسال شد — برای بدهکاران اعلان می‌رود'
-            : 'ارسال تلنگر نشد')));
+            ? tr('تلنگر ارسال شد — برای بدهکاران اعلان می‌رود')
+            : tr('ارسال تلنگر نشد'))));
   }
 
   String _nameOf(String id) {
@@ -115,12 +116,12 @@ class _FundManageScreenState extends State<FundManageScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: Text('مدیریت: ${f?.title ?? 'صندوق'}'),
+        title: Text(trf('مدیریت: {0}', [f?.title ?? tr('صندوق')])),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : f == null
-              ? const Center(child: Text('صندوق یافت نشد'))
+              ?       Center(child: Text(tr('صندوق یافت نشد')))
               : RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
@@ -150,21 +151,21 @@ class _FundManageScreenState extends State<FundManageScreen> {
                                 children: [
                                   Text(
                                       f.status == 'active'
-                                          ? 'صندوق فعال'
-                                          : 'صندوق غیرفعال',
+                                          ? tr('صندوق فعال')
+                                          : tr('صندوق غیرفعال'),
                                       style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 13)),
                                   Text(
                                       f.alwaysOpen
-                                          ? 'اختیاری — بدون قسط و بدون عقب‌افتادگی'
+                                          ? tr('اختیاری — بدون قسط و بدون عقب‌افتادگی')
                                           : f.kind == 'monthly'
-                                              ? 'ماهیانه — قسط عقب‌افتاده فقط برای همین نوع'
+                                              ? tr('ماهیانه — قسط عقب‌افتاده فقط برای همین نوع')
                                               : f.kind == 'occasion'
                                                   ? f.mandatory
-                                                      ? 'مناسبتیِ اجباری (یک‌بارمصرف)'
-                                                      : 'مناسبتیِ اختیاری (یک‌بارمصرف)'
-                                                  : 'سفارشی',
+                                                      ? tr('مناسبتیِ اجباری (یک‌بارمصرف)')
+                                                      : tr('مناسبتیِ اختیاری (یک‌بارمصرف)')
+                                                  : tr('سفارشی'),
                                       style: const TextStyle(
                                           fontSize: 10.5,
                                           color: Brand.textMuted)),
@@ -190,7 +191,7 @@ class _FundManageScreenState extends State<FundManageScreen> {
                             icon: const Icon(
                                 Icons.notification_important_rounded,
                                 size: 16),
-                            label: const Text('تلنگر به بدهکاران',
+                            label:       Text(tr('تلنگر به بدهکاران'),
                                 style: TextStyle(fontSize: 12)),
                             onPressed: () => _nudge(f),
                           ),
@@ -198,8 +199,8 @@ class _FundManageScreenState extends State<FundManageScreen> {
                       const SizedBox(height: 6),
                       _menuTile(
                           Icons.settings_rounded,
-                          'ویرایش شرایط پرداخت',
-                          'عنوان، مبلغ، نوع، مهلت‌ها، اجباری/اختیاری، مدیران صندوق و فعال/غیرفعال',
+                          tr('ویرایش شرایط پرداخت'),
+                          tr('عنوان، مبلغ، نوع، مهلت‌ها، اجباری/اختیاری، مدیران صندوق و فعال/غیرفعال'),
                           () async {
                         await Navigator.push(
                             context,
@@ -210,8 +211,8 @@ class _FundManageScreenState extends State<FundManageScreen> {
                       }),
                       _menuTile(
                           Icons.people_rounded,
-                          'اعضا و معوقات',
-                          'لیست اعضای واجد شرایط، وضعیت پرداخت و قسط‌های عقب‌افتاده',
+                          tr('اعضا و معوقات'),
+                          tr('لیست اعضای واجد شرایط، وضعیت پرداخت و قسط‌های عقب‌افتاده'),
                           () async {
                         await Navigator.push(
                             context,
@@ -221,8 +222,8 @@ class _FundManageScreenState extends State<FundManageScreen> {
                       }),
                       _menuTile(
                           Icons.assessment_rounded,
-                          'گزارش ماهانه',
-                          'خروجی تصویری (PNG) و فایل اکسل (CSV) از پرداخت‌ها',
+                          tr('گزارش ماهانه'),
+                          tr('خروجی تصویری (PNG) و فایل اکسل (CSV) از پرداخت‌ها'),
                           () async {
                         await Navigator.push(
                             context,
@@ -234,11 +235,11 @@ class _FundManageScreenState extends State<FundManageScreen> {
                         Padding(
                           padding: const EdgeInsets.all(8),
                           child: Text(
-                            'مدیران این صندوق: ${[
+                            trf('مدیران این صندوق: {0}', [[
                               if (f.managerId.isNotEmpty)
                                 _nameOf(f.managerId),
                               ...f.managerIds.map(_nameOf),
-                            ].join('، ')}',
+                            ].join('، ')]),
                             style: const TextStyle(
                                 fontSize: 10.5, color: Brand.textMuted),
                           ),

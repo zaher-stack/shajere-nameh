@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'package:flutter/material.dart';
 import 'call_launcher.dart';
 import 'call_ring_stub.dart'
@@ -250,7 +251,7 @@ class _IncomingCallScreenState extends State<_IncomingCallScreen>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          widget.video ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',
+                          widget.video ? tr('تماس تصویری ورودی') : tr('تماس صوتی ورودی'),
                           style: const TextStyle(color: Colors.white, fontSize: 13),
                         ),
                       ],
@@ -323,7 +324,7 @@ class _IncomingCallScreenState extends State<_IncomingCallScreen>
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'در حال زنگ خوردن…',
+                    tr('در حال زنگ خوردن…'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.78),
                       fontSize: 15,
@@ -334,13 +335,13 @@ class _IncomingCallScreenState extends State<_IncomingCallScreen>
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       _RoundCallAction(
-                        label: 'رد تماس',
+                        label: tr('رد تماس'),
                         color: const Color(0xFFE53935),
                         icon: Icons.call_end_rounded,
                         onTap: widget.onReject,
                       ),
                       _RoundCallAction(
-                        label: 'پاسخ',
+                        label: tr('پاسخ'),
                         color: const Color(0xFF2E9F4C),
                         icon: widget.video ? Icons.videocam_rounded : Icons.call_rounded,
                         onTap: widget.onAccept,

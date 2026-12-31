@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
 import 'net_client.dart';
@@ -45,13 +46,13 @@ class Gateway {
   static String get label {
     switch (config.provider) {
       case 'zarinpal':
-        return 'زرین‌پال';
+        return tr('زرین‌پال');
       case 'idpay':
-        return 'آیدی‌پی';
+        return tr('آیدی‌پی');
       case 'zibal':
-        return 'زیبال';
+        return tr('زیبال');
       default:
-        return 'درگاه آزمایشی';
+        return tr('درگاه آزمایشی');
     }
   }
 
