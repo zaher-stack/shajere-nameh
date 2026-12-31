@@ -101,7 +101,13 @@ Future<void> setAppLang(AppLang lang) async {
   }
   localePrefs.value = cur.copyWith(lang: lang, calendar: cal);
   await _persistLocalePrefs();
+  try {
+    langChangeHook?.call();
+  } catch (_) {}
 }
+
+/// هوک اختیاری (توسط main ست می‌شود) برای همگام‌سازی زبان با سرور اعلان‌ها
+void Function()? langChangeHook;
 
 Future<void> setAppCalendar(AppCalendar cal) async {
   localePrefs.value =

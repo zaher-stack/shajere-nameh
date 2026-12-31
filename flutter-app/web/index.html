@@ -116,8 +116,8 @@
         <path d="M24 21.4V25M24 25L19.5 26.5M24 25L28.5 26.5M24 37.5V42" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
       </svg>
     </div>
-    <h1 class="sp-title">بگ‌زاده‌های بانه</h1>
-    <p class="sp-sub">شبکه خانوادگی، گفتگو و شجره‌نامه</p>
+    <h1 class="sp-title" id="sp-title">بگ‌زاده‌های بانه</h1>
+    <p class="sp-sub" id="sp-sub">شبکه خانوادگی، گفتگو و شجره‌نامه</p>
     <div class="sp-bar-wrap"><div class="sp-bar" id="sp-bar"></div></div>
     <div class="sp-pct" id="sp-pct">۱۸٪</div>
     <div class="sp-stage" id="sp-stage">در حال بارگذاری…</div>
@@ -131,33 +131,95 @@
   </div>
   <div id="pwa-install-banner">
     <div class="pwa-ico">📥</div>
-    <div class="pwa-txt"><b>نصب برنامه روی گوشی</b><br><span id="pwa-install-hint">با نصب، برنامه مثل اپلیکیشن کنار بقیه برنامه‌ها باشد.</span></div>
+    <div class="pwa-txt"><b id="pwa-install-title">نصب برنامه روی گوشی</b><br><span id="pwa-install-hint">با نصب، برنامه مثل اپلیکیشن کنار بقیه برنامه‌ها باشد.</span></div>
     <button class="pwa-go" id="pwa-install-btn">نصب</button>
     <button class="pwa-x" id="pwa-install-x" aria-label="بستن">✕</button>
   </div>
   <script>
     (function () {
+      // تشخیص زبان ذخیره‌شده (از اجرای قبلی برنامه) — اسپلش به همان زبان نمایش داده می‌شود
+      var foLang = 'fa';
+      try {
+        for (var li = 0; li < localStorage.length; li++) {
+          var lk = localStorage.key(li);
+          if (lk && lk.indexOf('i18n_lang') >= 0) {
+            var lv = localStorage.getItem(lk) || '';
+            if (lv.indexOf('ckb') >= 0) { foLang = 'ckb'; break; }
+            if (lv.indexOf('fa') >= 0) { foLang = 'fa'; break; }
+          }
+        }
+      } catch (_) {}
+      var FO_CKB = {
+        "بگ‌زاده‌های بانه": "بێگزادەکانی بانە",
+        "شبکه خانوادگی، گفتگو و شجره‌نامه": "تۆڕی خێزانی، گفتوگۆ و دارەشجەرە",
+        "۱۸٪": "١٨٪",
+        "در حال بارگذاری…": "خەریکی بارکردنە…",
+        "تلاش مجدد": "دووبارە هەوڵبدە",
+        "در حال دریافت موتور گرافیکی (فقط بار اول)…": "خەریکی وەرگرتنی بزوێنەری گرافیکی (تەنیا جارێکی یەکەم)…",
+        "در حال دریافت هسته برنامه…": "خەریکی وەرگرتنی هێزەکی بەرنامە…",
+        "در حال آماده‌سازی رابط کاربری…": "خەریکی ئامادەکردنی ڕووکاری بەکارهێنەرە…",
+        "تقریباً آماده است…": "نزیکە ئامادە بێت…",
+        "آماده شد ✓": "ئامادە بوو ✓",
+        "در حال تکمیل دانلود اولیه روی شبکه کند؛ لطفاً کمی صبر کنید…": "خەریکی تەواوکردنی داگرتنی سەرەتاییە لەسەر تۆڕی هێواش؛ تکایە کەمێک چاوەڕوان بکە…",
+        "سرعت اتصال بسیار پایین است؛ می‌توانید منتظر بمانید یا دوباره تلاش کنید.": "خێرایی پەیوەندی زۆر نزمە؛ دەتوانیت چاوەڕوان بکەیت یان دووبارە هەوڵبدەیتەوە.",
+        "هسته برنامه": "هێزەکی بەرنامە",
+        "موتور گرافیکی": "بزوێنەری گرافیکی",
+        "دارایی‌ها": "فایلەکان",
+        "در حال دریافت {0}… {1}%": "خەریکی وەرگرتنی {0}… {1}٪",
+        "نصب برنامه روی گوشی": "دامەزراندنی بەرنامە لەسەر مۆبایل",
+        "با نصب، برنامه مثل اپلیکیشن کنار بقیه برنامه‌ها باشد.": "بە دامەزراندن، بەرنامەکە وەک ئەپێک لە پاڵ بەرنامەکانی تردا بێت.",
+        "نصب": "دامەزراندن",
+        "بستن": "داخستن",
+        "در سافاری: دکمه اشتراک ⬆ سپس «افزودن به صفحه اصلی»؛ بعد از نصب از داخل برنامه وارد شوید تا ورودتان همیشه بماند.": "لە سافاریدا: دوگمەی هاوبەشیکردن ⬆ پاشان «زیادکردن بۆ پەڕەی سەرەکی»؛ دوای دامەزراندن لەناو بەرنامەکەوە بچۆ ژوورەوە تاکو چوونەژوورەوەکەت هەمیشە بمێنێتەوە.",
+        "در حال تلاش از مسیر جایگزین…": "خەریکی هەوڵە لە ڕێڕەوی جێگرەوەوە…"
+      };
+      var foIsCkb = foLang === 'ckb';
+      function foT(x) { return foIsCkb && FO_CKB[x] ? FO_CKB[x] : x; }
+      function foTf(t, a) {
+        var out = foT(t);
+        (a || []).forEach(function (v, i) { out = out.split('{' + i + '}').join(v == null ? '' : String(v)); });
+        return out;
+      }
+      function foDigits(x) {
+        var t = String(x);
+        return foIsCkb ? t.replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[d]; }) : t;
+      }
+      try { window.__foT = foT; } catch (_) {}
+      if (foIsCkb) {
+        document.title = foT('بگ‌زاده‌های بانه');
+        var foSet = function (id, fa) { var el = document.getElementById(id); if (el) el.textContent = foT(fa); };
+        foSet('sp-title', 'بگ‌زاده‌های بانه');
+        foSet('sp-sub', 'شبکه خانوادگی، گفتگو و شجره‌نامه');
+        foSet('sp-pct', '۱۸٪');
+        foSet('sp-stage', 'در حال بارگذاری…');
+        foSet('sp-retry', 'تلاش مجدد');
+        foSet('pwa-install-title', 'نصب برنامه روی گوشی');
+        foSet('pwa-install-hint', 'با نصب، برنامه مثل اپلیکیشن کنار بقیه برنامه‌ها باشد.');
+        foSet('pwa-install-btn', 'نصب');
+        var px = document.getElementById('pwa-install-x');
+        if (px) px.setAttribute('aria-label', foT('بستن'));
+      }
       var bar = document.getElementById('sp-bar'), stage = document.getElementById('sp-stage'), pctEl = document.getElementById('sp-pct'),
           splash = document.getElementById('app-splash'), retry = document.getElementById('sp-retry'),
           pct = 18, closed = false;
-      function setProgress(p, t) { if (closed) return; if (p > pct) { pct = p; if (bar) bar.style.width = pct + '%'; if (pctEl) pctEl.textContent = pct + '%'; } if (t && stage && (typeof lastProgressAt === 'undefined' || Date.now() - lastProgressAt > 3000)) stage.textContent = t; }
+      function setProgress(p, t) { if (closed) return; if (p > pct) { pct = p; if (bar) bar.style.width = pct + '%'; if (pctEl) pctEl.textContent = foDigits(pct) + (foIsCkb ? '٪' : '%'); } if (t && stage && (typeof lastProgressAt === 'undefined' || Date.now() - lastProgressAt > 3000)) stage.textContent = t; }
       function dismiss() {
         if (closed) return; closed = true;
-        if (bar) bar.style.width = '100%'; if (stage) stage.textContent = 'آماده شد ✓';
+        if (bar) bar.style.width = '100%'; if (stage) stage.textContent = foT('آماده شد ✓');
         try { window.__bgbBooted = true; } catch (_) {} if (splash) { splash.classList.add('done'); setTimeout(function () { try { splash.remove(); } catch (_) {} }, 300); }
         clearInterval(tick); clearTimeout(slow); clearTimeout(hint);
       }
       var st = [[34,'در حال دریافت موتور گرافیکی (فقط بار اول)…'],[56,'در حال دریافت هسته برنامه…'],[74,'در حال آماده‌سازی رابط کاربری…'],[86,'تقریباً آماده است…']], si = 0;
       var tick = setInterval(function () {
-        if (si < st.length) { setProgress(st[si][0], st[si][1]); si++; } else if (pct < 94) setProgress(pct + 1, null);
+        if (si < st.length) { setProgress(st[si][0], foT(st[si][1])); si++; } else if (pct < 94) setProgress(pct + 1, null);
         if (document.querySelector('flt-glass-pane') || document.querySelector('flutter-view')) dismiss();
       }, 2200);
       var hint = setTimeout(function () {
-        if (!closed && stage) stage.textContent = 'در حال تکمیل دانلود اولیه روی شبکه کند؛ لطفاً کمی صبر کنید…';
+        if (!closed && stage) stage.textContent = foT('در حال تکمیل دانلود اولیه روی شبکه کند؛ لطفاً کمی صبر کنید…');
       }, 22000);
       var slow = setTimeout(function () {
         if (!closed) {
-          if (stage) stage.textContent = 'سرعت اتصال بسیار پایین است؛ می‌توانید منتظر بمانید یا دوباره تلاش کنید.';
+          if (stage) stage.textContent = foT('سرعت اتصال بسیار پایین است؛ می‌توانید منتظر بمانید یا دوباره تلاش کنید.');
           if (retry) retry.classList.add('show');
         }
       }, 55000);
@@ -169,7 +231,7 @@
         try { window.__bgbLastProgress = Date.now(); } catch (_) {}
         var pa = Math.min(100, Math.round(d.got / d.total * 100));
         var nm = (d.path === '/main.dart.js' || d.path === '/main.dart.wasm') ? 'هسته برنامه' : (d.path.indexOf('canvaskit') >= 0 ? 'موتور گرافیکی' : 'دارایی‌ها');
-        if (stage) stage.textContent = 'در حال دریافت ' + nm + '… ' + pa + '%';
+        if (stage) stage.textContent = foTf('در حال دریافت {0}… {1}%', [foT(nm), foDigits(pa)]);
         setProgress(18 + Math.round(72 * pa / 100), null);
       });
       window.addEventListener('flutter-first-frame', function () { clearTimeout(hint); dismiss(); }, { once: true });
@@ -190,7 +252,7 @@
       if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream && !standalone) {
         setTimeout(function () {
           if (dismissed || deferred) return;
-          h.textContent = 'در سافاری: دکمه اشتراک ⬆ سپس «افزودن به صفحه اصلی»؛ بعد از نصب از داخل برنامه وارد شوید تا ورودتان همیشه بماند.'; btn.textContent = 'بستن';
+          h.textContent = foT('در سافاری: دکمه اشتراک ⬆ سپس «افزودن به صفحه اصلی»؛ بعد از نصب از داخل برنامه وارد شوید تا ورودتان همیشه بماند.'); btn.textContent = foT('بستن');
           btn.onclick = function () { hide(); dismissed = true; try { localStorage.setItem('pwa_banner_dismissed', '1'); } catch (_) {} };
           show();
         }, 2500);
@@ -255,7 +317,7 @@
         for (var i = 0; i < hosts.length; i++) {
           if (!tried[hosts[i]]) {
             tried[hosts[i]] = true;
-            note('در حال تلاش از مسیر جایگزین…');
+            note((window.__foT || function (x) { return x; })('در حال تلاش از مسیر جایگزین…'));
             injectBootstrap(hosts[i]);
             return;
           }

@@ -92,6 +92,7 @@ class CallLauncher {
       'uid': Session.myId,
       'name': _myName(),
       'video': video ? '1' : '0',
+      'lang': currentLang.name,
       if (peerId.isNotEmpty) 'peer': peerId,
       if (peerName.isNotEmpty) 'peerName': peerName,
       if (roomTitle.isNotEmpty) 'title': roomTitle,

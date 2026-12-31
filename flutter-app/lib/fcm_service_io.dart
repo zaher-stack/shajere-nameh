@@ -90,6 +90,10 @@ class FcmService {
   static StreamSubscription<RemoteMessage>? _fgSub;
 
   static String? get currentToken => _token;
+  static Future<void> refreshLang() async {
+    final t = _token;
+    if (t != null && t.isNotEmpty) await _registerWithServer(t);
+  }
 
   static Future<String> _deviceId() async {
     final prefs = await SharedPreferences.getInstance();
@@ -170,6 +174,7 @@ class FcmService {
               'uid': uid,
               'device_id': deviceId,
               'token': token,
+              'lang': currentLang.name,
             }),
           )
           .timeout(const Duration(seconds: 10));

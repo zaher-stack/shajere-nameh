@@ -245,6 +245,9 @@ class _SplashGateState extends State<SplashGate> {
           .then((_) => VotingRegistry.autoCloseDue())
           .catchError((_) {}));
       unawaited(NotifService.start().catchError((_) {}));
+      langChangeHook = () {
+        unawaited(FcmService.refreshLang().catchError((_) {}));
+      };
       unawaited(FcmService.init().catchError((_) {}));
       unawaited(PresenceService.start(isAppOpen: true).catchError((_) {}));
       unawaited(startKeepAlive().catchError((_) {}));
