@@ -350,6 +350,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int index = 0;
   final List<Widget> _stack = [];
   final List<int> _tabHistory = [0];
+  /// تب‌هایی که دست‌کم یک‌بار نشان داده شده‌اند؛ بقیه در IndexedStack
+  /// تا اولین نمایش ساخته نمی‌شوند (شروع سرد سریع‌تر و بدون تایمرهای اضافی)
+  final Set<int> _visitedTabs = {0};
   Timer? _updateTimer;
   StreamSubscription<RealtimeEvent>? _rtSub;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
@@ -622,9 +625,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // بدون ساخت‌از‌نو و لود دوباره است تا روی گوشی ضعیف گیر نکند و وضعیت هر
     // تب (متن سرچ، فهرست، اسکرول، مکالمهٔ باز) هنگام برگشت حفظ شود.
     // وقتی یک بین‌صفحه روی stack هست، همین پشتهٔ تب‌ها در لایهٔ زیرین می‌ماند.
+    _visitedTabs.add(index);
     final tabStack = IndexedStack(
       index: index,
-      children: [for (var i = 0; i < 5; i++) _tabScreen(i)],
+      children: [
+        for (var i = 0; i < 5; i++)
+          _visitedTabs.contains(i) ? _tabScreen(i) : const SizedBox.shrink()
+      ],
     );
     final content = _stack.isEmpty
         ? tabStack
