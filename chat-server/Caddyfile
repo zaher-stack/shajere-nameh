@@ -110,6 +110,14 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		}
 	}
 
+	# تأیید App Link اندروید برای لینک بازگشت ورود تلگرام (/tg-auth):
+	# برنامه با autoVerify این دامنه‌ها را به‌صورت خودکار تأیید می‌کند تا
+	# لینک بازگشت از ربات مستقیم در برنامه باز شود (نه مرورگر).
+	handle /.well-known/assetlinks.json {
+		header Content-Type "application/json"
+		respond `[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"ir.bagzadeh.bagzadeh_baneh","sha256_cert_fingerprints":["4D:BB:5F:C4:95:5A:75:E6:F7:BC:1A:8A:AA:25:C3:FD:EC:24:6C:55:61:3F:27:04:B2:70:83:28:7B:19:92:73"]}}]` 200
+	}
+
 	# CORS دارایی‌های استاتیک
 	@static_assets path /main.dart.js /flutter_bootstrap.js /flutter.js /main.dart.wasm /main.dart.mjs /main.dart_module*.wasm /main.dart.wasm_*.part.wasm /main.dart.js_*.part.js /canvaskit/* /icons/* /favicon.png /assets/* /manifest.json /asset-manifest.json
 	header @static_assets {
