@@ -757,114 +757,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _syncSite(BuildContext ctx) async {
-    // از همان لحظهٔ اول چراغ سایت در حال کار شود تا کاربر ببیند تلاشی در
-    // جریان است (قبلاً هیچ علامتی دیده نمی‌شد).
-    FamilyEchoSync.status.value = 'در حال دریافت…';
-    ScaffoldMessenger.of(ctx).showSnackBar(
-        const SnackBar(content: Text('در حال دریافت آخرین تغییرات از سایت…')));
-    if (Updater.feConfig == null) {
-      await Updater.checkAll();
-    }
-    await Updater.syncFamilyEchoNow(manual: true);
-    if (!mounted) return;
-    setState(() {});
-    final s = FamilyEchoSync.status.value;
-    ScaffoldMessenger.of(ctx).showSnackBar(
-        SnackBar(content: Text(s.isEmpty ? 'بروزرسانی انجام شد ✓' : s)));
-  }
-
-  String _sizeText(int bytes) {
-    if (bytes <= 0) return 'نامشخص';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).ceil()} کیلوبایت';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} مگابایت';
-  }
-
-  Future<void> _startUpdate(BuildContext ctx, String url) async {
-    if (Updater.canDeltaUpdateFromCurrent && !Updater.deltaUpdateFailed) {
-      await Updater.downloadPatchAndInstall();
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
-      context: ctx,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('بستهٔ تغییرات در دسترس نیست'),
-        content: Text(
-          'برای نسخهٔ نصب‌شده بستهٔ تغییرات معتبر در دسترس نیست یا اعمال آن ناموفق بوده است. برای جلوگیری از مصرف ناخواستهٔ اینترنت، فایل کامل خودکار دریافت نمی‌شود.\n\n'
-          'حجم فایل کامل: ${_sizeText(Updater.apkSizeBytes)}\n\n'
-          'آیا مایلید با تأیید خودتان نسخهٔ کامل را دانلود کنید؟',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('بعداً'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('تأیید و دانلود کامل'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && ctx.mounted) {
-      await Updater.downloadAndInstall(url);
-    }
-  }
-
-  Future<void> _checkUpdates(BuildContext ctx) async {
-    ScaffoldMessenger.of(ctx).showSnackBar(
-        const SnackBar(content: Text('در حال بررسی به‌روزرسانی‌ها…')));
-    await Updater.checkAll(forceFeSync: true);
-    if (!ctx.mounted) return;
-    setState(() {});
-    final state = Updater.checkState.value;
-    final url = Updater.updateDownloadUrl.value;
-    if (state == 'error') {
-      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-          content: Text(
-              'بررسی به‌روزرسانی ممکن نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.')));
-      return;
-    }
-    if (url != null && url.isNotEmpty) {
-      final deltaSize =
-          Updater.deltaUpdateFailed ? null : Updater.deltaSizeForCurrent();
-      final label = deltaSize != null
-          ? 'بستهٔ تغییرات (${_sizeText(deltaSize)}) آمادهٔ دریافت است.'
-          : 'بستهٔ تغییرات سازگار در دسترس نیست؛ فایل کامل فقط با تأیید شما دریافت می‌شود.';
-      showDialog<void>(
-        context: ctx,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('نسخهٔ جدید موجود است'),
-          content: Text(label),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('بعداً'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                Navigator.pop(dialogContext);
-                await _startUpdate(ctx, url);
-              },
-              child: const Text('به‌روزرسانی'),
-            ),
-          ],
-        ),
-      );
-    } else {
-      // اگر همگام‌سازی سایت شکست خورده باشد، نباید پیام «همه‌چیز به‌روز»
-      // گمراه‌کننده باشد — علت دقیق نشان داده می‌شود.
-      final fe = FamilyEchoSync.status.value;
-      final feOk = fe.contains('✓') || fe.contains('به‌روز است');
-      final msg = (fe.isNotEmpty && !feOk)
-          ? 'نسخهٔ برنامه به‌روز است، اما همگام‌سازی سایت انجام نشد:\n$fe\n(${Updater.dataInfo})'
-          : 'همه‌چیز به‌روز است ✓ (${Updater.dataInfo})';
-      ScaffoldMessenger.of(ctx)
-          .showSnackBar(SnackBar(content: Text(msg)));
-    }
-  }
-
   Future<void> _loadMe() async {
     final prefs = await SharedPreferences.getInstance();
     final id = prefs.getString('my_id');
@@ -892,15 +784,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  UpdatePill(onTap: () => _checkUpdates(context)),
-                  const SizedBox(width: 8),
-                  SiteSyncPill(onTap: () => _syncSite(context)),
-                ],
-              ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Container(
@@ -987,8 +871,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 final subtitle = status.isNotEmpty
                     ? status
                     : deltaSize != null
-                        ? 'بستهٔ تغییرات (${_sizeText(deltaSize)}) آماده است؛ لمس برای دریافت'
-                        : 'فایل کامل (${_sizeText(Updater.apkSizeBytes)}) فقط با تأیید شما دانلود می‌شود';
+                        ? 'بستهٔ تغییرات (${appUpdateSizeText(deltaSize)}) آماده است؛ لمس برای دریافت'
+                        : 'فایل کامل (${appUpdateSizeText(Updater.apkSizeBytes)}) فقط با تأیید شما دانلود می‌شود';
                 return Card(
                   color: const Color(0xFFFFF6E5),
                   child: ListTile(
@@ -1009,7 +893,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       subtitle,
                       style: const TextStyle(fontSize: 11.5),
                     ),
-                    onTap: busyNow ? null : () => _startUpdate(ctx2, url),
+                    onTap: busyNow ? null : () => startAppUpdateNow(ctx2, url),
                   ),
                 );
               },
@@ -1508,5 +1392,113 @@ class SiteSyncPill extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// اقدام‌های دستی «به‌روزرسانی» که قبلاً روی قرص‌های هدر صفحهٔ خانه بودند؛
+/// از بخش «پروفایل و تنظیمات» در تب «بیشتر» فراخوانی می‌شوند.
+Future<void> syncSiteNow(BuildContext ctx) async {
+  // از همان لحظهٔ اول چراغ سایت در حال کار شود تا کاربر ببیند تلاشی در
+  // جریان است (قبلاً هیچ علامتی دیده نمی‌شد).
+  FamilyEchoSync.status.value = 'در حال دریافت…';
+  ScaffoldMessenger.of(ctx).showSnackBar(
+      const SnackBar(content: Text('در حال دریافت آخرین تغییرات از سایت…')));
+  if (Updater.feConfig == null) {
+    await Updater.checkAll();
+  }
+  await Updater.syncFamilyEchoNow(manual: true);
+  if (!ctx.mounted) return;
+  final s = FamilyEchoSync.status.value;
+  ScaffoldMessenger.of(ctx).showSnackBar(
+      SnackBar(content: Text(s.isEmpty ? 'بروزرسانی انجام شد ✓' : s)));
+}
+
+String appUpdateSizeText(int bytes) {
+  if (bytes <= 0) return 'نامشخص';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).ceil()} کیلوبایت';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} مگابایت';
+}
+
+Future<void> startAppUpdateNow(BuildContext ctx, String url) async {
+  if (Updater.canDeltaUpdateFromCurrent && !Updater.deltaUpdateFailed) {
+    await Updater.downloadPatchAndInstall();
+    return;
+  }
+
+  final confirmed = await showDialog<bool>(
+    context: ctx,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('بستهٔ تغییرات در دسترس نیست'),
+      content: Text(
+        'برای نسخهٔ نصب‌شده بستهٔ تغییرات معتبر در دسترس نیست یا اعمال آن ناموفق بوده است. برای جلوگیری از مصرف ناخواستهٔ اینترنت، فایل کامل خودکار دریافت نمی‌شود.\n\n'
+        'حجم فایل کامل: ${appUpdateSizeText(Updater.apkSizeBytes)}\n\n'
+        'آیا مایلید با تأیید خودتان نسخهٔ کامل را دانلود کنید؟',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('بعداً'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('تأیید و دانلود کامل'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true && ctx.mounted) {
+    await Updater.downloadAndInstall(url);
+  }
+}
+
+Future<void> checkAppUpdatesNow(BuildContext ctx) async {
+  ScaffoldMessenger.of(ctx).showSnackBar(
+      const SnackBar(content: Text('در حال بررسی به‌روزرسانی‌ها…')));
+  await Updater.checkAll(forceFeSync: true);
+  if (!ctx.mounted) return;
+  final state = Updater.checkState.value;
+  final url = Updater.updateDownloadUrl.value;
+  if (state == 'error') {
+    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+        content: Text(
+            'بررسی به‌روزرسانی ممکن نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.')));
+    return;
+  }
+  if (url != null && url.isNotEmpty) {
+    final deltaSize =
+        Updater.deltaUpdateFailed ? null : Updater.deltaSizeForCurrent();
+    final label = deltaSize != null
+        ? 'بستهٔ تغییرات (${appUpdateSizeText(deltaSize)}) آمادهٔ دریافت است.'
+        : 'بستهٔ تغییرات سازگار در دسترس نیست؛ فایل کامل فقط با تأیید شما دریافت می‌شود.';
+    showDialog<void>(
+      context: ctx,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('نسخهٔ جدید موجود است'),
+        content: Text(label),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('بعداً'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              await startAppUpdateNow(ctx, url);
+            },
+            child: const Text('به‌روزرسانی'),
+          ),
+        ],
+      ),
+    );
+  } else {
+    // اگر همگام‌سازی سایت شکست خورده باشد، نباید پیام «همه‌چیز به‌روز»
+    // گمراه‌کننده باشد — علت دقیق نشان داده می‌شود.
+    final fe = FamilyEchoSync.status.value;
+    final feOk = fe.contains('✓') || fe.contains('به‌روز است');
+    final msg = (fe.isNotEmpty && !feOk)
+        ? 'نسخهٔ برنامه به‌روز است، اما همگام‌سازی سایت انجام نشد:\n$fe\n(${Updater.dataInfo})'
+        : 'همه‌چیز به‌روز است ✓ (${Updater.dataInfo})';
+    ScaffoldMessenger.of(ctx)
+        .showSnackBar(SnackBar(content: Text(msg)));
   }
 }
