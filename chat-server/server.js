@@ -1427,6 +1427,10 @@ function loginBlockedReasonServer(pid) {
 // ورود فقط برای فرزندان پدری طایفه مجاز است: از ریشه (START = میر محمد خان)
 // با یال‌های پدر→فرزند تا عمق ۴۵ پیموده می‌شود؛ کسی در مجموعه است که
 // زنجیرهٔ پدری‌اش به ریشه برسد. CLAN_ROOT_ID در env قابل تغییر است.
+// آینهٔ fixSwappedParentsPure اپ هم اعمال می‌شود: در دادهٔ خام چند رکورد
+// پدر/مادر وارونه ثبت شده‌اند (پدر «زن»، مادر «مرد») و اپ پیش از
+// rdMapPure آن‌ها را جابه‌جا می‌کند؛ بدون این اصلاح، گیت ورود تلگرام با
+// گیت ورود اپ ناهماهنگ می‌شود (مثلاً شاخهٔ ظاهر بگ احمدی).
 const CLAN_ROOT_ID = String(process.env.CLAN_ROOT_ID || 'START').trim() || 'START';
 const CLAN_MAX_DEPTH = 45;
 let clanMemberSet = null;
@@ -1435,7 +1439,13 @@ function rebuildClanMembers() {
   if (treeParsed.size > 0 && CLAN_ROOT_ID && treeParsed.has(CLAN_ROOT_ID)) {
     const childrenOf = new Map();
     for (const [pid, rec] of treeParsed.entries()) {
-      const f = rec.f;
+      let f = rec.f;
+      const m = rec.m;
+      if (f && m) {
+        const fr = treeParsed.get(f);
+        const mr = treeParsed.get(m);
+        if (fr && mr && fr.g === 'f' && mr.g === 'm') f = m;
+      }
       if (!f) continue;
       let arr = childrenOf.get(f);
       if (!arr) { arr = []; childrenOf.set(f, arr); }
