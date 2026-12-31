@@ -249,12 +249,8 @@ class _SplashGateState extends State<SplashGate> {
     });
     final lastRun = prefs.getString('last_run_version') ?? '';
     if (lastRun.isNotEmpty && lastRun != Updater.currentAppVersion) {
-      Future.delayed(const Duration(seconds: 2), () {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                'به‌روزرسانی به نسخه‌ی ${Updater.currentAppVersion} با موفقیت اعمال شد ✓')));
-      });
+      // پیام «به‌روزرسانی اعمال شد» فقط داخل بخش «بیشتر» نشان داده می‌شود
+      HomeShell.pendingUpdateNotice = true;
     }
     await prefs.setString('last_run_version', Updater.currentAppVersion);
     if (_automaticUpdateChecksEnabled) {
@@ -342,6 +338,8 @@ class _SplashGateState extends State<SplashGate> {
 }
 
 class HomeShell extends StatefulWidget {
+  /// پیام «به‌روزرسانی اعمال شد» فقط وقتی داخل بخش «بیشتر» هستیم نشان داده می‌شود
+  static bool pendingUpdateNotice = false;
   const HomeShell({super.key});
 
   @override
@@ -620,17 +618,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final baseScreen = _tabScreen(index);
-    // وقتی یک بین‌صفحه روی stack پا وجود دارد، تب اصلی را از tree حذف
-    // نمی‌کنیم: آن را در لایه‌ی زیرین نگه می‌داریم تا وضعیتش (متن سرچ،
-    // فهرست نتایج، فیلترهای پیشرفته) هنگام برگشت از بین‌صفحه حفظ شود.
-    // در غیر این صورت StatefulWidgetِ تب (مثل صفحه‌ی جستجو) از بین
-    // می‌رود و متنی که کاربر نوشتهبوده را به‌دلی حذف می‌کند.
+    // تب‌ها همیشه در tree زنده می‌مانند (IndexedStack): جابه‌جایی بین بخش‌ها
+    // بدون ساخت‌از‌نو و لود دوباره است تا روی گوشی ضعیف گیر نکند و وضعیت هر
+    // تب (متن سرچ، فهرست، اسکرول، مکالمهٔ باز) هنگام برگشت حفظ شود.
+    // وقتی یک بین‌صفحه روی stack هست، همین پشتهٔ تب‌ها در لایهٔ زیرین می‌ماند.
+    final tabStack = IndexedStack(
+      index: index,
+      children: [for (var i = 0; i < 5; i++) _tabScreen(i)],
+    );
     final content = _stack.isEmpty
-        ? baseScreen
+        ? tabStack
         : Stack(
             children: [
-              baseScreen,
+              tabStack,
               ..._stack.map((w) => Positioned(
                   top: 0,
                   left: 0,
@@ -644,6 +644,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         (overlayWidget is DeferredPage && overlayWidget.fullScreen);
     final chatActive = (index == 1 && _stack.isEmpty) ||
         (overlayWidget is ChatScreen);
+    if (index == 4 && HomeShell.pendingUpdateNotice) {
+      HomeShell.pendingUpdateNotice = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+                'به‌روزرسانی به نسخه‌ی ${Updater.currentAppVersion} با موفقیت اعمال شد ✓')));
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureBottomBar());
     return PopScope(
       canPop: !_canGoBack,
@@ -830,26 +839,26 @@ class _HomeScreenState extends State<HomeScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: _statChip('${data.persons.length} نفر',
+                    child: _statChip(_faGrouped(data.persons.length),
                         'کل شجره‌نامه'),
                   ),
                   const SizedBox(width: 7),
                   Expanded(
-                    child: _statChip('${data.clans.length} شاخه',
+                    child: _statChip(_faGrouped(data.clans.length),
                         'شاخه‌های خاندان',
                         onTap: () =>
                             openView(context, const BranchesScreen())),
                   ),
                   const SizedBox(width: 7),
                   Expanded(
-                    child: _statChip('${data.paternalCount} نفر',
+                    child: _statChip(_faGrouped(data.paternalCount),
                         'نوهٔ میرمحمدخان',
                         onTap: () => showPaternalStatsSheet(context)),
                   ),
                   if (me?.rootDistance != null) ...[
                     const SizedBox(width: 7),
                     Expanded(
-                      child: _statChip('${me!.rootDistance} نسل',
+                      child: _statChip(_faGrouped(me!.rootDistance),
                           'تا میرمحمدخان',
                           onTap: () => showGenerationStatsSheet(context)),
                     ),
@@ -1198,6 +1207,17 @@ class _HomeScreenState extends State<HomeScreen> {
     state?._selectTab(tab.index);
   }
 
+  /// عدد با ارقام فارسی و جداکنندهٔ هزارگان — بدون بریدگی در چیپ باریک
+  String _faGrouped(int n) {
+    final s = n.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write('٬');
+      buf.write(s[i]);
+    }
+    return toFaDigits(buf.toString());
+  }
+
   Widget _statChip(String v, String label, {VoidCallback? onTap}) {
     final tappable = onTap != null;
     final chip = Container(
@@ -1214,14 +1234,16 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(v,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(v,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14)),
+          ),
           const SizedBox(height: 1),
           FittedBox(
             fit: BoxFit.scaleDown,

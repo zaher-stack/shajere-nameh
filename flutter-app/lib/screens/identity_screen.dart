@@ -407,7 +407,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
       final ok = q.difficulty == 'qP'
           ? q.accepted.any((acc) => matchPhoneOrLast4(ans, acc))
           : q.difficulty == 'qN'
-              ? q.accepted.any((acc) => normalizeDigitsOnly(ans) == acc)
+              ? q.accepted.any((acc) => birthYearAccepts(ans, acc))
               : matchAnswerStrict(ans, q.accepted);
       if (!ok) wrongCount++;
     }

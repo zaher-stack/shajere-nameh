@@ -151,19 +151,19 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _entriesReloadTimer;
   StreamSubscription<RealtimeEvent>? _wsSub;
   Timer? _blinkTimer;
-  bool _blinkOn = true;
+  final ValueNotifier<bool> _blinkN = ValueNotifier(true);
 
   void _syncBlink(RealtimeState st) {
     if (st == RealtimeState.connecting) {
       if (_blinkTimer == null) {
         _blinkTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-          setState(() => _blinkOn = !_blinkOn);
+          _blinkN.value = !_blinkN.value;
         });
       }
     } else if (_blinkTimer != null) {
       _blinkTimer!.cancel();
       _blinkTimer = null;
-      _blinkOn = true;
+      _blinkN.value = true;
     }
   }
 
@@ -181,7 +181,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Map<String, dynamic>? replyTarget;
   String? pinnedMsgId;
   String? highlightedMsgId;
-  String? typingLabel;
+  final ValueNotifier<String?> typingLabelN = ValueNotifier<String?>(null);
 
   bool selectMode = false;
   final Set<String> selectedIds = {};
@@ -308,12 +308,11 @@ class _ChatScreenState extends State<ChatScreen> {
         if ('${ev.data['uid'] ?? ''}' == Session.myId) return;
         final name = '${ev.data['name'] ?? 'کاربر'}';
         final rec = ev.data['rec'] == true;
-        setState(() {
-          typingLabel = rec ? '$name در حال ضبط صدا…' : '$name در حال نوشتن…';
-        });
+        typingLabelN.value =
+            rec ? '$name در حال ضبط صدا…' : '$name در حال نوشتن…';
         _typingExpireTimer?.cancel();
         _typingExpireTimer = Timer(const Duration(seconds: 5), () {
-          if (mounted) setState(() => typingLabel = null);
+          if (mounted) typingLabelN.value = null;
         });
         return;
       }
@@ -375,6 +374,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _entriesReloadTimer?.cancel();
     _blinkTimer?.cancel();
     _wsSub?.cancel();
+    _blinkN.dispose();
+    typingLabelN.dispose();
     ChatThemeStore.darkMode.removeListener(_rebuild);
     ChatThemeStore.accent.removeListener(_rebuild);
     input.dispose();
@@ -703,7 +704,7 @@ class _ChatScreenState extends State<ChatScreen> {
       dmWith = e.dmPeerId;
       replyTarget = null;
       editingId = null;
-      typingLabel = null;
+      typingLabelN.value = null;
       showInChatSearch = false;
       inChatSearchCtrl.clear();
       selectMode = false;
@@ -746,7 +747,7 @@ class _ChatScreenState extends State<ChatScreen> {
       dmWith = uid;
       replyTarget = null;
       editingId = null;
-      typingLabel = null;
+      typingLabelN.value = null;
       showInChatSearch = false;
       inChatSearchCtrl.clear();
       selectMode = false;
@@ -1849,24 +1850,29 @@ class _ChatScreenState extends State<ChatScreen> {
                         : (st == RealtimeState.connecting
                             ? p.warning
                             : Colors.red.shade700);
-                    final dotOpacity = st == RealtimeState.connecting
-                        ? (_blinkOn ? 1.0 : 0.3)
-                        : 1.0;
-                    return Tooltip(
-                      message: st == RealtimeState.connected
-                          ? 'متصل به سرور'
-                          : (st == RealtimeState.connecting
-                              ? 'در حال اتصال'
-                              : 'قطع شد'),
-                      child: Container(
-                        width: 9,
-                        height: 9,
-                        margin: const EdgeInsets.only(left: 6, right: 2),
-                        decoration: BoxDecoration(
-                          color: dotColor.withOpacity(dotOpacity),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
+                    return ValueListenableBuilder<bool>(
+                      valueListenable: _blinkN,
+                      builder: (_, blinkOn, __) {
+                        final dotOpacity = st == RealtimeState.connecting
+                            ? (blinkOn ? 1.0 : 0.3)
+                            : 1.0;
+                        return Tooltip(
+                          message: st == RealtimeState.connected
+                              ? 'متصل به سرور'
+                              : (st == RealtimeState.connecting
+                                  ? 'در حال اتصال'
+                                  : 'قطع شد'),
+                          child: Container(
+                            width: 9,
+                            height: 9,
+                            margin: const EdgeInsets.only(left: 6, right: 2),
+                            decoration: BoxDecoration(
+                              color: dotColor.withOpacity(dotOpacity),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -2516,9 +2522,15 @@ class _ChatScreenState extends State<ChatScreen> {
                                         color: p.textStrong,
                                       ),
                                     ),
-                                    if (typingLabel != null)
+                                    ValueListenableBuilder<String?>(
+                                      valueListenable: typingLabelN,
+                                      builder: (_, ___, ____) => Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                    if (typingLabelN.value != null)
                                       Text(
-                                        typingLabel!,
+                                        typingLabelN.value!,
                                         maxLines: 1,
                                         softWrap: false,
                                         overflow: TextOverflow.ellipsis,
@@ -2574,6 +2586,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                         style: TextStyle(
                                             fontSize: 11, color: p.muted),
                                       ),
+                                    ]),),
                                   ],
                                 ),
                               ),

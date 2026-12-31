@@ -752,6 +752,7 @@ class TelegramMediaImage extends StatelessWidget {
           if (kIsWeb) {
             return Image.network(
               src,
+              cacheWidth: 1600,
               fit: fit,
               loadingBuilder: (ctx, child, progress) {
                 if (progress == null) return child;
@@ -1173,13 +1174,6 @@ class TelegramElectionCard extends StatelessWidget {
         border: Border.all(
           color: (isClosed ? p.unread : p.warning).withValues(alpha: 0.45),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: p.dark ? 0.25 : 0.05),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
