@@ -33,6 +33,7 @@ import 'home_quick_actions.dart';
 import 'home_navigation.dart';
 import 'deferred_page.dart';
 import 'theme.dart';
+import 'i18n.dart';
 import 'updater.dart';
 import 'screens/invite_gate_screen.dart';
 import 'tree_screen.dart';
@@ -61,6 +62,7 @@ void main() {
   // خواندن زودهنگام تنظیمات اعلان تا قبل از اولین رندر اعمال شود
   // (جلوگیری از نمایش/اعمال پیش‌فرض «روشن» با وجود تنظیم کاربر)
   NotifService.loadSettings();
+  unawaited(loadLocalePrefs());
   // سرویس نگه‌داشتن اتصال در پس‌زمینه (اندروید) — اعلان‌ها همیشه برسند
   initKeepAlive();
   if (!kIsWeb) {
@@ -96,16 +98,21 @@ class BagzadehApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'بگ‌زاده‌های بانه',
-      debugShowCheckedModeBanner: false,
-      theme: Brand.theme(),
-      scrollBehavior: const _RightScrollbarBehavior(),
-      builder: (context, child) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: child!,
-      ),
-      home: const SplashGate(),
+    return ValueListenableBuilder<LocalePrefs>(
+      valueListenable: localePrefs,
+      builder: (context, prefs, _) {
+        return MaterialApp(
+          title: tr('بگ‌زاده‌های بانه'),
+          debugShowCheckedModeBanner: false,
+          theme: Brand.theme(),
+          scrollBehavior: const _RightScrollbarBehavior(),
+          builder: (context, child) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: child!,
+          ),
+          home: const SplashGate(),
+        );
+      },
     );
   }
 }

@@ -6,6 +6,7 @@ import '../data.dart';
 import '../channels.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../i18n.dart';
 import '../updater.dart';
 import 'card_screen.dart' deferred as card_screen;
 import 'book_screen.dart' deferred as book_screen;
@@ -45,14 +46,14 @@ class MoreScreen extends StatelessWidget {
             borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
           ),
           padding: EdgeInsets.fromLTRB(16, topPad > 0 ? topPad + 14 : 20, 16, 20),
-          child: const Text('⚙️ بیشتر',
+          child: Text(tr('⚙️ بیشتر'),
               style: TextStyle(
                   color: Colors.white,
                   fontSize: 19,
                   fontWeight: FontWeight.bold)),
         ),
         const SizedBox(height: 8),
-        _sectionTitle('پروفایل و تنظیمات'),
+        _sectionTitle(tr('پروفایل و تنظیمات')),
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -72,26 +73,28 @@ class MoreScreen extends StatelessWidget {
         _item(
             context,
             Icons.manage_accounts_rounded,
-            'تکمیل پروفایل و گزارش‌ها',
+            tr('تکمیل پروفایل و گزارش‌ها'),
             const Color(0xFF457B9D),
-            () => openView(context, DeferredPage(load: () => profile_screen.loadLibrary(), builder: (_) => profile_screen.ProfileScreen(), label: 'در حال بارگذاری پروفایل…'))),
+            () => openView(context, DeferredPage(load: () => profile_screen.loadLibrary(), builder: (_) => profile_screen.ProfileScreen(), label: tr('در حال بارگذاری پروفایل…')))),
         _item(
             context,
             Icons.notifications_active_rounded,
-            'صدا و نوتیفیکیشن',
+            tr('صدا و نوتیفیکیشن'),
             const Color(0xFFE76F51),
-            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.NotifSettingsScreen(), label: 'در حال بارگذاری تنظیمات نوتیفیکیشن…'))),
+            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.NotifSettingsScreen(), label: tr('در حال بارگذاری تنظیمات نوتیفیکیشن…')))),
+        _item(context, Icons.language_rounded, tr('زبان و تقویم'),
+            const Color(0xFF457B9D), () => showLocaleSettingsSheet(context)),
         _item(
             context,
             Icons.phonelink_lock_rounded,
-            'نشست‌های فعال (امنیت)',
+            tr('نشست‌های فعال (امنیت)'),
             const Color(0xFF6D597A),
-            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.SessionsScreen(), label: 'در حال بارگذاری نشست‌های فعال…'))),
+            () => openView(context, DeferredPage(load: () => security_screens.loadLibrary(), builder: (_) => security_screens.SessionsScreen(), label: tr('در حال بارگذاری نشست‌های فعال…')))),
         if (!const bool.fromEnvironment('BAZAAR'))
-          _item(context, Icons.system_update_rounded, 'به‌روزرسانی برنامه',
+          _item(context, Icons.system_update_rounded, tr('به‌روزرسانی برنامه'),
               const Color(0xFF457B9D), () => checkAppUpdatesNow(context)),
-        _sectionTitle('خانواده و شجره'),
-        _item(context, Icons.badge_rounded, 'شناسنامه‌ی خانوادگی من',
+        _sectionTitle(tr('خانواده و شجره')),
+        _item(context, Icons.badge_rounded, tr('شناسنامه‌ی خانوادگی من'),
             const Color(0xFF6D597A), () async {
           final prefs = await SharedPreferences.getInstance();
           final id = prefs.getString('my_id') ?? '';
@@ -99,77 +102,77 @@ class MoreScreen extends StatelessWidget {
           if (id.isNotEmpty) {
             openView(
                   context,
-                  DeferredPage(load: () => card_screen.loadLibrary(), builder: (_) => card_screen.CardScreen(personId: id), label: 'در حال بارگذاری شناسنامه…'));
+                  DeferredPage(load: () => card_screen.loadLibrary(), builder: (_) => card_screen.CardScreen(personId: id), label: tr('در حال بارگذاری شناسنامه…')));
           }
         }),
         _item(
             context,
             Icons.account_tree_rounded,
-            'چارت شجره‌نامه',
+            tr('چارت شجره‌نامه'),
             const Color(0xFF2A9D8F),
             () => openView(
                   context,
-                  DeferredPage(load: () => tree_chart_screen.loadLibrary(), builder: (_) => tree_chart_screen.TreeChartScreen(), label: 'در حال بارگذاری چارت شجره‌نامه…'),
+                  DeferredPage(load: () => tree_chart_screen.loadLibrary(), builder: (_) => tree_chart_screen.TreeChartScreen(), label: tr('در حال بارگذاری چارت شجره‌نامه…')),
                 )),
         _item(
             context,
             Icons.account_tree_rounded,
-            'شاخه‌های طایفه',
+            tr('شاخه‌های طایفه'),
             const Color(0xFF2A9D8F),
-            () => openView(context, DeferredPage(load: () => branches_screen.loadLibrary(), builder: (_) => branches_screen.BranchesScreen(), label: 'در حال بارگذاری شاخه‌ها…'))),
-        _item(context, Icons.menu_book_rounded, 'کتاب شجره',
+            () => openView(context, DeferredPage(load: () => branches_screen.loadLibrary(), builder: (_) => branches_screen.BranchesScreen(), label: tr('در حال بارگذاری شاخه‌ها…')))),
+        _item(context, Icons.menu_book_rounded, tr('کتاب شجره'),
             const Color(0xFF6D597A),
-            () => openView(context, DeferredPage(load: () => book_screen.loadLibrary(), builder: (_) => book_screen.BookScreen(), label: 'در حال بارگذاری کتاب شجره…'))),
-        _sectionTitle('شورا و امور طایفه'),
+            () => openView(context, DeferredPage(load: () => book_screen.loadLibrary(), builder: (_) => book_screen.BookScreen(), label: tr('در حال بارگذاری کتاب شجره…')))),
+        _sectionTitle(tr('شورا و امور طایفه')),
         if (ChannelRegistry.isCouncilMember(Session.myId, Session.isAdmin))
           _item(
               context,
               Icons.account_balance_rounded,
-              'داشبورد شورا',
+              tr('داشبورد شورا'),
               const Color(0xFF457B9D),
-              () => openView(context, DeferredPage(load: () => council_screen.loadLibrary(), builder: (_) => council_screen.CouncilScreen(), label: 'در حال بارگذاری داشبورد شورا…'))),
+              () => openView(context, DeferredPage(load: () => council_screen.loadLibrary(), builder: (_) => council_screen.CouncilScreen(), label: tr('در حال بارگذاری داشبورد شورا…')))),
         _item(
             context,
             Icons.payments_rounded,
-            'صندوق‌های مالی',
+            tr('صندوق‌های مالی'),
             const Color(0xFF2A9D8F),
-            () => openView(context, DeferredPage(load: () => funds_screen.loadLibrary(), builder: (_) => funds_screen.FundsScreen(), label: 'در حال بارگذاری صندوق‌ها…')),
+            () => openView(context, DeferredPage(load: () => funds_screen.loadLibrary(), builder: (_) => funds_screen.FundsScreen(), label: tr('در حال بارگذاری صندوق‌ها…'))),
             badge: FundRegistry.hasDueFor(Session.myId)),
-        _item(context, Icons.event_rounded, 'برنامه‌ها و گردهمایی‌ها',
-            Brand.teal, () => openView(context, DeferredPage(load: () => events_screen.loadLibrary(), builder: (_) => events_screen.EventsScreen(), label: 'در حال بارگذاری برنامه‌ها…'))),
+        _item(context, Icons.event_rounded, tr('برنامه‌ها و گردهمایی‌ها'),
+            Brand.teal, () => openView(context, DeferredPage(load: () => events_screen.loadLibrary(), builder: (_) => events_screen.EventsScreen(), label: tr('در حال بارگذاری برنامه‌ها…')))),
         _item(
             context,
             Icons.card_giftcard_rounded,
-            'دعوت عضو جدید',
+            tr('دعوت عضو جدید'),
             const Color(0xFFE76F51),
-            () => openView(context, DeferredPage(load: () => invite_picker_screen.loadLibrary(), builder: (_) => invite_picker_screen.InvitePickerScreen(), label: 'در حال بارگذاری دعوت عضو…'))),
-        if (Session.isAdmin) _sectionTitle('مدیریت سیستم'),
+            () => openView(context, DeferredPage(load: () => invite_picker_screen.loadLibrary(), builder: (_) => invite_picker_screen.InvitePickerScreen(), label: tr('در حال بارگذاری دعوت عضو…')))),
+        if (Session.isAdmin) _sectionTitle(tr('مدیریت سیستم')),
         if (Session.isAdmin)
           _item(
               context,
               Icons.admin_panel_settings_rounded,
-              'پنل مدیریت',
+              tr('پنل مدیریت'),
               const Color(0xFFE76F51),
               () => openView(
                     context,
                     DeferredPage(
                       load: () => admin_panel.loadLibrary(),
                       builder: (_) => admin_panel.AdminPanelScreen(),
-                      label: 'در حال بارگذاری پنل مدیریت…',
+                      label: tr('در حال بارگذاری پنل مدیریت…'),
                       fullScreen: true,
                     ),
                   )),
-        _sectionTitle('درباره و پشتیبانی'),
+        _sectionTitle(tr('درباره و پشتیبانی')),
         _item(
             context,
             Icons.history_rounded,
-            'تغییرات نسخه',
+            tr('تغییرات نسخه'),
             const Color(0xFF457B9D),
             () => openView(
                   context,
-                  DeferredPage(load: () => changelog.loadLibrary(), builder: (_) => changelog.ChangelogScreen(), label: 'در حال بارگذاری تغییرات نسخه…'),
+                  DeferredPage(load: () => changelog.loadLibrary(), builder: (_) => changelog.ChangelogScreen(), label: tr('در حال بارگذاری تغییرات نسخه…')),
                 )),
-        _item(context, Icons.info_rounded, 'درباره برنامه و راهنما', Brand.navy,
+        _item(context, Icons.info_rounded, tr('درباره برنامه و راهنما'), Brand.navy,
             () => showAboutSheet(context)),
         const SizedBox(height: 12),
         Card(
@@ -182,24 +185,23 @@ class MoreScreen extends StatelessWidget {
               ),
               child: const Icon(Icons.logout_rounded, color: Colors.red),
             ),
-            title: const Text('خروج از حساب',
+            title: Text(tr('خروج از حساب'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-            subtitle: const Text(
-                'بعد از خروج، برای ورود دوباره کد دعوت لازم است',
+            subtitle: Text(tr('بعد از خروج، برای ورود دوباره کد دعوت لازم است'),
                 style: TextStyle(fontSize: 11)),
             onTap: () async {
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (ctx) => AlertDialog(
-                  title: const Text('خروج از حساب'),
-                  content: const Text('از حساب خود خارج می‌شوید؟'),
+                  title: Text(tr('خروج از حساب')),
+                  content: Text(tr('از حساب خود خارج می‌شوید؟')),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('انصراف')),
+                        child: Text(tr('انصراف'))),
                     ElevatedButton(
                         onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('خروج')),
+                        child: Text(tr('خروج'))),
                   ],
                 ),
               );
@@ -208,9 +210,9 @@ class MoreScreen extends StatelessWidget {
                   await TreeStore.save();
                 } catch (_) {
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                     content: Text(
-                        'ذخیرهٔ پیشرفت شجره‌نامه انجام نشد؛ خروج را دوباره تلاش کنید.'),
+                        tr('ذخیرهٔ پیشرفت شجره‌نامه انجام نشد؛ خروج را دوباره تلاش کنید.')),
                   ));
                   return;
                 }
@@ -233,7 +235,7 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 12),
         Center(
           child: Text(
-            'نسخه‌ی ${Updater.currentAppVersion} · ${data.persons.length} نفر در شجره',
+            trf('نسخه‌ی {0} · {1} نفر در شجره', [Updater.currentAppVersion, data.persons.length]),
             style: const TextStyle(color: Brand.textMuted, fontSize: 11),
           ),
         ),
@@ -299,31 +301,31 @@ void showAboutSheet(BuildContext context) {
   showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('درباره‌ی برنامه'),
+      title: Text(tr('درباره‌ی برنامه')),
       content: const SingleChildScrollView(
         child: Text(
-          'شجره‌نامه‌ی بگ‌زاده‌های بانه — شبکه‌ی خصوصی طایفه‌ی میر محمد خان\n\n'
-          'این برنامه برای اعضای نسل میر محمد خان ساخته شده تا خانواده‌ی '
-          'بزرگ خود را بهتر بشناسند.\n\n'
-          '🔹 جستجوی خانواده: نام هر عضوی را پیدا کنید\n'
-          '🔹 نسبت دو نفر: بدانید هر کسی چه نسبتی با شما دارد و نقطه‌ی '
-          'اشتراک شما کیست\n'
-          '🔹 شجره‌ی کامل: نردبان نیاکان تا میر محمد خان و کتاب شاخه‌ها\n'
-          '🔹 شناسنامه‌ی خانوادگی: سند رسمی خانوادگی شما\n'
-          '🔹 گفتگوی خانواده: گفتگوی طایفه و شاخه‌ی خودتان\n'
-          '🔹 برنامه‌ها: گردهمایی‌ها و اطلاعیه‌های طایفه\n'
-          '🔹 دعوت: برای بستگان کد دعوت بسازید\n\n'
-          'اطلاعات شجره داخل برنامه نگهداری می‌شود و به‌روزرسانی آن '
-          'خودکار است. گفتگو و برنامه‌ها برای دریافت پیام به اینترنت '
-          'نیاز دارند.\n\n'
-          '🔒 حریم خصوصی: نام و جزئیات بانوان فقط برای بستگان درجه ۱ تا ۴ '
-          'نمایش داده می‌شود و اطلاعات تماس محرمانه است.',
+          tr('شجره‌نامه‌ی بگ‌زاده‌های بانه — شبکه‌ی خصوصی طایفه‌ی میر محمد خان\n\n')
+          tr('این برنامه برای اعضای نسل میر محمد خان ساخته شده تا خانواده‌ی ')
+          tr('بزرگ خود را بهتر بشناسند.\n\n')
+          tr('🔹 جستجوی خانواده: نام هر عضوی را پیدا کنید\n')
+          tr('🔹 نسبت دو نفر: بدانید هر کسی چه نسبتی با شما دارد و نقطه‌ی ')
+          tr('اشتراک شما کیست\n')
+          tr('🔹 شجره‌ی کامل: نردبان نیاکان تا میر محمد خان و کتاب شاخه‌ها\n')
+          tr('🔹 شناسنامه‌ی خانوادگی: سند رسمی خانوادگی شما\n')
+          tr('🔹 گفتگوی خانواده: گفتگوی طایفه و شاخه‌ی خودتان\n')
+          tr('🔹 برنامه‌ها: گردهمایی‌ها و اطلاعیه‌های طایفه\n')
+          tr('🔹 دعوت: برای بستگان کد دعوت بسازید\n\n')
+          tr('اطلاعات شجره داخل برنامه نگهداری می‌شود و به‌روزرسانی آن ')
+          tr('خودکار است. گفتگو و برنامه‌ها برای دریافت پیام به اینترنت ')
+          tr('نیاز دارند.\n\n')
+          tr('🔒 حریم خصوصی: نام و جزئیات بانوان فقط برای بستگان درجه ۱ تا ۴ ')
+          tr('نمایش داده می‌شود و اطلاعات تماس محرمانه است.'),
           style: TextStyle(height: 1.9, fontSize: 12.5),
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+            onPressed: () => Navigator.pop(ctx), child: Text(tr('بستن'))),
       ],
     ),
   );
