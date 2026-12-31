@@ -8,6 +8,8 @@ class WebRecordedAudio {
 }
 
 class WebVoiceRecorder {
+  /// هم‌نام با نسخه وب — روی نیتیو همیشه false است (گارد سکوت فقط وب است).
+  bool lastWasSilent = false;
   bool get isRecording => false;
   Future<bool> start() async => false;
   Future<WebRecordedAudio?> stop() async => null;

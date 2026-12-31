@@ -1159,6 +1159,16 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_recBusy || sending) return;
     _recBusy = true;
     try {
+      // مجوز پیام صوتی بر اساس گروه کاربر (سرور هم enforce می‌کند) — فقط هنگام شروع ضبط
+      await ChatService.refreshMediaPolicy();
+      if (!recording && !ChatService.mediaCan('aud')) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('ارسال پیام صوتی در حال حاضر برای شما فعال نیست')),
+          );
+        }
+        return;
+      }
       if (kIsWeb) {
         if (recording) {
           final dur = _recSec;
@@ -1179,7 +1189,11 @@ class _ChatScreenState extends State<ChatScreen> {
             );
           } else if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('صدایی ضبط نشد؛ دوباره امتحان کنید')),
+              SnackBar(
+                content: Text(_webRec.lastWasSilent
+                    ? 'صدایی ضبط نشد؛ میکروفون صدا نمی‌گیرد و بی‌صداست — دسترسی میکروفون و وسیلهٔ ورودی صدا را بررسی کنید و دوباره ضبط کنید'
+                    : 'صدایی ضبط نشد؛ دوباره امتحان کنید'),
+              ),
             );
           }
           return;
@@ -3748,6 +3762,21 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
     if (pick == null) return;
+    // مجوز گروهی رسانه (سرور هم enforce می‌کند) — قبل از انتخاب فایل جلوی کاربر گرفته می‌شود
+    await ChatService.refreshMediaPolicy();
+    final pickCat = (pick == 'img' || pick == 'cam')
+        ? 'img'
+        : (pick == 'fil' ? 'fil' : null);
+    if (pickCat != null && !ChatService.mediaCan(pickCat) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(pickCat == 'img'
+              ? 'ارسال عکس در حال حاضر برای شما فعال نیست'
+              : 'ارسال فایل در حال حاضر برای شما فعال نیست'),
+        ),
+      );
+      return;
+    }
     if (pick == 'img' || pick == 'cam') {
       final f = await ImagePicker().pickImage(
         source: pick == 'cam' ? ImageSource.camera : ImageSource.gallery,

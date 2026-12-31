@@ -265,6 +265,28 @@ class ChatService {
     });
   }
 
+  // ===== مجوزهای رسانه/تماس گروهی (از سرور) — پیش‌فرض باز (اجازه) تا وقتی خوانده نشده =====
+  static Map<String, bool>? _mediaPolicy;
+  static int _mediaPolicyAtMs = 0;
+  static bool mediaCan(String cat) => _mediaPolicy?[cat] ?? true;
+  static Future<void> refreshMediaPolicy() async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_mediaPolicy != null && now - _mediaPolicyAtMs < 5 * 60 * 1000) return;
+    _mediaPolicyAtMs = now;
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) return;
+    try {
+      final resp = await Net.client
+          .get(Uri.parse('$apiBase/media-policy'), headers: Session.authHeaders())
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        final p = (j['policy'] as Map?)?.cast<String, bool>();
+        if (p != null) _mediaPolicy = p;
+      }
+    } catch (_) {}
+  }
+
   static Future<String?> postWithFileUrl(
       String channel,
       Map<String, dynamic> payload,

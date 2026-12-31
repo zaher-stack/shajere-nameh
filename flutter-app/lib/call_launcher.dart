@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'chat_transport.dart';
 import 'incoming_call.dart';
 import 'data.dart';
+import 'chat.dart';
 import 'session.dart';
 
 /// راه‌انداز تماس صوتی/تصویری یک‌به‌یک و کنفرانس گروهی WebRTC.
@@ -104,6 +105,20 @@ class CallLauncher {
     required String peerName,
     required bool video,
   }) async {
+    // مجوز تماس بر اساس گروه کاربر (سرور هم در call_invite اعمال می‌کند) — مدیر همیشه مجاز است
+    await ChatService.refreshMediaPolicy();
+    if (!ChatService.mediaCan(video ? 'call_vid' : 'call_aud')) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(video
+                ? 'تماس تصویری در حال حاضر برای شما فعال نیست'
+                : 'تماس صوتی در حال حاضر برای شما فعال نیست'),
+          ),
+        );
+      }
+      return;
+    }
     final room = dmRoomId(Session.myId, peerId);
     _activeRoom = room;
     _activePeerId = peerId;
@@ -138,6 +153,19 @@ class CallLauncher {
     required String roomTitle,
     required bool video,
   }) async {
+    await ChatService.refreshMediaPolicy();
+    if (!ChatService.mediaCan(video ? 'call_vid' : 'call_aud')) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(video
+                ? 'تماس تصویری در حال حاضر برای شما فعال نیست'
+                : 'تماس صوتی در حال حاضر برای شما فعال نیست'),
+          ),
+        );
+      }
+      return;
+    }
     final uri = buildUri(
       room: room,
       isGroup: true,

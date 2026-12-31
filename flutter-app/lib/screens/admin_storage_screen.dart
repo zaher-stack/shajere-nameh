@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../chat_transport.dart';
 import '../server_clock.dart';
 import '../session.dart';
+import '../channels.dart';
+import '../data.dart';
 import '../theme.dart';
 
 /// صفحه مدیریت حافظه سرور، سهمیه رسانه‌ها، فشرده‌سازی بدون اتلاف و هشدارها.
@@ -30,9 +32,29 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
   bool _allowFiles = true;
   bool _autoCompress = true;
 
+  // مجوزهای گروهی رسانه/تماس: برای هر دسته مشخص می‌شود کاربران عادی چه دسترسی‌ای دارند
+  // و شوراها: همه / فقط منتخب‌ها (council_ids) / هیچ‌کدام. مدیر همیشه مجاز است.
+  static const List<String> _policyCats = [
+    'img',
+    'vid',
+    'aud',
+    'fil',
+    'call_aud',
+    'call_vid',
+  ];
+  final Map<String, Map<String, dynamic>> _mediaPolicy = {};
+  List<String> _councilMemberIds = [];
+
   @override
   void initState() {
     super.initState();
+    for (final c in _policyCats) {
+      _mediaPolicy[c] = {
+        'normal': true,
+        'council': 'all',
+        'council_ids': <String>[],
+      };
+    }
     _load();
   }
 
@@ -82,6 +104,22 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
       _allowVoice = s['allow_voice'] != false;
       _allowFiles = s['allow_files'] != false;
       _autoCompress = s['auto_compress'] != false;
+      final mp = (s['media_policy'] as Map?) ?? {};
+      for (final c in _policyCats) {
+        final p = (mp[c] as Map?)?.cast<String, dynamic>() ?? {};
+        _mediaPolicy[c] = {
+          'normal': p['normal'] != false,
+          'council': (p['council'] as String?) ?? 'all',
+          'council_ids': ((p['council_ids'] as List?) ?? const [])
+              .map((e) => '$e')
+              .toList(),
+        };
+      }
+      final cm = ((s['council_member_ids'] as List?) ?? const [])
+          .map((e) => '$e')
+          .toList();
+      _councilMemberIds =
+          cm.isNotEmpty ? cm : ChannelRegistry.allCouncilIds().toList();
       if (mounted) {
         setState(() {
           _data = j;
@@ -110,6 +148,16 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
         'allow_voice': _allowVoice,
         'allow_files': _allowFiles,
         'auto_compress': _autoCompress,
+        'media_policy': {
+          for (final c in _policyCats)
+            c: {
+              'normal': _mediaPolicy[c]?['normal'] != false,
+              'council': _mediaPolicy[c]?['council'] ?? 'all',
+              'council_ids': (_mediaPolicy[c]?['council_ids'] as List?) ?? const [],
+            },
+        },
+        // اسنپ‌شات تازهٔ اعضای همه شوراها تا حالت «همهٔ شوراها» همیشه دقیق بماند
+        'council_member_ids': ChannelRegistry.allCouncilIds().toList(),
       };
       final res = await Net.client.post(Uri.parse('${_apiBase()}/admin/settings'),
               headers: await _headers(), body: jsonEncode(body))
@@ -165,6 +213,105 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
       await Net.client.post(Uri.parse('${_apiBase()}/admin/alerts/$id/ack'), headers: await _headers());
       await _load();
     } catch (_) {}
+  }
+
+  String _policyLabel(String cat) => switch (cat) {
+        'img' => 'ارسال عکس',
+        'vid' => 'ارسال ویدیو',
+        'aud' => 'ارسال پیام صوتی',
+        'fil' => 'ارسال فایل و سند',
+        'call_aud' => 'تماس صوتی',
+        'call_vid' => 'تماس تصویری',
+        _ => cat,
+      };
+
+  Widget _policyRow(String cat) {
+    final pol = _mediaPolicy[cat]!;
+    final mode = '${pol['council']}';
+    final selected =
+        ((pol['council_ids'] as List?) ?? const []).cast<String>().toSet();
+    // اعضای شورا + هر منتخبی که قبلاً ثبت شده (حتی اگر شورایش عوض شده باشد)
+    final memberSet = <String>{..._councilMemberIds};
+    for (final p in _mediaPolicy.values) {
+      memberSet.addAll(((p['council_ids'] as List?) ?? const []).cast<String>());
+    }
+    memberSet.addAll(ChannelRegistry.allCouncilIds());
+    final members = memberSet.toList()..sort();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(_policyLabel(cat),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+              ),
+              const Text('کاربران عادی', style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 4),
+              Switch(
+                value: pol['normal'] == true,
+                onChanged: (v) => setState(() => pol['normal'] = v),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              const Text('شوراها:', style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButton<String>(
+                  value: const ['all', 'selected', 'none'].contains(mode)
+                      ? mode
+                      : 'all',
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: 'all', child: Text('همه اعضای شوراها')),
+                    DropdownMenuItem(
+                        value: 'selected', child: Text('فقط افراد منتخب شورا')),
+                    DropdownMenuItem(value: 'none', child: Text('هیچ‌کدام')),
+                  ],
+                  onChanged: (v) => setState(() => pol['council'] = v ?? 'all'),
+                ),
+              ),
+            ],
+          ),
+          if (mode == 'selected') ...[
+            const SizedBox(height: 6),
+            if (members.isEmpty)
+              const Text('عضو شورایی پیدا نشد؛ اول کانال‌های شورا را بررسی کنید.',
+                  style: TextStyle(fontSize: 12))
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final pid in members)
+                    FilterChip(
+                      label: Text(
+                        AppData.instance.byId(pid)?.displayName ?? pid,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      selected: selected.contains(pid),
+                      onSelected: (on) => setState(() {
+                        final ids = (((pol['council_ids'] as List?) ?? const [])
+                            .cast<String>()
+                            .toList());
+                        if (on) {
+                          if (!ids.contains(pid)) ids.add(pid);
+                        } else {
+                          ids.remove(pid);
+                        }
+                        pol['council_ids'] = ids;
+                      }),
+                    ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
   }
 
   String _fmtBytes(num bytes) {
@@ -375,6 +522,27 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
                                   label: const Text('ذخیره تنظیمات در سرور'),
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      // مجوز رسانه/تماس به‌تفکیک گروه (عادی/شورا/منتخب) — مدیر همیشه مجاز است
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('مجوز ارسال رسانه و تماس (به‌تفکیک گروه)',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800, fontSize: 15)),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'برای هر مورد، دسترسی کاربران عادی و شوراها جداگانه تنظیم می‌شود؛ شوراها می‌توانند «همه» باشند یا فقط افراد منتخب از بین همه شوراها. مدیر همیشه و در همه شرایط مجاز است. برای اعمال، دکمهٔ «ذخیره تنظیمات در سرور» در کارت بالا را بزنید.',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                              for (final c in _policyCats) _policyRow(c),
                             ],
                           ),
                         ),

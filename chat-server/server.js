@@ -1123,8 +1123,33 @@ const DEFAULT_SETTINGS = {
   compress_threshold_pct: 70, // بالای این درصد، فشرده‌سازی خودکار بدون اتلاف شروع می‌شود
   alert_threshold_pct: 80, // بالای این درصد، هشدار ارتقای حافظه برای مدیر ثبت می‌شود
   auto_compress: true,
+  // مجوز رسانه/تماس به‌تفکیک گروه — normal: کاربر عادی؛ council: 'all' همه اعضای شوراها،
+  // 'selected' فقط افراد منتخب شورا (council_ids)، 'none' هیچ‌کدام. مدیر همیشه مجاز است.
+  media_policy: {
+    img: { normal: true, council: 'all', council_ids: [] },
+    vid: { normal: true, council: 'all', council_ids: [] },
+    aud: { normal: true, council: 'all', council_ids: [] },
+    fil: { normal: true, council: 'all', council_ids: [] },
+    call_aud: { normal: true, council: 'all', council_ids: [] },
+    call_vid: { normal: true, council: 'all', council_ids: [] },
+  },
+  council_member_ids: [], // اسنپ‌شات اعضای شوراها (از پنل مدیریت به‌روز می‌شود)
 };
 let serverSettings = { ...DEFAULT_SETTINGS };
+
+// ===== مجوز گروهی رسانه/تماس — مدیر همیشه مجاز؛ وگرنه اول کاربران عادی، بعد شوراها =====
+function policyAllows(cat, uid) {
+  if (!uid) return false;
+  if (ADMIN_IDS.has(uid)) return true; // مدیر: همیشه و در همه شرایط (ارسال و تماس با هرکس)
+  const pol = (serverSettings.media_policy || {})[cat];
+  if (!pol) return true; // پیش‌فرض تنظیم ثبت‌نشده: مجاز
+  if (pol.normal) return true;
+  const councilIds = serverSettings.council_member_ids || [];
+  if (!councilIds.includes(uid)) return false;
+  if (pol.council === 'all') return true;
+  if (pol.council === 'selected') return (pol.council_ids || []).includes(uid);
+  return false; // 'none'
+}
 
 // ===== توابع فشرده‌سازی بدون اتلاف (Lossless Gzip) =====
 function compressBodyEnc(bodyEnc) {
@@ -1296,6 +1321,30 @@ async function saveSettings(patch) {
   if (patch.auto_compress !== undefined) clean.auto_compress = !!patch.auto_compress;
   if (patch.compress_threshold_pct !== undefined) clean.compress_threshold_pct = Math.min(95, Math.max(30, Number(patch.compress_threshold_pct) || 70));
   if (patch.alert_threshold_pct !== undefined) clean.alert_threshold_pct = Math.min(98, Math.max(40, Number(patch.alert_threshold_pct) || 80));
+  if (patch.media_policy !== undefined) {
+    const cats = ['img', 'vid', 'aud', 'fil', 'call_aud', 'call_vid'];
+    const cleanPol = { ...(clean.media_policy || {}) };
+    if (patch.media_policy && typeof patch.media_policy === 'object') {
+      for (const c of cats) {
+        const p = patch.media_policy[c];
+        if (p && typeof p === 'object') {
+          cleanPol[c] = {
+            normal: p.normal !== false,
+            council: ['all', 'selected', 'none'].includes(p.council) ? p.council : 'all',
+            council_ids: Array.isArray(p.council_ids)
+              ? p.council_ids.map((s) => String(s).slice(0, 64)).filter(Boolean).slice(0, 500)
+              : [],
+          };
+        }
+      }
+    }
+    clean.media_policy = cleanPol;
+  }
+  if (patch.council_member_ids !== undefined) {
+    clean.council_member_ids = Array.isArray(patch.council_member_ids)
+      ? patch.council_member_ids.map((s) => String(s).slice(0, 64)).filter(Boolean).slice(0, 2000)
+      : [];
+  }
   serverSettings = clean;
   if (pool) {
     await pool.query(
@@ -2712,6 +2761,11 @@ const server = http.createServer(async (req, res) => {
     const fname = safeFileName(rawName);
     const ch = String(url.searchParams.get('ch') || '');
     const uploader = reqUserId(req, url);
+    // مجوز گروهی رسانه روی سرور اعمال می‌شود: عادی/شورا/منتخب — مدیر همیشه مجاز است
+    const mediaCat = mime.startsWith('image/') ? 'img' : mime.startsWith('video/') ? 'vid' : mime.startsWith('audio/') ? 'aud' : 'fil';
+    if (!policyAllows(mediaCat, uploader)) {
+      return sendJson(res, 403, { error: 'media_not_allowed', cat: mediaCat });
+    }
     const dest = path.join(MEDIA_DIR, fname);
     let size = 0;
     const stream = fs.createWriteStream(dest);
@@ -2878,6 +2932,22 @@ const server = http.createServer(async (req, res) => {
     } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });
     }
+  }
+
+  // ===== مجوزهای مؤثر رسانه/تماس کاربر جاری (برای فعال/غیرفعال‌کردن دکمه‌ها در کلاینت) =====
+  if (url.pathname === '/api/media-policy' && req.method === 'GET') {
+    if (!authorized(req)) return sendJson(res, 401, { error: 'unauthorized' });
+    const uid = reqUserId(req, url);
+    const cats = ['img', 'vid', 'aud', 'fil', 'call_aud', 'call_vid'];
+    const eff = {};
+    for (const c of cats) eff[c] = policyAllows(c, uid);
+    return sendJson(res, 200, {
+      ok: true,
+      uid,
+      is_admin: ADMIN_IDS.has(uid),
+      is_council: (serverSettings.council_member_ids || []).includes(uid),
+      policy: eff,
+    });
   }
 
   // ===== پیکربندی ICE (STUN + TURN موقت HMAC برای شبکه‌های موبایل 4G/5G) =====
@@ -3876,6 +3946,14 @@ wss.on('connection', async (ws, req) => {
         return;
       }
       if (!to) return;
+      if (op === 'call_invite') {
+        // مجوز گروهی تماس روی سرور اعمال می‌شود — مدیر همیشه مجاز است و می‌تواند به هرکس زنگ بزند
+        const callCat = j.video ? 'call_vid' : 'call_aud';
+        if (!policyAllows(callCat, ws._uid)) {
+          try { ws.send(JSON.stringify({ op: 'error', code: 'call_not_allowed', cat: callCat })); } catch (_) {}
+          return;
+        }
+      }
       sendToUser(to, {
         op,
         from: ws._uid,
