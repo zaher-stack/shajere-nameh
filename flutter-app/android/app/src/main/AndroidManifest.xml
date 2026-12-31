@@ -33,8 +33,9 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             <!-- بازگشت از ربات تلگرام (ورود با تلگرام): لینک عمومی وب روی هر دو دامنه.
-                 در اندروید برنامه را باز می‌کند؛ در وب همین مسیر index.html را می‌گیرد. -->
-            <intent-filter>
+                 با autoVerify و assetlinks روی سرور، اندروید دامنه را تأیید می‌کند و
+                 لینک مستقیم برنامه را باز می‌کند؛ در وب همین مسیر index.html را می‌گیرد. -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
