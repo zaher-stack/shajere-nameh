@@ -3444,6 +3444,26 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // ===== دک‌لینک ربات تلگرام: /auth/telegram?token=... =====
+  // کاربر از تلگرام روی لینک می‌زند → سرور توکن را validate می‌کند،
+  // کوکی نشست برقرار می‌کند و به صفحه‌ی اصلی برنامه redirect می‌کند.
+  if (url.pathname === '/auth/telegram' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const token = String(url.searchParams.get('token') || '').trim();
+    if (!token) {
+      res.writeHead(302, { Location: `${PUBLIC_BASE_URL}/?telegram=no_token` });
+      return res.end();
+    }
+    const sv = await validateUserSession(token, '');
+    if (!sv.ok) {
+      res.writeHead(302, { Location: `${PUBLIC_BASE_URL}/?telegram=invalid` });
+      return res.end();
+    }
+    setSessionCookie(res, req, sv.user_id, token);
+    console.log(`[telegram-deeplink] session set for uid=${sv.user_id}`);
+    res.writeHead(302, { Location: `${PUBLIC_BASE_URL}/` });
+    return res.end();
+  }
+
   if (url.pathname === '/api/tree/config' && req.method === 'POST') {
     try {
       const b = await readJsonBody(req);
@@ -3558,6 +3578,62 @@ const server = http.createServer(async (req, res) => {
         person_id: row.person_id,
         creator_id: row.creator_id,
         token: sess.token,
+        expires_ms: sess.expires_ms,
+      });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  // ===== ربات تلگرام: احراز هویت از طریق شماره موبایل =====
+  // ربات手机号 را دریافت می‌کند، در شجره‌نامه جستجو می‌کند، اگر match کرد
+  // یک token یک‌بار‌مصرف صدور می‌دهد و deep link به برنامه برمی‌گرداند.
+  if (url.pathname === '/api/auth/telegram/verify' && req.method === 'POST') {
+    if (!checkIpRate('tg_verify', req, 10)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      const phone = String(b.phone || '').trim().replace(/[^\d+]/g, '').slice(0, 32);
+      const telegramUserId = String(b.telegram_user_id || '').trim().slice(0, 64);
+      const deviceId = String(b.device_id || '').trim().slice(0, 96);
+      const deviceLabel = String(b.device_label || '').trim().slice(0, 120);
+      if (!phone) return sendJson(res, 400, { ok: false, error: 'missing_phone' });
+
+      // جستجوی شماره در شجره‌نامه: در داده‌های parsed،手机号 با key 'u'
+      // ذخیره می‌شود (همان‌نحوی که family_echo.dart parseScript استفاده می‌کند).
+      let matchedPersonId = '';
+      for (const [pid, rec] of treeParsed.entries()) {
+        const mob = String(rec['u'] || '').trim();
+        if (mob === phone) {
+          matchedPersonId = pid;
+          break;
+        }
+      }
+      if (!matchedPersonId) {
+        return sendJson(res, 200, {
+          ok: false,
+          matched: false,
+          error: 'phone_not_found',
+          message: 'شماره‌ی شما در شجره‌نامه ثبت نشده است. شماره‌ی خود را به مدیر شجره‌نامه بدهید تا در سیستم ثبت شود.',
+        });
+      }
+
+      const blocked = loginBlockedReasonServer(matchedPersonId);
+      if (blocked) return sendJson(res, 403, { ok: false, matched: false, error: blocked });
+
+      const sess = await issueUserSession({
+        userId: matchedPersonId,
+        deviceId,
+        deviceLabel,
+        entryMethod: 'telegram_bot',
+        ip: getClientIp(req),
+      });
+      const deepLink = `${PUBLIC_BASE_URL}/auth/telegram?token=${sess.token}`;
+      return sendJson(res, 200, {
+        ok: true,
+        matched: true,
+        person_id: matchedPersonId,
+        token: sess.token,
+        deep_link: deepLink,
         expires_ms: sess.expires_ms,
       });
     } catch (_) {
