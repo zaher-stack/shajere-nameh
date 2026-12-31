@@ -46,7 +46,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
 
   String _inviteLockMessage(Duration remaining) {
     final minutes = (remaining.inSeconds + 59) ~/ 60;
-    return tr('به‌دلیل چند تلاش ناموفق، ورود با کد دعوت موقتاً قفل شده است. ')
+    return tr('به‌دلیل چند تلاش ناموفق، ورود با کد دعوت موقتاً قفل شده است. ') +
         trf('{0} دقیقهٔ دیگر دوباره تلاش کنید.', [minutes]);
   }
 

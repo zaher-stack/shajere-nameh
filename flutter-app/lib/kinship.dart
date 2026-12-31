@@ -420,7 +420,7 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
     return _Answer(
       _descTerm(dB, b.gender),
       [
-        trf('{0} {1} {2} است؛ ', [_name(b), _descPhrase(dB, b.gender), _name(a)])
+        trf('{0} {1} {2} است؛ ', [_name(b), _descPhrase(dB, b.gender), _name(a)]) +
             trf('یعنی {0} {1}', [_descTerm(dB, b.gender), _is(you)]),
         trf('مسیر اتصال: {0}', [routeSentence(pathB, _name(b))]),
       ],
@@ -456,7 +456,7 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
     return _Answer(
       _sibWord(b.gender),
       [
-        '${_name(b)} ${_sibWord(b.gender)} ${_is(you)}؛ '
+        '${_name(b)} ${_sibWord(b.gender)} ${_is(you)}؛ ' +
             trf('هر دو فرزندِ {0} هستید.', [_name(C)]),
       ],
     );
@@ -468,7 +468,7 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
     return _Answer(
       term,
       [
-        trf('{0} {1}ِ {2} ({3} {4}) است، ', [_name(b), _sibWord(b.gender), _name(Y), yRel, you])
+        trf('{0} {1}ِ {2} ({3} {4}) است، ', [_name(b), _sibWord(b.gender), _name(Y), yRel, you]) +
             trf('یعنی {0} {1}.', [term, you]),
       ],
     );
@@ -483,7 +483,7 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
       term,
       [
         trf('{0} ({1} {2}) {3}ِ {4} است.', [_name(X), sib, you, _ancTerm(dB - 1, X.gender), _name(b)]),
-        trf('{0} {1} {2} است، ', [_name(b), _descPhrase(dB - 1, b.gender), _name(X)])
+        trf('{0} {1} {2} است، ', [_name(b), _descPhrase(dB - 1, b.gender), _name(X)]) +
             trf('یعنی {0} {1}.', [term, you]),
       ],
     );
@@ -511,10 +511,10 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
   final yRel = _ancTerm(dA - 1, Y.gender);
   final xRel = _ancTerm(dB - 1, X.gender);
   final siblingLine =
-      trf('{0} ({1} {2}) و {3} ({4}ِ {5}) ', [_name(Y), yRel, you, _name(X), xRel, _name(b)])
+      trf('{0} ({1} {2}) و {3} ({4}ِ {5}) ', [_name(Y), yRel, you, _name(X), xRel, _name(b)]) +
       trf('{0} هستند.', [_sibPhrase(Y.gender, X.gender)]);
   final conclusion =
-      trf('{0} {1} {2} است، ', [_name(b), _descPhrase(dB - 1, b.gender), _name(X)])
+      trf('{0} {1} {2} است، ', [_name(b), _descPhrase(dB - 1, b.gender), _name(X)]) +
       trf('یعنی {0} {1}.', [term, you]);
   final anchor = _anchorLine();
   final lines = <String>[
@@ -533,14 +533,14 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
 /// نسبتِ خونیِ خالص بین دو نفر (بدون احتساب پیوند ازدواج)؛
 /// برای بیانِ «علاوه بر زن و شوهری، X و Y نسبت دیگری نیز دارند».
 /// اگر نسبت خونی‌ای در کار نباشد null برمی‌گرداند.
-String? bloodKinshipTerm(Person a, Person b, {String you = tr('شما')}) {
+String? bloodKinshipTerm(Person a, Person b, {String you = 'شما'}) {
   if (a.id == b.id) return null;
   final cs = commonLinks(a, b);
   if (cs.isEmpty) return null;
   return _solve(a, b, cs.first, you, withAnchor: false).term;
 }
 
-Kinship kinship(Person a, Person b, {String you = tr('شما')}) {
+Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   if (a.id == b.id) {
     return Kinship(tr('خود شخص'), tr('هر دو نفر یک شخص هستید.'));
   }
@@ -554,7 +554,7 @@ Kinship kinship(Person a, Person b, {String you = tr('شما')}) {
   if (a.partnerId == b.id || b.partnerId == a.id) {
     if (blood != null) {
       // خویشاوند خونی + ازدواج (مثلاً پسرعمو/دخترعمویی که با هم ازدواج کرده‌اند)
-      final m = trf('{0} و {1} با هم ازدواج کرده‌اند؛ ', [_name(a), _name(b)])
+      final m = trf('{0} و {1} با هم ازدواج کرده‌اند؛ ', [_name(a), _name(b)]) +
           trf('نسبت خونی آن‌ها «{0}» است.', [blood.term]);
       final bLines =
           blood.bold.isNotEmpty ? blood.bold : [blood.lines.first];
@@ -606,7 +606,7 @@ Kinship kinship(Person a, Person b, {String you = tr('شما')}) {
         if (bothMale || bothFemale) {
           final term = bothMale ? tr('باجناق') : tr('جاری');
           final link = bothMale ? tr('خواهرند') : tr('برادرند');
-          final line = trf('{0} و {1} با هم {2}‌اند؛ ', [_name(a), _name(b), term])
+          final line = trf('{0} و {1} با هم {2}‌اند؛ ', [_name(a), _name(b), term]) +
               trf('همسرانشان {0}.', [link]);
           return Kinship(term, line, [line]);
         }
@@ -654,7 +654,7 @@ _Hit _hitFor(Person a, Person u, Person b, String you) {
         ? (b.gender == 'Female' ? tr('عروس') : tr('داماد'))
         : (b.gender == 'Male' ? tr('داماد') : tr('عروس'));
     final kin = son ? tr('پسر') : tr('دختر');
-    final line = trf('{0} همسرِ {1} است؛ {2} {3}ِ {4} است، ', [_name(b), _name(u), _name(u), kin, you])
+    final line = trf('{0} همسرِ {1} است؛ {2} {3}ِ {4} است، ', [_name(b), _name(u), _name(u), kin, you]) +
         trf('پس {0} {1}ِ {2} است.', [_name(b), term, you]);
     return _Hit(term, line);
   }
@@ -664,7 +664,7 @@ _Hit _hitFor(Person a, Person u, Person b, String you) {
     final term = isF
         ? (b.gender == 'Female' ? tr('نامادری') : tr('پدرخوانده'))
         : (b.gender == 'Male' ? tr('پدرخوانده') : tr('نامادری'));
-    final line = trf('{0} همسرِ {1} ({2}ِ {3}) است؛ ', [_name(b), _name(u), isF ? tr('پدر') : tr('مادر'), you])
+    final line = trf('{0} همسرِ {1} ({2}ِ {3}) است؛ ', [_name(b), _name(u), isF ? tr('پدر') : tr('مادر'), you]) +
         trf('یعنی {0}ِ {1} است.', [term, you]);
     return _Hit(term, line);
   }
@@ -675,7 +675,7 @@ _Hit _hitFor(Person a, Person u, Person b, String you) {
     t = _solve(a, u, cs.first, you).term;
   }
   final term = b.gender == 'Female' ? trf('زنِ {0}', [t]) : trf('شوهرِ {0}', [t]);
-  final line = trf('{0} همسرِ {1} است؛ {2} {3}ِ {4} است، ', [_name(b), _name(u), _name(u), t, you])
+  final line = trf('{0} همسرِ {1} است؛ {2} {3}ِ {4} است، ', [_name(b), _name(u), _name(u), t, you]) +
       trf('پس {0} {1}ِ {2} است.', [_name(b), term, you]);
   return _Hit(term, line);
 }
@@ -703,7 +703,7 @@ _Hit? _marriedViaSpouse(Person a, Person b, String you) {
   } else {
     term = trf('{0}ِ همسر', [t]);
   }
-  final line = trf('{0} {1}ِ همسر شما ({2}) است؛ ', [_name(b), t, _name(sp)])
+  final line = trf('{0} {1}ِ همسر شما ({2}) است؛ ', [_name(b), t, _name(sp)]) +
       trf('یعنی {0}ِ {1} است.', [term, you]);
   return _Hit(term, line);
 }

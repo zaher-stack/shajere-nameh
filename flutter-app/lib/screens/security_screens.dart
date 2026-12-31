@@ -707,7 +707,7 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          trf('نشست‌های فعال: {0} · کاربران چنددستگاهی: {1}\n', [activeTotal, multiCount])
+                          trf('نشست‌های فعال: {0} · کاربران چنددستگاهی: {1}\n', [activeTotal, multiCount]) +
                           tr('(توجه: کاربرانی که قبل از نسخه‌ی 1.16.77 وارد شده‌اند تا ورود مجدد توکن نشست جدید ندارند.)'),
                           style: const TextStyle(fontSize: 11.5, height: 1.7),
                         ),

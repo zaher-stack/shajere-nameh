@@ -238,7 +238,7 @@ class ChangelogScreen extends StatelessWidget {
                                   fontWeight: FontWeight.bold)),
                         ),
                         const SizedBox(width: 8),
-                        Text(convertDatesInText('${e['date']}'),
+                        Text(convertDatesInText('${e['date']}', from: AppCalendar.jalali, to: currentCalendar),
                             style: TextStyle(
                                 fontSize: 11.5, color: Colors.grey[600])),
                       ],

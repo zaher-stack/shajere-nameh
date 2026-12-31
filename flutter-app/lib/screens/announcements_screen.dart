@@ -450,7 +450,7 @@ class _GeneralAnnouncementCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    convertDatesInText(data['title'] ?? tr('اطلاعیه')),
+                    convertDatesInText(data['title'] ?? tr('اطلاعیه'), from: AppCalendar.jalali, to: currentCalendar),
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                 ),
@@ -512,7 +512,7 @@ class _GeneralAnnouncementCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 8),
-            Text(convertDatesInText('${data['text'] ?? ''}'), style: const TextStyle(height: 1.7, fontSize: 13.5)),
+            Text(convertDatesInText('${data['text'] ?? ''}', from: AppCalendar.jalali, to: currentCalendar), style: const TextStyle(height: 1.7, fontSize: 13.5)),
             if ('${data['fromName'] ?? ''}'.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(trf('از طرف: {0}', [data['fromName']]),

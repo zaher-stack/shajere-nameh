@@ -345,7 +345,7 @@ class TreeMatcher {
         occupantGender != null &&
         occupantGender != want) {
       out.add(
-          trf('هشدار: جنسیت این شخص در شجره «{0}» است ولی این نقش ', [occupantGender == 'm' ? tr('مرد') : tr('زن')])
+          trf('هشدار: جنسیت این شخص در شجره «{0}» است ولی این نقش ', [occupantGender == 'm' ? tr('مرد') : tr('زن')]) +
           trf('{0} می‌خواهد', [want == 'm' ? tr('مرد') : tr('زن')]));
     }
 

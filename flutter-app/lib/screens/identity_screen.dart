@@ -656,7 +656,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
                           child: Padding(
                             padding: const EdgeInsets.all(12),
                             child: Text(
-                              trf('هویت شما با تطابق دقیق پیدا شد: {0} 🎉\n\n', [target?.displayName ?? ''])
+                              trf('هویت شما با تطابق دقیق پیدا شد: {0} 🎉\n\n', [target?.displayName ?? '']) +
                               tr('برای اطمینان کامل، چند سؤال درباره‌ی بستگانتان می‌پرسیم. همه باید دقیقاً درست باشند.'),
                               style:
                                   const TextStyle(fontSize: 12.5, height: 1.8),

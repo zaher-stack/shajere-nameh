@@ -197,8 +197,8 @@ class _TreeScreenState extends State<TreeScreen> {
             ),
             const SizedBox(height: 10),
                   Text(
-              tr('این مصاحبه قدم‌به‌قدم پیش می‌رود؛ بعد از هر پاسخ، مرحلهٔ بعدی ')
-              tr('بلافاصله باز می‌شود و در هر زمان می‌توانید برگردید و ادامه دهید. ')
+              tr('این مصاحبه قدم‌به‌قدم پیش می‌رود؛ بعد از هر پاسخ، مرحلهٔ بعدی ') +
+              tr('بلافاصله باز می‌شود و در هر زمان می‌توانید برگردید و ادامه دهید. ') +
               tr('پاسخ‌های شما فقط برای مغایرت‌ها به مدیر گزارش می‌شود.'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 13.5, height: 1.7),
@@ -239,7 +239,7 @@ class _TreeScreenState extends State<TreeScreen> {
             ),
             const SizedBox(height: 8),
                   Text(
-              tr('بر اساس پاسخ شما، قسمت‌های مصاحبه مشخص می‌شود:\n')
+              tr('بر اساس پاسخ شما، قسمت‌های مصاحبه مشخص می‌شود:\n') +
               tr('مجرد ← شجره پدری و مادری\nمتاهل ← خانواده خود، پدری و مادری'),
               textAlign: TextAlign.center,
               style: TextStyle(color: brandInkSub, fontSize: 13, height: 1.7),
@@ -1043,8 +1043,8 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
                 Text(trf('شما «{0}» را برای {1} وارد کردید.', [entered, role])),
                 const SizedBox(height: 6),
                 Text(
-                  trf('آیا یکی از افراد زیر همان شخص است و همین نسبت را با {0} دارد؟ ', [role])
-                  tr('نام پدر، مادر و شاخهٔ طایفه در صورت ثبت‌شدن زیر نام هر فرد آمده است. ')
+                  trf('آیا یکی از افراد زیر همان شخص است و همین نسبت را با {0} دارد؟ ', [role]) +
+                  tr('نام پدر، مادر و شاخهٔ طایفه در صورت ثبت‌شدن زیر نام هر فرد آمده است. ') +
                   tr('اگر هیچ‌کدام نیست، نام واردشده را نگه دارید؛ نام والدین در گام‌های بعد پرسیده می‌شود.'),
                   style: const TextStyle(height: 1.6),
                 ),
@@ -2180,7 +2180,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
         person: _byId(match.occupantId ?? '') ?? chosen,
         notes: <String>[
           ...match.notes,
-          'کاربر «${_identityLabel(chosen)}» را همسرِ ${_personName()} '
+          'کاربر «${_identityLabel(chosen)}» را همسرِ ${_personName()} ' +
               tr('انتخاب کرد؛ پیوند برای بررسی مدیر است.'),
           if (selectedDifferentPerson)
             tr('فرد انتخاب‌شده با همسر ثبت‌شده در شجره متفاوت است.'),
@@ -2496,14 +2496,14 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
     );
   }
 
-  Widget _nextBtn(VoidCallback onPressed, {String label = tr('بعد')}) {
+  Widget _nextBtn(VoidCallback onPressed, {String? label}) {
     return FilledButton(
       style: FilledButton.styleFrom(
           backgroundColor: brandGreen,
           foregroundColor: brandInkOn,
           padding: const EdgeInsets.symmetric(vertical: 14)),
       onPressed: onPressed,
-      child: Text(label, style: const TextStyle(fontSize: 16)),
+      child: Text(label ?? tr('بعد'), style: const TextStyle(fontSize: 16)),
     );
   }
 
@@ -2906,7 +2906,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
             _familyDetailsPanel(_parentOccupant(n, n.step)!),
             const SizedBox(height: 8),
             Text(
-              trf('نسبت با {0}: ', [_userName()])
+              trf('نسبت با {0}: ', [_userName()]) +
               '${_kinshipToUser(_parentOccupant(n, n.step)!)}',
               textAlign: TextAlign.center,
               style: const TextStyle(color: brandInkSub, fontSize: 13),
@@ -3335,7 +3335,7 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                   ),
                   const SizedBox(height: 10),
                         Text(
-                    tr('به پاس همکاری شما، شجره‌نامه از این پس در منوی «بیشتر» ')
+                    tr('به پاس همکاری شما، شجره‌نامه از این پس در منوی «بیشتر» ') +
                     tr('در دسترس است و گزینهٔ «نسبت» به جایگاه خودش بازگشت.'),
                     textAlign: TextAlign.center,
                     style: TextStyle(

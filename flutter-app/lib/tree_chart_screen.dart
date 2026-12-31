@@ -1908,9 +1908,9 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
                 border: Border.all(color: const Color(0xFFE0E5E7)),
               ),
               child: Text(
-                trf('{0} · پیش‌نویس چارت و مصاحبه مشترک است؛ ', [_sectionTitle()])
-                tr('گزارش‌ها برای بررسی مدیر می‌روند. ')
-                tr('اطلاعات عادی تا درجهٔ ۴ و اجداد مستقیم پس از آن فقط با نام نمایش داده می‌شوند. ')
+                trf('{0} · پیش‌نویس چارت و مصاحبه مشترک است؛ ', [_sectionTitle()]) +
+                tr('گزارش‌ها برای بررسی مدیر می‌روند. ') +
+                tr('اطلاعات عادی تا درجهٔ ۴ و اجداد مستقیم پس از آن فقط با نام نمایش داده می‌شوند. ') +
                 trf('{0} شاخهٔ باز', [saved.totalOpen]),
                 textAlign: TextAlign.center,
                 style: const TextStyle(

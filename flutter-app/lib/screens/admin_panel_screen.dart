@@ -199,9 +199,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         builder: (ctx) => AlertDialog(
           title:       Text(tr('تنظیم یک‌بارهٔ Google OAuth')),
           content:       SelectableText(
-            tr('برای بازکردن صفحهٔ رسمی انتخاب ایمیل گوگل (و محدودکردن ورود فقط به reza.ahmadi.baneh@gmail.com)، ')
-            tr('متغیرهای GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در سرور ثبت کنید.\n\n')
-            'Redirect URI:\nhttps://shajare.payeshschool.ir/api/admin/auth/google/callback\n\n'
+            tr('برای بازکردن صفحهٔ رسمی انتخاب ایمیل گوگل (و محدودکردن ورود فقط به reza.ahmadi.baneh@gmail.com)، ') +
+            tr('متغیرهای GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در سرور ثبت کنید.\n\n') +
+            'Redirect URI:\nhttps://shajare.payeshschool.ir/api/admin/auth/google/callback\n\n' +
             tr('در حال حاضر می‌توانید با «رمز مدیریت» وارد شوید و بعد از نخستین ورود، اثر انگشت فعال می‌شود.'),
             style: TextStyle(fontSize: 12.5, height: 1.7),
           ),
@@ -3734,7 +3734,7 @@ class FamilyReportDetailScreen extends StatelessWidget {
                         fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 4),
                 Text(
-                    trf('ارسال: {0}', [FundRegistry.faJalaliDateTime(d)])
+                    trf('ارسال: {0}', [FundRegistry.faJalaliDateTime(d)]) +
                     '${approvedAt != null ? '  ·  ✓ تأیید شد' : '  ·  در انتظار تأیید'}',
                     style: const TextStyle(
                         fontSize: 11,
@@ -4074,8 +4074,8 @@ class _SettingsTabState extends State<_SettingsTab> {
                           style: TextStyle(fontWeight: FontWeight.bold)),
                       SizedBox(height: 6),
                       Text(
-                        tr('ورود به پنل مدیریت با رمز مدیریت یا تأیید کد ۶ رقمی جیمیل ')
-                        tr('reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین ورود، ')
+                        tr('ورود به پنل مدیریت با رمز مدیریت یا تأیید کد ۶ رقمی جیمیل ') +
+                        tr('reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین ورود، ') +
                         tr('ورود سریع با اثر انگشت نیز فعال خواهد بود.'),
                         style: TextStyle(fontSize: 12, height: 1.7, color: Brand.textMuted),
                       ),
@@ -4738,11 +4738,11 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
       return tr('بدون محدودیت: جزئیات پروفایل و توضیحاتِ همه برای همه قابل مشاهده است.');
     }
     if (mode == 'women') {
-      return tr('پروفایل، توضیحات و جزئیات خانم‌ها فقط برای بستگان درجهٔ ')
-          trf('{0} و نزدیک‌تر (به‌علاوهٔ مدیر و شورا) نمایش داده می‌شود؛ ', [_fa(degree)])
+      return tr('پروفایل، توضیحات و جزئیات خانم‌ها فقط برای بستگان درجهٔ ') +
+          trf('{0} و نزدیک‌تر (به‌علاوهٔ مدیر و شورا) نمایش داده می‌شود؛ ', [_fa(degree)]) +
           tr('اطلاعات مردان برای همهٔ کاربران قابل مشاهده است.');
     }
-    return tr('پروفایل و توضیحاتِ همه (زن و مرد) فقط برای بستگان درجهٔ ')
+    return tr('پروفایل و توضیحاتِ همه (زن و مرد) فقط برای بستگان درجهٔ ') +
         trf('{0} و نزدیک‌تر نمایش داده می‌شود (رفتار کلاسیک).', [_fa(degree)]);
   }
 
@@ -5076,8 +5076,8 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      tr('ورود به پنل مدیریت منحصراً با تأیید ایمیل ')
-                      tr('reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین تأیید، ')
+                      tr('ورود به پنل مدیریت منحصراً با تأیید ایمیل ') +
+                      tr('reza.ahmadi.baneh@gmail.com انجام می‌شود و پس از نخستین تأیید، ') +
                       tr('اثر انگشت برای ورود سریع فعال می‌ماند.'),
                       style: TextStyle(fontSize: 11.5, height: 1.7, color: Colors.black87),
                     ),
@@ -5387,8 +5387,8 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                           ],
                         ),
                         subtitle: Text(
-                          '${item.branch.isNotEmpty ? 'شاخه: ${item.branch} · ' : ''}'
-                          trf('کد: {0}', [item.uid])
+                          '${item.branch.isNotEmpty ? 'شاخه: ${item.branch} · ' : ''}' +
+                          trf('کد: {0}', [item.uid]) +
                           '${timeStr.isNotEmpty ? ' · $timeStr' : ''}',
                           style: const TextStyle(
                             fontSize: 11.2,

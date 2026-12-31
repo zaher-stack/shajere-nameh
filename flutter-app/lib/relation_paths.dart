@@ -67,7 +67,7 @@ class RelationPathsCard extends StatelessWidget {
           _kinshipBox(a, b, k),
           const SizedBox(height: 6),
           _note(
-              tr('شما عضو خانوادهٔ مستقیم هستید؛ نسبت شما همین‌جا روشن است و ')
+              tr('شما عضو خانوادهٔ مستقیم هستید؛ نسبت شما همین‌جا روشن است و ') +
               tr('نقطهٔ اشتراک نیاکان برای بستگان دورتر نمایش داده می‌شود.')),
         ],
       );

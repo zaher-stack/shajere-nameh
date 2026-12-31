@@ -716,7 +716,7 @@ class _ContactCardState extends State<_ContactCard> {
                   style: TextStyle(color: Brand.textMuted)),
             const SizedBox(height: 8),
                   Text(
-              tr('این اطلاعات برای مدیر برنامه و بستگان درجه ۱ تا ۴ قابل مشاهده است؛ ')
+              tr('این اطلاعات برای مدیر برنامه و بستگان درجه ۱ تا ۴ قابل مشاهده است؛ ') +
               tr('برای دیگران محرمانه می‌ماند.'),
               style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
             ),

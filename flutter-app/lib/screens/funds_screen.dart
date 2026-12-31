@@ -656,7 +656,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
             const SizedBox(height: 4),
                   Text(
-              tr('صندوق اختیاری است: بدون قسط، بدون مهلت و بدون سقف — هر وقت ')
+              tr('صندوق اختیاری است: بدون قسط، بدون مهلت و بدون سقف — هر وقت ') +
               tr('خواستید هر مبلغی را بپردازید.'),
               style: TextStyle(fontSize: 11, height: 1.7),
             ),
