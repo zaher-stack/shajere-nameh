@@ -162,19 +162,48 @@ class _PersonScreenState extends State<PersonScreen> {
       }
       return Scaffold(
         bottomNavigationBar: _ActionBar(person: p),
-        body: Column(
-          children: [
-            _LimitedHeader(p: p),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  _IdentityCard(p: p),
-                  _RelationCard(target: p),
-                  _LineageCard(p: p),
-                  const SizedBox(height: 24),
-                ],
+        body: CustomScrollView(
+          slivers: [
+            _CollapsingHeader(
+              topPad: MediaQuery.of(context).padding.top,
+              expanded: _LimitedHeader(p: p),
+              compact: Padding(
+                padding: EdgeInsets.fromLTRB(
+                    12, MediaQuery.of(context).padding.top + 2, 4, 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      constraints: const BoxConstraints(
+                          minWidth: 44, minHeight: 44),
+                      icon: const Icon(Icons.arrow_forward_rounded,
+                          color: Colors.white, size: 23),
+                      onPressed: () => backView(context),
+                    ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: Text(
+                        p.gender == 'Female'
+                            ? 'بانوی خانواده'
+                            : p.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ),
+            SliverList(
+              delegate: SliverChildListDelegate([
+                _IdentityCard(p: p),
+                _RelationCard(target: p),
+                _LineageCard(p: p),
+                const SizedBox(height: 24),
+              ]),
             ),
           ],
         ),
@@ -190,17 +219,15 @@ class _PersonScreenState extends State<PersonScreen> {
       bottomNavigationBar: _ActionBar(person: p),
       body: RepaintBoundary(
         key: ValueKey(widget.personId),
-        child: Column(
-          children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: Brand.gradient,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
-            ),
-            padding: EdgeInsets.fromLTRB(
-                12, MediaQuery.of(context).padding.top + 2, 12, 11),
-            child: Column(
-              children: [
+        child: CustomScrollView(
+          slivers: [
+            _CollapsingHeader(
+              topPad: MediaQuery.of(context).padding.top,
+              expanded: Container(
+                padding: EdgeInsets.fromLTRB(
+                    12, MediaQuery.of(context).padding.top + 2, 12, 11),
+                child: Column(
+                  children: [
                 Row(
                   children: [
                     IconButton(
@@ -264,13 +291,39 @@ class _PersonScreenState extends State<PersonScreen> {
                       _badge('شاخه‌ی ${clan.name}', Colors.white24),
                   ],
                 ),
-              ],
+                  ],
+                ),
+              ),
+              compact: Padding(
+                padding: EdgeInsets.fromLTRB(
+                    12, MediaQuery.of(context).padding.top + 2, 4, 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      constraints:
+                          const BoxConstraints(minWidth: 44, minHeight: 44),
+                      icon: const Icon(Icons.arrow_forward_rounded,
+                          color: Colors.white, size: 23),
+                      onPressed: () => backView(context),
+                    ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: Text(
+                        p.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
+            SliverList(
+              delegate: SliverChildListDelegate([
           const SizedBox(height: 8),
           if (p.bio.isNotEmpty)
             Card(
@@ -397,13 +450,12 @@ class _PersonScreenState extends State<PersonScreen> {
             ),
           _RelativesCard(p: p),
           const SizedBox(height: 24),
+              ]),
+            ),
           ],
         ),
       ),
-      ],
-    ),
-    ),
-  );
+    );
   }
 
   Widget _badge(String text, Color bg) {
@@ -418,6 +470,133 @@ class _PersonScreenState extends State<PersonScreen> {
     );
   }
 
+}
+
+/// هدر گرادیانی جمع‌شوندهٔ صفحهٔ پروفایل: در بالای صفحه کامل دیده می‌شود
+/// (عکس، نام، توضیحات و نشان‌ها) و با اسکرول به پایین به‌تدریج فقط نوار
+/// فشرده (دکمهٔ بازگشت + نام) باقی می‌ماند تا فضای بیشتری برای محتوا باشد؛
+/// با برگشت اسکرول به بالا هدر کامل برمی‌گردد. ارتفاع حالت کامل در اولین
+/// فریم اندازه‌گیری می‌شود تا با هر پروفایل (نام یک‌خطی/چندخطی) دقیق باشد.
+class _CollapsingHeader extends StatefulWidget {
+  final Widget expanded;
+  final Widget compact;
+  final double topPad;
+  const _CollapsingHeader(
+      {required this.expanded, required this.compact, required this.topPad});
+
+  @override
+  State<_CollapsingHeader> createState() => _CollapsingHeaderState();
+}
+
+class _CollapsingHeaderState extends State<_CollapsingHeader> {
+  final _key = GlobalKey();
+  double? _h;
+  double? _lastW;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // با تغییر عرض صفحه (چرخش گوشی) شکست خطوط نام/توضیحات عوض می‌شود؛
+    // ارتفاع هدر باید دوباره اندازه‌گیری شود (build بعدی خودکار اجرا می‌شود)
+    final w = MediaQuery.of(context).size.width;
+    if (_lastW != null && _lastW != w) _h = null;
+    _lastW = w;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_h == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final rb = _key.currentContext?.findRenderObject() as RenderBox?;
+        if (rb != null && mounted && _h == null) {
+          setState(() => _h = rb.size.height);
+        }
+      });
+      return SliverToBoxAdapter(
+        child: Container(
+          key: _key,
+          decoration: const BoxDecoration(
+            gradient: Brand.gradient,
+            borderRadius:
+                BorderRadius.vertical(bottom: Radius.circular(22)),
+          ),
+          child: widget.expanded,
+        ),
+      );
+    }
+    return SliverPersistentHeader(
+      pinned: true,
+      delegate: _CollapsingHeaderDelegate(
+        expanded: widget.expanded,
+        compact: widget.compact,
+        maxExtent: _h!,
+        minExtent: widget.topPad + 54,
+      ),
+    );
+  }
+}
+
+class _CollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final Widget expanded;
+  final Widget compact;
+  final double maxE;
+  final double minE;
+  const _CollapsingHeaderDelegate({
+    required this.expanded,
+    required this.compact,
+    required double maxExtent,
+    required double minExtent,
+  })  : maxE = maxExtent,
+        minE = minExtent;
+
+  @override
+  double get maxExtent => maxE;
+
+  @override
+  double get minExtent => minE;
+
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final range = maxE - minE;
+    final t = range <= 0 ? 0.0 : (shrinkOffset / range).clamp(0.0, 1.0);
+    final h = maxE - shrinkOffset.clamp(0.0, range);
+    // محتوای کامل در نیمهٔ اول اسکرول محو و نوار فشرده در ادامه ظاهر می‌شود
+    final expO = (1 - t * 1.7).clamp(0.0, 1.0);
+    final cmpO = ((t - 0.45) / 0.4).clamp(0.0, 1.0);
+    return ClipRect(
+      child: Container(
+        height: h,
+        decoration: BoxDecoration(
+          gradient: Brand.gradient,
+          borderRadius:
+              BorderRadius.vertical(bottom: Radius.circular(22 * (1 - t))),
+        ),
+        child: Stack(
+          children: [
+            if (expO > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: expO < 0.98,
+                  child: Opacity(opacity: expO, child: expanded),
+                ),
+              ),
+            if (cmpO > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: cmpO < 0.98,
+                  child: Opacity(opacity: cmpO, child: compact),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_CollapsingHeaderDelegate old) =>
+      old.maxE != maxE || old.minE != minE;
 }
 
 /// کارت اطلاعات تماس: نمایش شماره/آدرس (با اعمال ثبت‌های خودِ کاربر)
@@ -1649,11 +1828,8 @@ class _LimitedHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isFemale = p.gender == 'Female';
+    // گرادیان و گوشه‌گردی توسط _CollapsingHeaderDelegate کشیده می‌شود
     return Container(
-      decoration: const BoxDecoration(
-        gradient: Brand.gradient,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
-      ),
       padding: EdgeInsets.fromLTRB(
           12, MediaQuery.of(context).padding.top + 2, 12, 11),
       child: Column(
