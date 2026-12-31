@@ -32,6 +32,22 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- بازگشت از ربات تلگرام (ورود با تلگرام): لینک عمومی وب روی هر دو دامنه.
+                 در اندروید برنامه را باز می‌کند؛ در وب همین مسیر index.html را می‌گیرد. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="shajare.payeshschool.ir" android:pathPrefix="/tg-auth"/>
+                <data android:scheme="https" android:host="bagzadeh.payeshschool.ir" android:pathPrefix="/tg-auth"/>
+            </intent-filter>
+            <!-- اسکیم اختصاصی برنامه برای ورود با تلگرام (جایگزین قابل تنظیم ربات) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="bagzadeh" android:host="auth" android:pathPrefix="/telegram"/>
+            </intent-filter>
         </activity>
         <receiver
             android:name=".InstallResultReceiver"

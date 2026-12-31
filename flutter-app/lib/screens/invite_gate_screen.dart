@@ -13,7 +13,9 @@ import '../report_store.dart';
 import '../chat.dart';
 import '../support_voice.dart';
 import '../session.dart';
+import '../telegram_auth.dart';
 import '../theme.dart';
+import 'telegram_login_screen.dart';
 import 'admin_panel_screen.dart' deferred as admin_panel;
 import 'identity_screen.dart' deferred as identity_screen;
 import 'scan_screen.dart' deferred as scan_screen;
@@ -30,11 +32,93 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
   final ctrl = TextEditingController();
   bool busy = false;
   String message = '';
+  StreamSubscription<Uri>? _tgSub;
+  bool _tgHandling = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initTelegramReturn();
+  }
 
   @override
   void dispose() {
+    _tgSub?.cancel();
     ctrl.dispose();
     super.dispose();
+  }
+
+  /// لینک بازگشتی ربات تلگرام: در وب پس از بارگذاری تازهٔ صفحه از روی URL،
+  /// در نیتیو از جریان app_links (شروع سرد با getInitialLink هم پوشش داده می‌شود).
+  Future<void> _initTelegramReturn() async {
+    if (kIsWeb) {
+      final uri = Uri.base;
+      if (isTelegramReturnUri(uri) && mounted) {
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _handleTelegramUri(uri));
+      }
+      return;
+    }
+    _tgSub = telegramReturnStream()?.listen(_handleTelegramUri, onError: (_) {});
+    try {
+      final initial = await telegramInitialUri();
+      if (initial != null && isTelegramReturnUri(initial) && mounted) {
+        await _handleTelegramUri(initial);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleTelegramUri(Uri uri) async {
+    if (_tgHandling || busy || tgLoginScreenActive || !mounted) return;
+    _tgHandling = true;
+    final ctx = context;
+    showDialog<void>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        content: Row(
+          children: [
+            const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 16),
+            Expanded(child: Text(tr('در حال بررسی ورود با تلگرام…'))),
+          ],
+        ),
+      ),
+    );
+    TgLoginOutcome outcome;
+    try {
+      outcome = await handleTelegramReturnUri(uri) ??
+          const TgLoginOutcome(TgLoginOutcomeType.expired);
+    } catch (_) {
+      outcome = const TgLoginOutcome(TgLoginOutcomeType.offline);
+    }
+    if (mounted) Navigator.of(ctx).pop();
+    _tgHandling = false;
+    if (!mounted) return;
+    if (outcome.type == TgLoginOutcomeType.success) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('خوش آمدید! ورود با موفقیت انجام شد ✓'))));
+      await Future.delayed(const Duration(milliseconds: 900));
+      if (mounted) _finish();
+      return;
+    }
+    setState(() => message = tgOutcomeMessage(outcome));
+  }
+
+  Future<void> _openTelegramLogin() async {
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const TelegramLoginScreen()),
+    );
+    if (ok == true && mounted && Session.myId.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('خوش آمدید! ورود با موفقیت انجام شد ✓'))));
+      await Future.delayed(const Duration(milliseconds: 900));
+      if (mounted) _finish();
+    }
   }
 
   void _finish() {
@@ -543,6 +627,17 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                               _finish();
                             }
                           },
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Brand.navy,
+                      minimumSize: const Size(260, 52),
+                    ),
+                    icon: const Icon(Icons.send_rounded),
+                    label: Text(tr('ورود با تلگرام')),
+                    onPressed: busy ? null : _openTelegramLogin,
                   ),
                   const SizedBox(height: 16),
                         Text(

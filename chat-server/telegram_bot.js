@@ -1,44 +1,69 @@
 /**
  * ربات تلگرام برای احراز هویت شجره‌نامه (Shajereh Nameh)
  * ---
- * روند کار:
- *   1. کاربر /start می‌زند
- *   2. ربات شماره موبایل را از کاربر دریافت می‌کند (request contact)
- *   3. ربات手机号 را به سرور می‌فرستد (/api/auth/telegram/verify)
- *   4. سرور در شجره‌نامه جستجو می‌کند:
- *      - اگر match کرد: token یک‌بار‌مصرف + deep link برمی‌گرداند
- *      - اگر match نکرد: پیام «شماره در شجره‌نامه ثبت نشده»
- *   5. ربات deep link را به کاربر می‌فرستد
+ * روند کار (ربات با سرور گفتگو ارتباطی ندارد):
+ *   1. کاربر از داخل برنامه گزینهٔ «ورود با تلگرام» را می‌زند؛ برنامه
+ *      یک token یک‌بارمصرف می‌سازد و کاربر را با /start?start=<token>
+ *      به این ربات می‌فرستد.
+ *   2. ربات token را در حافظه (به‌ازای chat_id) نگه می‌دارد و از کاربر
+ *      شماره موبایل را با request_contact می‌گیرد.
+ *   3. ربات شماره را با یک deep link به برنامه برمی‌گرداند:
+ *        <APP_DEEPLINK>?cb=<token>&phone=<phone>
+ *      (دکمهٔ «✅ تأیید و ادامه»)
+ *   4. مقایسهٔ دو شماره و صدور نشست در برنامه و سرور انجام می‌شود؛
+ *      ربات هیچ منطق مقایسه یا نشستی ندارد.
  *
- * این اسکریپت از长轮询 (long polling) Telegram Bot API استفاده می‌کند
+ * این اسکریپت از long polling با Telegram Bot API استفاده می‌کند
  * و نیازی به webhook ندارد.
  *
  * نصب: node telegram_bot.js
- * قبل از اجرا: TELEGRAM_BOT_TOKEN و CHAT_SERVER_URL را در env تعریف کنید.
+ * قبل از اجرا: TELEGRAM_BOT_TOKEN را در env تعریف کنید.
+ * APP_DEEPLINK (اختیاری): آدرس بازگشت به برنامه؛ پیش‌فرض لینک عمومی وب.
  */
 
 const https = require('https');
-const http = require('http');
 
 // ===== پیکربندی =====
 const BOT_TOKEN = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
-const SERVER_URL = String(process.env.CHAT_SERVER_URL || 'http://localhost:8080').replace(/\/+$/, '');
+const APP_DEEPLINK = String(process.env.APP_DEEPLINK || 'https://shajare.payeshschool.ir/tg-auth').replace(/\/+$/, '');
 const POLL_TIMEOUT_MS = 35000;
+// نشست ورود در ربات ده دقیقه معتبر است؛ بعد از مصرف یا انقضا حذف می‌شود.
+const PENDING_TTL_MS = 10 * 60 * 1000;
 
 if (!BOT_TOKEN) {
   console.error('❌ TELEGRAM_BOT_TOKEN تعریف نشده. با BotFather یک ربات بسازید و token را اینجا بگذارید.');
   process.exit(1);
 }
 
-// ===== کمکی: send HTTP request =====
+// ===== حافظهٔ نشست‌های در انتظار: chatId -> { token, ts } =====
+const pendingByChat = new Map();
+
+function purgeExpiredPending() {
+  const now = Date.now();
+  for (const [chatId, entry] of pendingByChat.entries()) {
+    if (now - entry.ts > PENDING_TTL_MS) pendingByChat.delete(chatId);
+  }
+}
+setInterval(purgeExpiredPending, 60 * 1000).unref();
+
+function freshPending(chatId) {
+  const entry = pendingByChat.get(chatId);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > PENDING_TTL_MS) {
+    pendingByChat.delete(chatId);
+    return null;
+  }
+  return entry;
+}
+
+// ===== کمکی: send HTTP request (HTTPS) =====
 function httpRequest(urlStr, options = {}) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlStr);
-    const lib = url.protocol === 'https:' ? https : http;
-    const req = lib.request(
+    const req = https.request(
       {
         hostname: url.hostname,
-        port: url.port || (url.protocol === 'https:' ? 443 : 80),
+        port: url.port || 443,
         path: url.pathname + url.search,
         method: options.method || 'GET',
         headers: {
@@ -61,7 +86,7 @@ function httpRequest(urlStr, options = {}) {
   });
 }
 
-// ===== کمکی:发送消息 به کاربر =====
+// ===== کمکی: ارسال پیام به کاربر =====
 async function sendMessage(chatId, text, replyMarkup = null) {
   const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`;
   const body = { chat_id: chatId, text, parse_mode: 'HTML' };
@@ -74,7 +99,7 @@ async function sendMessage(chatId, text, replyMarkup = null) {
   }
 }
 
-// ===== کمکی: request contact keyboard =====
+// ===== کمکی: keyboard درخواست شماره =====
 function requestContactKeyboard() {
   return {
     keyboard: [
@@ -88,19 +113,10 @@ function requestContactKeyboard() {
   };
 }
 
-// ===== کمکی: gọi سرور برای verify手机号 =====
-async function verifyPhone(phone, telegramUserId) {
-  const url = `${SERVER_URL}/api/auth/telegram/verify`;
-  const r = await httpRequest(url, {
-    method: 'POST',
-    body: {
-      phone: phone,
-      telegram_user_id: telegramUserId,
-      device_id: `telegram_${telegramUserId}`,
-      device_label: 'Telegram Bot',
-    },
-  });
-  return r;
+// ===== کمکی: ساخت deep link بازگشت به برنامه =====
+function buildAppLink(token, phone) {
+  const sep = APP_DEEPLINK.includes('?') ? '&' : '?';
+  return `${APP_DEEPLINK}${sep}cb=${encodeURIComponent(token)}&phone=${encodeURIComponent(phone)}`;
 }
 
 // ===== کمکی: handle message =====
@@ -108,12 +124,18 @@ async function handleMessage(msg) {
   const chatId = msg.chat.id;
   const text = (msg.text || msg.caption || '').trim();
 
-  // /start command
-  if (text === '/start') {
+  // /start [token]
+  if (text.startsWith('/start')) {
     const username = msg.from.username ? `@${msg.from.username}` : '';
+    const token = text.split(/\s+/)[1] || '';
+    if (token) {
+      pendingByChat.set(chatId, { token, ts: Date.now() });
+    }
     await sendMessage(
       chatId,
-      `👋 سلام${username ? ' ' + username : ''}!\n\nبرای ورود به برنامه‌ی شجره‌نامه از طریق ربات تلگرام، شماره موبایل خود را به من اشتراک‌گذاری کنید.\n\n👉 روی دکمه‌ی زیر بزنید و شماره موبایل را تأیید کنید.`,
+      `👋 سلام${username ? ' ' + username : ''}!\n\n` +
+        `برای ورود به برنامه‌ی شجره‌نامه با تلگرام، شماره موبایل خود را به من اشتراک‌گذاری کنید.\n\n` +
+        `👉 روی دکمه‌ی زیر بزنید و شماره خود را تأیید کنید. پس از آن، دکمهٔ ادامه شما را به برنامه برمی‌گرداند.`,
       requestContactKeyboard()
     );
     return;
@@ -121,35 +143,34 @@ async function handleMessage(msg) {
 
   // contact message (phone number)
   if (msg.contact) {
-    const phone = msg.contact.phone_number;
-    const userId = msg.from.id;
+    const phone = String(msg.contact.phone_number || '').trim();
+    // token یک‌بارمصرف است: همین حالا از حافظه حذف می‌شود.
+    const entry = freshPending(chatId);
+    pendingByChat.delete(chatId);
 
-    // أرسل قبل من التحقق - وفي انتظار الرد
-    await sendMessage(chatId, '⏳ در حال بررسی شماره در شجره‌نامه…');
-
-    try {
-      const result = await verifyPhone(phone, userId);
-      if (result.status === 200 && result.body.ok && result.body.matched) {
-        const link = result.body.deep_link;
-        await sendMessage(
-          chatId,
-          `✅ <b>احراز هویت موفق!</b>\n\nشما در شجره‌نامه ثبت شده‌اید. برای ورود به برنامه روی لینک زیر بزنید:\n\n<code>${link}</code>\n\n📲 با زدن لینک، برنامه باز می‌شود و خودکار وارد حسابتان می‌شوید.`
-        );
-      } else {
-        // tidak ditemukan
-        const errorMsg = result.body.message || 'شماره‌ی شما در شجره‌نامه ثبت نشده است.';
-        await sendMessage(
-          chatId,
-          `❌ <b>احراز هویت ناموفق</b>\n\n${errorMsg}\n\n💡 برای دسترسی به برنامه، شماره موبایل خود را به مدیر شجره‌نامه بدهید تا در سیستم ثبت شود. پس از ثبت، دوباره از اینجا ورود کنید.`
-        );
-      }
-    } catch (e) {
-      await sendMessage(chatId, `❌ خطای سرور: ${e.message}. لطفاً بعداً دوباره تلاش کنید.`);
+    if (!entry || !phone) {
+      await sendMessage(
+        chatId,
+        `❌ نشست ورود پیدا نشد یا منقضی شده است.\n\n` +
+          `از داخل برنامه گزینهٔ «ورود با تلگرام» را بزنید و دوباره تلاش کنید.`
+      );
+      return;
     }
+
+    const link = buildAppLink(entry.token, phone);
+    await sendMessage(
+      chatId,
+      `✅ شماره دریافت شد.\n\nبرای ادامه و ورود به برنامه روی دکمهٔ زیر بزنید:`,
+      {
+        inline_keyboard: [
+          [{ text: '✅ تأیید و ادامه', url: link }],
+        ],
+      }
+    );
     return;
   }
 
-  // Jika teks lain
+  // متن دیگر
   if (text) {
     await sendMessage(
       chatId,
@@ -172,7 +193,7 @@ async function pollLoop() {
 
     if (r.status !== 200) {
       console.error(`[poll] error: ${r.status}`);
-      // خاموش کردن backoff: 5 ثانیه
+      // backoff: ۵ ثانیه
       await new Promise((res) => setTimeout(res, 5000));
       return pollLoop();
     }
@@ -201,7 +222,7 @@ async function pollLoop() {
 
 // ===== start =====
 console.log(`🤖 ربات تلگرام شجره‌نامه شروع شد.`);
-console.log(`   Server: ${SERVER_URL}`);
+console.log(`   App deeplink: ${APP_DEEPLINK}`);
 console.log(`   Polling loop started...`);
 
 pollLoop();
