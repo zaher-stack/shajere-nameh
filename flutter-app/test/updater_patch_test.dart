@@ -209,4 +209,26 @@ void main() {
     Updater.apkPatches['1.16.9']!['toSha256'] = 'not-a-sha';
     expect(Updater.canDeltaUpdateFromCurrent, isFalse);
   });
+
+  test('a patch chain larger than the full APK is not usable', () {
+    Updater.currentAppVersion = '1.17.29';
+    Updater.updateMeta.value = {
+      'apkVersion': '1.17.30',
+      'apkSha256': 'a' * 64,
+      'apkSizeBytes': 1000,
+      'apkPatches': {
+        '1.17.29': {
+          'url': 'https://example.com/patch-1.17.29.bsdiff',
+          'size': 1500,
+          'sha256': 'b' * 64,
+          'fromVersion': '1.17.29',
+          'toVersion': '1.17.30',
+          'fromSha256': 'c' * 64,
+          'toSha256': 'a' * 64,
+        },
+      },
+    };
+    expect(Updater.canDeltaUpdateFromCurrent, isFalse);
+    expect(Updater.deltaSizeForCurrent(), isNull);
+  });
 }

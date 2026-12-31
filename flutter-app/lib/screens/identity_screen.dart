@@ -39,6 +39,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
   int attempts = 0;
   bool questionsPhase = false;
   bool ambiguousBlocked = false;
+  bool questionsInsufficient = false;
   Person? target;
   List<QuizItem> questions = [];
   final qInputs = <TextEditingController>[];
@@ -346,6 +347,16 @@ class _IdentityScreenState extends State<IdentityScreen> {
     for (var i = 0; i < questions.length; i++) {
       qInputs.add(TextEditingController());
     }
+    // امنیت: اگر برای این پروفایل سؤال کافی (به‌ویژه از بانوان و بستگان
+    // همسر) ساخته نشد، عبور با چند سؤال ساده ممکن نیست — کاربر باید با
+    // کد دعوت اختصاصی وارد شود تا اطلاعات شجره‌نامه کامل شود.
+    if (!identityQuestionsSufficient(questions)) {
+      questionsInsufficient = true;
+      questionsPhase = false;
+      message =
+          'برای این پروفایل در شجره‌نامه اطلاعات کافی (به‌ویژه دربارهٔ بانوان و بستگان خانواده) ثبت نشده است تا هویت فقط با سؤال تأیید شود. برای ورود از کد دعوت اختصاصی استفاده کنید یا از مدیر برنامه بخواهید اطلاعات شجره‌نامهٔ شما را کامل کند.';
+      return;
+    }
     questionsPhase = true;
   }
 
@@ -451,7 +462,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final total = specs.length + 6;
+    final total = specs.length + 10;
     final current = questionsPhase ? specs.length + 1 : (stepIndex + 1).clamp(1, total);
     final st = (!questionsPhase && !ambiguousBlocked && stepIndex < specs.length)
         ? specs[stepIndex]
@@ -514,7 +525,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(18),
                     children: [
-                      if (ambiguousBlocked) ...[
+                      if (ambiguousBlocked || questionsInsufficient) ...[
                         Card(
                           child: Padding(
                             padding: const EdgeInsets.all(16),
@@ -523,8 +534,10 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                 const Icon(Icons.security_rounded,
                                     color: Brand.coral, size: 40),
                                 const SizedBox(height: 10),
-                                const Text(
-                                  'تشخیص یکتای هویت ممکن نشد',
+                                Text(
+                                  questionsInsufficient
+                                      ? 'اطلاعات کافی برای احراز هویت نیست'
+                                      : 'تشخیص یکتای هویت ممکن نشد',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15),

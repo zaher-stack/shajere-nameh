@@ -69,6 +69,9 @@ List<QuizItem> buildIdentityQuestions(Person p,
   final maternal = <QuizItem>[];
   final hard = <QuizItem>[];
   final phoneQs = <QuizItem>[];
+  final inlaws = <QuizItem>[];
+  final grandDaughterKids = <QuizItem>[];
+  final grandSonKids = <QuizItem>[];
 
   void addPersonQ(List<QuizItem> list, String q, Person? x,
       {bool female = false}) {
@@ -119,6 +122,73 @@ List<QuizItem> buildIdentityQuestions(Person p,
       .whereType<Person>()
       .where(usableName)
       .toList();
+
+  // بستگان همسر (پدر/مادر و خواهر/برادر همسر) و نوه‌ها و عروس/دامادها —
+  // اطلاعاتی که معمولاً در شرح‌حال‌های عمومی (مثل کانال تلگرام) نیست و
+  // دانستنش فقط از نزدیکان خانواده برمی‌آید.
+  final inlawRelatives = <Person>[];
+  for (final sp in spouses) {
+    final spFather = sp.fatherId.isNotEmpty ? data.byId(sp.fatherId) : null;
+    final spMother = sp.motherId.isNotEmpty ? data.byId(sp.motherId) : null;
+    addPersonQ(inlaws, 'نام پدر همسرتان چیست؟', spFather);
+    addPersonQ(inlaws, 'نام مادر همسرتان چیست؟', spMother, female: true);
+    final spSibs = data
+        .siblingsIds(sp.id)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .where(usableName)
+        .toList();
+    addMultiQ(inlaws, 'نام یکی از برادران همسرتان را بنویسید.',
+        spSibs.where((x) => x.gender != 'Female').toList());
+    addMultiQ(inlaws, 'نام یکی از خواهران همسرتان را بنویسید.',
+        spSibs.where((x) => x.gender == 'Female').toList(),
+        female: true);
+    if (spFather != null) inlawRelatives.add(spFather);
+    if (spMother != null) inlawRelatives.add(spMother);
+    inlawRelatives.addAll(spSibs);
+  }
+  final grandViaDaughters = <Person>[];
+  final grandViaSons = <Person>[];
+  for (final k in kids) {
+    final gk = data
+        .childrenIds(k.id)
+        .map((e) => data.byId(e))
+        .whereType<Person>()
+        .where(usableName)
+        .toList();
+    if (k.gender == 'Female') {
+      grandViaDaughters.addAll(gk);
+    } else {
+      grandViaSons.addAll(gk);
+    }
+  }
+  if (grandViaDaughters.isNotEmpty) {
+    addMultiQ(grandDaughterKids,
+        'نام یکی از فرزندان دخترتان (نوهٔ دختری) را بنویسید.', grandViaDaughters);
+  }
+  if (grandViaSons.isNotEmpty) {
+    addMultiQ(grandSonKids, 'نام یکی از نوه‌های پسری خود را بنویسید.',
+        grandViaSons);
+  }
+  final daughtersInLaw = <Person>[];
+  final sonsInLaw = <Person>[];
+  for (final k in kids) {
+    for (final sp in data.spousesOf(k.id)) {
+      if (!usableName(sp)) continue;
+      if (k.gender != 'Female') {
+        daughtersInLaw.add(sp);
+      } else {
+        sonsInLaw.add(sp);
+      }
+    }
+  }
+  if (daughtersInLaw.isNotEmpty) {
+    addMultiQ(inlaws, 'نام یکی از عروس‌های خود را بنویسید.', daughtersInLaw,
+        female: true);
+  }
+  if (sonsInLaw.isNotEmpty) {
+    addMultiQ(inlaws, 'نام یکی از دامادهای خود را بنویسید.', sonsInLaw);
+  }
 
   if (!exclude.contains('father')) {
     addPersonQ(first, 'نام پدر شما چیست؟', father);
@@ -259,6 +329,34 @@ List<QuizItem> buildIdentityQuestions(Person p,
     hard.add(QuizItem('سال تولد شما چند است؟', [by], 'qN'));
   }
 
+  // سال تولد بستگان نزدیک و نام فرزند با سال تولد مشخص (پاسخ‌های دقیق و کم‌حدس)
+  void addBirthYearQ(String q, Person? x) {
+    if (x == null) return;
+    final y = normalizeDigitsOnly(x.birthYear);
+    if (y.length == 4) hard.add(QuizItem(q, [y], 'qN'));
+  }
+
+  addBirthYearQ('سال تولد پدر شما چند است؟', father);
+  addBirthYearQ('سال تولد مادر شما چند است؟', mother);
+  for (final sp in spouses) {
+    addBirthYearQ('سال تولد همسرتان چند است؟', sp);
+  }
+  final kidsByYear = <String, List<Person>>{};
+  for (final k in kids) {
+    final y = normalizeDigitsOnly(k.birthYear);
+    if (y.length == 4) kidsByYear.putIfAbsent(y, () => []).add(k);
+  }
+  kidsByYear.forEach((y, group) {
+    final allFemale = group.every((x) => x.gender == 'Female');
+    final allMale = group.every((x) => x.gender != 'Female');
+    final label = allFemale
+        ? 'نام دخترتان که سال تولدش $y است چیست؟'
+        : allMale
+            ? 'نام پسرتان که سال تولدش $y است چیست؟'
+            : 'نام فرزندتان که سال تولدش $y است چیست؟';
+    addMultiQ(hard, label, group, female: allFemale);
+  });
+
   // جمع‌آوری سوال‌های شماره موبایل اطرافیان نزدیک (امنیت بسیار بالاتر در برابر افراد غریبه)
   addPhoneCandidate(p, 'خودتان');
   addPhoneCandidate(father, 'پدر');
@@ -281,46 +379,89 @@ List<QuizItem> buildIdentityQuestions(Person p,
     }
   }
 
+  for (final rel in inlawRelatives) {
+    addPhoneCandidate(
+        rel, rel.gender == 'Female' ? 'بستگان همسر (زن)' : 'بستگان همسر (مرد)');
+  }
+
   final picked = <QuizItem>[];
-  void takeOne(List<QuizItem> list) {
-    if (list.isNotEmpty) {
-      picked.add(list.removeAt(rnd.nextInt(list.length)));
-    }
+  final pools = <List<QuizItem>>[
+    first,
+    paternal,
+    maternal,
+    hard,
+    inlaws,
+    grandDaughterKids,
+    grandSonKids,
+    phoneQs,
+  ];
+  const targetCount = 10;
+  int femalePicked() => picked.where((q) => q.difficulty == 'qF').length;
+  void takeFrom(List<QuizItem> pool) {
+    if (pool.isEmpty) return;
+    picked.add(pool.removeAt(rnd.nextInt(pool.length)));
   }
 
-  // ۱) اجباری: یک سوال شماره موبایل از اطرافیان نزدیک (در صورت وجود)
-  takeOne(phoneQs);
-
-  // ۲) اجباری: حداقل یک سوال سخت‌تر (مادربزرگ‌ها / دخترعمو / دخترخاله / سال تولد)
-  takeOne(hard);
-
-  // ۳) اجباری: حداقل یک سوال از بستگان زن
-  final all = <QuizItem>[...hard, ...first, ...paternal, ...maternal];
-  final femaleQs = all.where((q) => q.difficulty == 'qF').toList();
-  if (femaleQs.isNotEmpty && !picked.any((q) => q.difficulty == 'qF')) {
-    final f = femaleQs[rnd.nextInt(femaleQs.length)];
+  bool takeFemale() {
+    final srcs = <List<QuizItem>>[first, paternal, maternal, hard, inlaws];
+    final allF = <QuizItem>[
+      for (final s in srcs) ...s.where((q) => q.difficulty == 'qF'),
+    ];
+    if (allF.isEmpty) return false;
+    final f = allF[rnd.nextInt(allF.length)];
+    for (final s in srcs) {
+      s.remove(f);
+    }
     picked.add(f);
-    hard.removeWhere((e) => identical(e, f));
-    first.removeWhere((e) => identical(e, f));
-    paternal.removeWhere((e) => identical(e, f));
-    maternal.removeWhere((e) => identical(e, f));
+    return true;
   }
 
-  takeOne(first);
-  takeOne(paternal);
-  takeOne(maternal);
-  final rest = [...hard, ...first, ...paternal, ...maternal];
-  final restF = rest.where((q) => q.difficulty == 'qF').toList();
-  final restM = rest.where((q) => q.difficulty != 'qF').toList();
-  while (picked.length < 6 && (restF.isNotEmpty || restM.isNotEmpty)) {
-    final nF = picked.where((q) => q.difficulty == 'qF').length;
-    if (restF.isNotEmpty && (nF < 3 || restM.isEmpty)) {
-      picked.add(restF.removeAt(rnd.nextInt(restF.length)));
-    } else if (restM.isNotEmpty) {
-      picked.add(restM.removeAt(rnd.nextInt(restM.length)));
-    } else {
-      picked.add(restF.removeAt(rnd.nextInt(restF.length)));
+  void takeWeighted() {
+    final avail = pools.where((p) => p.isNotEmpty).toList();
+    if (avail.isEmpty) return;
+    final totalLen = avail.fold<int>(0, (a, p) => a + p.length);
+    var r = rnd.nextInt(totalLen);
+    for (final p in avail) {
+      if (r < p.length) {
+        picked.add(p.removeAt(r));
+        return;
+      }
+      r -= p.length;
     }
+  }
+
+  // ۱) دو سؤال شماره موبایل از نزدیک‌ترین بستگان (در صورت وجود)
+  takeFrom(phoneQs);
+  takeFrom(phoneQs);
+  // ۲) حداقل یک سؤال سخت (مادربزرگ‌ها، دخترعمو/خاله‌زاده‌ها، سال‌های تولد)
+  takeFrom(hard);
+  // ۳) حداقل یک سؤال از خانوادهٔ همسر و عروس/دامادها (در صورت وجود)
+  takeFrom(inlaws);
+  // ۴) حداقل یک سؤال از نوه‌های دختری (در صورت وجود)
+  takeFrom(grandDaughterKids);
+  // ۵) دست‌کم چهار سؤال از بانوان خانواده (در صورت وجود در شجره)
+  while (femalePicked() < 4 && takeFemale()) {}
+  // ۶) تکمیل تا ده سؤال از همهٔ دسته‌ها؛ اگر شجره ناقص بود هرچه هست پرسیده می‌شود
+  // (کفایت تعداد/بانوان بودن را identityQuestionsSufficient در صفحهٔ ورود می‌سنجد)
+  while (picked.length < targetCount) {
+    if (femalePicked() < 4 && takeFemale()) continue;
+    final before = picked.length;
+    takeWeighted();
+    if (picked.length == before) break;
   }
   return picked;
 }
+
+/// حداقل تعداد سؤال برای اینکه احراز هویت «فقط با سؤال» کافی شمرده شود.
+const int kMinIdentityQuestions = 8;
+const int kMinFemaleIdentityQuestions = 2;
+
+int femaleQuestionCount(List<QuizItem> qs) =>
+    qs.where((q) => q.difficulty == 'qF').length;
+
+/// اگر برای پروفایلی سؤال کافی ساخته نشود — به‌ویژه وقتی در شجره‌نامه
+/// اطلاعات بانوان و بستگان نزدیک ثبت نشده — ورود با چند سؤال ساده نباید
+/// عبور کند؛ صفحهٔ ورود در این حالت کاربر را به کد دعوت ارجاع می‌دهد.
+bool identityQuestionsSufficient(List<QuizItem> qs) =>
+    qs.length >= kMinIdentityQuestions &&
+    femaleQuestionCount(qs) >= kMinFemaleIdentityQuestions;

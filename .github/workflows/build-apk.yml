@@ -214,12 +214,13 @@ jobs:
           if patch_size <= 0 or sha(rebuilt) != sha(new):
               sys.exit('Delta patch round-trip did not exactly reproduce the release APK')
           if patch_size * 100 >= apk_size * 80:
-              # تغییر بسته‌بندی APK (فشرده‌سازی کتابخانه‌ها) پچ این انتشار را بزرگ می‌کند؛
-              # این بار پچ رد می‌شود و کاربران یک بار فایل کامل (کم‌حجم‌تر از قبل) می‌گیرند.
-              print(f'Delta patch skipped ({patch_size}/{apk_size} bytes >= 80%): packaging transition; publishing full APK only.')
-              patch.unlink()
+              # پچ بزرگ (گذر بسته‌بندی) حذف نمی‌شود: با نام patch-large نگه
+              # داشته می‌شود تا زنجیرهٔ دلتا هرگز قطع نشود. برنامه فقط وقتی
+              # آن را برمی‌دارد که مجموع پچ‌ها از فایل کامل کوچک‌تر باشد.
+              print(f'Delta patch large ({patch_size}/{apk_size} bytes >= 80%): keeping as patch-large.bsdiff so the chain never breaks.')
+              patch.rename('patch-large.bsdiff')
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
-                  summary.write(f'\n## 🧩 Delta update\n- Patch skipped for this release ({patch_size:,} bytes, packaging change); full APK update will be used once.\n')
+                  summary.write(f'\n## 🧩 Delta update\n- Patch large ({patch_size:,} bytes, packaging change); kept as patch-large.bsdiff so the delta chain stays intact.\n')
               rebuilt.unlink()
               raise SystemExit(0)
           ratio = patch_size * 100 / apk_size
@@ -236,6 +237,7 @@ jobs:
           path: |
             bagzadeh-baneh.apk
             patch.bsdiff
+            patch-large.bsdiff
 
       - name: Publish APK and patch to Releases
         env:
@@ -258,6 +260,10 @@ jobs:
             cp patch.bsdiff "patch-${{ steps.prev.outputs.prev }}.bsdiff"
             gh release upload v1.0 "patch-${{ steps.prev.outputs.prev }}.bsdiff" --repo zaher-stack/bagzadeh-apk --clobber
           fi
+          if [ -f patch-large.bsdiff ]; then
+            cp patch-large.bsdiff "patch-large-${{ steps.prev.outputs.prev }}.bsdiff"
+            gh release upload v1.0 "patch-large-${{ steps.prev.outputs.prev }}.bsdiff" --repo zaher-stack/bagzadeh-apk --clobber
+          fi
 
       - name: Publish verified delta metadata
         env:
@@ -269,11 +275,19 @@ jobs:
           PREV_SHA="${{ steps.prev.outputs.prev_sha }}"
           SHA=$(sha256sum bagzadeh-baneh.apk | cut -d' ' -f1)
           APK_SIZE=$(stat -c%s bagzadeh-baneh.apk)
-          PATCH_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/patch-${PREV_VER}.bsdiff"
-          PATCH_SIZE=$(stat -c%s patch.bsdiff 2>/dev/null || echo 0)
-          PATCH_SHA=$(sha256sum patch.bsdiff 2>/dev/null | cut -d' ' -f1 || true)
+          PATCH_FILE=patch.bsdiff
+          if [ ! -f "$PATCH_FILE" ] && [ -f patch-large.bsdiff ]; then PATCH_FILE=patch-large.bsdiff; fi
+          PATCH_URL=""
+          if [ "$(basename "$PATCH_FILE")" = "patch-large.bsdiff" ]; then
+            PATCH_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/patch-large-${PREV_VER}.bsdiff"
+          elif [ "$PREV_VER" ]; then
+            PATCH_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/patch-${PREV_VER}.bsdiff"
+          fi
+          PATCH_SIZE=$(stat -c%s "$PATCH_FILE" 2>/dev/null || echo 0)
+          PATCH_SHA=$(sha256sum "$PATCH_FILE" 2>/dev/null | cut -d' ' -f1 || true)
           if [ -n "$PREV_VER" ] && { [ "$PATCH_SIZE" -le 0 ] || [ -z "$PATCH_SHA" ]; }; then
-            echo "::warning::No delta patch for this release (packaging transition); publishing full-APK metadata only. Delta patches resume next release."
+            echo "::error::No delta patch file for this release — refusing to publish and break the delta chain."
+            exit 1
           fi
           PUSH_URL="https://x-access-token:${GH_TOKEN}@github.com/zaher-stack/bagzadeh-apk.git"
           CLONED=false

@@ -3,6 +3,7 @@ import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
 /// پاک‌سازی کش قدیمی Service Worker و بارگذاری اجباری آخرین نسخه وب.
+/// (مصرف‌کننده‌های فعلی: مسیر دستی «به‌روزرسانی برنامه» و نسخهٔ مینیمال وب)
 /// اگر `once=true` باشد، در هر تب فقط یک بار خودکار ریلود می‌کند تا حلقه ایجاد نشود.
 /// پیاده‌سازی با package:web تا روی هر دو هدف JS و Wasm کار کند.
 Future<void> clearWebCachesAndReload({bool once = false}) async {

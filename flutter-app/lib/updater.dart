@@ -640,22 +640,33 @@ class Updater {
 
   static Future<void> _autoUpdate() async {
     if (_autoRunning || storeManaged) return;
-    if (!canDeltaUpdateFromCurrent) {
-      _deltaFailure(
-        'بستهٔ تغییرات سازگار برای این نسخه موجود نیست؛ فایل کامل خودکار دانلود نشد.',
-      );
-      return;
-    }
-    if (updateDownloadUrl.value == null) return;
+    final url = updateDownloadUrl.value;
+    if (url == null || url.isEmpty) return;
     _autoRunning = true;
     try {
       await Future.delayed(const Duration(seconds: 2));
-      await downloadPatchAndInstall().timeout(const Duration(minutes: 8));
-    } catch (error) {
-      debugPrint('Delta update failed: $error');
-      _deltaFailure(
-        'بستهٔ تغییرات دریافت یا اعمال نشد؛ فایل کامل خودکار دانلود نشد.',
-      );
+      var ok = false;
+      // اول بستهٔ تغییرات (کم‌حجم)؛ اگر به هر دلیلی نشد (زنجیره ناقص،
+      // عدم تطابق SHA، خطای شبکه/اعمال پچ)، خودکار و بدون هیچ تپِ کاربر
+      // فایل کامل دانلود و نصب می‌شود تا کاربر هیچ‌وقت درگیر فرایند
+      // آپدیت نشود. نصب با PackageInstaller نیتیو است و در صورت موفقیت
+      // برنامه خودش دوباره باز می‌شود.
+      if (canDeltaUpdateFromCurrent) {
+        try {
+          ok = await downloadPatchAndInstall()
+              .timeout(const Duration(minutes: 8));
+        } catch (error) {
+          debugPrint('Delta update failed: $error');
+          ok = false;
+        }
+      }
+      if (!ok) {
+        ok = await downloadAndInstall(url);
+      }
+      if (!ok) {
+        _deltaFailure(
+            'به‌روزرسانی انجام نشد؛ برنامه هنگام اجرای بعدی دوباره خودکار تلاش می‌کند.');
+      }
     } finally {
       _autoRunning = false;
     }
@@ -856,14 +867,11 @@ class Updater {
           return false;
         }
 
-        final sourceSha = patch['fromSha256']?.toString() ?? '';
-        if (sourceSha.isNotEmpty &&
-            !await _verifyFileSha(File(currentPath), sourceSha)) {
-          _deltaFailure(
-            'نسخهٔ نصب‌شده با بستهٔ تغییرات سازگار نیست؛ فایل کامل دانلود نشد.',
-          );
-          return false;
-        }
+        // اگر SHA فایل نصب‌شده با fromSha256 نخواند (مثلاً نصب از یک
+        // بازسازی هم‌ورژن)، باز هم پچ را امتحان می‌کنیم: بستنِ درِ تلاش
+        // فقط کاربر را به دانلود کامل مجبور می‌کرد. کنترل SHA خروجی در
+        // ادامه سخت‌گیرانه است و اگر پچ روی این فایل جواب ندهد، خروجی
+        // رد می‌شود و مسیر خودکارِ فایل کامل جایگزین آن می‌شود.
 
         final patchUrl = patch['url']?.toString() ?? '';
         final expectedSize = patch['size'] is num
@@ -963,7 +971,7 @@ class Updater {
     } catch (error) {
       debugPrint('Delta patch application failed: $error');
       _deltaFailure(
-        'بستهٔ تغییرات قابل اعمال نبود؛ فایل کامل دانلود نشد. می‌توانید دریافت کامل را جداگانه تأیید کنید.',
+        'بستهٔ تغییرات قابل اعمال نبود؛ در حال تلاش با فایل کامل…',
       );
       return false;
     } finally {

@@ -115,6 +115,11 @@ class _WizardScreenState extends State<WizardScreen> {
       return;
     }
 
+    if (!identityQuestionsSufficient(questions)) {
+      setState(() => message =
+          'برای این پروفایل اطلاعات کافی برای احراز هویت با سؤال ثبت نشده است؛ با کد دعوت وارد شوید یا با مدیر برنامه تماس بگیرید.');
+      return;
+    }
     var allOk = true;
     for (var i = 0; i < questions.length; i++) {
       if (!matchAnswer(qInputs[i].text, questions[i].accepted)) allOk = false;

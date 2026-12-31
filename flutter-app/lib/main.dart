@@ -872,7 +872,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? status
                     : deltaSize != null
                         ? 'بستهٔ تغییرات (${appUpdateSizeText(deltaSize)}) آماده است؛ لمس برای دریافت'
-                        : 'فایل کامل (${appUpdateSizeText(Updater.apkSizeBytes)}) فقط با تأیید شما دانلود می‌شود';
+                        : 'فایل کامل (${appUpdateSizeText(Updater.apkSizeBytes)})؛ لمس برای دانلود و نصب خودکار';
                 return Card(
                   color: const Color(0xFFFFF6E5),
                   child: ListTile(
@@ -1420,34 +1420,19 @@ String appUpdateSizeText(int bytes) {
 }
 
 Future<void> startAppUpdateNow(BuildContext ctx, String url) async {
+  // بدون هیچ دیالوگ تأییدی: اول بستهٔ تغییرات، و اگر به هر دلیلی نشد
+  // فایل کامل — هر دو خودکار دانلود و با PackageInstaller نصب می‌شوند.
+  var ok = false;
   if (Updater.canDeltaUpdateFromCurrent && !Updater.deltaUpdateFailed) {
-    await Updater.downloadPatchAndInstall();
-    return;
+    ok = await Updater.downloadPatchAndInstall();
   }
-
-  final confirmed = await showDialog<bool>(
-    context: ctx,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('بستهٔ تغییرات در دسترس نیست'),
-      content: Text(
-        'برای نسخهٔ نصب‌شده بستهٔ تغییرات معتبر در دسترس نیست یا اعمال آن ناموفق بوده است. برای جلوگیری از مصرف ناخواستهٔ اینترنت، فایل کامل خودکار دریافت نمی‌شود.\n\n'
-        'حجم فایل کامل: ${appUpdateSizeText(Updater.apkSizeBytes)}\n\n'
-        'آیا مایلید با تأیید خودتان نسخهٔ کامل را دانلود کنید؟',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('بعداً'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('تأیید و دانلود کامل'),
-        ),
-      ],
-    ),
-  );
-  if (confirmed == true && ctx.mounted) {
-    await Updater.downloadAndInstall(url);
+  if (!ok) {
+    ok = await Updater.downloadAndInstall(url);
+  }
+  if (!ok && ctx.mounted) {
+    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+        content: Text(
+            'به‌روزرسانی انجام نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.')));
   }
 }
 
@@ -1465,31 +1450,9 @@ Future<void> checkAppUpdatesNow(BuildContext ctx) async {
     return;
   }
   if (url != null && url.isNotEmpty) {
-    final deltaSize =
-        Updater.deltaUpdateFailed ? null : Updater.deltaSizeForCurrent();
-    final label = deltaSize != null
-        ? 'بستهٔ تغییرات (${appUpdateSizeText(deltaSize)}) آمادهٔ دریافت است.'
-        : 'بستهٔ تغییرات سازگار در دسترس نیست؛ فایل کامل فقط با تأیید شما دریافت می‌شود.';
-    showDialog<void>(
-      context: ctx,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('نسخهٔ جدید موجود است'),
-        content: Text(label),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('بعداً'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              await startAppUpdateNow(ctx, url);
-            },
-            child: const Text('به‌روزرسانی'),
-          ),
-        ],
-      ),
-    );
+    // به‌محض شناسایی نسخهٔ جدید، دانلود و نصب خودکار شروع می‌شود —
+    // بدون دیالوگ و بدون نیاز به هیچ تپِ دیگری از کاربر.
+    await startAppUpdateNow(ctx, url);
   } else {
     // اگر همگام‌سازی سایت شکست خورده باشد، نباید پیام «همه‌چیز به‌روز»
     // گمراه‌کننده باشد — علت دقیق نشان داده می‌شود.
