@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_transport.dart';
 import 'i18n.dart';
+import 'tg_ls_signal_stub.dart'
+    if (dart.library.js_interop) 'tg_ls_signal_web.dart' as tg_ls;
 import 'net_client.dart';
 import 'session.dart';
 import 'sessions.dart';
@@ -305,6 +307,10 @@ Future<void> establishTelegramSession(String personId, String token) async {
 
 // ===== دریافت لینک بازگشتی =====
 
+/// سیگنال بین‌تبی تکمیل ورود تلگرام در وب (localStorage)؛ در نیتیو بی‌اثر.
+String? tgReadLoginDone() => tg_ls.tgReadLoginDone();
+void tgClearLoginDone() => tg_ls.tgClearLoginDone();
+
 /// آیا این Uri لینک بازگشتی ربات است (پارامترهای cb و phone دارد)؟
 bool isTelegramReturnUri(Uri uri) =>
     (uri.queryParameters['cb'] ?? '').isNotEmpty &&
@@ -328,6 +334,10 @@ Future<TgLoginOutcome?> handleTelegramReturnUri(Uri uri) async {
   final res = await verifyTelegramPhoneOnServer(pending.phone);
   if (res.type == TgLoginOutcomeType.success) {
     await establishTelegramSession(res.personId, res.token);
+    // در وب، لینک بازگشتی ممکن است در تب دیگری (Custom Tab) باز شده باشد؛
+    // با این سیگنال، تب مبدأ (در حالت انتظار) متوجه می‌شود و خودش وارد
+    // برنامه می‌شود. در نیتیو این فراخوانی بی‌اثر است.
+    tg_ls.tgSignalLoginDone(pending.token);
   }
   return res;
 }

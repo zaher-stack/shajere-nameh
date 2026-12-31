@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data.dart';
@@ -32,6 +34,8 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   String _message = '';
   bool _notInTree = false;
   String _canonicalForAdmin = '';
+  Timer? _donePoll;
+  String _waitingToken = '';
 
   @override
   void initState() {
@@ -44,6 +48,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   @override
   void dispose() {
     tgLoginScreenActive = false;
+    _donePoll?.cancel();
     _linkSub?.cancel();
     ccCtrl.dispose();
     ctrl.dispose();
@@ -203,21 +208,29 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
       return;
     }
     final token = newTelegramToken();
+    _waitingToken = token;
+    tgClearLoginDone();
+    // تلگرام باید هرچه زودتر و نزدیک به لحظهٔ لمس کاربر باز شود (روی وب،
+    // بلاک‌کنندهٔ پاپ‌آپ مرورگر به ژست کاربر نیاز دارد)؛ ذخیرهٔ نشست
+    // در انتظار بلافاصله پس از آن انجام می‌شود.
+    final launchFuture = launchUrl(
+      Uri.parse(telegramBotStartUrl(token)),
+      mode: LaunchMode.externalApplication,
+    );
     await saveTgPending(token: token, phone: canonical);
     if (!mounted) return;
     setState(() => _waiting = true);
+    _startDonePoll(token);
     bool launched = false;
     try {
-      launched = await launchUrl(
-        Uri.parse(telegramBotStartUrl(token)),
-        mode: LaunchMode.externalApplication,
-      );
+      launched = await launchFuture;
     } catch (_) {
       launched = false;
     }
     if (!mounted) return;
     setState(() => _busy = false);
     if (!launched) {
+      _donePoll?.cancel();
       await clearTgPending();
       if (!mounted) return;
       setState(() {
@@ -228,12 +241,57 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   }
 
   Future<void> _cancelWaiting() async {
+    _donePoll?.cancel();
     await clearTgPending();
     if (!mounted) return;
     setState(() {
       _waiting = false;
       _message = '';
     });
+  }
+
+  /// در وب، لینک بازگشت ربات در تب دیگری (Custom Tab) باز می‌شود و نشست
+  /// آنجا ساخته می‌شود؛ این تب با نظرسنجی سیگنال localStorage متوجه
+  /// می‌شود و خودش وارد برنامه می‌شود تا کاربر در همان تب مبدأ بماند.
+  void _startDonePoll(String token) {
+    _donePoll?.cancel();
+    if (!kIsWeb) return;
+    _donePoll = Timer.periodic(const Duration(milliseconds: 1500),
+        (_) => _checkDoneElsewhere(token));
+  }
+
+  Future<void> _checkDoneElsewhere(String token) async {
+    if (!mounted || !_waiting || _handling) return;
+    if (tgReadLoginDone() != token) return;
+    _handling = true;
+    _donePoll?.cancel();
+    try {
+      // کش SharedPreferences این تب کهنه است (نشست در تب دیگر نوشته شده)؛
+      // اول تازه‌اش می‌کنیم تا هنگام خواندن چیزی پاک نشود.
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      await Session.load();
+    } catch (_) {}
+    _handling = false;
+    if (!mounted) return;
+    if (Session.myId.isNotEmpty) {
+      tgClearLoginDone();
+      Navigator.of(context).pop(true);
+    } else if (_waiting) {
+      _startDonePoll(token);
+    }
+  }
+
+  /// دکمهٔ جایگزین روی وب، اگر بازشدن خودکار تلگرام مسدود شده باشد:
+  /// لینک ربات را در همین تب باز می‌کند.
+  Future<void> _reopenBot() async {
+    if (_waitingToken.isEmpty) return;
+    try {
+      await launchUrl(
+        Uri.parse(telegramBotStartUrl(_waitingToken)),
+        mode: LaunchMode.inAppWebView,
+      );
+    } catch (_) {}
   }
 
   @override
@@ -409,6 +467,13 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                         onPressed: _busy ? null : _cancelWaiting,
                         child: Text(tr('لغو')),
                       ),
+                      if (kIsWeb) ...[
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _busy ? null : _reopenBot,
+                          child: Text(tr('تلگرام باز نشد؟ اینجا بزنید')),
+                        ),
+                      ],
                     ],
                   ],
                 ),
