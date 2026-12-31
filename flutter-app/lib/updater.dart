@@ -735,6 +735,10 @@ class Updater {
 
   static void _deltaFailure(String message) {
     deltaUpdateFailed = true;
+    // رفع حلقهٔ مکرر: پس از شکست delta، آدرس آپدیت را重置 کن تا
+    // dialog «نسخهٔ جدید موجود است» دوباره نمایان نشود و کاربر مدام
+    // مجبور به تأیید نباشد.
+    updateDownloadUrl.value = null;
     updateStatus.value = message;
   }
 
@@ -878,6 +882,10 @@ class Updater {
         },
       );
       if (bytes == null) {
+        // رفع حلقهٔ مکرر: پس از شکست دانلود، آدرس آپدیت را重置 کن تا
+        // dialog «نسخهٔ جدید موجود است» دوباره نمایان نشود و کاربر مدام
+        // مجبور به تأیید نباشد.
+        updateDownloadUrl.value = null;
         updateStatus.value = 'فایل کامل ناقص یا نامعتبر بود؛ نصب انجام نشد';
         return false;
       }
@@ -888,6 +896,7 @@ class Updater {
       const channel = MethodChannel('bagzadeh/install');
       final ok = await channel.invokeMethod('installApk', {'path': file.path});
       if (ok != true) {
+        updateDownloadUrl.value = null;
         updateStatus.value = 'پنجره‌ی نصب باز نشد — دوباره تلاش کنید';
         return false;
       }
@@ -897,6 +906,7 @@ class Updater {
       return true;
     } catch (error) {
       debugPrint('Full APK installation failed: $error');
+      updateDownloadUrl.value = null;
       updateStatus.value = 'به‌روزرسانی انجام نشد';
       return false;
     } finally {
