@@ -102,12 +102,12 @@ async function sendMessage(chatId, text, replyMarkup = null) {
 // ===== کمکی: keyboard درخواست شماره =====
 function requestContactKeyboard() {
   return {
-    keyboard: [
+    keyboard: [[
       {
         text: '📞 اشتراک‌گذاری شماره موبایل',
         request_contact: true,
       },
-    ],
+    ]],
     resize_keyboard: true,
     one_time_keyboard: true,
   };
