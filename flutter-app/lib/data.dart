@@ -1197,14 +1197,27 @@ class AppData {
     if (useDefaultNormalization) {
       final pool = _candidatesFor(queryTokens, options.matchMode);
       if (pool != null) {
-        if (pool.isEmpty) {
+        // در حالت همه‌کلمات، کاندیداهای «تطابق نزدیکِ پیشوندی» (احمدپور برای
+        // احمدی) هم به استخر اضافه می‌شوند تا امتیازدهی آن‌ها را رتبه‌بندی کند.
+        Iterable<String> merged = pool;
+        if (options.matchMode == SearchMatchMode.allWords) {
+          final extra = <String>{};
+          for (final tok in queryTokens) {
+            final w = _prefixCandidates(tok);
+            if (w != null) extra.addAll(w);
+          }
+          if (extra.isNotEmpty) {
+            merged = <String>{...pool, ...extra};
+          }
+        }
+        if (merged.isEmpty) {
           // هیچ کاندیدایی با حروف کوئری نمی‌خواند؛ فقط در صورت امکان
           // تطابق تقریبی (غلط املایی، کوئری بلند) جستجوی کامل انجام می‌شود.
           source = queryTokens.any((t) => t.length >= 4)
               ? persons.values
               : const <Person>[];
         } else {
-          source = pool.map(byId).whereType<Person>();
+          source = merged.map(byId).whereType<Person>();
         }
       }
     }
@@ -1289,25 +1302,48 @@ class AppData {
 
       var total = 0.0;
       var matchedWords = 0;
+      var weakWords = 0;
+      var nameHit = false;
       for (final token in queryTokens) {
         var best = 0.0;
+        var namesBest = 0.0;
         for (final field in activeFieldTokens.entries) {
           final fieldWeight = _categoryWeight(field.key);
           for (final tokens in field.value) {
             final score = _tokenScore(token, tokens) * fieldWeight;
             if (score > best) best = score;
+            if (field.key == SearchCategory.names && score > namesBest) {
+              namesBest = score;
+            }
           }
         }
         for (final tokens in relatedNameTokens) {
           final score = _tokenScore(token, tokens) * 3.25;
           if (score > best) best = score;
+          if (score > namesBest) namesBest = score;
         }
         if (best > 0) {
           matchedWords++;
           total += best;
+          if (namesBest > 0) nameHit = true;
         } else if (options.matchMode == SearchMatchMode.allWords) {
-          total = 0;
-          break;
+          // تطابق نزدیکِ فقط‌نام (مثلاً «احمدپور» برای کوئری «احمدی»): پیشوند
+          // مشترک دست‌کم ۴ حرفی با یکی از توکن‌های نام خود شخص. این‌ها همیشه
+          // زیر تطابق کامل می‌مانند ولی از نتایج نامربوط بالاترند.
+          final weak = _weakPrefixScore(
+                  token,
+                  activeFieldTokens[SearchCategory.names] ??
+                      const <List<String>>[]) *
+              _categoryWeight(SearchCategory.names);
+          if (weak > 0) {
+            weakWords++;
+            matchedWords++;
+            total += weak;
+            nameHit = true;
+          } else {
+            total = 0;
+            break;
+          }
         }
       }
 
@@ -1341,6 +1377,32 @@ class AppData {
       if (options.matchMode == SearchMatchMode.anyWord) {
         total += matchedWords / queryTokens.length;
       }
+
+      // همهٔ توکن‌های کوئری در نام خود شخص باشند (با هر ترتیبی) ← ردیف اول.
+      if (queryTokens.length >= 2 && !exactName) {
+        final nameFieldTokens = activeFieldTokens[SearchCategory.names] ??
+            const <List<String>>[];
+        var allInNames = nameFieldTokens.isNotEmpty;
+        for (final token in queryTokens) {
+          var ok = false;
+          for (final toks in nameFieldTokens) {
+            if (_tokenScore(token, toks) > 0) {
+              ok = true;
+              break;
+            }
+          }
+          if (!ok) {
+            allInNames = false;
+            break;
+          }
+        }
+        if (allInNames) total += 14;
+      }
+
+      // فقط تطابق نزدیک (پیشوند مشترک) ← پایین‌تر از هر تطابق کامل
+      if (weakWords > 0) total = total * 0.55 - weakWords * 0.5;
+      // کوئری چندکلمه‌ای که هیچ توکنی در نام/بستگان نخورد (فقط زندگینامه و…) ↓
+      if (queryTokens.length >= 2 && !nameHit) total *= 0.55;
 
       scored[person] = total;
       var sortName = person.displayName;
@@ -1438,7 +1500,7 @@ class AppData {
       if (value.startsWith(queryToken)) return 1.6;
     }
     for (final value in values) {
-      if (value.contains(queryToken)) return 1.3;
+      if (value.contains(queryToken)) return 1.45;
     }
     if (queryToken.length >= 4) {
       for (final value in values) {
@@ -1446,6 +1508,48 @@ class AppData {
       }
     }
     return 0;
+  }
+
+  /// امتیاز «تطابق نزدیکِ فقط‌نام»: پیشوند مشترک حداقل ۴ حرفی با توکن نام
+  /// (احمدپور برای احمدی) یا برعکسِ آن (احمد برای احمدی). فقط وقتی هیچ
+  /// تطابق عادی‌ای نیست صدا زده می‌شود و همیشه زیر تطابق کامل می‌ماند.
+  static double _weakPrefixScore(String token, List<List<String>> nameTokens) {
+    if (token.length < 4) return 0;
+    final pref = token.substring(0, 4);
+    var best = 0.0;
+    for (final toks in nameTokens) {
+      for (final v in toks) {
+        if (v.length < 3) continue;
+        if (v.startsWith(pref)) {
+          if (1.25 > best) best = 1.25;
+        } else if (token.startsWith(v) && v.length >= 3) {
+          if (0.85 > best) best = 0.85;
+        }
+      }
+      if (best == 1.25) return best;
+    }
+    return best;
+  }
+
+  /// کاندیداهای تطابق نزدیک: اشتراک پستینگ‌های دوتاییِ چهار حرف اول توکن —
+  /// متمم استخر اصلی تا «احمدپور»‌ها هم در نتایج نزدیک بیایند.
+  Iterable<String>? _prefixCandidates(String token) {
+    if (_post.isEmpty || _idTable.isEmpty || token.length < 4) return null;
+    if (_visibleBoilerplateChars.contains(token)) return null;
+    final pref = token.substring(0, 4);
+    final keys = <String>[
+      for (var i = 0; i < pref.length - 1; i++) 'b:${pref.substring(i, i + 2)}'
+    ];
+    keys.sort(
+        (a, b) => (_post[a]?.length ?? 0).compareTo(_post[b]?.length ?? 0));
+    Int32List? cur;
+    for (final k in keys) {
+      final s = _post[k];
+      if (s == null || s.isEmpty) return const <String>[];
+      cur = cur == null ? s : _intersectSorted(cur, s);
+      if (cur.isEmpty) break;
+    }
+    return cur?.map((ord) => _idTable[ord]);
   }
 
   void _buildSearchIndex() {

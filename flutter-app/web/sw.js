@@ -292,6 +292,7 @@ async function idleTopUp() {
   var cache = await caches.open(CACHE);
   for (var path in man.files) {
     if (path === '/index.html') continue;
+    if (path.slice(-8) === '.symbols') continue; // فقط دیباگ؛ در کش نگه ندار
     try {
       var hit = await cache.match(canon(path), { ignoreSearch: true });
       if (hit) continue;
@@ -300,8 +301,26 @@ async function idleTopUp() {
   }
 }
 
-// install: مانیفست تازه + مهاجرت دیسکی فایل‌های بی‌تغییر (بدون هیچ دانلود اضافه‌ای —
-// دانلود شبکه‌ای در install انجام نمی‌شود تا با بوت اول رقابت نکند).
+// دانلود کامل دارایی‌های نسخه هنگام نصب (مثل نصب اپ اندروید): یک بار کامل و با
+// راستی‌آزمایی هش در کش محلی می‌نشیند؛ ورودهای بعدی از کش می‌آیند و فقط اگر
+// فایلی از کش حذف شده باشد دوباره دانلود می‌شود. فایل‌های symbols (فقط دیباگ)
+// در کش نگه داشته نمی‌شوند تا حجم کش و مصرف ترافیک کم بماند.
+async function precacheAll(man) {
+  try {
+    var cache = await caches.open(CACHE);
+    for (var path in man.files) {
+      if (path === '/index.html') continue;
+      if (path.slice(-8) === '.symbols') continue;
+      try {
+        var hit = await cache.match(canon(path), { ignoreSearch: true });
+        if (hit) continue;
+        await handleStatic(new Request(canon(path)), new URL(canon(path)));
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+// install: مانیفست تازه + مهاجرت دیسکی فایل‌های بی‌تغییر + دانلود کامل بقیه.
 // skipWaiting آخر کار است تا activate کش‌های قبلی را قبل از مهاجرت پاک نکند.
 self.addEventListener('install', function (e) {
   e.waitUntil((async function () {
@@ -311,6 +330,7 @@ self.addEventListener('install', function (e) {
         manifest = man; lastManifestFetch = Date.now();
         await storeMetaManifest(man);
         await migrateAssets(man);
+        await precacheAll(man);
       }
     } catch (_) {}
     try { await self.skipWaiting(); } catch (_) {}
@@ -745,11 +765,29 @@ async function fetchRealPreview(ch, msgId, ft, fb) {
 self.addEventListener('notificationclick', function (e) {
   var a = e.action || '', d = e.notification.data || {}; e.notification.close(); if (a === 'reject') return;
   var t = d.url || '/';
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+  e.waitUntil((async function () {
     if (d.ch === 'call' && t.indexOf('/call') >= 0 && self.clients.openWindow) return self.clients.openWindow(t);
-    for (var i = 0; i < list.length; i++) if ('focus' in list[i]) return list[i].focus();
-    if (self.clients.openWindow) return self.clients.openWindow(t);
-  }));
+    // دقیقاً همان گفتگو باز شود: اگر پنجره‌ای باز است فوکوس + پیام، وگرنه
+    // با پارامتر open بازش کن تا برنامه از همان‌جا شروع کند.
+    var ch = d.ch || '', u = d.u || '';
+    if (ch.indexOf('dm_') === 0 && !u) {
+      try {
+        var cfg = await readSwCfg();
+        var parts = ch.split('_');
+        if (cfg.uid && parts.length === 3) u = parts[1] === cfg.uid ? parts[2] : (parts[2] === cfg.uid ? parts[1] : '');
+      } catch (_) {}
+    }
+    var list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if ('focus' in c) { try { await c.focus(); } catch (_) {} }
+      if (ch) { try { c.postMessage({ type: 'bgb-open', ch: ch, u: u }); } catch (_) {} }
+      return;
+    }
+    var url = t;
+    if (ch && ch !== 'call') url = '/?open=' + encodeURIComponent(ch) + (u ? '&u=' + encodeURIComponent(u) : '');
+    if (self.clients.openWindow) return self.clients.openWindow(url);
+  })());
 });
 self.addEventListener('push', function (e) {
   var d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'بگ‌زاده‌های بانه', body: e.data ? e.data.text() : '' }; }
@@ -759,7 +797,9 @@ self.addEventListener('push', function (e) {
     if (!isCall) for (var i = 0; i < cs.length; i++) if (cs[i].focused) return;
     var title = ft, body = fb;
     if (!isCall && d.ch) { var real = await fetchRealPreview(d.ch, d.id || '', ft, fb); if (real === null) return; title = real.title; body = real.body; }
-    var o = { body: body, icon: d.icon || '/icons/Icon-192.png', badge: d.badge || '/icons/badge-96.png', tag: d.tag || ('bgb-' + (d.ch || 'msg')), renotify: isCall, requireInteraction: isCall, vibrate: isCall ? [300,150,300,150,300] : [120,60,120], data: { url: d.url || '/', ch: d.ch || '' } };
+    // اگر پیش‌نمایش واقعی در دسترس نبود، دست‌کم نام فرستنده عنوان شود.
+    if (!isCall && d.senderName && title === ft) title = d.senderName;
+    var o = { body: body, icon: d.icon || '/icons/Icon-192.png', badge: d.badge || '/icons/badge-96.png', tag: d.tag || ('bgb-' + (d.ch || 'msg')), renotify: isCall, requireInteraction: isCall, vibrate: isCall ? [300,150,300,150,300] : [120,60,120], data: { url: d.url || '/', ch: d.ch || '', u: d.u || '' } };
     if (isCall) o.actions = d.actions || [{ action: 'accept', title: 'پاسخ' }, { action: 'reject', title: 'رد تماس' }];
     return self.registration.showNotification(title, o);
   })());

@@ -1110,6 +1110,7 @@ class _ObituaryFormSheetState extends State<_ObituaryFormSheet> {
             ),
             const SizedBox(height: 10),
             AdvancedSearchField(
+              storageKey: 'announcements-search',
               controller: _searchCtl,
               initialOptions: const SearchOptions(),
               textDirection: TextDirection.rtl,

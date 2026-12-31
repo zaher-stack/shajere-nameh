@@ -44,7 +44,10 @@ import 'package:audioplayers/audioplayers.dart';
 final ValueNotifier<int> adminUnread = ValueNotifier<int>(0);
 
 class AdminPanelScreen extends StatefulWidget {
-  const AdminPanelScreen({super.key});
+  /// true وقتی با Navigator.push به‌عنوان روت مستقل باز شده (درگاه ورود)؛
+  /// false وقتی روی اورلی برنامه است (منوی «بیشتر»).
+  final bool asRoute;
+  const AdminPanelScreen({super.key, this.asRoute = false});
 
   @override
   State<AdminPanelScreen> createState() => _AdminPanelScreenState();
@@ -605,7 +608,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
       );
     }
-    return const _AdminShell();
+    return _AdminShell(asRoute: widget.asRoute);
   }
 }
 
@@ -613,7 +616,8 @@ final ValueNotifier<int> adminVerifyAlertsCount = ValueNotifier<int>(0);
 final ValueNotifier<int> adminChannelReqCount = ValueNotifier<int>(0);
 
 class _AdminShell extends StatefulWidget {
-  const _AdminShell();
+  final bool asRoute;
+  const _AdminShell({this.asRoute = false});
 
   @override
   State<_AdminShell> createState() => _AdminShellState();
@@ -662,6 +666,17 @@ class _AdminShellState extends State<_AdminShell> {
     backView(context);
   }
 
+  /// مصرف برگشت سیستمی توسط ریشهٔ برنامه وقتی پنل روی اورلی است:
+  /// اگر جایی داخل تب‌ها/زیرتب‌ها هستیم یک گام به عقب، وگرنه false تا ریشه
+  /// خودِ پنل را ببندد و به صفحهٔ قبلی برگردد.
+  bool _consumeAdminBack() {
+    if (_navHistory.isNotEmpty || tab != 0 || securitySub != 0 || commSub != 0) {
+      _handleBack(context);
+      return true;
+    }
+    return false;
+  }
+
   void selectTab(int nextTab) {
     if (!mounted) return;
     setState(() {
@@ -698,6 +713,9 @@ class _AdminShellState extends State<_AdminShell> {
     adminUnread.addListener(_onBadge);
     adminVerifyAlertsCount.addListener(_onBadge);
     adminChannelReqCount.addListener(_onBadge);
+    // ریشهٔ برنامه برای برگشت سیستمی از همین هندلر می‌پرسد (وقتی پنل روی
+    // اورلی است و PopScope توکار نباید با PopScope ریشه قاطی شود).
+    adminBackHandler = _consumeAdminBack;
     _bootstrapPoll();
   }
 
@@ -757,6 +775,7 @@ class _AdminShellState extends State<_AdminShell> {
     adminUnread.removeListener(_onBadge);
     adminVerifyAlertsCount.removeListener(_onBadge);
     adminChannelReqCount.removeListener(_onBadge);
+    if (adminBackHandler == _consumeAdminBack) adminBackHandler = null;
     super.dispose();
   }
 
@@ -909,12 +928,7 @@ class _AdminShellState extends State<_AdminShell> {
       2 => _buildCommTab(),
       _ => const _SettingsTab(),
     };
-    return PopScope(
-      canPop: tab == 0 && _navHistory.isEmpty,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _handleBack(context);
-      },
-      child: Scaffold(
+    final scaffold = Scaffold(
         appBar: AppBar(
           title: Text(titles[tab],
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
@@ -994,7 +1008,19 @@ class _AdminShellState extends State<_AdminShell> {
             ),
           ],
         ),
-      ),
+      );
+    // وقتی پنل روی روت Navigator است (درگاه ورود مدیر)، PopScope خودش برگشت
+    // داخلی بین تب‌ها را مدیریت می‌کند. وقتی روی اورلی برنامه است، ریشهٔ
+    // برنامه (HomeShell) از طریق adminBackHandler از همین وضعیت می‌پرسد تا
+    // فقط یک مرجع برگشت وجود داشته باشد و دکمهٔ برگشت همیشه دقیقاً یک گام
+    // به عقب برود (نه پرش به خانه).
+    if (!widget.asRoute) return scaffold;
+    return PopScope(
+      canPop: tab == 0 && _navHistory.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack(context);
+      },
+      child: scaffold,
     );
   }
 }
@@ -1762,6 +1788,7 @@ class _UsersTabState extends State<_UsersTab> {
         Padding(
           padding: const EdgeInsets.all(12),
           child: AdvancedSearchField(
+            storageKey: 'admin-search',
             controller: ctrl,
             initialOptions: const SearchOptions(),
             textDirection: TextDirection.rtl,

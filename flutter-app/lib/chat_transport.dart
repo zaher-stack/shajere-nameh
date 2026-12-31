@@ -565,6 +565,9 @@ class WsChatTransport {
         'body': body,
         if (payload['aurl'] != null && '${payload['aurl']}'.isNotEmpty)
           'aurl': '${payload['aurl']}',
+        // نام نمایشی فرستنده برای عنوان اعلان پس‌زمینه (متن پیام رمز است و نمی‌رود)
+        if ('${payload['n'] ?? ''}'.isNotEmpty)
+          'pn': ('${payload['n']}').length > 60 ? '${payload['n']}'.substring(0, 60) : '${payload['n']}',
         if (noPush) 'no_push': true,
       });
       if (ack == null) return const SendOutcome.ok();

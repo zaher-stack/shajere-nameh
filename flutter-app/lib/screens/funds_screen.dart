@@ -12,6 +12,7 @@ import '../server_clock.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../view_scope.dart';
+import '../search/advanced_search_field.dart';
 import 'fund_manage_screen.dart';
 
 /// عدد فارسی با جداکنندهٔ هزارگان: ۲,۰۰۰,۰۰۰
@@ -66,11 +67,31 @@ class FundsScreen extends StatefulWidget {
 
 class _FundsScreenState extends State<FundsScreen> {
   String _q = ''; // جستجوی صندوق بر اساس نام یا شماره
+  final TextEditingController _qCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    // متن سرچ بین دفعات بازشدن صفحه بماند (مثل بقیهٔ باکس‌های جستجو)
+    _restoreQuery();
+  }
+
+  Future<void> _restoreQuery() async {
+    final saved = await AdvancedSearchField.loadPersistedQuery('funds-search');
+    if (!mounted) return;
+    if (saved != null && saved.isNotEmpty && _qCtrl.text.isEmpty) {
+      setState(() {
+        _qCtrl.text = saved;
+        _q = saved;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _qCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -156,7 +177,11 @@ class _FundsScreenState extends State<FundsScreen> {
             ),
             const SizedBox(height: 10),
             TextField(
-              onChanged: (v) => setState(() => _q = v),
+              controller: _qCtrl,
+              onChanged: (v) {
+                setState(() => _q = v);
+                AdvancedSearchField.persistQueryFor('funds-search', v);
+              },
               decoration: InputDecoration(
                 isDense: true,
                 hintText: tr('جستجوی صندوق با نام یا شماره…'),

@@ -1497,6 +1497,7 @@ class _TreeChartScreenState extends State<TreeChartScreen> {
       child: Column(
         children: [
           AdvancedSearchField(
+            storageKey: 'tree-chart-search',
             controller: _searchController,
             focusNode: _searchFocusNode,
             initialOptions: _searchOptions,

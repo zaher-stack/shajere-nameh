@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+
 import '../i18n.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme.dart';
 import 'search_options.dart';
@@ -18,6 +21,10 @@ class AdvancedSearchField extends StatefulWidget {
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onSubmitted;
 
+  /// کلید ماندگاری متن سرچ: اگر داده شود، متن بین دفعات بازشدن این فیلد
+  /// (حتی پس از بستن برنامه و بازشدن دوباره) حفظ و هنگام ساخت برمی‌گردد.
+  final String? storageKey;
+
   const AdvancedSearchField({
     super.key,
     this.controller,
@@ -29,7 +36,47 @@ class AdvancedSearchField extends StatefulWidget {
     this.textDirection,
     this.textInputAction,
     this.onSubmitted,
+    this.storageKey,
   });
+
+  // ── ذخیرهٔ ماندگار متن جستجوها (بین صفحات و اجراهای برنامه) ──
+  static final Map<String, String> _persistedQueries = {};
+  static bool _persistLoaded = false;
+
+  static Future<Map<String, String>> _loadPersisted() async {
+    if (_persistLoaded) return _persistedQueries;
+    _persistLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('search_queries') ?? '{}';
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      m.forEach((k, v) {
+        if (v is String && v.isNotEmpty) _persistedQueries[k] = v;
+      });
+    } catch (_) {}
+    return _persistedQueries;
+  }
+
+  /// متن ذخیره‌شدهٔ یک کلید (پس از اولین لود؛ برای بازیابی نتایج در initState).
+  static String? persistedQuery(String key) => _persistedQueries[key];
+
+  /// لود ذخیرهٔ ماندگار و برگرداندن متن یک کلید (برای فیلدهای سرچ ساده).
+  static Future<String?> loadPersistedQuery(String key) async {
+    final m = await _loadPersisted();
+    return m[key];
+  }
+
+  static Future<void> persistQueryFor(String key, String value) async {
+    if (value.trim().isEmpty) {
+      _persistedQueries.remove(key);
+    } else {
+      _persistedQueries[key] = value;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('search_queries', jsonEncode(_persistedQueries));
+    } catch (_) {}
+  }
 
   @override
   State<AdvancedSearchField> createState() => _AdvancedSearchFieldState();
@@ -53,6 +100,20 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
     if (widget.controller == null) {
       _ownedController = TextEditingController();
     }
+    // بازیابی متن ذخیره‌شدهٔ همین فیلد (بعد از برگشت از پروفایل/بستن صفحه هم بماند)
+    final key = widget.storageKey;
+    if (key != null) {
+      AdvancedSearchField._loadPersisted().then((m) {
+        if (!mounted) return;
+        final saved = m[key];
+        if (saved == null || saved.isEmpty) return;
+        if (_controller.text.isNotEmpty) return; // هاست خودش متن داده؛ دست نزن
+        _controller.text = saved;
+        _controller.selection =
+            TextSelection.fromPosition(TextPosition(offset: saved.length));
+        widget.onChanged(saved, _options);
+      });
+    }
   }
 
   @override
@@ -63,6 +124,10 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
   }
 
   void _emitDebounced(String query) {
+    final key = widget.storageKey;
+    if (key != null) {
+      AdvancedSearchField.persistQueryFor(key, query);
+    }
     _debounce?.cancel();
     if (query.trim().isEmpty) {
       widget.onChanged(query, _options);
@@ -144,6 +209,10 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
                 onPressed: () {
                   _controller.clear();
                   setState(() {});
+                  final key = widget.storageKey;
+                  if (key != null) {
+                    AdvancedSearchField.persistQueryFor(key, '');
+                  }
                   widget.onChanged('', _options);
                 },
               ),

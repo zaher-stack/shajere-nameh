@@ -64,6 +64,7 @@ class _PersonPickerSheetState extends State<_PersonPickerSheet> {
             Padding(
               padding: const EdgeInsets.all(12),
               child: AdvancedSearchField(
+                storageKey: 'person-pick',
                 autofocus: true,
                 onChanged: _search,
                 initialOptions: const SearchOptions(),

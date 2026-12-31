@@ -60,6 +60,34 @@ Future<JSObject?> _getServiceWorkerRegistration() async {
   }
 }
 
+bool _openListenerArmed = false;
+
+/// شنوندهٔ کلیک روی نوتیف مرورگر وقتی برنامه در همین تب باز است:
+/// Service Worker پیام bgb-open (کانال و همتای چت خصوصی) می‌فرستد و برنامه
+/// مستقیم همان گفتگو را باز می‌کند (بدون ریلود صفحه).
+void armOpenListener(void Function(String channel, String peer) onOpen) {
+  try {
+    if (_openListenerArmed) return;
+    _openListenerArmed = true;
+    final nav = globalContext.getProperty<JSObject?>('navigator'.toJS);
+    if (nav == null || nav.isUndefinedOrNull) return;
+    final sw = nav.getProperty<JSObject?>('serviceWorker'.toJS);
+    if (sw == null || sw.isUndefinedOrNull) return;
+    final handler = ((JSObject ev) {
+      try {
+        final d = ev.getProperty<JSObject?>('data'.toJS);
+        if (d == null || d.isUndefinedOrNull) return;
+        final type = d.getProperty<JSString?>('type'.toJS)?.toDart ?? '';
+        if (type != 'bgb-open') return;
+        final ch = d.getProperty<JSString?>('ch'.toJS)?.toDart ?? '';
+        final u = d.getProperty<JSString?>('u'.toJS)?.toDart ?? '';
+        if (ch.isNotEmpty) onOpen(ch, u);
+      } catch (_) {}
+    }).toJS;
+    sw.callMethod<JSAny?>('addEventListener'.toJS, 'message'.toJS, handler);
+  } catch (_) {}
+}
+
 Future<bool> _tryServiceWorkerNotification(String title, JSObject opts) async {
   try {
     final reg = await _getServiceWorkerRegistration();
@@ -86,7 +114,8 @@ bool _isTabFocused() {
   }
 }
 
-Future<void> showWebNotification(String title, String body, {String channel = ''}) async {
+Future<void> showWebNotification(String title, String body,
+    {String channel = '', String peer = ''}) async {
   try {
     if (!_hasNotificationApi()) return;
     if (_BrowserNotification.permission != 'granted') return;
@@ -96,6 +125,11 @@ Future<void> showWebNotification(String title, String body, {String channel = ''
     final isCall = channel == 'call';
     opts['body'] = body.toJS;
     opts['tag'] = (channel.isNotEmpty ? 'bgb-$channel' : 'bgb-msg').toJS;
+    // دادهٔ کلیک: Service Worker با همین‌ها دقیقاً همان گفتگو را باز می‌کند
+    final ndata = JSObject();
+    ndata['ch'] = channel.toJS;
+    ndata['u'] = peer.toJS;
+    opts['data'] = ndata;
     opts['renotify'] = isCall.toJS;
     opts['icon'] = '/icons/Icon-192.png'.toJS;
     opts['badge'] = '/icons/badge-96.png'.toJS;

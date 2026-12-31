@@ -71,6 +71,66 @@ class NotifService {
   static const int _notifCooldownMs = 25 * 1000;
   static final _plugin = FlutterLocalNotificationsPlugin();
 
+  // ── پیام‌های انباشتهٔ هر گفتگو (نمایش پشته‌ای در نوتیف، مثل تلگرام) ──
+  static final Map<String, List<Map<String, Object>>> _inbox = {};
+  static const String _inboxPrefsKey = 'notif_inbox_v1';
+
+  /// گیرندهٔ کلیک روی نوتیفیکیشن — HomeShell آن را ثبت می‌کند تا دقیقاً همان
+  /// گفتگو باز شود. اگر برنامه تازه با کلیک نوتیف باز شده باشد و هنوز ثبت
+  /// نشده باشد، در [pendingPayload] می‌ماند تا در اولین فریم مصرف شود.
+  static void Function(String payload)? onTapPayload;
+  static String? pendingPayload;
+
+  /// ساخت payload کلیک نوتیف: کانال + (اختیاری) همتای چت خصوصی.
+  static String payloadFor(String channel, String peer) =>
+      Uri(scheme: 'bgbopen', host: 'chat', queryParameters: {
+        'c': channel,
+        if (peer.isNotEmpty) 'u': peer,
+      }).toString();
+
+  static void _handleTapPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    final h = onTapPayload;
+    if (h != null) {
+      h(payload);
+    } else {
+      pendingPayload = payload;
+    }
+  }
+
+  /// ورود از مسیر وب (postMessage از Service Worker یا پارامتر ?open=).
+  static void handleOpenPayload(String channel, String peer) {
+    if (channel.isEmpty) return;
+    _handleTapPayload(payloadFor(channel, peer));
+  }
+
+  static Future<void> _saveInbox() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_inboxPrefsKey, jsonEncode(_inbox));
+    } catch (_) {}
+  }
+
+  static void _appendToInbox(String channel, String sender, String body, int ts) {
+    final list = _inbox.putIfAbsent(channel, () => <Map<String, Object>>[]);
+    list.add(<String, Object>{'s': sender, 'b': body, 't': ts});
+    while (list.length > 12) {
+      list.removeAt(0);
+    }
+    unawaited(_saveInbox());
+  }
+
+  /// پاک‌کردن اعلان و پیام‌های انباشتهٔ یک گفتگو (وقتی مکالمه باز/خوانده شد).
+  static Future<void> clearForChannel(String channel) async {
+    if (channel.isEmpty) return;
+    final had = _inbox.remove(channel) != null;
+    if (had) unawaited(_saveInbox());
+    if (kIsWeb) return;
+    try {
+      await _plugin.cancel(_notifIdForChannel(channel), tag: 'bgb-$channel');
+    } catch (_) {}
+  }
+
   static Future<void> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     enabled = prefs.getBool('notif_enabled') ?? true;
@@ -89,6 +149,23 @@ class NotifService {
       _notifiedKeys
         ..clear()
         ..addAll((jsonDecode(rawK) as List).map((e) => '$e'));
+    } catch (_) {}
+    try {
+      final rawI = prefs.getString(_inboxPrefsKey) ?? '{}';
+      final m = jsonDecode(rawI) as Map<String, dynamic>;
+      _inbox.clear();
+      m.forEach((k, v) {
+        if (v is List) {
+          _inbox[k] = v
+              .whereType<Map>()
+              .map((e) => <String, Object>{
+                    's': '${e['s'] ?? ''}',
+                    'b': '${e['b'] ?? ''}',
+                    't': (e['t'] as num?)?.toInt() ?? 0,
+                  })
+              .toList();
+        }
+      });
     } catch (_) {}
   }
 
@@ -121,7 +198,16 @@ class NotifService {
       try {
         const settings = InitializationSettings(
             android: AndroidInitializationSettings('ic_stat_notify'));
-        await _plugin.initialize(settings);
+        await _plugin.initialize(settings,
+            onDidReceiveNotificationResponse: (resp) =>
+                _handleTapPayload(resp.payload));
+        // برنامه با کلیک روی اعلان باز شده (حالت سرد): همان گفتگو باز شود.
+        try {
+          final launch = await _plugin.getNotificationAppLaunchDetails();
+          if (launch != null && launch.didNotificationLaunchApp) {
+            _handleTapPayload(launch.notificationResponse?.payload);
+          }
+        } catch (_) {}
         final android = _plugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
         if (android != null) {
@@ -159,6 +245,9 @@ class NotifService {
           notif_platform.armPermissionOnFirstTap(Session.myId);
           notif_platform.saveSwConfig(Session.myId, kAppSecret);
           notif_platform.ensureWebPushSubscribed(Session.myId);
+          // کلیک روی نوتیف مرورگر وقتی برنامه باز است: مستقیم همان گفتگو
+          notif_platform.armOpenListener(
+              (String c, String u) => handleOpenPayload(c, u));
         } catch (_) {}
       }
       // شنوندهٔ رویدادها باید قبل از اتصال وصل شود — وگرنه رویداد 'dms'
@@ -433,6 +522,8 @@ class NotifService {
         final readAt = prefs.getInt('read_$ch') ?? 0;
         if (readAt > floor) floor = readAt;
         var newest = floor;
+        var channelDirty = false;
+        var lastSender = '';
         for (final m in msgs) {
           // فقط پیام واقعی — رسید «خوانده شد»، حضور و... اعلان نمی‌شوند
           final ty = '${m['ty'] ?? ''}';
@@ -450,19 +541,32 @@ class NotifService {
           final body = '${m['x'] ?? ''}';
           final img = '${m['img'] ?? ''}';
           final aud = '${m['aud'] ?? ''}';
+          final fil = '${m['fil'] ?? ''}';
           // بدون محتوا → بدون اعلان بی‌دلیل
-          if (body.isEmpty && img.isEmpty && aud.isEmpty) continue;
+          if (body.isEmpty && img.isEmpty && aud.isEmpty && fil.isEmpty) {
+            continue;
+          }
           if (activeChannel == ch) {
             if (mk.isNotEmpty && _notifiedKeys.add(mk)) changed = true;
             continue;
           }
-          await _show(
-              '${m['n'] ?? 'پیام جدید'}',
-              body.isNotEmpty
-                  ? body
-                  : (img.isNotEmpty ? tr('تصویر فرستاد') : tr('پیام صوتی فرستاد')),
-              channel: ch);
+          // پیام تازه زیر پیام‌های قبلیِ همان گفتگو در اعلان انباشته می‌شود
+          // (به‌جای جایگزین‌شدن و گم‌شدن) و کلیک روی اعلان همان گفتگو را باز می‌کند.
+          final preview = body.isNotEmpty
+              ? body
+              : (img.isNotEmpty
+                  ? tr('تصویر فرستاد')
+                  : (aud.isNotEmpty
+                      ? tr('پیام صوتی فرستاد')
+                      : tr('فایل فرستاد')));
+          lastSender = '${m['n'] ?? ''}';
+          _appendToInbox(ch, lastSender, preview, t);
+          channelDirty = true;
           if (mk.isNotEmpty && _notifiedKeys.add(mk)) changed = true;
+        }
+        if (channelDirty) {
+          await _showConversation(ch, _convTitleFor(ch, lastSender),
+              peer: _peerOfDm(ch) ?? '');
         }
         if (newest != _lastNotified[ch]) {
           _lastNotified[ch] = newest;
@@ -483,10 +587,84 @@ class NotifService {
   static int _notifIdForChannel(String channel) =>
       channel.isEmpty ? 10001 : (10000 + (channel.hashCode & 0x3FFFFFFF));
 
+  static String _convTitleFor(String ch, String lastSender) {
+    if (ch.startsWith('dm_')) {
+      return lastSender.isNotEmpty ? lastSender : tr('پیام خصوصی');
+    }
+    final def = ChannelRegistry.byId(ch);
+    if (def != null && def.name.isNotEmpty) return def.name;
+    if (ch == 'public') return tr('عمومی طایفه');
+    if (ch == 'announcements') return tr('اطلاعیه‌ها');
+    return lastSender.isNotEmpty ? lastSender : tr('پیام جدید');
+  }
+
+  /// اعلان پشته‌ای یک گفتگو: همهٔ پیام‌های تازه زیر هم (MessagingStyle)،
+  /// با نام فرستنده و متن هر پیام؛ کلیک، دقیقاً همین گفتگو را باز می‌کند.
+  static Future<void> _showConversation(String channel, String convTitle,
+      {String peer = ''}) async {
+    final msgs = (_inbox[channel] ?? const <Map<String, Object>>[]).toList();
+    if (msgs.isEmpty) return;
+    if (kIsWeb) {
+      try {
+        final last = msgs.last;
+        final isDm = channel.startsWith('dm_');
+        final bodyText = isDm || '${last['s'] ?? ''}'.isEmpty
+            ? '${last['b'] ?? ''}'
+            : '${last['s'] ?? ''}: ${last['b'] ?? ''}';
+        await notif_platform.showWebNotification(convTitle, bodyText,
+            channel: channel, peer: peer);
+      } catch (_) {}
+      return;
+    }
+    final isDm = channel.startsWith('dm_');
+    final styleMessages = <Message>[];
+    for (final mm in msgs) {
+      final ts = (mm['t'] as num?)?.toInt() ?? 0;
+      styleMessages.add(Message(
+        '${mm['b'] ?? ''}',
+        DateTime.fromMillisecondsSinceEpoch(ts > 0 ? ts : DateTime.now().millisecondsSinceEpoch),
+        Person(name: '${mm['s'] ?? convTitle}'),
+      ));
+    }
+    try {
+      await _plugin.show(
+        _notifIdForChannel(channel),
+        convTitle,
+        '${msgs.last['b'] ?? ''}',
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            'chat',
+            tr('پیام‌ها و اعلان‌ها'),
+            icon: 'ic_stat_notify',
+            largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+            color: const Color(0xFF145DA0),
+            tag: 'bgb-$channel',
+            groupKey: 'bgb_messages',
+            setAsGroupSummary: false,
+            styleInformation: MessagingStyleInformation(
+              Person(name: tr('من')),
+              messages: styleMessages,
+              groupConversation: !isDm,
+              conversationTitle: convTitle,
+            ),
+            importance: Importance.high,
+            priority: Priority.high,
+            playSound: sound,
+            enableVibration: true,
+            channelShowBadge: true,
+          ),
+        ),
+        payload: payloadFor(channel, peer),
+      );
+    } catch (_) {}
+  }
+
   static Future<void> _show(String title, String body,
       {String channel = ''}) async {
     // جلوگیری از رگبار نوتیف: حداکثر یک اعلان در هر ۲۵ ثانیه به‌ازای هر گفتگو
-    if (channel.isNotEmpty && channel != 'call') {
+    // (اعلان‌های عمومی/هشدار همیشه رد می‌شوند — کول‌داون فقط برای گفتگوهاست
+    // که مسیرشان _showConversation است؛ این مسیر فقط هشدارهای سیستمی است.)
+    if (channel.isNotEmpty && channel != 'call' && channel != 'alert') {
       final now = DateTime.now().millisecondsSinceEpoch;
       final prev = _lastShownByChannel[channel] ?? 0;
       if (now - prev < _notifCooldownMs) return;

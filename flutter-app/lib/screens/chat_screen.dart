@@ -50,6 +50,42 @@ class ChatScreen extends StatefulWidget {
   static bool consumeBack() =>
       _instances.isEmpty ? false : _instances.last._consumeBack();
 
+  /// برگشت سیستمی برای نمونهٔ مشخصِ روی صفحه (نه لزوماً آخرین ساخته‌شده):
+  /// ریشهٔ برنامه فقط از چتی می‌پرسد که واقعاً دیده می‌شود.
+  static bool consumeBackFor(Widget w) {
+    for (final s in _instances) {
+      if (identical(s.widget, w)) return s._consumeBack();
+    }
+    return consumeBack();
+  }
+
+  /// نمونهٔ تب اصلی گفتگو (بدون dmPerson) — برای بازکردن مستقیم از نوتیف و
+  /// دکمه‌های «گفت گو»؛ اگر ساخته نشده باشد پاسخ null است.
+  static _ChatScreenState? _tabInstance() {
+    for (final s in _instances) {
+      if (s.widget.dmPerson == null) return s;
+    }
+    return _instances.isEmpty ? null : _instances.last;
+  }
+
+  /// کانالی که باید بلافاصله پس از بارگذاری فهرست چت‌ها باز شود
+  /// (دیپ‌لینک نوتیفیکیشن). در initState مصرف می‌شود.
+  static String? pendingChannelId;
+
+  /// بازکردن مستقیم یک مکالمه (کانال/گروه/عمومی) — از کلیک روی نوتیفیکیشن.
+  static void openChannelDirect(String channelId) {
+    if (channelId.isEmpty) return;
+    pendingChannelId = channelId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (pendingChannelId != channelId) return; // initState خودش مصرفش کرده
+      final st = _tabInstance();
+      if (st != null && st.mounted) {
+        st._openChannelById(channelId);
+        pendingChannelId = null;
+      }
+    });
+  }
+
   /// سابقهٔ «داخل مکالمه بودن» — از نسخهٔ ۱.۱۷.۶ نوار منوی پایین هنگام باز
   /// بودن گفتگو دیگر پنهان نمی‌شود (گزارش کاربر: «باکس منو پایین» دیده
   /// نمی‌شد)؛ این ناتیفایر برای سازگاری باقی مانده و HomeShell دیگر از آن
@@ -75,7 +111,7 @@ class ChatScreen extends StatefulWidget {
   /// این راه‌انداز برای دکمه‌های «گفت گو» است تا مستقیم و بی‌درنگ وارد
   /// مکالمه شود، به‌جای push یک صفحهٔ ChatScreen جداگانه.
   static void openDmDirect(String uid) {
-    final state = _instances.isEmpty ? null : _instances.last;
+    final state = _tabInstance();
     if (state != null && state.mounted) {
       state._openDm(uid);
       pendingDmUid = null;
@@ -260,7 +296,15 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     _initRealtime();
-    _loadEntries().then((_) {
+    _loadEntries().then((_) async {
+      // دیپ‌لینک نوتیفیکیشن: اگر کانال مشخصی در انتظار بازشدن است اول همان.
+      if (ChatScreen.pendingChannelId != null &&
+          ChatScreen.pendingChannelId!.isNotEmpty) {
+        final chId = ChatScreen.pendingChannelId!;
+        ChatScreen.pendingChannelId = null;
+        await _openChannelById(chId);
+        return;
+      }
       if (activeChatId != null) {
         _loadConversation(activeChatId!);
       } else if (mounted && MediaQuery.sizeOf(context).width >= 840 && entries.isNotEmpty) {
@@ -668,14 +712,64 @@ class _ChatScreenState extends State<ChatScreen> {
     if (activeChatId != null) {
       final cid = activeChatId!;
       final txt = input.text;
+      unawaited(DraftStore.setDraft(cid, txt));
+      if (widget.dmPerson != null) {
+        // این نمونه به‌صورت صفحهٔ جداگانه روی صفحهٔ قبلی push شده (مثلاً
+        // DM بازشده از داخل کانال): یک برگشت باید کل صفحه را ببندد تا
+        // کاربر دقیقاً به همان صفحهٔ قبلی برگردد، نه فهرست چت‌ها.
+        backView(context);
+        return true;
+      }
       // همان منطق دکمهٔ فلش هدر مکالمه: ذخیرهٔ پیش‌نویس، بستن مکالمه، رفرش فهرست
       setState(() => activeChatId = null);
       ChatScreen._syncInConversation();
-      DraftStore.setDraft(cid, txt);
       _loadEntries(silent: true);
       return true;
     }
     return false;
+  }
+
+  /// بازکردن مکالمه با شناسهٔ کانال (از دیپ‌لینک نوتیفیکیشن) — اگر در فهرست
+  /// بارگذاری‌شده نباشد، فهرست تازه خوانده و دوباره تلاش می‌شود.
+  Future<void> _openChannelById(String channelId) async {
+    if (!mounted) return;
+    for (final e in entries) {
+      if (e.id == channelId) {
+        await _openEntry(e);
+        return;
+      }
+    }
+    await _loadEntries(silent: true);
+    if (!mounted) return;
+    for (final e in entries) {
+      if (e.id == channelId) {
+        await _openEntry(e);
+        return;
+      }
+    }
+  }
+
+  /// تپ روی نام/عکس فرستندهٔ پیام:
+  /// داخل چت خصوصی ← صفحهٔ پروفایل او؛ داخل گروه/کانال ← چت خصوصی با او
+  /// (به‌صورت صفحهٔ push‌شده روی همین صفحه تا برگشت دقیقاً به اینجا بیاید).
+  void _onSenderTap(Map<String, dynamic> m) {
+    final pid = '${m['i'] ?? ''}';
+    if (pid.isEmpty || pid == Session.myId) return;
+    if (dmWith != null) {
+      openView(context, PersonScreen(personId: pid));
+      return;
+    }
+    final peer = AppData.instance.byId(pid);
+    if (peer == null) return;
+    final perm = canChatWith(peer, Session.myId, Session.isAdmin);
+    if (!perm.allowed) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 5),
+        content: Text(perm.reason),
+      ));
+      return;
+    }
+    openView(context, ChatScreen(dmPerson: pid));
   }
 
   Future<void> _openEntry(_ChatEntry e) async {
@@ -765,6 +859,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _loadConversation(String cid, {bool silent = false}) async {
     NotifService.activeChannel = cid;
+    // مکالمه دیده شد: اعلان انباشتهٔ همین گفتگو پاک شود.
+    NotifService.clearForChannel(cid);
     final key = cid == 'local' ? 'local_notes' : 'chat_$cid';
     Unread.markRead(cid);
     SeenReceipts.post(cid);
@@ -2471,6 +2567,12 @@ class _ChatScreenState extends State<ChatScreen> {
                             if (activeChatId != null) {
                               await DraftStore.setDraft(activeChatId!, input.text);
                             }
+                            if (widget.dmPerson != null) {
+                              // DMی که روی صفحهٔ قبلی (مثلاً کانال) push شده:
+                              // برگشت یعنی بستن کل صفحه و بازگشت دقیق به قبلی.
+                              if (mounted) backView(context);
+                              return;
+                            }
                             setState(() => activeChatId = null);
                             ChatScreen._syncInConversation();
                             _loadEntries(silent: true);
@@ -2980,7 +3082,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                       dt.day != dt2.day;
                                 })();
 
-                            final isGroup = def?.kind != 'channel' && dmWith == null && activeChatId != 'local';
+                            // نام فرستنده در همهٔ گفتگوهای چندنفره (گروه و کانال) نشان
+                            // داده شود؛ فقط در چت خصوصی و یادداشت‌های شخصی نه.
+                            final isGroup = dmWith == null && activeChatId != 'local';
                             final timeText = dt == null
                                 ? ''
                                 : toFaDigits(
@@ -3400,12 +3504,16 @@ class _ChatScreenState extends State<ChatScreen> {
                       if (showSender && sender.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(
-                            sender,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: TelegramPalette.senderColor('${m['i'] ?? sender}'),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _onSenderTap(m),
+                            child: Text(
+                              sender,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: TelegramPalette.senderColor('${m['i'] ?? sender}'),
+                              ),
                             ),
                           ),
                         ),
@@ -3533,10 +3641,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           return full.isNotEmpty ? full : sender;
                         }(),
                         radius: 14,
-                        onTap: () {
-                          final pid = '${m['i'] ?? ''}';
-                          if (pid.isNotEmpty) openView(context, PersonScreen(personId: pid));
-                        },
+                        onTap: () => _onSenderTap(m),
                       )
                     : null,
               ),

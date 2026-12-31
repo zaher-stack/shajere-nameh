@@ -91,6 +91,7 @@ class _SearchScreenState extends State<SearchScreen> {
               const SizedBox(height: 14),
               AdvancedSearchField(
                 controller: ctrl,
+                storageKey: 'main-search',
                 initialOptions: _searchOptions,
                 onChanged: _onChanged,
                 autofocus: false,

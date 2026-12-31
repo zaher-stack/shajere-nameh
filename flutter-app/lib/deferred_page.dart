@@ -41,24 +41,17 @@ class _DeferredPageState extends State<DeferredPage> {
   void _start() {
     _timer?.cancel();
     _timedOut = false;
-    final f = widget.load().timeout(const Duration(seconds: 15));
+    final f = widget.load().timeout(const Duration(seconds: 30));
     _future = f;
     f.then((_) {
       _timer?.cancel();
-    }).catchError((e) {
+    }).catchError((_) {
       _timer?.cancel();
-      if (kIsWeb && mounted) {
-        final msg = '$e'.toLowerCase();
-        if (msg.contains('loading') ||
-            msg.contains('chunk') ||
-            msg.contains('deferred') ||
-            msg.contains('timeout') ||
-            msg.contains('failed')) {
-          clearWebCachesAndReload(once: true);
-        }
-      }
+      // خطای بارگذاری کش‌ها را پاک نمی‌کند: فقط صفحهٔ خطا با «تلاش مجدد»
+      // نشان داده می‌شود تا دانلودهای کش‌شدهٔ برنامه از بین نروند.
+      if (mounted) setState(() => _timedOut = true);
     });
-    _timer = Timer(const Duration(seconds: 15), () {
+    _timer = Timer(const Duration(seconds: 30), () {
       if (mounted) setState(() => _timedOut = true);
     });
   }

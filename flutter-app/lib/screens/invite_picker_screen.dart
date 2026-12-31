@@ -90,6 +90,7 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                 ),
                 const SizedBox(height: 10),
                 AdvancedSearchField(
+                  storageKey: 'invite-picker',
                   controller: ctrl,
                   initialOptions: const SearchOptions(),
                   onChanged: _search,

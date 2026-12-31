@@ -358,7 +358,11 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int index = 0;
-  final List<Widget> _stack = [];
+  // پشتهٔ اورلیِ هر تب جدا نگه داشته می‌شود تا جابه‌جایی بین تب‌ها مسیر
+  // برگشت را پاک نکند: از صفحه‌ای عمیق در یک تب به تب دیگر می‌رویم و با
+  // دکمهٔ برگشت دقیقاً به همان صفحهٔ قبلی (با اورلی‌های خودش) برمی‌گردیم.
+  final List<List<Widget>> _stacks = List.generate(5, (_) => <Widget>[]);
+  List<Widget> get _stack => _stacks[index];
   final List<int> _tabHistory = [0];
   /// تب‌هایی که دست‌کم یک‌بار نشان داده شده‌اند؛ بقیه در IndexedStack
   /// تا اولین نمایش ساخته نمی‌شوند (شروع سرد سریع‌تر و بدون تایمرهای اضافی)
@@ -386,6 +390,30 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // تا حتی صفحات push‌شده با Navigator هم بتوانند به تب گفتگو بروند.
+    globalChatOpener = (uid) => _goToChat(uid);
+    // کلیک روی نوتیفیکیشن: دقیقاً همان گفتگو باز شود (نه فقط برنامه).
+    NotifService.onTapPayload = _openFromPayload;
+    final pendingNotif = NotifService.pendingPayload;
+    if (pendingNotif != null) {
+      NotifService.pendingPayload = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openFromPayload(pendingNotif);
+      });
+    }
+    if (kIsWeb) {
+      // برنامه با کلیک روی نوتیف مرورگر باز شده: ?open=<channel>&u=<peer>
+      final openCh = Uri.base.queryParameters['open'] ?? '';
+      final openPeer = Uri.base.queryParameters['u'] ?? '';
+      if (openCh.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _goToChat(openPeer.isEmpty ? null : openPeer);
+            if (openPeer.isEmpty) ChatScreen.openChannelDirect(openCh);
+          }
+        });
+      }
+    }
     unawaited(_setForegroundFlag(true));
     unawaited(Unread.refreshTotal());
     _rtSub = WsChatTransport.instance.events.listen(_handleGlobalRealtime);
@@ -533,10 +561,31 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   bool get _canGoBack =>
       _stack.isNotEmpty || _tabHistory.length > 1 || index != 0;
 
+  /// ویجتِ بالای صفحهٔ فعلی — اگر DeferredPage باشد سازنده‌اش صدا زده می‌شود
+  /// تا نوع واقعی صفحهٔ زیر آن مشخص شود (مثلاً پنل مدیریت تنبل‌بار).
+  Widget _visibleTopWidget() {
+    Widget w = _stack.isEmpty ? _tabScreen(index) : _stack.last;
+    if (w is DeferredPage) {
+      try {
+        w = w.builder(context);
+      } catch (_) {
+        // سازنده نتوانست ویجت بسازد؛ همان DeferredPage باقی می‌ماند.
+      }
+    }
+    return w;
+  }
+
   void _goBack() {
-    // یک گام به عقب: اگر چتِ قابل‌مشاهده داخل مکالمه/انتخاب/جستجوست، اول همان را ببند
-    final visible = _stack.isEmpty ? _tabScreen(index) : _stack.last;
-    if (visible is ChatScreen && ChatScreen.consumeBack()) return;
+    // یک گام به عقب: اگر صفحهٔ قابل‌مشاهده خودش مدیریت برگشت داخلی دارد
+    // (چت: مکالمه/انتخاب/جستجو، پنل مدیریت: تب‌ها و زیرتب‌هایش) اول همان مصرف کند.
+    final visible = _visibleTopWidget();
+    if (visible is ChatScreen && ChatScreen.consumeBackFor(visible)) return;
+    // نام نوع به‌صورت رشته‌ای مقایسه می‌شود چون AdminPanelScreen در کتابخانهٔ
+    // deferred است و لمس مستقیم نوعش پیش از loadLibrary خطا می‌دهد.
+    if (visible.runtimeType.toString() == 'AdminPanelScreen') {
+      final h = adminBackHandler;
+      if (h != null && h()) return;
+    }
     if (_stack.isNotEmpty) {
       _popView();
       return;
@@ -560,19 +609,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _selectTab(int i) {
     if (i == index) {
+      // تپ دوباره روی تب فعلی: فقط اورلی‌های همان تب پاک می‌شوند (ریشهٔ تب).
       if (_stack.isNotEmpty) setState(() => _stack.clear());
       return;
     }
+    // جابه‌جایی تب، پشتهٔ اورلی هیچ تبی را پاک نمی‌کند تا برگشت سیستمی
+    // همیشه به صفحهٔ قبلیِ همان تب برگردد.
     setState(() {
-      _stack.clear();
-      _tabHistory.add(i);
+      if (_tabHistory.isEmpty || _tabHistory.last != i) {
+        _tabHistory.add(i);
+        if (_tabHistory.length > 64) _tabHistory.removeAt(0);
+      }
       index = i;
     });
   }
 
   void _goToHome() {
     setState(() {
-      _stack.clear();
+      for (final s in _stacks) {
+        s.clear();
+      }
       index = 0;
       _tabHistory
         ..clear()
@@ -582,7 +638,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _goToMoreMenu() {
     setState(() {
-      _stack.clear();
       if (_tabHistory.isEmpty || _tabHistory.last != 4) {
         _tabHistory.add(4);
       }
@@ -590,10 +645,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  /// بازکردن گفتگوی مشخص از payload کلیک نوتیفیکیشن.
+  void _openFromPayload(String payload) {
+    if (!mounted) return;
+    final uri = Uri.tryParse(payload);
+    if (uri == null) return;
+    final c = uri.queryParameters['c'] ?? '';
+    final u = uri.queryParameters['u'] ?? '';
+    if (u.isNotEmpty) {
+      _goToChat(u);
+    } else if (c.isNotEmpty) {
+      _goToChat();
+      ChatScreen.openChannelDirect(c);
+    }
+  }
+
   /// رفتن مستقیم به تب گفتگو (index=1) و بازکردن DM با uid سیگنال‌داده‌شده
   void _goToChat([String? uid]) {
     setState(() {
-      _stack.clear();
       if (_tabHistory.isEmpty || _tabHistory.last != 1) {
         _tabHistory.add(1);
       }

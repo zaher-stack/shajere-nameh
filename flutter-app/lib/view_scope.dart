@@ -42,14 +42,26 @@ void openView(BuildContext context, Widget view) {
   }
 }
 
+/// بازکنندهٔ سراسری تب گفتگو — HomeShell در initState آن را ثبت می‌کند تا
+/// حتی از داخل صفحات push‌شده با Navigator (که ViewScope بالای سرشان نیست)
+/// دکمهٔ «گفت گو» درست کار کند.
+void Function(String uid)? globalChatOpener;
+
+/// هندلر برگشت داخلی پنل مدیریت — خود پنل هنگام mount ثبتش می‌کند و
+/// HomeShell وقتی پنل روی صفحه است از آن می‌پرسد (یک گام به عقب).
+bool Function()? adminBackHandler;
+
 /// رفتن به تب گفتگو و بازکردن مستقیم گفتگوی خصوصی با کاربر `uid`.
 /// به‌جای push یک ChatScreen مجزا، تب گفتگوی اصلی را تست می‌کند تا
 /// دکمه «گفت گو» مستقیم و بی‌درنگ وارد مکالمه شود.
-/// NOTE: fallback push مستقیم از call site (person_screen) انجام می‌شود.
 void goToChatDm(BuildContext context, String uid) {
   final scope = ViewScope.maybeOf(context);
   if (scope != null && scope.goToChat != null) {
     scope.goToChat!(uid);
+    return;
+  }
+  if (globalChatOpener != null) {
+    globalChatOpener!(uid);
     return;
   }
   // Fallback: وقتی تب گفتگو در دسترس نیست (ViewScope بدون goToChat یا

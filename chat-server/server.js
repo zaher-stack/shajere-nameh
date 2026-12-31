@@ -152,7 +152,7 @@ function locPushTexts(lang, title, body, titleCkb, bodyCkb, isCall) {
   };
 }
 
-async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', callData = null, titleCkb = null, bodyCkb = null }) {
+async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', callData = null, titleCkb = null, bodyCkb = null, senderName = '' }) {
   if (!fcmCreds || !pool) return;
   const isCall = ch === 'call';
   if (!isCall && !isPushChatChannel(ch)) return;
@@ -230,6 +230,8 @@ async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, tit
         const dataPayload = {
           type: isCall ? 'call' : 'msg',
           ch: String(ch || ''),
+          senderName: String(senderName || ''),
+          senderUid: String(senderUid || ''),
           tag: stableTag,
           url: String(url || '/'),
           msgId: String(msgId || ''),
@@ -246,10 +248,6 @@ async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, tit
         const msgBody = {
           message: {
             token: String(r.fcm_token),
-            notification: {
-              title: lt.title,
-              body: lt.body,
-            },
             data: dataPayload,
             android: {
               priority: 'HIGH',
@@ -339,8 +337,8 @@ function isPushChatChannel(ch) {
   return true;
 }
 
-async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', actions = null, callData = null, titleCkb = null, bodyCkb = null }) {
-  dispatchFcmPush({ ch, senderUid, targetUids, title, body, tag, url, msgMs, msgId, callData, titleCkb, bodyCkb });
+async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, title = 'بگ‌زاده‌های بانه', body = 'پیام جدید دارید', tag = '', url = '/', msgMs = 0, msgId = '', actions = null, callData = null, titleCkb = null, bodyCkb = null, senderName = '' }) {
+  dispatchFcmPush({ ch, senderUid, targetUids, title, body, tag, url, msgMs, msgId, callData, titleCkb, bodyCkb, senderName });
   if (!webPush || !vapidKeys) return;
   const isCall = ch === 'call';
   if (!isCall && !isPushChatChannel(ch)) return;
@@ -453,6 +451,7 @@ async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, tit
         renotify: isCall,
         url: String(url || '/'),
         ch: String(ch || ''),
+        senderName: String(senderName || ''),
         id: String(msgId || ''),
         ...(Array.isArray(acts) ? { actions: acts } : {}),
         t: now,
@@ -476,6 +475,12 @@ async function dispatchWebPush({ ch = '', senderUid = '', targetUids = null, tit
   } catch (e) {
     console.error('[push] dispatch failed:', e && e.message);
   }
+}
+
+// نام نمایشی فرستنده که کلاینت کنار پیام می‌فرستد — فقط برای عنوان اعلان پس‌زمینه
+function pnClean(v) {
+  const s = String(v || '').replace(/\s+/g, ' ').trim();
+  return s.slice(0, 60);
 }
 
 function pushMetaForChannel(ch) {
@@ -2823,7 +2828,7 @@ const server = http.createServer(async (req, res) => {
       deliverDmPeers(ch, frame);
       if (!b.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, titleCkb: pm.titleCkb, bodyCkb: pm.bodyCkb, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
+        dispatchWebPush({ ch, senderUid: uid, title: pm.title, body: pm.body, titleCkb: pm.titleCkb, bodyCkb: pm.bodyCkb, senderName: pnClean(b.pn), tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
       }
       return sendJson(res, 201, { ok: true, seq: Number(saved.seq), server_ms: Date.now() });
     } catch (_) {
@@ -4276,7 +4281,7 @@ wss.on('connection', async (ws, req) => {
       deliverDmPeers(ch, frame);
       if (!j.no_push) {
         const pm = pushMetaForChannel(ch);
-        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, titleCkb: pm.titleCkb, bodyCkb: pm.bodyCkb, tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
+        dispatchWebPush({ ch, senderUid: ws._uid, title: pm.title, body: pm.body, titleCkb: pm.titleCkb, bodyCkb: pm.bodyCkb, senderName: pnClean(j.pn), tag: `bgb-${ch}`, url: '/', msgMs: Number(saved.created_ms), msgId: String(saved.msg_id) });
       }
       try {
         if (ws.readyState === WebSocket.OPEN) {

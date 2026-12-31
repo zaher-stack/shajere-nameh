@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
   <title>بگ‌زاده‌های بانه</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="flutter_bootstrap.js?v=1.17.43-211" as="script">
+  <link rel="preload" href="flutter_bootstrap.js?v=1.17.44-212" as="script">
   <script>
     // شروع موازی دانلود هسته Wasm — فقط اگر مرورگر دقیقاً همان بررسی‌های dart2wasm بوت‌استرپ را پاس کند؛
     // در غیر این صورت هیچ پیش‌بارگیری انجام نمی‌شود و مسیر JS قبلی دست‌نخورده می‌ماند.
@@ -127,7 +127,7 @@
       <div class="sk-row"><div class="sk-ava"></div><div class="sk-lines"><div class="sk-l1 mid"></div><div class="sk-l2"></div></div></div>
     </div>
     <button class="sp-retry" id="sp-retry" onclick="location.reload()">تلاش مجدد</button>
-    <div class="sp-ver">v1.17.43</div>
+    <div class="sp-ver">v1.17.44</div>
   </div>
   <div id="pwa-install-banner">
     <div class="pwa-ico">📥</div>
@@ -209,7 +209,7 @@
         try { window.__bgbBooted = true; } catch (_) {} if (splash) { splash.classList.add('done'); setTimeout(function () { try { splash.remove(); } catch (_) {} }, 300); }
         clearInterval(tick); clearTimeout(slow); clearTimeout(hint);
       }
-      var st = [[34,'در حال دریافت موتور گرافیکی (فقط بار اول)…'],[56,'در حال دریافت هسته برنامه…'],[74,'در حال آماده‌سازی رابط کاربری…'],[86,'تقریباً آماده است…']], si = 0;
+      var st = [[34,'در حال آماده‌سازی برنامه…'],[56,'در حال بارگذاری…'],[74,'در حال آماده‌سازی رابط کاربری…'],[86,'تقریباً آماده است…']], si = 0;
       var tick = setInterval(function () {
         if (si < st.length) { setProgress(st[si][0], foT(st[si][1])); si++; } else if (pct < 94) setProgress(pct + 1, null);
         if (document.querySelector('flt-glass-pane') || document.querySelector('flutter-view')) dismiss();
@@ -246,7 +246,10 @@
       function hide() { b.style.display = 'none'; }
       function show() { if (!standalone && !dismissed) b.style.display = 'flex'; }
       x.addEventListener('click', function () { hide(); dismissed = true; try { localStorage.setItem('pwa_banner_dismissed', '1'); } catch (_) {} });
-      window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; show(); });
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault(); deferred = e; show();
+        try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (_) {}
+      });
       btn.addEventListener('click', function () { if (deferred) { deferred.prompt(); deferred.userChoice.then(function () { deferred = null; hide(); }); } });
       window.addEventListener('appinstalled', hide);
       if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream && !standalone) {
@@ -303,7 +306,7 @@
         if (booted()) return;
         dropPending();
         var s = document.createElement('script');
-        s.src = origin + '/flutter_bootstrap.js?v=1.17.43-211';
+        s.src = origin + '/flutter_bootstrap.js?v=1.17.44-212';
         s.async = true;
         s.onerror = function () { nextBootstrap(); };
         pending.push(s);
@@ -414,14 +417,18 @@
         if (booted() || !(navigator.serviceWorker && navigator.serviceWorker.controller)) return;
         var lp = 0; try { lp = window.__bgbLastProgress || 0; } catch (_) {}
         if (lp && Date.now() - lp < 25000) return; // دانلود در جریان است؛ روی نت کند دخالت نکن
-        var rk = 'bgb_hardreset_1', triedR = false;
-        try { triedR = !!sessionStorage.getItem(rk); sessionStorage.setItem(rk, '1'); } catch (_) {}
-        if (triedR) return;
+        var tries = 0;
+        try { tries = parseInt(sessionStorage.getItem('bgb_hardreset_n') || '0', 10) || 0; sessionStorage.setItem('bgb_hardreset_n', String(tries + 1)); } catch (_) {}
+        if (tries >= 2) return;
         Promise.resolve()
           .then(function () { return navigator.serviceWorker.getRegistrations(); })
           .then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister().catch(function () {}); })); })
-          .then(function () { return caches.keys(); })
-          .then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k).catch(function () {}); })); })
+          .then(function () {
+            // بار اول فقط ثبت SW تازه می‌شود؛ کش‌های نسخه دست‌نخورده می‌مانند.
+            // پاک‌کردن کامل کش فقط آخرین سنگر است (دومین تلاش ناموفق در سشن).
+            if (tries < 1) return null;
+            return caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k).catch(function () {}); })); });
+          })
           .then(function () { location.reload(); })
           .catch(function () { location.reload(); });
       }, 35000);
@@ -434,7 +441,7 @@
       setTimeout(function () { clearInterval(iv); startApp(); }, 4000);
       // رویدادمحور (مطمئن در تب پس‌زمینه، جایی که تایمرها کند می‌شوند):
       navigator.serviceWorker.addEventListener('controllerchange', function () { clearInterval(iv); startApp(); });
-      navigator.serviceWorker.register('/sw.js?v=1.17.42-210', { scope: '/', updateViaCache: 'none' }).then(function (reg) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).then(function (reg) {
         regRef = reg;
         if (navigator.serviceWorker.controller) { clearInterval(iv); startApp(); }
       }).catch(function () { clearInterval(iv); startApp(); });

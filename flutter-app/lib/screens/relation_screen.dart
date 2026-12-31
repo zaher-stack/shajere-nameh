@@ -99,6 +99,7 @@ class _PersonPicker extends StatelessWidget {
           )
         else
           AdvancedSearchField(
+            storageKey: 'relation-search',
             onChanged: onQuery,
             initialOptions: const SearchOptions(),
             textDirection: TextDirection.rtl,

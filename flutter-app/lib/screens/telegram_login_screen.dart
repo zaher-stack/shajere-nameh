@@ -5,13 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../chat_transport.dart';
 
 import '../data.dart';
 import '../i18n.dart';
 import '../session.dart';
 import '../sessions.dart';
 import '../telegram_auth.dart';
-import '../theme.dart';
 
 /// صفحهٔ ورود با تلگرام: شماره وارد می‌شود، کاربر به ربات هدایت می‌شود و
 /// پس از اشتراک شماره از طریق لینک بازگشتی (ربات) مقایسه و ورود انجام می‌شود.
@@ -33,6 +34,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   bool _handling = false;
   String _message = '';
   bool _notInTree = false;
+  bool _showQr = false;
   String _canonicalForAdmin = '';
   Timer? _donePoll;
   String _waitingToken = '';
@@ -40,6 +42,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(ChatThemeStore.load());
     tgLoginScreenActive = true;
     final stream = telegramReturnStream();
     _linkSub = stream?.listen(_onLink, onError: (_) {});
@@ -102,6 +105,42 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
       return true;
     }
     return false;
+  }
+
+  /// هویت بصری صفحه (ساده و سبک، به‌سبک تلگرام): پس‌زمینه با دارک‌مد کاربر
+  /// می‌خواند و رنگ اصلی دکمهٔ «بعدی» آبی تلگرام است.
+  static const Color _tgBlue = Color(0xFF2AABEE);
+
+  /// نام کشور فعلی بر اساس پیش‌شماره (پیش‌فرض: ایران).
+  String _countryName() => ccCtrl.text.trim() == '964'
+      ? tr('عراق')
+      : tr('ایران');
+
+  /// «ورود با کد QR»: یک توکن تازه ساخته و QR لینک شروع ربات با همان توکن
+  /// نشان داده می‌شود؛ اسکن با تلگرام گوشی دیگر و تأیید در ربات، ورود را
+  /// کامل می‌کند (در وب، نظرسنج سیگنال اتمام مثل جریان معمولی کار می‌کند).
+  void _qrLogin() {
+    if (_busy || _waiting) return;
+    final tok = newTelegramToken();
+    setState(() {
+      _showQr = true;
+      _waiting = true;
+      _waitingToken = tok;
+      _message = '';
+    });
+    unawaited(saveTgPending(token: tok, phone: ''));
+    _startDonePoll(tok);
+  }
+
+  /// بازکردن دوبارهٔ تلگرام از حالت انتظار (نیتیو: برنامهٔ تلگرام).
+  Future<void> _openTelegramExternal() async {
+    if (_waitingToken.isEmpty) return;
+    try {
+      await launchUrl(
+        Uri.parse(telegramBotStartUrl(_waitingToken)),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
   }
 
   Future<void> _pickCountry() async {
@@ -219,7 +258,10 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
     );
     await saveTgPending(token: token, phone: canonical);
     if (!mounted) return;
-    setState(() => _waiting = true);
+    setState(() {
+      _waiting = true;
+      _showQr = false;
+    });
     _startDonePoll(token);
     bool launched = false;
     try {
@@ -246,6 +288,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
     if (!mounted) return;
     setState(() {
       _waiting = false;
+      _showQr = false;
       _message = '';
     });
   }
@@ -296,192 +339,327 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(tr('ورود با تلگرام')),
-        backgroundColor: Brand.navy,
-        foregroundColor: Colors.white,
-      ),
-      body: Container(
-        decoration: const BoxDecoration(gradient: Brand.gradient),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
+    // ظاهر ساده و سبک به‌سبک تلگرام: ستون باریک وسط صفحه، عنوان، ردیف کشور،
+    // پیش‌شماره + شماره با خط زیر (فعال: آبی)، دکمهٔ بزرگ «بعدی» و لینک QR.
+    // پس‌زمینه با دارک‌مد چت کاربر هماهنگ می‌شود.
+    return ValueListenableBuilder<bool>(
+      valueListenable: ChatThemeStore.darkMode,
+      builder: (context, dark, _) {
+        final bg = dark ? const Color(0xFF17212B) : Colors.white;
+        final fg = dark ? const Color(0xFFF5F5F5) : const Color(0xFF222222);
+        final muted =
+            dark ? const Color(0xFF8A9BA8) : const Color(0xFF8E8E8E);
+        final line =
+            dark ? const Color(0xFF2B3945) : const Color(0xFFDBDBDB);
+        const errColor = Color(0xFFE53935);
+
+        InputDecoration underline(String? hint) => InputDecoration(
+              hintText: hint,
+              hintStyle: TextStyle(
+                color: muted.withOpacity(0.65),
+                fontSize: 16,
+                letterSpacing: 1.2,
+              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: line),
+              ),
+              focusedBorder: const UnderlineInputBorder(
+                borderSide: BorderSide(color: _tgBlue, width: 2),
+              ),
+              border: UnderlineInputBorder(
+                borderSide: BorderSide(color: line),
+              ),
+            );
+
+        final nextBtnStyle = ElevatedButton.styleFrom(
+          backgroundColor: _tgBlue,
+          foregroundColor: Colors.white,
+          minimumSize: const Size.fromHeight(50),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+        );
+
+        Widget header(String title, String subtitle) => Column(
+              children: [
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: const BoxDecoration(
+                      color: _tgBlue,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.send_rounded,
+                        size: 32, color: Colors.white),
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                const SizedBox(height: 20),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, height: 1.5, color: muted),
+                ),
+              ],
+            );
+
+        Widget messageText() => Text(
+              _message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: errColor, fontSize: 12),
+            );
+
+        Widget formPanel() => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // ردیف کشور (بازکردن انتخاب‌گر کشور)
+                InkWell(
+                  onTap: _busy ? null : _pickCountry,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: line),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _countryName(),
+                            style: TextStyle(fontSize: 16, color: fg),
+                          ),
+                        ),
+                        Icon(Icons.arrow_drop_down_rounded, color: muted),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                // پیش‌شماره (راست‌ترین خانه) + شماره ملی (راست‌چین)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Brand.teal.withOpacity(0.12),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.send_rounded,
-                          size: 34,
-                          color: Brand.teal,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      tr('با ورود با تلگرام، شماره‌ی شما باید دقیقاً همان شماره‌ی ثبت‌شده در شجره‌نامه باشد.'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Brand.textMuted),
-                    ),
-                    const SizedBox(height: 16),
-                    if (!_waiting) ...[
-                      // پیش‌شماره (راست‌ترین خانه) + شماره ملی (راست‌چین).
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 96,
-                            child: TextField(
-                              controller: ccCtrl,
-                              keyboardType: TextInputType.phone,
-                              textDirection: TextDirection.ltr,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                  fontSize: 17,
-                                  letterSpacing: 1.2,
-                                  fontWeight: FontWeight.bold),
-                              inputFormatters: [
-                                LatinDigitsInputFormatter(),
-                                LengthLimitingTextInputFormatter(4),
-                              ],
-                              decoration: InputDecoration(
-                                labelText: tr('پیش‌شماره'),
-                                prefixText: '+',
-                                suffixIcon: IconButton(
-                                  icon: const Icon(
-                                      Icons.arrow_drop_down_rounded),
-                                  tooltip: tr('انتخاب کشور'),
-                                  onPressed: _pickCountry,
-                                ),
-                              ),
-                              onChanged: (_) => _onInputChanged(),
-                              onSubmitted: (_) => _start(),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: ctrl,
-                              keyboardType: TextInputType.phone,
-                              textDirection: TextDirection.rtl,
-                              style: const TextStyle(
-                                  fontSize: 17,
-                                  letterSpacing: 1.5,
-                                  fontWeight: FontWeight.bold),
-                              inputFormatters: [
-                                LatinDigitsInputFormatter(),
-                                LengthLimitingTextInputFormatter(11),
-                              ],
-                              decoration: InputDecoration(
-                                labelText: tr('شماره موبایل'),
-                                hintText: '912 345 6789',
-                                hintStyle: TextStyle(
-                                  color:
-                                      Brand.textMuted.withOpacity(0.3),
-                                  fontSize: 16,
-                                  letterSpacing: 1.2,
-                                ),
-                              ),
-                              onChanged: (_) => _onInputChanged(),
-                              onSubmitted: (_) => _start(),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_message.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          _message,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Brand.coral, fontSize: 12),
-                        ),
-                      ],
-                      if (_notInTree) ...[
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.person_add_rounded),
-                          label: Text(tr('ارتباط با مدیر برای ثبت شماره')),
-                          onPressed: _openAdminContact,
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(46),
-                          textStyle: const TextStyle(
-                              fontFamily: 'Vazirmatn',
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold),
-                        ),
-                        onPressed: _busy ? null : _start,
-                        child: _busy
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2))
-                            : Text(tr('تأیید')),
-                      ),
-                    ] else ...[
-                      const Center(child: CircularProgressIndicator()),
-                      const SizedBox(height: 14),
-                      Text(
-                        tr('در انتظار بازگشت از تلگرام…'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        tr('پس از اشتراک شماره در ربات، دکمهٔ «تأیید و ادامه» را بزنید تا به برنامه برگردید.'),
+                    SizedBox(
+                      width: 84,
+                      child: TextField(
+                        controller: ccCtrl,
+                        keyboardType: TextInputType.phone,
+                        textDirection: TextDirection.ltr,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                            fontSize: 12, color: Brand.textMuted),
-                      ),
-                      if (_message.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          _message,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Brand.coral, fontSize: 12),
+                          fontSize: 17,
+                          letterSpacing: 1.2,
+                          fontWeight: FontWeight.bold,
+                          color: fg,
                         ),
-                      ],
-                      const SizedBox(height: 16),
-                      OutlinedButton(
-                        onPressed: _busy ? null : _cancelWaiting,
-                        child: Text(tr('لغو')),
+                        inputFormatters: [
+                          LatinDigitsInputFormatter(),
+                          LengthLimitingTextInputFormatter(4),
+                        ],
+                        decoration: underline(null).copyWith(prefixText: '+'),
+                        onChanged: (_) => _onInputChanged(),
+                        onSubmitted: (_) => _start(),
                       ),
-                      if (kIsWeb) ...[
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: _busy ? null : _reopenBot,
-                          child: Text(tr('تلگرام باز نشد؟ اینجا بزنید')),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: ctrl,
+                        keyboardType: TextInputType.phone,
+                        textDirection: TextDirection.rtl,
+                        style: TextStyle(
+                          fontSize: 17,
+                          letterSpacing: 1.5,
+                          fontWeight: FontWeight.bold,
+                          color: fg,
                         ),
+                        inputFormatters: [
+                          LatinDigitsInputFormatter(),
+                          LengthLimitingTextInputFormatter(11),
+                        ],
+                        decoration: underline('912 345 6789'),
+                        onChanged: (_) => _onInputChanged(),
+                        onSubmitted: (_) => _start(),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_message.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  messageText(),
+                ],
+                if (_notInTree) ...[
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.person_add_rounded),
+                    label: Text(tr('ارتباط با مدیر برای ثبت شماره')),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _tgBlue,
+                      side: const BorderSide(color: _tgBlue),
+                      minimumSize: const Size.fromHeight(46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: _openAdminContact,
+                  ),
+                ],
+                const SizedBox(height: 26),
+                ElevatedButton(
+                  style: nextBtnStyle,
+                  onPressed: _busy ? null : _start,
+                  child: _busy
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
+                      : Text(tr('بعدی')),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: _busy ? null : _qrLogin,
+                  style: TextButton.styleFrom(foregroundColor: _tgBlue),
+                  child: Text(tr('ورود با کد QR')),
+                ),
+              ],
+            );
+
+        Widget qrPanel() => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: line),
+                    ),
+                    child: _waitingToken.isEmpty
+                        ? const SizedBox(
+                            width: 220,
+                            height: 220,
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                  color: _tgBlue),
+                            ),
+                          )
+                        : QrImageView(
+                            data: telegramBotStartUrl(_waitingToken),
+                            version: QrVersions.auto,
+                            size: 220,
+                            backgroundColor: Colors.white,
+                          ),
+                  ),
+                ),
+                if (_message.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  messageText(),
+                ],
+                const SizedBox(height: 14),
+                TextButton(
+                  onPressed: _busy ? null : _cancelWaiting,
+                  style: TextButton.styleFrom(foregroundColor: _tgBlue),
+                  child: Text(tr('لغو')),
+                ),
+              ],
+            );
+
+        Widget waitingPanel() => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 30),
+                const Center(
+                  child: CircularProgressIndicator(color: _tgBlue),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  tr('در انتظار بازگشت از تلگرام…'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.bold, color: fg),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr('پس از اشتراک شماره در ربات، دکمهٔ «تأیید و ادامه» را بزنید تا به برنامه برگردید.'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, height: 1.5, color: muted),
+                ),
+                if (_message.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  messageText(),
+                ],
+                const SizedBox(height: 22),
+                ElevatedButton(
+                  style: nextBtnStyle,
+                  onPressed: _busy
+                      ? null
+                      : (kIsWeb ? _reopenBot : _openTelegramExternal),
+                  child: Text(tr('باز کردن تلگرام')),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: _busy ? null : _cancelWaiting,
+                  style: TextButton.styleFrom(foregroundColor: muted),
+                  child: Text(tr('لغو')),
+                ),
+              ],
+            );
+
+        return Scaffold(
+          backgroundColor: bg,
+          appBar: AppBar(
+            backgroundColor: bg,
+            foregroundColor: fg,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+          ),
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_waiting && !_showQr)
+                        waitingPanel()
+                      else ...[
+                        header(
+                          _showQr
+                              ? tr('ورود با کد QR')
+                              : tr('شماره تلفن شما'),
+                          _showQr
+                              ? tr('برای ورود، این کد را با تلگرام یک گوشی دیگر اسکن کنید.')
+                              : tr('با ورود با تلگرام، شماره‌ی شما باید دقیقاً همان شماره‌ی ثبت‌شده در شجره‌نامه باشد.'),
+                        ),
+                        const SizedBox(height: 30),
+                        if (_showQr) qrPanel() else formPanel(),
                       ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

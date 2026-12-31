@@ -60,24 +60,88 @@ Future<void> _firebaseBgHandler(RemoteMessage message) async {
         ),
       );
     } else {
-      final tag = '${data['tag'] ?? 'bgb-msg'}';
+      final ch = '${data['ch'] ?? ''}';
+      final sender = '${data['senderName'] ?? ''}';
+      final isDm = ch.startsWith('dm_');
+      final convTitle = isDm && sender.isNotEmpty ? sender : title;
+      // انباشته‌کردن روی پیام‌های قبلی همین گفتگو (همان ذخیره‌ای که فرانت هم می‌خواند)
+      var inboxEntries = <Map<String, Object>>[];
+      String myId = '';
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        myId = prefs.getString('my_id') ?? '';
+        final raw = prefs.getString('notif_inbox_v1') ?? '{}';
+        final all = jsonDecode(raw) as Map<String, dynamic>;
+        final cur = (all[ch] as List?) ?? const [];
+        inboxEntries = cur
+            .whereType<Map>()
+            .map((e) => <String, Object>{
+                  's': '${e['s'] ?? ''}',
+                  'b': '${e['b'] ?? ''}',
+                  't': (e['t'] as num?)?.toInt() ?? 0,
+                })
+            .toList();
+        final ts = int.tryParse('${data['msgMs'] ?? ''}') ??
+            DateTime.now().millisecondsSinceEpoch;
+        inboxEntries.add(<String, Object>{
+          's': sender.isNotEmpty ? sender : convTitle,
+          'b': body,
+          't': ts,
+        });
+        while (inboxEntries.length > 12) {
+          inboxEntries.removeAt(0);
+        }
+        all[ch] = inboxEntries;
+        await prefs.setString('notif_inbox_v1', jsonEncode(all));
+      } catch (_) {}
+      String peer = '';
+      if (isDm && myId.isNotEmpty) {
+        final parts = ch.split('_');
+        if (parts.length == 3) {
+          peer = parts[1] == myId ? parts[2] : (parts[2] == myId ? parts[1] : '');
+        }
+      }
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final styleMessages = inboxEntries
+          .map((mm) => Message(
+                '${mm['b'] ?? ''}',
+                DateTime.fromMillisecondsSinceEpoch(
+                    ((mm['t'] as num?)?.toInt() ?? 0) > 0
+                        ? (mm['t'] as num).toInt()
+                        : nowMs),
+                Person(name: '${mm['s'] ?? convTitle}'),
+              ))
+          .toList();
       await plugin.show(
-        tag.hashCode & 0x7fffffff,
-        title,
+        ch.isEmpty ? 10001 : (10000 + (ch.hashCode & 0x3FFFFFFF)),
+        convTitle,
         body,
         NotificationDetails(
           android: AndroidNotificationDetails(
             'chat',
             tr('پیام‌ها و اعلان‌ها'),
             icon: 'ic_stat_notify',
+            largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             color: const Color(0xFF145DA0),
-            tag: tag,
+            tag: ch.isNotEmpty ? 'bgb-$ch' : 'bgb-msg',
+            groupKey: 'bgb_messages',
+            setAsGroupSummary: false,
+            styleInformation: MessagingStyleInformation(
+              Person(name: tr('من')),
+              messages: styleMessages,
+              groupConversation: !isDm,
+              conversationTitle: convTitle,
+            ),
             importance: Importance.high,
             priority: Priority.high,
             playSound: true,
             enableVibration: true,
           ),
         ),
+        payload: Uri(scheme: 'bgbopen', host: 'chat', queryParameters: {
+          'c': ch,
+          if (peer.isNotEmpty) 'u': peer,
+        }).toString(),
       );
     }
   } catch (_) {}

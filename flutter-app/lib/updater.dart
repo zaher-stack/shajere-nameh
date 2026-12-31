@@ -9,8 +9,6 @@ import 'net_client.dart';
 import 'bspatch_stub.dart'
     if (dart.library.io) 'bspatch_io.dart';
 import 'abi_stub.dart' if (dart.library.ffi) 'abi_io.dart' as abi_info;
-import 'web_cache_stub.dart'
-    if (dart.library.js_interop) 'web_cache_web.dart' as web_cache;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_secret.dart';
@@ -317,17 +315,9 @@ class Updater {
       updateDownloadUrl.value = null;
       _autoRunning = false;
     } else if (kIsWeb) {
-      // وب: اگر ورژن سرور (apkVersion در appmeta) جدیدتر از ورژن فعلی وب
-      // باشد، خودکار کش Service Worker و کش‌های مرورگر را پاک کرده و
-      // مجدد بارگذاری می‌کنیم تا ورژن آخر در هر ورود بالا بیايد — بدون
-      // نیاز به پاک‌سازی رم و اجرا دستی.
-      if (apkVersion.isNotEmpty &&
-          apkVersion != currentAppVersion &&
-          _isNewer(apkVersion, currentAppVersion)) {
-        phase.value = tr('در حال دریافت آخرین نسخهٔ وب…');
-        await web_cache.clearWebCachesAndReload(once: true);
-        phase.value = '';
-      }
+      // وب: به‌روزرسانی نسخه کاملاً بر عهدهٔ Service Worker است (کش نسخه‌دار
+      // + مهاجرت فایل‌های بی‌تغییر + دانلود فقط فایل‌های تغییرکرده). این‌جا
+      // هیچ‌وقت کش‌ها پاک نمی‌شوند تا ورودهای بعدی سریع و بی‌ترافیک باشند.
       updateDownloadUrl.value = null;
       _autoRunning = false;
     } else if (!kIsWeb &&
