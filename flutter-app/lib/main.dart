@@ -858,7 +858,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (me?.rootDistance != null) ...[
                     const SizedBox(width: 7),
                     Expanded(
-                      child: _statChip(_faGrouped(me!.rootDistance),
+                      child: _statChip(_faGrouped(me!.rootDistance!),
                           'تا میرمحمدخان',
                           onTap: () => showGenerationStatsSheet(context)),
                     ),
