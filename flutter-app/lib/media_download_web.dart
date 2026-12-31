@@ -1,4 +1,5 @@
 import 'dart:js_interop';
+import 'i18n.dart';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 import 'net_client.dart';
@@ -83,13 +84,13 @@ Future<MediaDownloadResult> saveMediaFile({
           urlObj.callMethod<JSAny?>('revokeObjectURL'.toJS, blobUrl.toJS);
         } catch (_) {}
       });
-      return MediaDownloadResult(true, 'دانلود «$safe» آغاز شد ✓');
+      return MediaDownloadResult(true, trf('دانلود «{0}» آغاز شد ✓', [safe]));
     }
   } catch (_) {}
   try {
     _triggerAnchorDownload(pathOrUrl, safe);
-    return MediaDownloadResult(true, 'درخواست دانلود «$safe» ارسال شد ✓');
+    return MediaDownloadResult(true, trf('درخواست دانلود «{0}» ارسال شد ✓', [safe]));
   } catch (_) {
-    return const MediaDownloadResult(false, 'دانلود فایل ناموفق بود.');
+    return       MediaDownloadResult(false, tr('دانلود فایل ناموفق بود.'));
   }
 }

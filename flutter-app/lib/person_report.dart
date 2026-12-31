@@ -1,4 +1,5 @@
 import 'data.dart';
+import 'i18n.dart';
 import 'notify_admin.dart';
 import 'session.dart';
 
@@ -8,10 +9,10 @@ Future<bool> reportPersonProblem(Person p, String note) async {
   final reporterId = Session.myId;
   final reporterName = reporterId.isNotEmpty
       ? (AppData.instance.byId(reporterId)?.displayName ?? reporterId)
-      : 'کاربر';
+      : tr('کاربر');
   final cleanNote = note.trim();
   return sendToAdmin(
-    'گزارش مغایرت: ${p.displayName}',
+    trf('گزارش مغایرت: {0}', [p.displayName]),
     'گزارش‌دهنده: $reporterName ($reporterId)\n'
         'پروفایل دارای مغایرت: ${p.displayName} — شناسه: ${p.id}\n'
         'توضیحات:\n$cleanNote',

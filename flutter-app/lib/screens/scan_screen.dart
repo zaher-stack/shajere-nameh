@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../theme.dart';
 
@@ -22,7 +23,7 @@ class _ScanScreenState extends State<ScanScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('اسکن کد دعوت'),
+        title:       Text(tr('اسکن کد دعوت')),
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
       ),
@@ -55,14 +56,14 @@ class _ScanScreenState extends State<ScanScreen> {
             left: 0,
             right: 0,
             child: Column(
-              children: const [
+              children:       [
                 Text(
-                  'QR کد دعوت را در قاب بالا قرار دهید',
+                  tr('QR کد دعوت را در قاب بالا قرار دهید'),
                   style: TextStyle(color: Colors.white, fontSize: 14),
                 ),
                 SizedBox(height: 6),
                 Text(
-                  'به‌صورت خودکار خوانده می‌شود',
+                  tr('به‌صورت خودکار خوانده می‌شود'),
                   style: TextStyle(color: Colors.white70, fontSize: 11),
                 ),
               ],

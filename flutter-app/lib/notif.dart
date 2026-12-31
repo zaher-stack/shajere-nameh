@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -125,10 +126,10 @@ class NotifService {
             AndroidFlutterLocalNotificationsPlugin>();
         if (android != null) {
           await android.requestNotificationsPermission();
-          await android.createNotificationChannel(const AndroidNotificationChannel(
+          await android.createNotificationChannel(      AndroidNotificationChannel(
             'chat',
-            'پیام‌ها و اعلان‌ها',
-            description: 'اعلان فوری پیام‌ها، اطلاعیه‌ها و چت‌های شخصی',
+            tr('پیام‌ها و اعلان‌ها'),
+            description: tr('اعلان فوری پیام‌ها، اطلاعیه‌ها و چت‌های شخصی'),
             importance: Importance.high,
             playSound: true,
             enableVibration: true,
@@ -136,8 +137,8 @@ class NotifService {
           ));
           await android.createNotificationChannel(AndroidNotificationChannel(
             'calls_v2',
-            'تماس‌های ورودی',
-            description: 'اعلان تمام‌صفحه و زنگ بلند تماس‌های صوتی و تصویری ورودی',
+            tr('تماس‌های ورودی'),
+            description: tr('اعلان تمام‌صفحه و زنگ بلند تماس‌های صوتی و تصویری ورودی'),
             importance: Importance.max,
             playSound: true,
             sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
@@ -459,7 +460,7 @@ class NotifService {
               '${m['n'] ?? 'پیام جدید'}',
               body.isNotEmpty
                   ? body
-                  : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد'),
+                  : (img.isNotEmpty ? tr('تصویر فرستاد') : tr('پیام صوتی فرستاد')),
               channel: ch);
           if (mk.isNotEmpty && _notifiedKeys.add(mk)) changed = true;
         }
@@ -504,7 +505,7 @@ class NotifService {
         title,
         body,
         NotificationDetails(
-          android: AndroidNotificationDetails('chat', 'پیام‌ها و اعلان‌ها',
+          android: AndroidNotificationDetails('chat', tr('پیام‌ها و اعلان‌ها'),
               icon: 'ic_stat_notify',
               largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
               color: const Color(0xFF145DA0),
@@ -538,8 +539,8 @@ class NotifService {
   }) async {
     if (kIsWeb) {
       await notif_platform.showWebNotification(
-        video ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',
-        '$fromName در حال تماس با شماست',
+        video ? tr('تماس تصویری ورودی') : tr('تماس صوتی ورودی'),
+        trf('{0} در حال تماس با شماست', [fromName]),
         channel: 'call',
       );
       return;
@@ -547,12 +548,12 @@ class NotifService {
     try {
       await _plugin.show(
         _incomingCallNotifId,
-        video ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',
-        '$fromName در حال تماس با شماست',
+        video ? tr('تماس تصویری ورودی') : tr('تماس صوتی ورودی'),
+        trf('{0} در حال تماس با شماست', [fromName]),
         NotificationDetails(
           android: AndroidNotificationDetails(
             'calls_v2',
-            'تماس‌های ورودی',
+            tr('تماس‌های ورودی'),
             icon: 'ic_stat_notify',
             largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             color: const Color(0xFF145DA0),
@@ -791,12 +792,12 @@ class Presence {
   }
 
   static String fmt(int t) {
-    if (t == 0) return 'نامشخص';
+    if (t == 0) return tr('نامشخص');
     final d = DateTime.fromMillisecondsSinceEpoch(t);
     final now = DateTime.now();
     final hm = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
     if (d.year == now.year && d.month == now.month && d.day == now.day) {
-      return 'امروز $hm';
+      return trf('امروز {0}', [hm]);
     }
     return FundRegistry.faJalaliDateTime(d);
   }

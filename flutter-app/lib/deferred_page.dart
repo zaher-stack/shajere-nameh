@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'theme.dart';
@@ -14,13 +15,13 @@ class DeferredPage extends StatefulWidget {
   final String label;
   final bool fullScreen;
 
-  const DeferredPage({
+        DeferredPage({
     super.key,
     required this.load,
     required this.builder,
-    this.label = 'در حال بارگذاری…',
+    String? label,
     this.fullScreen = false,
-  });
+  }) : label = label ?? tr('در حال بارگذاری…');
 
   @override
   State<DeferredPage> createState() => _DeferredPageState();
@@ -85,7 +86,7 @@ class _DeferredPageState extends State<DeferredPage> {
         if (snap.hasError || _timedOut) {
           return Scaffold(
             backgroundColor: Brand.bg,
-            appBar: AppBar(title: const Text('خطا در بارگذاری')),
+            appBar: AppBar(title:       Text(tr('خطا در بارگذاری'))),
             body: Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -97,8 +98,8 @@ class _DeferredPageState extends State<DeferredPage> {
                     const SizedBox(height: 12),
                     Text(
                       kIsWeb
-                          ? 'بارگذاری این بخش انجام نشد. ممکن است نسخه‌ی قدیمی در کش مرورگر مانده باشد.'
-                          : 'بارگذاری این بخش انجام نشد. اتصال اینترنت را بررسی کنید.',
+                          ? tr('بارگذاری این بخش انجام نشد. ممکن است نسخه‌ی قدیمی در کش مرورگر مانده باشد.')
+                          : tr('بارگذاری این بخش انجام نشد. اتصال اینترنت را بررسی کنید.'),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
@@ -110,13 +111,13 @@ class _DeferredPageState extends State<DeferredPage> {
                         FilledButton.icon(
                           onPressed: _retry,
                           icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('تلاش مجدد'),
+                          label:       Text(tr('تلاش مجدد')),
                         ),
                         if (kIsWeb)
                           OutlinedButton.icon(
                             onPressed: () => clearWebCachesAndReload(once: false),
                             icon: const Icon(Icons.system_update_rounded),
-                            label: const Text('به‌روزرسانی به آخرین نسخه'),
+                            label:       Text(tr('به‌روزرسانی به آخرین نسخه')),
                           ),
                       ],
                     ),

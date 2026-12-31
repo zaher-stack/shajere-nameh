@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
 import '../data.dart';
@@ -82,7 +83,7 @@ class _SearchScreenState extends State<SearchScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('🔍 جستجو در شجره',
+                    Text(tr('🔍 جستجو در شجره'),
                   style: TextStyle(
                       color: Colors.white,
                       fontSize: 21,
@@ -95,8 +96,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 autofocus: false,
                 textDirection: TextDirection.rtl,
                 onSubmitted: (_) => _run(ctrl.text),
-                decoration: const InputDecoration(
-                  hintText: 'نام، سال، مکان، تماس یا زندگینامه…',
+                decoration:       InputDecoration(
+                  hintText: tr('نام، سال، مکان، تماس یا زندگینامه…'),
                   prefixIcon: Icon(Icons.search_rounded),
                 ),
               ),
@@ -105,24 +106,24 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         Expanded(
           child: !searched
-              ? const Center(
+              ?       Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text('👨‍👩‍👧‍👦', style: TextStyle(fontSize: 44)),
                       SizedBox(height: 10),
-                      Text('نام فرد موردنظر را بنویسید',
+                      Text(tr('نام فرد موردنظر را بنویسید'),
                           style: TextStyle(color: Brand.textMuted)),
                       SizedBox(height: 4),
-                      Text('مثلاً: رضا احمدی',
+                      Text(tr('مثلاً: رضا احمدی'),
                           style:
                               TextStyle(color: Brand.textMuted, fontSize: 12)),
                     ],
                   ),
                 )
               : results.isEmpty
-                  ? const Center(
-                      child: Text('موردی پیدا نشد',
+                  ?       Center(
+                      child: Text(tr('موردی پیدا نشد'),
                           style: TextStyle(color: Brand.textMuted)))
                   : ListView.builder(
                       padding: const EdgeInsets.only(top: 8, bottom: 16),
@@ -153,8 +154,8 @@ class _SearchScreenState extends State<SearchScreen> {
                                     fontSize: 16.5),
                                 children: [
                                   if (p.deceased)
-                                    const TextSpan(
-                                      text: '  مرحوم',
+                                          TextSpan(
+                                      text: tr('  مرحوم'),
                                       style: TextStyle(
                                           fontSize: 10.5,
                                           color: Brand.textMuted,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'dart:isolate';
 import 'dart:io';
 import 'dart:typed_data';
@@ -92,7 +93,7 @@ class Person {
     );
   }
 
-  String get displayName => name.isEmpty ? '(نامشخص)' : name;
+  String get displayName => name.isEmpty ? tr('(نامشخص)') : name;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -145,32 +146,32 @@ class SubClan {
   }
 }
 
-const titleWords = {
-  'حاج',
-  'حاجی',
-  'حاجیه',
-  'مام',
-  'ماما',
-  'وستا',
-  'میر',
-  'میرزا',
-  'خان',
-  'خانم',
-  'بیگم',
-  'بگ',
-  'آغا',
-  'آقا',
-  'شیخ',
-  'ملا',
-  'مولانا',
-  'سید',
-  'سیده',
-  'بابا',
-  'دکتر',
-  'مهندس',
-  'استاد',
-  'شازاده',
-  'سردار',
+final titleWords = {
+  tr('حاج'),
+  tr('حاجی'),
+  tr('حاجیه'),
+  tr('مام'),
+  tr('ماما'),
+  tr('وستا'),
+  tr('میر'),
+  tr('میرزا'),
+  tr('خان'),
+  tr('خانم'),
+  tr('بیگم'),
+  tr('بگ'),
+  tr('آغا'),
+  tr('آقا'),
+  tr('شیخ'),
+  tr('ملا'),
+  tr('مولانا'),
+  tr('سید'),
+  tr('سیده'),
+  tr('بابا'),
+  tr('دکتر'),
+  tr('مهندس'),
+  tr('استاد'),
+  tr('شازاده'),
+  tr('سردار'),
 };
 
 String shortName(String full) {
@@ -264,8 +265,8 @@ List<String> _rawRelatedNames(Person person, Map<String, Person> persons) {
   ].where((v) => v.trim().isNotEmpty).toList();
 }
 
-const Set<String> _visibleBoilerplateChars = {
-  'ب', 'ا', 'ن', 'و', 'ی', 'خ', 'د', 'ه', 'ف', 'ر', 'ز', 'ل', 'م', 'ح', 'ظ',
+final Set<String> _visibleBoilerplateChars = {
+  tr('ب'), tr('ا'), tr('ن'), tr('و'), tr('ی'), tr('خ'), tr('د'), tr('ه'), tr('ف'), tr('ر'), tr('ز'), tr('ل'), tr('م'), tr('ح'), tr('ظ'),
 };
 
 Int32List _intersectSorted(Int32List a, Int32List b) {
@@ -600,10 +601,10 @@ class AppData {
       out.add(SubClan(
         id: cid,
         name: s.id == kHawareKholId
-            ? 'X هواره خول'
-            : (s.name.isNotEmpty ? s.name : (old?.name ?? 'شاخه ${i + 1}')),
+            ? tr('X هواره خول')
+            : (s.name.isNotEmpty ? s.name : (old?.name ?? trf('شاخه {0}', [i + 1]))),
         anchor: s.id,
-        desc: old?.desc ?? 'شاخهٔ ${s.displayName} (فرزند سلیمان بگ)',
+        desc: old?.desc ?? trf('شاخهٔ {0} (فرزند سلیمان بگ)', [s.displayName]),
         parent: null,
         council: old?.council,
       ));
@@ -1134,16 +1135,16 @@ class AppData {
     final parts = <String>[];
     final father = p.fatherId.isNotEmpty ? byId(p.fatherId) : null;
     if (father != null && father.name.isNotEmpty) {
-      parts.add('فرزند ${shortName(father.name)}');
+      parts.add(trf('فرزند {0}', [shortName(father.name)]));
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      parts.add('اهل ${p.surnameAtBirth}');
+      parts.add(trf('اهل {0}', [p.surnameAtBirth]));
     } else if (p.surnameNow.isNotEmpty) {
-      parts.add('اهل ${p.surnameNow}');
+      parts.add(trf('اهل {0}', [p.surnameNow]));
     }
     if (p.subClanId != null) {
       final c = clanById(p.subClanId!);
-      if (c != null) parts.add('شاخه‌ی ${c.name}');
+      if (c != null) parts.add(trf('شاخه‌ی {0}', [c.name]));
     }
     return parts.join(' · ');
   }
@@ -1830,17 +1831,17 @@ class AppData {
 
 String normKey(String s) {
   var out = s;
-  const ar = {
-    'ي': 'ی',
-    'ى': 'ی',
-    'ك': 'ک',
-    'ة': 'ه',
-    'ؤ': 'و',
-    'إ': 'ا',
-    'أ': 'ا',
-    'ٱ': 'ا',
-    'آ': 'ا',
-    'ئ': 'ی',
+  final ar = {
+    'ي': tr('ی'),
+    'ى': tr('ی'),
+    'ك': tr('ک'),
+    'ة': tr('ه'),
+    'ؤ': tr('و'),
+    'إ': tr('ا'),
+    'أ': tr('ا'),
+    'ٱ': tr('ا'),
+    'آ': tr('ا'),
+    'ئ': tr('ی'),
   };
   ar.forEach((k, v) => out = out.replaceAll(k, v));
   final sb = StringBuffer();

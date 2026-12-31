@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../view_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
@@ -22,7 +23,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<ReportItem> reports = [];
   final memberNameCtrl = TextEditingController();
   final memberNoteCtrl = TextEditingController();
-  String memberRelation = 'فرزند';
+  String memberRelation = tr('فرزند');
   String inviterName = '';
 
   @override
@@ -84,18 +85,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final pending = reports.where((e) => !e.sent).toList();
     if (pending.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('گزارش جدیدی برای ارسال نیست.')));
+                SnackBar(content: Text(tr('گزارش جدیدی برای ارسال نیست.'))));
       return;
     }
     final msg = ReportStore.buildMessage(
         me?.displayName ?? '', phoneCtrl.text.trim(), birth, pending);
-    final ok = await sendToAdmin('گزارش از ${me?.displayName ?? ''}', msg,
+    final ok = await sendToAdmin(trf('گزارش از {0}', [me?.displayName ?? '']), msg,
         uid: me?.id ?? '');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok
-            ? 'گزارش برای مدیر ارسال شد ✓'
-            : 'ارسال ممکن نشد — بعداً دوباره تلاش کنید.')));
+            ? tr('گزارش برای مدیر ارسال شد ✓')
+            : tr('ارسال ممکن نشد — بعداً دوباره تلاش کنید.'))));
     if (ok) {
       await ReportStore.markAllSent(id);
       reports = await ReportStore.load(id);
@@ -111,17 +112,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final f = me!.fatherId.isNotEmpty ? data.byId(me!.fatherId) : null;
       final m = me!.motherId.isNotEmpty ? data.byId(me!.motherId) : null;
       final p = me!.partnerId.isNotEmpty ? data.byId(me!.partnerId) : null;
-      if (f != null) relatives.add(MapEntry('پدر', f));
-      if (m != null) relatives.add(MapEntry('مادر', m));
-      if (p != null) relatives.add(MapEntry('همسر', p));
+      if (f != null) relatives.add(MapEntry(tr('پدر'), f));
+      if (m != null) relatives.add(MapEntry(tr('مادر'), m));
+      if (p != null) relatives.add(MapEntry(tr('همسر'), p));
       for (final k in data.childrenIds(me!.id)) {
         final x = data.byId(k);
-        if (x != null) relatives.add(MapEntry('فرزند', x));
+        if (x != null) relatives.add(MapEntry(tr('فرزند'), x));
       }
       for (final s in data.siblingsIds(me!.id)) {
         final x = data.byId(s);
         if (x != null) {
-          relatives.add(MapEntry(x.gender == 'Female' ? 'خواهر' : 'برادر', x));
+          relatives.add(MapEntry(x.gender == 'Female' ? tr('خواهر') : tr('برادر'), x));
         }
       }
     }
@@ -133,7 +134,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('تکمیل پروفایل و گزارش‌ها')),
+        title:       Text(tr('تکمیل پروفایل و گزارش‌ها'))),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -143,7 +144,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('📱 اطلاعات من',
+                        Text(tr('📱 اطلاعات من'),
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   if (inviterName.isNotEmpty) ...[
                     const SizedBox(height: 6),
@@ -152,7 +153,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const Icon(Icons.card_giftcard_rounded,
                             size: 16, color: Brand.coral),
                         const SizedBox(width: 6),
-                        Text('دعوت‌شده توسط: $inviterName',
+                        Text(trf('دعوت‌شده توسط: {0}', [inviterName]),
                             style: const TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.bold)),
                       ],
@@ -163,7 +164,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     controller: phoneCtrl,
                     keyboardType: TextInputType.phone,
                     decoration:
-                        const InputDecoration(labelText: 'شماره‌ی تماس'),
+                              InputDecoration(labelText: tr('شماره‌ی تماس')),
                     onChanged: (v) => _saveField('phone_', v.trim()),
                   ),
                   const SizedBox(height: 10),
@@ -173,8 +174,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.calendar_month_rounded),
                           label: Text(birth.isEmpty
-                              ? 'تاریخ تولد (تقویم شمسی)'
-                              : 'تولد: $birth'),
+                              ? tr('تاریخ تولد (تقویم شمسی)')
+                              : trf('تولد: {0}', [birth])),
                           onPressed: () async {
                             final picked = await showJalaliDatePicker(context);
                             if (picked != null) {
@@ -187,8 +188,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'این اطلاعات در گزارش شما برای مدیر ارسال می‌شود و پس از تأیید در شجره ثبت می‌گردد.',
+                        Text(
+                    tr('این اطلاعات در گزارش شما برای مدیر ارسال می‌شود و پس از تأیید در شجره ثبت می‌گردد.'),
                     style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
                   ),
                 ],
@@ -201,14 +202,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('👨‍👩‍👧 بررسی اعضای خانواده',
+                        Text(tr('👨‍👩‍👧 بررسی اعضای خانواده'),
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  const Text('صحت اطلاعات هر نفر را بررسی کنید',
+                        Text(tr('صحت اطلاعات هر نفر را بررسی کنید'),
                       style: TextStyle(fontSize: 11, color: Brand.textMuted)),
                   const SizedBox(height: 4),
-                  const Text(
-                    'علامت‌ها: ✓ اطلاعات تأییدشده · ⚠ نیازمند بررسی یا تکمیل',
+                        Text(
+                    tr('علامت‌ها: ✓ اطلاعات تأییدشده · ⚠ نیازمند بررسی یا تکمیل'),
                     style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
                   ),
                   for (final e in relatives)
@@ -226,18 +227,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           IconButton(
                             icon: const Icon(Icons.check_circle_rounded,
                                 color: Brand.teal),
-                            tooltip: 'درست است',
+                            tooltip: tr('درست است'),
                             onPressed: () {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
+                                        SnackBar(
                                       content:
-                                          Text('تأیید شد ✓')));
+                                          Text(tr('تأیید شد ✓'))));
                             },
                           ),
                           IconButton(
                             icon: const Icon(Icons.report_problem_rounded,
                                 color: Brand.coral),
-                            tooltip: 'مشکل دارد',
+                            tooltip: tr('مشکل دارد'),
                             onPressed: () =>
                                 _reportProblemDialog(e.value),
                           ),
@@ -245,7 +246,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                   if (relatives.isEmpty)
-                    const Text('عضوی ثبت نشده است',
+                          Text(tr('عضوی ثبت نشده است'),
                         style: TextStyle(color: Brand.textMuted)),
                 ],
               ),
@@ -257,39 +258,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('➕ گزارش عضو جدید',
+                        Text(tr('➕ گزارش عضو جدید'),
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  const Text(
-                      'اگر عضوی از خانواده در شجره کم است، این‌جا گزارش دهید تا مدیر اضافه کند.',
+                        Text(
+                      tr('اگر عضوی از خانواده در شجره کم است، این‌جا گزارش دهید تا مدیر اضافه کند.'),
                       style: TextStyle(fontSize: 11, color: Brand.textMuted)),
                   const SizedBox(height: 10),
                   TextField(
                       controller: memberNameCtrl,
-                      decoration: const InputDecoration(labelText: 'نام عضو')),
+                      decoration:       InputDecoration(labelText: tr('نام عضو'))),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     value: memberRelation,
-                    items: const [
-                      DropdownMenuItem(value: 'فرزند', child: Text('فرزند')),
-                      DropdownMenuItem(value: 'برادر', child: Text('برادر')),
-                      DropdownMenuItem(value: 'خواهر', child: Text('خواهر')),
-                      DropdownMenuItem(value: 'همسر', child: Text('همسر')),
-                      DropdownMenuItem(value: 'نوه', child: Text('نوه')),
-                      DropdownMenuItem(value: 'سایر', child: Text('سایر')),
+                    items:       [
+                      DropdownMenuItem(value: tr('فرزند'), child: Text(tr('فرزند'))),
+                      DropdownMenuItem(value: tr('برادر'), child: Text(tr('برادر'))),
+                      DropdownMenuItem(value: tr('خواهر'), child: Text(tr('خواهر'))),
+                      DropdownMenuItem(value: tr('همسر'), child: Text(tr('همسر'))),
+                      DropdownMenuItem(value: tr('نوه'), child: Text(tr('نوه'))),
+                      DropdownMenuItem(value: tr('سایر'), child: Text(tr('سایر'))),
                     ],
                     onChanged: (v) =>
-                        setState(() => memberRelation = v ?? 'سایر'),
+                        setState(() => memberRelation = v ?? tr('سایر')),
                   ),
                   const SizedBox(height: 8),
                   TextField(
                       controller: memberNoteCtrl,
-                      decoration: const InputDecoration(
-                          labelText: 'توضیح (مثلاً فرزند من یا فرزند برادرم)')),
+                      decoration:       InputDecoration(
+                          labelText: tr('توضیح (مثلاً فرزند من یا فرزند برادرم)'))),
                   const SizedBox(height: 10),
                   ElevatedButton.icon(
                     icon: const Icon(Icons.add_rounded),
-                    label: const Text('افزودن به گزارش‌ها'),
+                    label:       Text(tr('افزودن به گزارش‌ها')),
                     onPressed: () {
                       if (memberNameCtrl.text.trim().isEmpty) return;
                       _addReport(
@@ -298,8 +299,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           memberNoteCtrl.text.trim());
                       memberNameCtrl.clear();
                       memberNoteCtrl.clear();
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                          content: Text('به گزارش‌ها اضافه شد ✓')));
+                      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+                          content: Text(tr('به گزارش‌ها اضافه شد ✓'))));
                     },
                   ),
                 ],
@@ -312,7 +313,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('📤 گزارش‌های من ($pendingCount مورد جدید)',
+                  Text(trf('📤 گزارش‌های من ({0} مورد جدید)', [pendingCount]),
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   for (var i = 0; i < reports.length; i++)
@@ -342,14 +343,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                   if (reports.isEmpty)
-                    const Text('هنوز گزارشی ثبت نشده است',
+                          Text(tr('هنوز گزارشی ثبت نشده است'),
                         style: TextStyle(color: Brand.textMuted)),
                   const SizedBox(height: 10),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                         backgroundColor: Brand.coral),
                     icon: const Icon(Icons.send_rounded),
-                    label: const Text('ارسال گزارش به مدیر'),
+                    label:       Text(tr('ارسال گزارش به مدیر')),
                     onPressed: _sendReport,
                   ),
                 ],
@@ -362,22 +363,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('💌 پیام‌های مدیر',
+                        Text(tr('💌 پیام‌های مدیر'),
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 6),
                   FutureBuilder<List<AdminMessage>>(
                     future: fetchAdminMessages(),
                     builder: (ctx, snap) {
                       final replies = (snap.data ?? [])
-                          .where((m) => m.title.startsWith('پاسخ مدیر'))
+                          .where((m) => isAdminReplyTitle(m.title))
                           .toList();
                       if (!snap.hasData) {
-                        return const Text('در حال دریافت…',
+                        return       Text(tr('در حال دریافت…'),
                             style: TextStyle(
                                 fontSize: 11, color: Brand.textMuted));
                       }
                       if (replies.isEmpty) {
-                        return const Text('پیامی از مدیر ندارید',
+                        return       Text(tr('پیامی از مدیر ندارید'),
                             style: TextStyle(
                                 fontSize: 11, color: Brand.textMuted));
                       }
@@ -426,24 +427,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('مشکل اطلاعات ${person.displayName}'),
+        title: Text(trf('مشکل اطلاعات {0}', [person.displayName])),
         content: TextField(
           controller: noteCtrl,
           maxLines: 3,
-          decoration: const InputDecoration(
-              hintText: 'مشکل را بنویسید… (مثلاً نام اشتباه است)'),
+          decoration:       InputDecoration(
+              hintText: tr('مشکل را بنویسید… (مثلاً نام اشتباه است)')),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+              onPressed: () => Navigator.pop(ctx), child:       Text(tr('انصراف'))),
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
               _addReport('problem', person.displayName, noteCtrl.text.trim());
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('مشکل ثبت شد و در گزارش به مدیر می‌رود ✓')));
+              ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+                  content: Text(tr('مشکل ثبت شد و در گزارش به مدیر می‌رود ✓'))));
             },
-            child: const Text('ثبت در گزارش'),
+            child:       Text(tr('ثبت در گزارش')),
           ),
         ],
       ),

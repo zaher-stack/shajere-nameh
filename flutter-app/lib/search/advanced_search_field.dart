@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -137,7 +138,7 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
             if (customSuffix != null) customSuffix,
             if (_controller.text.isNotEmpty)
               IconButton(
-                tooltip: 'پاک کردن',
+                tooltip: tr('پاک کردن'),
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.close_rounded, size: 19),
                 onPressed: () {
@@ -148,7 +149,7 @@ class _AdvancedSearchFieldState extends State<AdvancedSearchField> {
               ),
             IconButton(
               key: const ValueKey<String>('advanced-search-options'),
-              tooltip: 'تنظیمات جستجوی پیشرفته',
+              tooltip: tr('تنظیمات جستجوی پیشرفته'),
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.tune_rounded),
               onPressed: _editOptions,
@@ -215,12 +216,12 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              const ListTile(
+                    ListTile(
                 dense: true,
                 leading: Icon(Icons.manage_search_rounded, color: Brand.teal),
-                title: Text('جستجوی پیشرفته',
+                title: Text(tr('جستجوی پیشرفته'),
                     style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text('بخش‌هایی را که باید جست‌وجو شوند انتخاب کنید.'),
+                subtitle: Text(tr('بخش‌هایی را که باید جست‌وجو شوند انتخاب کنید.')),
               ),
               Flexible(
                 child: SingleChildScrollView(
@@ -230,27 +231,27 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                       _categoryTile(
                         SearchCategory.names,
                         _draft.names,
-                        'نام، نام کوچک، نام مستعار و نام خانوادگی',
+                        tr('نام، نام کوچک، نام مستعار و نام خانوادگی'),
                       ),
                       _categoryTile(
                         SearchCategory.years,
                         _draft.years,
-                        'سال تولد ثبت‌شده',
+                        tr('سال تولد ثبت‌شده'),
                       ),
                       _categoryTile(
                         SearchCategory.places,
                         _draft.places,
-                        'زادگاه و نشانی',
+                        tr('زادگاه و نشانی'),
                       ),
                       _categoryTile(
                         SearchCategory.contact,
                         _draft.contact,
-                        'شمارهٔ تماس و راه‌های ارتباطی',
+                        tr('شمارهٔ تماس و راه‌های ارتباطی'),
                       ),
                       _categoryTile(
                         SearchCategory.biography,
                         _draft.biography,
-                        'زندگینامه و شغل',
+                        tr('زندگینامه و شغل'),
                       ),
                       const Divider(height: 18),
                       SwitchListTile.adaptive(
@@ -258,7 +259,7 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                         dense: true,
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 8),
-                        title: const Text('نادیده گرفتن بزرگی و کوچکی حروف'),
+                        title:       Text(tr('نادیده گرفتن بزرگی و کوچکی حروف')),
                         value: _draft.ignoreCase,
                         onChanged: (value) => setState(() {
                           _draft = _draft.copyWith(ignoreCase: value);
@@ -269,9 +270,9 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                         dense: true,
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 8),
-                        title: const Text('نادیده گرفتن اعراب و نشانه‌ها'),
-                        subtitle: const Text(
-                            'حروف عربی/فارسی و رقم‌های هم‌ارز همسان‌سازی می‌شوند.'),
+                        title:       Text(tr('نادیده گرفتن اعراب و نشانه‌ها')),
+                        subtitle:       Text(
+                            tr('حروف عربی/فارسی و رقم‌های هم‌ارز همسان‌سازی می‌شوند.')),
                         value: _draft.ignoreDiacriticsAndSymbols,
                         onChanged: (value) => setState(() {
                           _draft = _draft.copyWith(
@@ -279,12 +280,12 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                         }),
                       ),
                       const Divider(height: 18),
-                      const Align(
+                            Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: Padding(
                           padding:
                               EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          child: Text('تطبیق واژه‌ها',
+                          child: Text(tr('تطبیق واژه‌ها'),
                               style: TextStyle(
                                   color: Brand.navy,
                                   fontWeight: FontWeight.bold,
@@ -296,9 +297,9 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                         dense: true,
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 8),
-                        title: const Text('همهٔ واژه‌ها'),
-                        subtitle: const Text(
-                            'نتیجه باید همهٔ واژه‌های جست‌وجو را داشته باشد.'),
+                        title:       Text(tr('همهٔ واژه‌ها')),
+                        subtitle:       Text(
+                            tr('نتیجه باید همهٔ واژه‌های جست‌وجو را داشته باشد.')),
                         value: SearchMatchMode.allWords,
                         groupValue: _draft.matchMode,
                         onChanged: (value) {
@@ -312,9 +313,9 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                         dense: true,
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 8),
-                        title: const Text('هرکدام از واژه‌ها'),
-                        subtitle: const Text(
-                            'نتیجه با یکی از واژه‌ها هم نمایش داده می‌شود.'),
+                        title:       Text(tr('هرکدام از واژه‌ها')),
+                        subtitle:       Text(
+                            tr('نتیجه با یکی از واژه‌ها هم نمایش داده می‌شود.')),
                         value: SearchMatchMode.anyWord,
                         groupValue: _draft.matchMode,
                         onChanged: (value) {
@@ -324,7 +325,7 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                         },
                       ),
                       const SizedBox(height: 6),
-                      const Card(
+                            Card(
                         color: Color(0xFFEAF4F2),
                         child: Padding(
                           padding: EdgeInsets.all(12),
@@ -336,7 +337,7 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                               SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'سال، مکان، تماس و زندگینامه فقط برای افرادی جست‌وجو می‌شود که دسترسی دیدن جزئیاتشان را دارید.',
+                                  tr('سال، مکان، تماس و زندگینامه فقط برای افرادی جست‌وجو می‌شود که دسترسی دیدن جزئیاتشان را دارید.'),
                                   style: TextStyle(fontSize: 11, height: 1.7),
                                 ),
                               ),
@@ -356,7 +357,7 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                     Expanded(
                       child: TextButton(
                         onPressed: () => Navigator.pop(context),
-                        child: const Text('انصراف'),
+                        child:       Text(tr('انصراف')),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -364,7 +365,7 @@ class _SearchOptionsSheetState extends State<_SearchOptionsSheet> {
                       child: FilledButton.icon(
                         onPressed: () => Navigator.pop(context, _draft),
                         icon: const Icon(Icons.search_rounded, size: 18),
-                        label: const Text('اعمال جستجو'),
+                        label:       Text(tr('اعمال جستجو')),
                       ),
                     ),
                   ],

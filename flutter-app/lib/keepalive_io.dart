@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
@@ -39,10 +40,10 @@ class _BgNotifTaskHandler extends TaskHandler {
       await _plugin.initialize(settings);
       final android = _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
-      await android?.createNotificationChannel(const AndroidNotificationChannel(
+      await android?.createNotificationChannel(      AndroidNotificationChannel(
         'chat',
-        'پیام‌ها و اعلان‌ها',
-        description: 'اعلان فوری پیام‌ها، اطلاعیه‌ها و چت‌های شخصی',
+        tr('پیام‌ها و اعلان‌ها'),
+        description: tr('اعلان فوری پیام‌ها، اطلاعیه‌ها و چت‌های شخصی'),
         importance: Importance.high,
         playSound: true,
         enableVibration: true,
@@ -229,11 +230,11 @@ class _BgNotifTaskHandler extends TaskHandler {
             final aud = '${m['aud'] ?? ''}';
             if (text.isEmpty && img.isEmpty && aud.isEmpty) continue;
             final title = ch == 'announcements'
-                ? 'اطلاعیه جدید — ${m['n'] ?? 'مدیریت'}'
+                ? trf('اطلاعیه جدید — {0}', [m['n'] ?? tr('مدیریت')])
                 : '${m['n'] ?? 'پیام جدید'}';
             final body = text.isNotEmpty
                 ? text
-                : (img.isNotEmpty ? 'تصویر فرستاد' : 'پیام صوتی فرستاد');
+                : (img.isNotEmpty ? tr('تصویر فرستاد') : tr('پیام صوتی فرستاد'));
             final lastShownCh = prefs.getInt('bg_shown_$ch') ?? 0;
             if (nowMs - lastShownCh >= 25 * 1000) {
               await prefs.setInt('bg_shown_$ch', nowMs);
@@ -244,7 +245,7 @@ class _BgNotifTaskHandler extends TaskHandler {
                 NotificationDetails(
                   android: AndroidNotificationDetails(
                     'chat',
-                    'پیام‌ها و اعلان‌ها',
+                    tr('پیام‌ها و اعلان‌ها'),
                     icon: 'ic_stat_notify',
                     largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
                     color: const Color(0xFF145DA0),
@@ -287,8 +288,8 @@ Future<void> initKeepAlive() async {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'chat_keepalive',
-        channelName: 'اتصال پیام‌ها',
-        channelDescription: 'دریافت فوری پیام‌ها و اعلان‌ها حتی هنگام بسته‌بودن برنامه',
+        channelName: tr('اتصال پیام‌ها'),
+        channelDescription: tr('دریافت فوری پیام‌ها و اعلان‌ها حتی هنگام بسته‌بودن برنامه'),
         channelImportance: NotificationChannelImportance.LOW,
         priority: NotificationPriority.LOW,
       ),
@@ -317,16 +318,16 @@ Future<void> startKeepAlive() async {
     );
     if (await FlutterForegroundTask.isRunningService) {
       await FlutterForegroundTask.updateService(
-        notificationTitle: 'بگ‌زاده‌های بانه',
-        notificationText: 'دریافت فوری پیام‌ها و اعلان‌ها فعال است',
+        notificationTitle: tr('بگ‌زاده‌های بانه'),
+        notificationText: tr('دریافت فوری پیام‌ها و اعلان‌ها فعال است'),
         notificationIcon: iconSpec,
         callback: startBgNotifCallback,
       );
       return;
     }
     final r = await FlutterForegroundTask.startService(
-      notificationTitle: 'بگ‌زاده‌های بانه',
-      notificationText: 'دریافت فوری پیام‌ها و اعلان‌ها فعال است',
+      notificationTitle: tr('بگ‌زاده‌های بانه'),
+      notificationText: tr('دریافت فوری پیام‌ها و اعلان‌ها فعال است'),
       notificationIcon: iconSpec,
       callback: startBgNotifCallback,
     );

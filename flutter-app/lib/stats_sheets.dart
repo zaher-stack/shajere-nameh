@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'i18n.dart';
 import 'data.dart';
 import 'privacy.dart';
 import 'theme.dart';
@@ -89,7 +90,7 @@ Widget _bar(String label, int value, int total, Color color) {
         ),
         SizedBox(
             width: 74,
-            child: Text('${_fa(value)} نفر',
+            child: Text(trf('{0} نفر', [_fa(value)]),
                 textAlign: TextAlign.left,
                 style: const TextStyle(
                     fontSize: 11.5, fontWeight: FontWeight.bold))),
@@ -172,30 +173,30 @@ void showPaternalStatsSheet(BuildContext context) {
   final s = AppData.personStats(people);
   _showSheet(
     context,
-    'نوهٔ میرمحمدخان',
-    'آمار زن/مرد و زنده/فوتیِ زنجیرهٔ پدری تا میرمحمد خان',
+    tr('نوهٔ میرمحمدخان'),
+    tr('آمار زن/مرد و زنده/فوتیِ زنجیرهٔ پدری تا میرمحمد خان'),
     [
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          _tile('${s['total']}', 'کل نوه‌ها', _cTotal),
-          _tile('${s['male']}', 'مرد', _cMale),
-          _tile('${s['female']}', 'زن', _cFemale),
-          _tile('${s['live']}', 'زنده', _cLive),
-          _tile('${s['dead']}', 'فوتی', _cDead),
-          if ((s['other'] ?? 0) > 0) _tile('${s['other']}', 'نامشخص', _cOther),
+          _tile('${s['total']}', tr('کل نوه‌ها'), _cTotal),
+          _tile('${s['male']}', tr('مرد'), _cMale),
+          _tile('${s['female']}', tr('زن'), _cFemale),
+          _tile('${s['live']}', tr('زنده'), _cLive),
+          _tile('${s['dead']}', tr('فوتی'), _cDead),
+          if ((s['other'] ?? 0) > 0) _tile('${s['other']}', tr('نامشخص'), _cOther),
         ],
       ),
-      _sectionTitle('ترکیب جنسیت'),
-      _bar('مرد', s['male'] ?? 0, s['total'] ?? 0, _cMale),
-      _bar('زن', s['female'] ?? 0, s['total'] ?? 0, _cFemale),
+      _sectionTitle(tr('ترکیب جنسیت')),
+      _bar(tr('مرد'), s['male'] ?? 0, s['total'] ?? 0, _cMale),
+      _bar(tr('زن'), s['female'] ?? 0, s['total'] ?? 0, _cFemale),
       if ((s['other'] ?? 0) > 0)
-        _bar('نامشخص', s['other'] ?? 0, s['total'] ?? 0, _cOther),
-      _sectionTitle('زنده و فوتی'),
-      _bar('زنده', s['live'] ?? 0, s['total'] ?? 0, _cLive),
-      _bar('فوتی', s['dead'] ?? 0, s['total'] ?? 0, _cDead),
+        _bar(tr('نامشخص'), s['other'] ?? 0, s['total'] ?? 0, _cOther),
+      _sectionTitle(tr('زنده و فوتی')),
+      _bar(tr('زنده'), s['live'] ?? 0, s['total'] ?? 0, _cLive),
+      _bar(tr('فوتی'), s['dead'] ?? 0, s['total'] ?? 0, _cDead),
     ],
   );
 }
@@ -230,7 +231,7 @@ void showGenerationStatsSheet(BuildContext context) {
       children: [
         Row(
           children: [
-            Text('نسل ${_fa(d)}',
+            Text(trf('نسل {0}', [_fa(d)]),
                 style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold,
@@ -242,7 +243,7 @@ void showGenerationStatsSheet(BuildContext context) {
                 decoration: BoxDecoration(
                     color: Brand.teal.withOpacity(0.15),
                     borderRadius: BorderRadius.circular(6)),
-                child: const Text('این شما',
+                child:       Text(tr('این شما'),
                     style: TextStyle(
                         fontSize: 9.5,
                         fontWeight: FontWeight.bold,
@@ -250,7 +251,7 @@ void showGenerationStatsSheet(BuildContext context) {
               ),
             ],
             const Spacer(),
-            Text('${_fa(g.length)} نفر',
+            Text(trf('{0} نفر', [_fa(g.length)]),
                 style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -279,7 +280,7 @@ void showGenerationStatsSheet(BuildContext context) {
         ),
         const SizedBox(height: 2),
         Text(
-            'مرد ${_fa(st['male']!)} · زن ${_fa(st['female']!)} · زنده ${_fa(st['live']!)} · فوتی ${_fa(st['dead']!)}',
+            trf('مرد {0} · زن {1} · زنده {2} · فوتی {3}', [_fa(st['male']!), _fa(st['female']!), _fa(st['live']!), _fa(st['dead']!)]),
             style: const TextStyle(fontSize: 10.5, color: Colors.black54)),
       ],
     );
@@ -302,20 +303,20 @@ void showGenerationStatsSheet(BuildContext context) {
   }
   _showSheet(
     context,
-    'آمار نسل‌ها',
-    'تعداد هر نسل با جزئیات زن/مرد و زنده/فوتی',
+    tr('آمار نسل‌ها'),
+    tr('تعداد هر نسل با جزئیات زن/مرد و زنده/فوتی'),
     [
       const SizedBox(height: 10),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          _tile('${keys.length}', 'تعداد نسل‌ها', _cTotal),
-          _tile('$grand', 'کل افراد دارای نسل', _cMale),
-          _tile('${data.clans.length}', 'شاخه‌های خاندان', _cOther),
+          _tile('${keys.length}', tr('تعداد نسل‌ها'), _cTotal),
+          _tile('$grand', tr('کل افراد دارای نسل'), _cMale),
+          _tile('${data.clans.length}', tr('شاخه‌های خاندان'), _cOther),
         ],
       ),
-      _sectionTitle('هر نسل'),
+      _sectionTitle(tr('هر نسل')),
       ...rows,
     ],
   );
@@ -346,31 +347,31 @@ void showBranchStatsSheet(BuildContext context, SubClan c) {
   _showSheet(
     context,
     c.name,
-    c.anchor.isNotEmpty ? 'جزئیات زیرمجموعهٔ این شاخه' : 'جزئیات این شاخه',
+    c.anchor.isNotEmpty ? tr('جزئیات زیرمجموعهٔ این شاخه') : tr('جزئیات این شاخه'),
     [
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          _tile('${s['total']}', 'کل نفر', _cTotal),
-          _tile('${s['male']}', 'آقا', _cMale),
-          _tile('${s['female']}', 'خانم', _cFemale),
-          _tile('${s['live']}', 'زنده', _cLive),
-          _tile('${s['dead']}', 'فوتی', _cDead),
-          if ((s['other'] ?? 0) > 0) _tile('${s['other']}', 'نامشخص', _cOther),
+          _tile('${s['total']}', tr('کل نفر'), _cTotal),
+          _tile('${s['male']}', tr('آقا'), _cMale),
+          _tile('${s['female']}', tr('خانم'), _cFemale),
+          _tile('${s['live']}', tr('زنده'), _cLive),
+          _tile('${s['dead']}', tr('فوتی'), _cDead),
+          if ((s['other'] ?? 0) > 0) _tile('${s['other']}', tr('نامشخص'), _cOther),
         ],
       ),
-      _sectionTitle('نمودار جنسیت'),
-      _bar('آقا', s['male'] ?? 0, s['total'] ?? 0, _cMale),
-      _bar('خانم', s['female'] ?? 0, s['total'] ?? 0, _cFemale),
+      _sectionTitle(tr('نمودار جنسیت')),
+      _bar(tr('آقا'), s['male'] ?? 0, s['total'] ?? 0, _cMale),
+      _bar(tr('خانم'), s['female'] ?? 0, s['total'] ?? 0, _cFemale),
       if ((s['other'] ?? 0) > 0)
-        _bar('نامشخص', s['other'] ?? 0, s['total'] ?? 0, _cOther),
-      _sectionTitle('نمودار زنده/فوتی'),
-      _bar('زنده', s['live'] ?? 0, s['total'] ?? 0, _cLive),
-      _bar('فوتی', s['dead'] ?? 0, s['total'] ?? 0, _cDead),
+        _bar(tr('نامشخص'), s['other'] ?? 0, s['total'] ?? 0, _cOther),
+      _sectionTitle(tr('نمودار زنده/فوتی')),
+      _bar(tr('زنده'), s['live'] ?? 0, s['total'] ?? 0, _cLive),
+      _bar(tr('فوتی'), s['dead'] ?? 0, s['total'] ?? 0, _cDead),
       if (top12.isNotEmpty) ...[
-        _sectionTitle('فامیلی‌ها و شهرت‌ها'),
+        _sectionTitle(tr('فامیلی‌ها و شهرت‌ها')),
         Wrap(
           spacing: 7,
           runSpacing: 7,
@@ -387,7 +388,7 @@ void showBranchStatsSheet(BuildContext context, SubClan c) {
               Chip(
                 visualDensity: VisualDensity.compact,
                 backgroundColor: const Color(0xFFF4F1EC),
-                label: Text('+${_fa(rest)} فامیلی دیگر',
+                label: Text(trf('+{0} فامیلی دیگر', [_fa(rest)]),
                     style: const TextStyle(fontSize: 11)),
               ),
           ],
@@ -396,7 +397,7 @@ void showBranchStatsSheet(BuildContext context, SubClan c) {
       // — روستاها/آبادی‌های این شاخه (با توضیح طایفه و لینک پروفایل نیا) —
       ..._villageSection(people, context),
       if (kids.isNotEmpty) ...[
-        _sectionTitle('زیرشاخه‌های مستقیم'),
+        _sectionTitle(tr('زیرشاخه‌های مستقیم')),
         Wrap(
           spacing: 7,
           runSpacing: 7,
@@ -428,10 +429,10 @@ List<Widget> _villageSection(List<Person> people, BuildContext context) {
   final entries = byV.entries.toList()
     ..sort((a, b) => b.value.length.compareTo(a.value.length));
   return [
-    _sectionTitle('روستاها و آبادی‌ها'),
-    const Padding(
+    _sectionTitle(tr('روستاها و آبادی‌ها')),
+          Padding(
       padding: EdgeInsets.only(bottom: 6),
-      child: Text('برای دیدن توضیح طایفه و نیای هر روستا، روی آن بزنید',
+      child: Text(tr('برای دیدن توضیح طایفه و نیای هر روستا، روی آن بزنید'),
           style: TextStyle(fontSize: 10.5, color: Colors.black45)),
     ),
     Wrap(
@@ -492,15 +493,15 @@ void _showVillageSheet(
       spacing: 8,
       runSpacing: 8,
       children: [
-        _tile('${s['total']}', 'کل نفر', _cTotal),
-        _tile('${s['male']}', 'آقا', _cMale),
-        _tile('${s['female']}', 'خانم', _cFemale),
-        _tile('${s['live']}', 'زنده', _cLive),
-        _tile('${s['dead']}', 'فوتی', _cDead),
+        _tile('${s['total']}', tr('کل نفر'), _cTotal),
+        _tile('${s['male']}', tr('آقا'), _cMale),
+        _tile('${s['female']}', tr('خانم'), _cFemale),
+        _tile('${s['live']}', tr('زنده'), _cLive),
+        _tile('${s['dead']}', tr('فوتی'), _cDead),
       ],
     ),
     if (top5.isNotEmpty) ...[
-      _sectionTitle('شهرت‌های شاخص'),
+      _sectionTitle(tr('شهرت‌های شاخص')),
       Wrap(
         spacing: 7,
         runSpacing: 7,
@@ -516,11 +517,11 @@ void _showVillageSheet(
         ],
       ),
     ],
-    _sectionTitle('توضیح طایفه'),
+    _sectionTitle(tr('توضیح طایفه')),
     Text(
       ancestor != null
-          ? 'اهالی «$village» در این شاخه از نوادگان ${displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)} هستند. برای دیدن واضع روستا و نوادگانش، روی دکمهٔ زیر بزنید.'
-          : 'اهالی «$village» در همین شاخه ثبت شده‌اند؛ نیای مشخصی برای این روستا شناسایی نشد.',
+          ? trf('اهالی «{0}» در این شاخه از نوادگان {1} هستند. برای دیدن واضع روستا و نوادگانش، روی دکمهٔ زیر بزنید.', [village, displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)])
+          : trf('اهالی «{0}» در همین شاخه ثبت شده‌اند؛ نیای مشخصی برای این روستا شناسایی نشد.', [village]),
       style: const TextStyle(fontSize: 12, height: 1.8),
     ),
   ];
@@ -529,7 +530,7 @@ void _showVillageSheet(
     children.add(ElevatedButton.icon(
       icon: const Icon(Icons.person_rounded, size: 17),
       label: Text(
-          'مشاهدهٔ پروفایل ${displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)}'),
+          trf('مشاهدهٔ پروفایل {0}', [displayNameFor(ancestor, myId: Session.myId, isAdmin: Session.isAdmin)])),
       onPressed: () {
         // بستن هر دو لایهٔ شیت (روستا + آمار) تا پروفایل نیا
         // زیر شیت آمار گم نشود (openView روی پشتهٔ ViewScope می‌نشیند)
@@ -542,8 +543,8 @@ void _showVillageSheet(
 
   _showSheet(
     context,
-    'روستای $village',
-    '${_fa(villagers.length)} نفر از این روستا در این شاخه',
+    trf('روستای {0}', [village]),
+    trf('{0} نفر از این روستا در این شاخه', [_fa(villagers.length)]),
     children,
   );
 }

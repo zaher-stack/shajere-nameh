@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../chat.dart';
 import '../data.dart';
@@ -182,36 +183,36 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
     final grandfather = father == null ? null : _byId(father.fatherId);
     final paternalGM = father == null ? null : _byId(father.motherId);
 
-    const bloodHint =
-        'اگر نام درست است «تأیید»، اگر اشتباه است «مغایرت» بزنید و نام درست را بنویسید. اگر عضوی ثبت نشده، نامش را در فرم افزودن بنویسید.';
-    const marriageHint =
-        'این نسبت با ازدواج وارد خانواده شده است؛ لطفاً نام خودش، نام پدر و نام مادرش را هم بنویسید. اگر از طایفه میرمحمدخان است علامت بزنید تا در شجره‌نامه ثبت شود.';
+    final bloodHint =
+        tr('اگر نام درست است «تأیید»، اگر اشتباه است «مغایرت» بزنید و نام درست را بنویسید. اگر عضوی ثبت نشده، نامش را در فرم افزودن بنویسید.');
+    final marriageHint =
+        tr('این نسبت با ازدواج وارد خانواده شده است؛ لطفاً نام خودش، نام پدر و نام مادرش را هم بنویسید. اگر از طایفه میرمحمدخان است علامت بزنید تا در شجره‌نامه ثبت شود.');
 
-    _addStep('پدر', bloodHint, [father],
-        addRole: 'پدر',
-        roleOf: (_) => 'پدر');
-    _addStep('پدربزرگ (پدرِ پدر)', bloodHint, [grandfather],
-        addRole: 'پدربزرگ', roleOf: (_) => 'پدربزرگ');
-    _addStep('فرزندان', bloodHint, [
+    _addStep(tr('پدر'), bloodHint, [father],
+        addRole: tr('پدر'),
+        roleOf: (_) => tr('پدر'));
+    _addStep(tr('پدربزرگ (پدرِ پدر)'), bloodHint, [grandfather],
+        addRole: tr('پدربزرگ'), roleOf: (_) => tr('پدربزرگ'));
+    _addStep(tr('فرزندان'), bloodHint, [
       for (final k in data.childrenIds(me.id)) _byId(k)
-    ], addRole: 'فرزند', roleOf: (p) {
-      if (p == null) return 'فرزند';
-      return p.gender == 'Female' ? 'فرزند (دختر)' : 'فرزند (پسر)';
+    ], addRole: tr('فرزند'), roleOf: (p) {
+      if (p == null) return tr('فرزند');
+      return p.gender == 'Female' ? tr('فرزند (دختر)') : tr('فرزند (پسر)');
     });
-    _addStep('برادران', bloodHint, [
+    _addStep(tr('برادران'), bloodHint, [
       for (final s in data.siblingsIds(me.id))
         if (_byId(s)?.gender != 'Female') _byId(s)
-    ], addRole: 'برادر', roleOf: (_) => 'برادر');
-    _addStep('خواهران', bloodHint, [
+    ], addRole: tr('برادر'), roleOf: (_) => tr('برادر'));
+    _addStep(tr('خواهران'), bloodHint, [
       for (final s in data.siblingsIds(me.id))
         if (_byId(s)?.gender == 'Female') _byId(s)
-    ], addRole: 'خواهر', roleOf: (_) => 'خواهر');
-    _addStep('مادر', marriageHint, [mother],
-        addRole: 'مادر', marriedIn: true, roleOf: (_) => 'مادر');
-    _addStep('همسر', marriageHint, [spouse],
-        addRole: 'همسر', marriedIn: true, roleOf: (_) => 'همسر');
-    _addStep('مادربزرگ پدری', marriageHint, [paternalGM],
-        addRole: 'مادربزرگ پدری', marriedIn: true, roleOf: (_) => 'مادربزرگ پدری');
+    ], addRole: tr('خواهر'), roleOf: (_) => tr('خواهر'));
+    _addStep(tr('مادر'), marriageHint, [mother],
+        addRole: tr('مادر'), marriedIn: true, roleOf: (_) => tr('مادر'));
+    _addStep(tr('همسر'), marriageHint, [spouse],
+        addRole: tr('همسر'), marriedIn: true, roleOf: (_) => tr('همسر'));
+    _addStep(tr('مادربزرگ پدری'), marriageHint, [paternalGM],
+        addRole: tr('مادربزرگ پدری'), marriedIn: true, roleOf: (_) => tr('مادربزرگ پدری'));
   }
 
   Future<void> _checkApproved() async {
@@ -295,7 +296,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
       await ChatService.post('famnotify', {
         'ty': 'fn',
         'id': 'fn_$now',
-        'x': 'گزارش شجره‌نامه از ${me.displayName}',
+        'x': trf('گزارش شجره‌نامه از {0}', [me.displayName]),
         't': now,
       });
     } catch (_) {}
@@ -314,18 +315,18 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
               children: [
                 const Text('✅', style: TextStyle(fontSize: 54)),
                 const SizedBox(height: 12),
-                const Text('گزارش شما برای مدیر ارسال شد',
+                      Text(tr('گزارش شما برای مدیر ارسال شد'),
                     style:
                         TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                const Text(
-                    'پس از بررسی و تأیید مدیر، اطلاع داده می‌شوید و می‌توانید نتیجه را در بخش «اطلاعات خانوار» ببینید. در همان بخش امکان گزارش دوباره هم هست.',
+                      Text(
+                    tr('پس از بررسی و تأیید مدیر، اطلاع داده می‌شوید و می‌توانید نتیجه را در بخش «اطلاعات خانوار» ببینید. در همان بخش امکان گزارش دوباره هم هست.'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Brand.textMuted, height: 1.9)),
                 const SizedBox(height: 20),
                 ElevatedButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('ورود به برنامه')),
+                    child:       Text(tr('ورود به برنامه'))),
               ],
             ),
           ),
@@ -339,7 +340,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
       backgroundColor: const Color(0xFFF4F1EC),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Text('📋 اطلاعات خانوادگی — مرحله ${cur + 1} از ${steps.length}'),
+        title: Text(trf('📋 اطلاعات خانوادگی — مرحله {0} از {1}', [cur + 1, steps.length])),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
@@ -353,7 +354,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: const Color(0xFF2E9E5B))),
               child: Text(
-                  '✅ مدیر اطلاعات شما را تأیید و اعمال کرد ($approvedAt). اگر نکته‌ای همچنان نادرست است، دوباره گزارش دهید.',
+                  trf('✅ مدیر اطلاعات شما را تأیید و اعمال کرد ({0}). اگر نکته‌ای همچنان نادرست است، دوباره گزارش دهید.', [approvedAt]),
                   style: const TextStyle(
                       fontSize: 11.5, height: 1.8, color: Brand.navy)),
             ),
@@ -387,7 +388,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => setState(() => cur--),
-                    child: const Text('مرحله قبل'),
+                    child:       Text(tr('مرحله قبل')),
                   ),
                 ),
               if (cur > 0) const SizedBox(width: 10),
@@ -404,7 +405,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
                     }
                   },
                   child: Text(
-                      cur < steps.length - 1 ? 'مرحله بعد ←' : 'ثبت و ارسال گزارش برای مدیر',
+                      cur < steps.length - 1 ? tr('مرحله بعد ←') : tr('ثبت و ارسال گزارش برای مدیر'),
                       style: const TextStyle(fontSize: 12.5)),
                 ),
               ),
@@ -460,7 +461,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
               ],
             ),
           if (missing)
-            Text('⛔ ${r.role} در شجره‌نامه ثبت نشده — نام کامل را بنویسید',
+            Text(trf('⛔ {0} در شجره‌نامه ثبت نشده — نام کامل را بنویسید', [r.role]),
                 style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -471,8 +472,8 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
               controller: r.fix,
               decoration: InputDecoration(
                 hintText: missing
-                    ? 'نام کامل ${r.role}…'
-                    : 'نام درست ${r.role} را بنویسید…',
+                    ? trf('نام کامل {0}…', [r.role])
+                    : trf('نام درست {0} را بنویسید…', [r.role]),
                 isDense: true,
                 border: const OutlineInputBorder(),
               ),
@@ -483,7 +484,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
             TextField(
               controller: r.fatherCtrl,
               decoration: InputDecoration(
-                labelText: 'نام پدر ${r.role}',
+                labelText: trf('نام پدر {0}', [r.role]),
                 isDense: true,
                 border: const OutlineInputBorder(),
               ),
@@ -492,7 +493,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
             TextField(
               controller: r.motherCtrl,
               decoration: InputDecoration(
-                labelText: 'نام مادر ${r.role}',
+                labelText: trf('نام مادر {0}', [r.role]),
                 isDense: true,
                 border: const OutlineInputBorder(),
               ),
@@ -501,7 +502,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
               value: r.tribe,
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: const Text('از طایفه میرمحمدخان است — در شجره‌نامه ثبت شود',
+              title:       Text(tr('از طایفه میرمحمدخان است — در شجره‌نامه ثبت شود'),
                   style: TextStyle(fontSize: 11.5)),
               onChanged: (v) => setState(() => r.tribe = v ?? false),
             ),
@@ -521,7 +522,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('➕ افزودن/اصلاح در این مرحله (${s.addRole})',
+          Text(trf('➕ افزودن/اصلاح در این مرحله ({0})', [s.addRole]),
               style:
                   const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
@@ -547,8 +548,8 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
               Expanded(
                 child: TextField(
                   controller: s.addCtrl,
-                  decoration: const InputDecoration(
-                      hintText: 'نام کامل…',
+                  decoration:       InputDecoration(
+                      hintText: tr('نام کامل…'),
                       isDense: true,
                       border: OutlineInputBorder()),
                 ),
@@ -560,7 +561,7 @@ class _FamilyReviewScreenState extends State<FamilyReviewScreen> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 12)),
                 icon: const Icon(Icons.person_add_rounded, size: 16),
-                label: const Text('افزودن', style: TextStyle(fontSize: 11)),
+                label:       Text(tr('افزودن'), style: TextStyle(fontSize: 11)),
                 onPressed: () {
                   final nm = s.addCtrl.text.trim();
                   if (nm.isEmpty) return;

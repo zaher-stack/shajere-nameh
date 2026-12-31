@@ -1,5 +1,6 @@
 import 'chat.dart';
 import 'jalali.dart';
+import 'i18n.dart';
 import 'reminders.dart';
 import 'session.dart';
 
@@ -282,22 +283,12 @@ class FundRegistry {
 
   // ——— موتور قسط ماهانه ———
 
-  static const List<String> _faMonths = [
-    'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
-    'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+  static final List<String> _faMonths = [
+    tr('فروردین'), tr('اردیبهشت'), tr('خرداد'), tr('تیر'), tr('مرداد'), tr('شهریور'),
+    tr('مهر'), tr('آبان'), tr('آذر'), tr('دی'), tr('بهمن'), tr('اسفند'),
   ];
 
-  static String _faDigits(String s) => s
-      .replaceAll('0', '۰')
-      .replaceAll('1', '۱')
-      .replaceAll('2', '۲')
-      .replaceAll('3', '۳')
-      .replaceAll('4', '۴')
-      .replaceAll('5', '۵')
-      .replaceAll('6', '۶')
-      .replaceAll('7', '۷')
-      .replaceAll('8', '۸')
-      .replaceAll('9', '۹');
+  static String _faDigits(String s) => localizeDigits(s);
 
   /// تبدیل تاریخ میلادی به شمسی — با همان موتور تقویم شمسیِ تاریخ تولد
   /// (jalali.dart). نسخهٔ قبلی فرمول دستی داشت و برای تاریخ‌های امروز
@@ -308,43 +299,27 @@ class FundRegistry {
   }
 
   /// تاریخ شمسی خوانا برای نمایش در برنامه — مثال: «۱۴۰۵/۹/۳۰»
-  static String faJalaliDate(DateTime g) {
-    final j = Jalali.fromGregorian(g.year, g.month, g.day);
-    return _faDigits('${j.jy}/${j.jm}/${j.jd}');
-  }
+  static String faJalaliDate(DateTime g) => formatAppDate(g, numeric: true);
 
   /// ماه/روز شمسی — مثال: «۳۰/۹»
-  static String faJalaliDM(DateTime g) {
-    final j = Jalali.fromGregorian(g.year, g.month, g.day);
-    return _faDigits('${j.jm}/${j.jd}');
-  }
+  static String faJalaliDM(DateTime g) => formatAppMonthDay(g);
 
   /// تاریخ و ساعت شمسی خوانا — مثال: «۱۴۰۵/۹/۳۰ ۲۳:۲۰»
   /// برای همهٔ جاهایی که قبلاً تاریخ میلادی نشان می‌دادند (نشست‌ها،
   /// گفتگو، اعلان‌ها، امنیت و…) استفاده می‌شود تا همهٔ تاریخ‌ها شمسی باشند.
-  static String faJalaliDateTime(DateTime g) {
-    final j = Jalali.fromGregorian(g.year, g.month, g.day);
-    final hm =
-        '${g.hour.toString().padLeft(2, '0')}:${g.minute.toString().padLeft(2, '0')}';
-    return _faDigits('${j.jy}/${j.jm}/${j.jd} $hm');
-  }
+  static String faJalaliDateTime(DateTime g) => formatAppDateTime(g);
 
   /// تاریخ شمسی با ارقام لاتین (برای خروجی CSV / اکسل)
   static String jalaliDate(DateTime g) {
+    if (currentCalendar == AppCalendar.gregorian) {
+      return '${g.year}-${g.month.toString().padLeft(2, '0')}-${g.day.toString().padLeft(2, '0')}';
+    }
     final j = Jalali.fromGregorian(g.year, g.month, g.day);
     return '${j.jy}/${j.jm.toString().padLeft(2, '0')}/${j.jd.toString().padLeft(2, '0')}';
   }
 
   /// برچسب خوانا برای کلید دوره: «آذر ۱۴۰۵»
-  static String faPeriodLabel(String period) {
-    final parts = period.split('-');
-    if (parts.length != 2) return period;
-    final y = int.tryParse(parts[0]) ?? 0;
-    final m = int.tryParse(parts[1]) ?? 0;
-    if (y == 0 || m < 1 || m > 12) return period;
-    final j = _toJalali(DateTime(y, m, 15));
-    return '${_faMonths[(j[1] - 1).clamp(0, 11)]} ${_faDigits('${j[0]}')}';
-  }
+  static String faPeriodLabel(String period) => formatAppPeriod(period);
 
   static String periodOf(DateTime dt) =>
       '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
@@ -498,10 +473,10 @@ class FundRegistry {
 
   /// صندوق‌های پیش‌فرض همیشه‌باز (تا شورا ذخیره کند)
   static Future<void> seedDefaults() async {
-    const defs = [
-      ('khayrat', 'صندوق خیرات', 'کمک به نیازمندان — پرداخت همیشه باز است'),
-      ('serfitre', 'صندوق سرفطره', 'صدقهٔ سرفطره — پرداخت همیشه باز است'),
-      ('zekat', 'صندوق زکات', 'زکات مال — پرداخت همیشه باز است'),
+    final defs = [
+      ('khayrat', tr('صندوق خیرات'), tr('کمک به نیازمندان — پرداخت همیشه باز است')),
+      ('serfitre', tr('صندوق سرفطره'), tr('صدقهٔ سرفطره — پرداخت همیشه باز است')),
+      ('zekat', tr('صندوق زکات'), tr('زکات مال — پرداخت همیشه باز است')),
     ];
     for (final (id, title, desc) in defs) {
       if (funds.any((f) => f.id == id)) continue;
@@ -535,8 +510,8 @@ class FundRegistry {
       if (!_seenUrgentIds.add(f.id)) continue;
       await Reminders.notifyNow(
           id: 7000 + (f.id.hashCode & 0x7fff),
-          title: '🚨 صندوق فوری: ${f.title}',
-          body: f.desc.isNotEmpty ? f.desc : 'اعلام فوری شورا — هرچه زودتر پرداخت کنید');
+          title: trf('🚨 صندوق فوری: {0}', [f.title]),
+          body: f.desc.isNotEmpty ? f.desc : tr('اعلام فوری شورا — هرچه زودتر پرداخت کنید'));
     }
   }
 
@@ -550,8 +525,8 @@ class FundRegistry {
         if (dl.isAfter(n)) {
           await Reminders.at(
               id: 8000 + (f.id.hashCode & 0x3fff) + p.hashCode % 1000,
-              title: 'یادآوری قسط: ${f.title}',
-              body: '${faPeriodLabel(p)} — تا ${faJalaliDM(dl)} فرصت دارید',
+              title: trf('یادآوری قسط: {0}', [f.title]),
+              body: trf('{0} — تا {1} فرصت دارید', [faPeriodLabel(p), faJalaliDM(dl)]),
               when: DateTime(dl.year, dl.month, dl.day, 9));
         }
       }
@@ -622,8 +597,8 @@ class FundRegistry {
       if (unpaidPeriods(f, me).isEmpty) continue; // فقط بدهکاران
       await Reminders.notifyNow(
         id: 9100 + (id.hashCode & 0x6ff),
-        title: 'تلنگر پرداخت: ${f.title}',
-        body: 'پرداخت شما هنوز ثبت نشده است — لطفاً تسویه کنید.',
+        title: trf('تلنگر پرداخت: {0}', [f.title]),
+        body: tr('پرداخت شما هنوز ثبت نشده است — لطفاً تسویه کنید.'),
       );
     }
   }
@@ -645,7 +620,7 @@ class FundRegistry {
       if (r.by.isEmpty) continue;
       await Reminders.notifyNow(
           id: 4000 + (r.id.hashCode & 0x7fff),
-          title: 'درخواست پرداخت جدید',
+          title: tr('درخواست پرداخت جدید'),
           body: '${r.title} — ${r.amount > 0 ? '${r.amount} تومان' : 'مبلغ دلخواه'}');
       if (r.dueTs > 0) {
         final due = DateTime.fromMillisecondsSinceEpoch(r.dueTs);
@@ -654,8 +629,8 @@ class FundRegistry {
         if (dayBefore.isAfter(DateTime.now())) {
           await Reminders.at(
               id: 5000 + (r.id.hashCode & 0x7fff),
-              title: 'یادآوری پرداخت',
-              body: 'فردا آخرین مهلت: ${r.title}',
+              title: tr('یادآوری پرداخت'),
+              body: trf('فردا آخرین مهلت: {0}', [r.title]),
               when: dayBefore);
         }
       }
@@ -717,12 +692,12 @@ class FundRegistry {
         ..sort((a, b) => b.ts.compareTo(a.ts));
 
   static String exportCsv(String fundId) {
-    final buf = StringBuffer('نام,شناسه فرد,مبلغ,کد پیگیری,تاریخ,وضعیت\n');
+    final buf = StringBuffer(tr('نام,شناسه فرد,مبلغ,کد پیگیری,تاریخ,وضعیت\n'));
     for (final p in paysFor(fundId)) {
       final dt = DateTime.fromMillisecondsSinceEpoch(p.ts);
       final d = jalaliDate(dt);
       buf.writeln(
-          'عضو ${p.payerId},${p.payerId},${p.amount},${p.refId},$d,${p.status == 'ok' ? 'موفق' : 'ناموفق'}');
+          trf('عضو {0},{1},{2},{3},{4},{5}', [p.payerId, p.payerId, p.amount, p.refId, d, p.status == 'ok' ? tr('موفق') : tr('ناموفق')]));
     }
     return buf.toString();
   }

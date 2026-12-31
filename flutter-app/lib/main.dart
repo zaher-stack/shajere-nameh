@@ -110,7 +110,7 @@ class BagzadehApp extends StatelessWidget {
             textDirection: TextDirection.rtl,
             child: child!,
           ),
-          home: const SplashGate(),
+          home: const LanguageGate(child: SplashGate()),
         );
       },
     );
@@ -125,7 +125,7 @@ class SplashGate extends StatefulWidget {
 }
 
 class _SplashGateState extends State<SplashGate> {
-  String status = 'در حال آماده‌سازی…';
+  String status = tr('در حال آماده‌سازی…');
   double progress = 0.1;
   bool ready = false;
   bool unlocked = false;
@@ -147,7 +147,7 @@ class _SplashGateState extends State<SplashGate> {
   Future<void> _boot() async {
     unawaited(ChatBackendConfig.load());
     final appVersionFuture = Updater.loadAppVersion();
-    await _setStep('در حال باز کردن اطلاعات خانواده…', 0.2);
+    await _setStep(tr('در حال باز کردن اطلاعات خانواده…'), 0.2);
     AppData.instance.setPassphrase(kAppSecret);
     // همهٔ آماده‌سازی‌های مستقل همزمان اجرا می‌شوند تا برنامه سریع بالا بیاید
     final dataFuture = AppData.instance.load(kAppSecret).catchError((_) {
@@ -206,7 +206,7 @@ class _SplashGateState extends State<SplashGate> {
       });
     } else {
       await dataFuture;
-      await _setStep('در حال آماده‌سازی نشست کاربری…', 0.72);
+      await _setStep(tr('در حال آماده‌سازی نشست کاربری…'), 0.72);
       final mePerson = AppData.instance.byId(Session.myId);
       member = isLineageMember(mePerson);
       await prefs.setBool('cached_member_ok', member);
@@ -290,8 +290,8 @@ class _SplashGateState extends State<SplashGate> {
                   child: Image.asset('assets/icon.png', width: 56, height: 56),
                 ),
                 const SizedBox(height: 18),
-                const Text(
-                  'بگ‌زاده‌های بانه',
+                      Text(
+                  tr('بگ‌زاده‌های بانه'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 26,
@@ -299,8 +299,8 @@ class _SplashGateState extends State<SplashGate> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'طایفه‌ی میر محمد خان',
+                      Text(
+                  tr('طایفه‌ی میر محمد خان'),
                   style: TextStyle(color: Colors.white70, fontSize: 15),
                 ),
                 const SizedBox(height: 28),
@@ -664,7 +664,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(
-                'به‌روزرسانی به نسخه‌ی ${Updater.currentAppVersion} با موفقیت اعمال شد ✓')));
+                trf('به‌روزرسانی به نسخه‌ی {0} با موفقیت اعمال شد ✓', [Updater.currentAppVersion]))));
       });
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureBottomBar());
@@ -715,7 +715,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             chatDark ? const Color(0xFF7F91A4) : null,
                         items: [
                           BottomNavigationBarItem(
-                              icon: Icon(Icons.home_rounded), label: 'خانه'),
+                              icon: Icon(Icons.home_rounded), label: tr('خانه')),
                           BottomNavigationBarItem(
                               icon: ValueListenableBuilder<int>(
                                 // با هر پیام تازه (در هر صفحه‌ای از برنامه) نشان گفتگو بدون ساخت Future تازه می‌شود
@@ -726,16 +726,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                                   child: const Icon(Icons.forum_rounded),
                                 ),
                               ),
-                              label: 'گفتگو'),
+                              label: tr('گفتگو')),
                           BottomNavigationBarItem(
-                              icon: Icon(Icons.search_rounded), label: 'جستجو'),
+                              icon: Icon(Icons.search_rounded), label: tr('جستجو')),
                           BottomNavigationBarItem(
                               icon: Icon(done
                                   ? Icons.link_rounded
                                   : Icons.account_tree_rounded),
-                              label: done ? 'نسبت' : 'شجره‌نامه'),
+                              label: done ? tr('نسبت') : tr('شجره‌نامه')),
                           BottomNavigationBarItem(
-                              icon: Icon(Icons.grid_view_rounded), label: 'بیشتر'),
+                              icon: Icon(Icons.grid_view_rounded), label: tr('بیشتر')),
                         ],
                       );
                     },
@@ -824,8 +824,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'بگ‌زاده‌های بانه',
+                              Text(
+                          tr('بگ‌زاده‌های بانه'),
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 20,
@@ -835,8 +835,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 2),
                         Text(
                           me != null
-                              ? 'درود، ${shortName(me!.displayName)} عزیز'
-                              : 'طایفه‌ی میر محمد خان',
+                              ? trf('درود، {0} عزیز', [shortName(me!.displayName)])
+                              : tr('طایفه‌ی میر محمد خان'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -854,26 +854,26 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Expanded(
                     child: _statChip(_faGrouped(data.persons.length),
-                        'کل شجره‌نامه'),
+                        tr('کل شجره‌نامه')),
                   ),
                   const SizedBox(width: 7),
                   Expanded(
                     child: _statChip(_faGrouped(data.clans.length),
-                        'شاخه‌های خاندان',
+                        tr('شاخه‌های خاندان'),
                         onTap: () =>
                             openView(context, const BranchesScreen())),
                   ),
                   const SizedBox(width: 7),
                   Expanded(
                     child: _statChip(_faGrouped(data.paternalCount),
-                        'نوهٔ میرمحمدخان',
+                        tr('نوهٔ میرمحمدخان'),
                         onTap: () => showPaternalStatsSheet(context)),
                   ),
                   if (me?.rootDistance != null) ...[
                     const SizedBox(width: 7),
                     Expanded(
                       child: _statChip(_faGrouped(me!.rootDistance!),
-                          'تا میرمحمدخان',
+                          tr('تا میرمحمدخان'),
                           onTap: () => showGenerationStatsSheet(context)),
                     ),
                   ],
@@ -889,13 +889,13 @@ class _HomeScreenState extends State<HomeScreen> {
             return ValueListenableBuilder<String>(
               valueListenable: Updater.updateStatus,
               builder: (ctx2, status, __) {
-                final busyNow = status.startsWith('در حال');
+                final busyNow = statusLooksBusy(status);
                 final deltaSize = Updater.deltaSizeForCurrent();
                 final subtitle = status.isNotEmpty
                     ? status
                     : deltaSize != null
-                        ? 'بستهٔ تغییرات (${appUpdateSizeText(deltaSize)}) آماده است؛ لمس برای دریافت'
-                        : 'فایل کامل (${appUpdateSizeText(Updater.apkSizeBytes)})؛ لمس برای دانلود و نصب خودکار';
+                        ? trf('بستهٔ تغییرات ({0}) آماده است؛ لمس برای دریافت', [appUpdateSizeText(deltaSize)])
+                        : trf('فایل کامل ({0})؛ لمس برای دانلود و نصب خودکار', [appUpdateSizeText(Updater.apkSizeBytes)]);
                 return Card(
                   color: const Color(0xFFFFF6E5),
                   child: ListTile(
@@ -909,8 +909,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             color: Brand.coral),
                     title: Text(
                         busyNow
-                            ? 'در حال به‌روزرسانی…'
-                            : 'نسخه‌ی جدید موجود است',
+                            ? tr('در حال به‌روزرسانی…')
+                            : tr('نسخه‌ی جدید موجود است'),
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
                       subtitle,
@@ -944,18 +944,18 @@ class _HomeScreenState extends State<HomeScreen> {
                             ListTile(
                               leading:
                                   const Icon(Icons.open_in_full_rounded),
-                              title: const Text('باز کردن عکس'),
+                              title:       Text(tr('باز کردن عکس')),
                               onTap: () => Navigator.pop(ctx, 'open'),
                             ),
                             ListTile(
                               leading: const Icon(Icons.photo_camera_rounded),
-                              title: const Text('تغییر عکس پروفایل'),
+                              title:       Text(tr('تغییر عکس پروفایل')),
                               onTap: () => Navigator.pop(ctx, 'change'),
                             ),
                             ListTile(
                               leading: const Icon(Icons.delete_outline_rounded,
                                   color: Brand.coral),
-                              title: const Text('حذف کامل عکس پروفایل',
+                              title:       Text(tr('حذف کامل عکس پروفایل'),
                                   style: TextStyle(color: Brand.coral)),
                               onTap: () => Navigator.pop(ctx, 'remove'),
                             ),
@@ -976,7 +976,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             MaterialPageRoute(
                                 builder: (_) => PhotoViewerScreen(
                                     path: photo,
-                                    title: 'عکس پروفایل')));
+                                    title: tr('عکس پروفایل'))));
                       }
                       return;
                     }
@@ -1033,7 +1033,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          'برای مشاهدهٔ کامل پروفایل ضربه بزنید',
+                          tr('برای مشاهدهٔ کامل پروفایل ضربه بزنید'),
                           style: TextStyle(
                               fontSize: 10.5,
                               color: Brand.teal,
@@ -1054,7 +1054,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text('پروفایل',
+                          Text(tr('پروفایل'),
                         style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -1072,11 +1072,11 @@ class _HomeScreenState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 10, 18, 2),
             child: Row(
-              children: const [
+              children:       [
                 Icon(Icons.family_restroom_rounded,
                     size: 18, color: Brand.teal),
                 SizedBox(width: 6),
-                Text('خانواده‌ی من',
+                Text(tr('خانواده‌ی من'),
                     style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
@@ -1132,10 +1132,10 @@ class _HomeScreenState extends State<HomeScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
           child: Row(
-            children: const [
+            children:       [
               Icon(Icons.auto_awesome_rounded, size: 18, color: Brand.coral),
               SizedBox(width: 6),
-              Text('دسترسی سریع',
+              Text(tr('دسترسی سریع'),
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
@@ -1155,10 +1155,10 @@ class _HomeScreenState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
             child: Row(
-              children: const [
+              children:       [
                 Icon(Icons.event_rounded, size: 18, color: Brand.teal),
                 SizedBox(width: 6),
-                Text('برنامه‌های پیش رو',
+                Text(tr('برنامه‌های پیش رو'),
                     style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
@@ -1181,10 +1181,10 @@ class _HomeScreenState extends State<HomeScreen> {
           color: const Color(0xFFEAF4F2),
           child: ListTile(
             leading: const Icon(Icons.lightbulb_rounded, color: Brand.teal),
-            title: const Text('با این برنامه چه می‌توان کرد؟',
+            title:       Text(tr('با این برنامه چه می‌توان کرد؟'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            subtitle: const Text(
-                'جستجوی اعضا، شناخت نسبت‌ها، شجره‌ی کامل، شناسنامه‌ی خانوادگی، گفتگو و برنامه‌های طایفه',
+            subtitle:       Text(
+                tr('جستجوی اعضا، شناخت نسبت‌ها، شجره‌ی کامل، شناسنامه‌ی خانوادگی، گفتگو و برنامه‌های طایفه'),
                 style: TextStyle(fontSize: 11, height: 1.7)),
             trailing: const Icon(Icons.chevron_left_rounded),
             onTap: () => showAboutSheet(context),
@@ -1308,7 +1308,7 @@ class UpdatePill extends StatelessWidget {
         switch (state) {
           case 'checking':
             dot = Colors.amber;
-            label = phase.isNotEmpty ? phase : 'در حال بررسی…';
+            label = phase.isNotEmpty ? phase : tr('در حال بررسی…');
             icon = const SizedBox(
                 width: 13,
                 height: 13,
@@ -1317,19 +1317,19 @@ class UpdatePill extends StatelessWidget {
             break;
           case 'update':
             dot = Colors.orange;
-            label = 'نسخه جدید';
+            label = tr('نسخه جدید');
             icon = const Icon(Icons.system_update_rounded,
                 size: 15, color: Colors.white);
             break;
           case 'error':
             dot = Colors.grey;
-            label = 'نسخه ${Updater.currentAppVersion}';
+            label = trf('نسخه {0}', [Updater.currentAppVersion]);
             icon = const Icon(Icons.wifi_off_rounded,
                 size: 14, color: Colors.white70);
             break;
           default:
             dot = Colors.greenAccent;
-            label = 'نسخه ${Updater.currentAppVersion}';
+            label = trf('نسخه {0}', [Updater.currentAppVersion]);
             icon = const Icon(Icons.auto_awesome_rounded,
                 size: 14, color: Colors.white);
         }
@@ -1377,12 +1377,9 @@ class SiteSyncPill extends StatelessWidget {
     return ValueListenableBuilder<String>(
       valueListenable: FamilyEchoSync.status,
       builder: (ctx, status, _) {
-        final busy = status.contains('در حال') || status.contains('دریافت');
-        final ok = status.contains('✓') || status.contains('به‌روز است');
-        final err = status.contains('نشد') ||
-            status.contains('خطا') ||
-            status.contains('نیست') ||
-            status.contains('برقرار نشد');
+        final busy = statusLooksBusy(status);
+        final ok = statusLooksOk(status);
+        final err = statusLooksError(status);
         return GestureDetector(
           onTap: busy ? null : onTap,
           child: Container(
@@ -1410,7 +1407,7 @@ class SiteSyncPill extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text(busy ? 'در حال دریافت…' : 'به‌روزرسانی شجره',
+                Text(busy ? tr('در حال دریافت…') : tr('به‌روزرسانی شجره'),
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 11.5,
@@ -1436,9 +1433,9 @@ class SiteSyncPill extends StatelessWidget {
 Future<void> syncSiteNow(BuildContext ctx) async {
   // از همان لحظهٔ اول چراغ سایت در حال کار شود تا کاربر ببیند تلاشی در
   // جریان است (قبلاً هیچ علامتی دیده نمی‌شد).
-  FamilyEchoSync.status.value = 'در حال دریافت…';
+  FamilyEchoSync.status.value = tr('در حال دریافت…');
   ScaffoldMessenger.of(ctx).showSnackBar(
-      const SnackBar(content: Text('در حال دریافت آخرین تغییرات از سایت…')));
+            SnackBar(content: Text(tr('در حال دریافت آخرین تغییرات از سایت…'))));
   if (Updater.feConfig == null) {
     await Updater.checkAll();
   }
@@ -1446,13 +1443,13 @@ Future<void> syncSiteNow(BuildContext ctx) async {
   if (!ctx.mounted) return;
   final s = FamilyEchoSync.status.value;
   ScaffoldMessenger.of(ctx).showSnackBar(
-      SnackBar(content: Text(s.isEmpty ? 'بروزرسانی انجام شد ✓' : s)));
+      SnackBar(content: Text(s.isEmpty ? tr('بروزرسانی انجام شد ✓') : s)));
 }
 
 String appUpdateSizeText(int bytes) {
-  if (bytes <= 0) return 'نامشخص';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).ceil()} کیلوبایت';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} مگابایت';
+  if (bytes <= 0) return tr('نامشخص');
+  if (bytes < 1024 * 1024) return trf('{0} کیلوبایت', [(bytes / 1024).ceil()]);
+  return trf('{0} مگابایت', [(bytes / (1024 * 1024)).toStringAsFixed(1)]);
 }
 
 Future<void> startAppUpdateNow(BuildContext ctx, String url) async {
@@ -1466,23 +1463,23 @@ Future<void> startAppUpdateNow(BuildContext ctx, String url) async {
     ok = await Updater.downloadAndInstall(url);
   }
   if (!ok && ctx.mounted) {
-    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+    ScaffoldMessenger.of(ctx).showSnackBar(      SnackBar(
         content: Text(
-            'به‌روزرسانی انجام نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.')));
+            tr('به‌روزرسانی انجام نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.'))));
   }
 }
 
 Future<void> checkAppUpdatesNow(BuildContext ctx) async {
   ScaffoldMessenger.of(ctx).showSnackBar(
-      const SnackBar(content: Text('در حال بررسی به‌روزرسانی‌ها…')));
+            SnackBar(content: Text(tr('در حال بررسی به‌روزرسانی‌ها…'))));
   await Updater.checkAll(forceFeSync: true);
   if (!ctx.mounted) return;
   final state = Updater.checkState.value;
   final url = Updater.updateDownloadUrl.value;
   if (state == 'error') {
-    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+    ScaffoldMessenger.of(ctx).showSnackBar(      SnackBar(
         content: Text(
-            'بررسی به‌روزرسانی ممکن نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.')));
+            tr('بررسی به‌روزرسانی ممکن نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.'))));
     return;
   }
   if (url != null && url.isNotEmpty) {
@@ -1493,10 +1490,10 @@ Future<void> checkAppUpdatesNow(BuildContext ctx) async {
     // اگر همگام‌سازی سایت شکست خورده باشد، نباید پیام «همه‌چیز به‌روز»
     // گمراه‌کننده باشد — علت دقیق نشان داده می‌شود.
     final fe = FamilyEchoSync.status.value;
-    final feOk = fe.contains('✓') || fe.contains('به‌روز است');
+    final feOk = statusLooksOk(fe);
     final msg = (fe.isNotEmpty && !feOk)
-        ? 'نسخهٔ برنامه به‌روز است، اما همگام‌سازی سایت انجام نشد:\n$fe\n(${Updater.dataInfo})'
-        : 'همه‌چیز به‌روز است ✓ (${Updater.dataInfo})';
+        ? trf('نسخهٔ برنامه به‌روز است، اما همگام‌سازی سایت انجام نشد:\n{0}\n({1})', [fe, Updater.dataInfo])
+        : trf('همه‌چیز به‌روز است ✓ ({0})', [Updater.dataInfo]);
     ScaffoldMessenger.of(ctx)
         .showSnackBar(SnackBar(content: Text(msg)));
   }

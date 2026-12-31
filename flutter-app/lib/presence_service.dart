@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'i18n.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -295,7 +296,7 @@ class PresenceService {
     return BranchAdoptionStat(
       personId: anchorId,
       name: anchorId == rootAnchorId
-          ? 'طایفهٔ میرمحمد خان'
+          ? tr('طایفهٔ میرمحمد خان')
           : (p?.displayName ?? anchorId),
       totalDescendants: visited.length,
       enteredCount: entered,
@@ -404,7 +405,7 @@ class PresenceService {
     final inv = (prefs.getString('inviter') ?? '').trim();
     final em = (prefs.getString('entry_method') ?? '').trim().isNotEmpty
         ? prefs.getString('entry_method')!
-        : (inv.isNotEmpty ? 'کد دعوت' : 'ورود مستقیم');
+        : (inv.isNotEmpty ? tr('کد دعوت') : tr('ورود مستقیم'));
 
     final payload = <String, dynamic>{
       'ty': 'pres',
@@ -625,9 +626,9 @@ class PresenceService {
   }
 
   static String formatStatus(UserPresenceRecord? rec, {bool withPrefix = true}) {
-    if (rec == null || !rec.hasEverEntered) return 'نامشخص';
+    if (rec == null || !rec.hasEverEntered) return tr('نامشخص');
     final now = DateTime.now();
-    if (rec.isOnlineNow(now.millisecondsSinceEpoch)) return 'آنلاین';
+    if (rec.isOnlineNow(now.millisecondsSinceEpoch)) return tr('آنلاین');
     return formatLastSeenMs(rec.lastSeen, withPrefix: withPrefix);
   }
 
@@ -636,27 +637,27 @@ class PresenceService {
   }
 
   static String formatLastSeenMs(int t, {bool withPrefix = true}) {
-    if (t <= 0) return 'نامشخص';
+    if (t <= 0) return tr('نامشخص');
     final now = DateTime.now();
     final d = DateTime.fromMillisecondsSinceEpoch(t);
     final diff = now.difference(d);
-    final prefix = withPrefix ? 'آخرین بازدید ' : '';
+    final prefix = withPrefix ? tr('آخرین بازدید ') : '';
 
     if (diff.inSeconds < 95 && !diff.isNegative) {
-      return '${prefix}لحظاتی پیش';
+      return trf('{0}لحظاتی پیش', [prefix]);
     }
     if (diff.inMinutes < 60 && !diff.isNegative) {
-      return '$prefix${toFaDigits(max(1, diff.inMinutes))} دقیقه پیش';
+      return trf('{0}{1} دقیقه پیش', [prefix, toFaDigits(max(1, diff.inMinutes))]);
     }
     final hm = toFaDigits(
         '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}');
     final today = DateTime(now.year, now.month, now.day);
     final thatDay = DateTime(d.year, d.month, d.day);
     final dayDiff = today.difference(thatDay).inDays;
-    if (dayDiff == 0) return '${prefix}امروز $hm';
-    if (dayDiff == 1) return '${prefix}دیروز $hm';
+    if (dayDiff == 0) return trf('{0}امروز {1}', [prefix, hm]);
+    if (dayDiff == 1) return trf('{0}دیروز {1}', [prefix, hm]);
     if (dayDiff > 1 && dayDiff < 7) {
-      return '$prefix${toFaDigits(dayDiff)} روز پیش';
+      return trf('{0}{1} روز پیش', [prefix, toFaDigits(dayDiff)]);
     }
     return '$prefix${FundRegistry.faJalaliDateTime(d)}';
   }

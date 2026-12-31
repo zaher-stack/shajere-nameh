@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import '../net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,7 +41,7 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('🔔 صدا و نوتیفیکیشن'),
+        title:       Text(tr('🔔 صدا و نوتیفیکیشن')),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
@@ -48,10 +49,10 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
           _box([
             SwitchListTile(
               value: NotifService.enabled,
-              title: const Text('دریافت نوتیفیکیشن',
+              title:       Text(tr('دریافت نوتیفیکیشن'),
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-              subtitle: const Text(
-                  'اعلان پیام‌های جدید روی گوشی نمایش داده شود',
+              subtitle:       Text(
+                  tr('اعلان پیام‌های جدید روی گوشی نمایش داده شود'),
                   style: TextStyle(fontSize: 11)),
               onChanged: (v) async {
                 setState(() => NotifService.enabled = v);
@@ -61,9 +62,9 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
             const Divider(),
             SwitchListTile(
               value: NotifService.sound,
-              title: const Text('صدای اعلان',
+              title:       Text(tr('صدای اعلان'),
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-              subtitle: const Text('زنگ هشدار هنگام دریافت پیام',
+              subtitle:       Text(tr('زنگ هشدار هنگام دریافت پیام'),
                   style: TextStyle(fontSize: 11)),
               onChanged: NotifService.enabled
                   ? (v) async {
@@ -75,14 +76,14 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
           ]),
           const SizedBox(height: 12),
           _box([
-            const Text('گفتگوهای بی‌صدا',
+                  Text(tr('گفتگوهای بی‌صدا'),
                 style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.bold,
                     color: Brand.navy)),
             const SizedBox(height: 8),
             if (MuteStore.ids.isEmpty)
-              const Text('فعلاً هیچ گفتگویی سکوت نشده است.',
+                    Text(tr('فعلاً هیچ گفتگویی سکوت نشده است.'),
                   style: TextStyle(fontSize: 11, color: Brand.textMuted))
             else
               for (final id in MuteStore.ids)
@@ -94,7 +95,7 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
                   title: Text(_label(id),
                       style: const TextStyle(fontSize: 11.5)),
                   trailing: TextButton(
-                    child: const Text('فعال‌کردن اعلان',
+                    child:       Text(tr('فعال‌کردن اعلان'),
                         style: TextStyle(fontSize: 10.5)),
                     onPressed: () async {
                       await MuteStore.toggle(id);
@@ -109,9 +110,9 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
   }
 
   String _label(String id) {
-    if (id == 'public') return 'عمومی طایفه';
-    if (id.startsWith('dm_')) return 'چت شخصی';
-    return 'کانال/گروه $id';
+    if (id == 'public') return tr('عمومی طایفه');
+    if (id.startsWith('dm_')) return tr('چت شخصی');
+    return trf('کانال/گروه {0}', [id]);
   }
 
   Widget _box(List<Widget> children) => Container(
@@ -201,12 +202,12 @@ class _SessionsScreenState extends State<SessionsScreen> {
       if (!mounted) return;
       if (resp.statusCode == 200) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('نشست انتخاب‌شده با موفقیت ابطال شد ✓')),
+                SnackBar(content: Text(tr('نشست انتخاب‌شده با موفقیت ابطال شد ✓'))),
         );
         await _load();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ابطال نشست انجام نشد.')),
+                SnackBar(content: Text(tr('ابطال نشست انجام نشد.'))),
         );
       }
     } catch (_) {}
@@ -244,7 +245,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('🔐 نشست‌های فعال'),
+        title:       Text(tr('🔐 نشست‌های فعال')),
       ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -258,8 +259,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     decoration: BoxDecoration(
                         color: const Color(0xFFEAF4F2),
                         borderRadius: BorderRadius.circular(12)),
-                    child: const Text(
-                        'هر ورود به برنامه در این‌جا ثبت می‌شود: چه دستگاهی، در چه زمان و مکانی. اگر ورود ناشناسی دیدید، فوراً به مدیر اطلاع دهید.',
+                    child:       Text(
+                        tr('هر ورود به برنامه در این‌جا ثبت می‌شود: چه دستگاهی، در چه زمان و مکانی. اگر ورود ناشناسی دیدید، فوراً به مدیر اطلاع دهید.'),
                         style: TextStyle(fontSize: 11, height: 1.8)),
                   ),
                   const SizedBox(height: 12),
@@ -268,7 +269,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         backgroundColor: Brand.navy,
                         padding: const EdgeInsets.symmetric(vertical: 12)),
                     icon: const Icon(Icons.campaign_rounded, size: 18),
-                    label: const Text('اطلاع به مدیر درباره‌ی نشست‌های من',
+                    label:       Text(tr('اطلاع به مدیر درباره‌ی نشست‌های من'),
                         style: TextStyle(fontSize: 12)),
                     onPressed: () async {
                       final det = mine
@@ -277,14 +278,14 @@ class _SessionsScreenState extends State<SessionsScreen> {
                               '• ${s.device} — ${s.city.isEmpty ? s.ip : s.city} (${_fmt(s.t)})')
                           .join('\n');
                       final ok = await sendToAdmin(
-                          'گزارش نشست‌های ${mine.isNotEmpty ? mine.first.name : Session.myId}',
-                          'کاربر درخواست بررسی نشست‌هایش را دارد:\n$det',
+                          trf('گزارش نشست‌های {0}', [mine.isNotEmpty ? mine.first.name : Session.myId]),
+                          trf('کاربر درخواست بررسی نشست‌هایش را دارد:\n{0}', [det]),
                           uid: Session.myId);
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                           content: Text(ok
-                              ? 'گزارش برای مدیر ارسال شد ✓'
-                              : 'ارسال ممکن نشد')));
+                              ? tr('گزارش برای مدیر ارسال شد ✓')
+                              : tr('ارسال ممکن نشد'))));
                     },
                   ),
                   const SizedBox(height: 12),
@@ -304,7 +305,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'هشدار امنیتی: ${serverSessions.length} دستگاه به‌صورت هم‌زمان روی حساب شما فعال است!',
+                              trf('هشدار امنیتی: {0} دستگاه به‌صورت هم‌زمان روی حساب شما فعال است!', [serverSessions.length]),
                               style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.bold,
@@ -315,9 +316,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
                       ),
                     ),
                   if (serverSessions.isNotEmpty) ...[
-                    const Padding(
+                          Padding(
                       padding: EdgeInsets.only(bottom: 6),
-                      child: Text('نشست‌های فعال ثبت‌شده روی سرور',
+                      child: Text(tr('نشست‌های فعال ثبت‌شده روی سرور'),
                           style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -338,21 +339,21 @@ class _SessionsScreenState extends State<SessionsScreen> {
                           title: Text(
                             '${s['device_label'] ?? ''}'.trim().isNotEmpty
                                 ? '${s['device_label']}'
-                                : 'دستگاه ثبت‌شده',
+                                : tr('دستگاه ثبت‌شده'),
                             style: const TextStyle(fontSize: 12),
                           ),
                           subtitle: Text(
-                            'IP: ${s['ip'] ?? '—'} · آخرین فعالیت: ${_fmt(((s['last_seen_ms'] ?? 0) as num).toInt())}',
+                            trf('IP: {0} · آخرین فعالیت: {1}', [s['ip'] ?? '—', _fmt(((s['last_seen_ms'] ?? 0) as num).toInt())]),
                             style: const TextStyle(fontSize: 10.5),
                           ),
                           trailing: s['token_hash'] == currentHash
-                              ? const Text('فعلی',
+                              ?       Text(tr('فعلی'),
                                   style: TextStyle(
                                       fontSize: 10.5, color: Brand.teal))
                               : TextButton(
                                   onPressed: () => _revokeServerSession(
                                       '${s['token_hash'] ?? ''}'),
-                                  child: const Text('ابطال',
+                                  child:       Text(tr('ابطال'),
                                       style: TextStyle(
                                           fontSize: 11, color: Colors.red)),
                                 ),
@@ -374,11 +375,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         title: Text(g.first.device,
                             style: const TextStyle(fontSize: 12)),
                         subtitle: Text(
-                            'آخرین ورود: ${_fmt(g.first.t)}'
-                            '${g.length > 1 ? '  ·  ${g.length} ورود ثبت‌شده' : ''}',
+                            trf('آخرین ورود: {0}', [_fmt(g.first.t)])
+                            ${g.length > 1 ? trf('  ·  {0} ورود ثبت‌شده', [g.length]) : ''},
                             style: const TextStyle(fontSize: 10.5)),
                         trailing: _isCurrent(g)
-                            ? const Text('دستگاه فعلی شما',
+                            ?       Text(tr('دستگاه فعلی شما'),
                                 style:
                                     TextStyle(fontSize: 10, color: Brand.teal))
                             : const Icon(Icons.chevron_left_rounded,
@@ -396,9 +397,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
                       ),
                     ),
                   if (mine.isEmpty)
-                    const Padding(
+                          Padding(
                       padding: EdgeInsets.all(20),
-                      child: Text('هنوز نشستی ثبت نشده است.',
+                      child: Text(tr('هنوز نشستی ثبت نشده است.'),
                           style: TextStyle(color: Brand.textMuted)),
                     ),
                 ],
@@ -431,7 +432,7 @@ class DeviceLoginsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final device = records.isNotEmpty ? records.first.device : 'دستگاه';
+    final device = records.isNotEmpty ? records.first.device : tr('دستگاه');
     final who = records.isNotEmpty && records.first.name.isNotEmpty
         ? records.first.name
         : Session.myId;
@@ -442,7 +443,7 @@ class DeviceLoginsScreen extends StatelessWidget {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('📱 جزئیات دستگاه'),
+        title:       Text(tr('📱 جزئیات دستگاه')),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
@@ -462,14 +463,14 @@ class DeviceLoginsScreen extends StatelessWidget {
                         color: Brand.navy)),
                 const SizedBox(height: 4),
                 Text(
-                    '${records.length} ورود ثبت شده — آخرین ورود: ${_fmt(records.first.t)}',
+                    trf('{0} ورود ثبت شده — آخرین ورود: {1}', [records.length, _fmt(records.first.t)]),
                     style:
                         const TextStyle(fontSize: 11, color: Brand.textMuted)),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          const Text('زمان‌های ورود:',
+                Text(tr('زمان‌های ورود:'),
               style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
@@ -496,8 +497,8 @@ class DeviceLoginsScreen extends StatelessWidget {
                   color: const Color(0xFFFFF6EC),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Brand.coral.withOpacity(0.4))),
-              child: const Text(
-                  'این گوشیِ خود شماست؛ گزینهٔ غیرفعال‌سازی برای دستگاه فعلی در دسترس نیست.',
+              child:       Text(
+                  tr('این گوشیِ خود شماست؛ گزینهٔ غیرفعال‌سازی برای دستگاه فعلی در دسترس نیست.'),
                   style: TextStyle(
                       fontSize: 11.5, height: 1.8, color: Brand.navy)),
             )
@@ -509,36 +510,36 @@ class DeviceLoginsScreen extends StatelessWidget {
                     backgroundColor: Colors.red,
                     padding: const EdgeInsets.symmetric(vertical: 12)),
                 icon: const Icon(Icons.block_rounded, size: 18),
-                label: const Text('غیرفعال کردن این گوشی',
+                label:       Text(tr('غیرفعال کردن این گوشی'),
                     style: TextStyle(fontSize: 12)),
                 onPressed: () async {
                   final ok = await showDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
-                      title: const Text('غیرفعال کردن دستگاه'),
+                      title:       Text(tr('غیرفعال کردن دستگاه')),
                       content: Text(
-                          'گوشی «$device» از این پس امکان ورود نخواهد داشت. مطمئنید؟'),
+                          trf('گوشی «{0}» از این پس امکان ورود نخواهد داشت. مطمئنید؟', [device])),
                       actions: [
                         TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('انصراف')),
+                            child:       Text(tr('انصراف'))),
                         ElevatedButton(
                             style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.red),
                             onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('غیرفعال شود')),
+                            child:       Text(tr('غیرفعال شود'))),
                       ],
                     ),
                   );
                   if (ok != true) return;
                   await Blocklist.block(device, Session.myId,
                       du: du.isNotEmpty ? du : device);
-                  await sendToAdmin('غیرفعال‌سازی دستگاه توسط کاربر',
-                      'کاربر «$who» دستگاه «$device» را غیرفعال کرد.',
+                  await sendToAdmin(tr('غیرفعال‌سازی دستگاه توسط کاربر'),
+                      trf('کاربر «{0}» دستگاه «{1}» را غیرفعال کرد.', [who, device]),
                       uid: Session.myId);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('دستگاه غیرفعال شد ✓')));
+                              SnackBar(content: Text(tr('دستگاه غیرفعال شد ✓'))));
                     Navigator.pop(context);
                   }
                 },
@@ -583,7 +584,7 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
         if (!mounted) return;
         setState(() {
           loading = false;
-          error = 'ابتدا در پنل مدیریت احراز هویت کنید.';
+          error = tr('ابتدا در پنل مدیریت احراز هویت کنید.');
         });
         return;
       }
@@ -605,14 +606,14 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
       } else {
         setState(() {
           loading = false;
-          error = 'دریافت نشست‌ها ناموفق بود (کد ${resp.statusCode}).';
+          error = trf('دریافت نشست‌ها ناموفق بود (کد {0}).', [resp.statusCode]);
         });
       }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         loading = false;
-        error = 'خطای شبکه در ارتباط با سرور.';
+        error = tr('خطای شبکه در ارتباط با سرور.');
       });
     }
   }
@@ -640,12 +641,12 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
       if (!mounted) return;
       if (resp.statusCode == 200) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('نشست با موفقیت ابطال شد ✓')),
+                SnackBar(content: Text(tr('نشست با موفقیت ابطال شد ✓'))),
         );
         await _load();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ابطال ناموفق (کد ${resp.statusCode})')),
+          SnackBar(content: Text(trf('ابطال ناموفق (کد {0})', [resp.statusCode]))),
         );
       }
     } catch (_) {}
@@ -675,7 +676,7 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('🛡 نشست‌های فعال سرور'),
+        title:       Text(tr('🛡 نشست‌های فعال سرور')),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
@@ -706,18 +707,18 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          'نشست‌های فعال: $activeTotal · کاربران چنددستگاهی: $multiCount\n'
-                          '(توجه: کاربرانی که قبل از نسخه‌ی 1.16.77 وارد شده‌اند تا ورود مجدد توکن نشست جدید ندارند.)',
+                          trf('نشست‌های فعال: {0} · کاربران چنددستگاهی: {1}\n', [activeTotal, multiCount])
+                          tr('(توجه: کاربرانی که قبل از نسخه‌ی 1.16.77 وارد شده‌اند تا ورود مجدد توکن نشست جدید ندارند.)'),
                           style: const TextStyle(fontSize: 11.5, height: 1.7),
                         ),
                       ),
                       const SizedBox(height: 12),
                       if (sessions.isEmpty)
-                        const Padding(
+                              Padding(
                           padding: EdgeInsets.all(24),
                           child: Center(
                             child: Text(
-                              'هنوز هیچ توکن نشستی در سرور ثبت نشده است.',
+                              tr('هنوز هیچ توکن نشستی در سرور ثبت نشده است.'),
                               style: TextStyle(color: Brand.textMuted),
                             ),
                           ),
@@ -752,7 +753,7 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
                                               BorderRadius.circular(99),
                                         ),
                                         child: Text(
-                                          '${e.value.length} دستگاه هم‌زمان',
+                                          trf('{0} دستگاه هم‌زمان', [e.value.length]),
                                           style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 10,
@@ -763,7 +764,7 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
                                       TextButton(
                                         onPressed: () =>
                                             _revoke(userId: e.key),
-                                        child: const Text('ابطال همه',
+                                        child:       Text(tr('ابطال همه'),
                                             style: TextStyle(
                                                 fontSize: 10.5,
                                                 color: Colors.red)),
@@ -784,18 +785,18 @@ class _ServerAdminSessionsScreenState extends State<ServerAdminSessionsScreen> {
                                               .trim()
                                               .isNotEmpty
                                           ? '${s['device_label']}'
-                                          : 'دستگاه نامشخص',
+                                          : tr('دستگاه نامشخص'),
                                       style: const TextStyle(fontSize: 11.5),
                                     ),
                                     subtitle: Text(
-                                      'IP: ${s['ip'] ?? '—'} · روش: ${s['entry_method'] ?? '—'}\nآخرین فعالیت: ${_fmt(((s['last_seen_ms'] ?? 0) as num).toInt())}',
+                                      trf('IP: {0} · روش: {1}\nآخرین فعالیت: {2}', [s['ip'] ?? '—', s['entry_method'] ?? '—', _fmt(((s['last_seen_ms'] ?? 0) as num).toInt())]),
                                       style: const TextStyle(fontSize: 10),
                                     ),
                                     trailing: TextButton(
                                       onPressed: () => _revoke(
                                           tokenHash:
                                               '${s['token_hash'] ?? ''}'),
-                                      child: const Text('ابطال',
+                                      child:       Text(tr('ابطال'),
                                           style: TextStyle(
                                               fontSize: 11, color: Colors.red)),
                                     ),

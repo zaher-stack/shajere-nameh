@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../i18n.dart';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,8 +46,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
 
   String _inviteLockMessage(Duration remaining) {
     final minutes = (remaining.inSeconds + 59) ~/ 60;
-    return 'به‌دلیل چند تلاش ناموفق، ورود با کد دعوت موقتاً قفل شده است. '
-        '$minutes دقیقهٔ دیگر دوباره تلاش کنید.';
+    return tr('به‌دلیل چند تلاش ناموفق، ورود با کد دعوت موقتاً قفل شده است. ')
+        trf('{0} دقیقهٔ دیگر دوباره تلاش کنید.', [minutes]);
   }
 
   Future<void> _rejectInvite(String reason) async {
@@ -56,7 +57,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       busy = false;
       message = status.lockRemaining != null
           ? _inviteLockMessage(status.lockRemaining!)
-          : '$reason\nتلاش باقی‌مانده: ${status.attemptsRemaining}';
+          : trf('{0}\nتلاش باقی‌مانده: {1}', [reason, status.attemptsRemaining]);
     });
   }
 
@@ -71,7 +72,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       if (!mounted) return;
       setState(() {
         busy = false;
-        message = 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.';
+        message = tr('این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.');
       });
       return;
     }
@@ -81,7 +82,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     if (code.isEmpty) {
       setState(() {
         busy = false;
-        message = 'کد دعوت را وارد کنید.';
+        message = tr('کد دعوت را وارد کنید.');
       });
       return;
     }
@@ -93,7 +94,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
         if (mounted) {
           setState(() {
             busy = false;
-            message = 'بارگذاری پنل مدیریت انجام نشد. اتصال اینترنت را بررسی کنید.';
+            message = tr('بارگذاری پنل مدیریت انجام نشد. اتصال اینترنت را بررسی کنید.');
           });
         }
         return;
@@ -121,12 +122,12 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     final parsed = await parseInviteCode(code);
     if (!mounted) return;
     if (parsed == null) {
-      await _rejectInvite('کد دعوت معتبر نیست. بررسی کنید یا کد جدید بگیرید.');
+      await _rejectInvite(tr('کد دعوت معتبر نیست. بررسی کنید یا کد جدید بگیرید.'));
       return;
     }
     if (parsed.expired) {
       await _rejectInvite(
-          'مهلت این کد دعوت تمام شده است. برای کد جدید با شخص دعوت‌کننده یا مدیر تماس بگیرید.');
+          tr('مهلت این کد دعوت تمام شده است. برای کد جدید با شخص دعوت‌کننده یا مدیر تماس بگیرید.'));
       return;
     }
 
@@ -139,7 +140,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       checkTarget = AppData.instance.byId(parsed.targetId);
       if (!isLineageMember(checkTarget)) {
         await _rejectInvite(
-            'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد. این کد پذیرفته نشد.');
+            tr('ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد. این کد پذیرفته نشد.'));
         return;
       }
     }
@@ -147,7 +148,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     final deceasedTarget = AppData.instance.byId(parsed.targetId);
     if (deceasedTarget != null && deceasedTarget.deceased) {
       await _rejectInvite(
-          'برای افراد فوت‌شده کد دعوت صادر نمی‌شود و ورود به پروفایل ایشان ممکن نیست. این کد پذیرفته نشد.');
+          tr('برای افراد فوت‌شده کد دعوت صادر نمی‌شود و ورود به پروفایل ایشان ممکن نیست. این کد پذیرفته نشد.'));
       return;
     }
 
@@ -157,25 +158,25 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     if (!mounted) return;
     if (!redeem.ok) {
       if (redeem.error == 'already_used') {
-        await _rejectInvite('این کد دعوت قبلاً استفاده شده است. برای ورود مجدد، کد جدید دریافت کنید.');
+        await _rejectInvite(tr('این کد دعوت قبلاً استفاده شده است. برای ورود مجدد، کد جدید دریافت کنید.'));
         return;
       }
       if (redeem.error == 'revoked') {
-        await _rejectInvite('این کد دعوت توسط مدیر ابطال شده است.');
+        await _rejectInvite(tr('این کد دعوت توسط مدیر ابطال شده است.'));
         return;
       }
       if (redeem.error == 'expired') {
-        await _rejectInvite('مهلت این کد دعوت تمام شده است.');
+        await _rejectInvite(tr('مهلت این کد دعوت تمام شده است.'));
         return;
       }
       if (redeem.error == 'person_deceased' ||
           redeem.error == 'person_not_found') {
         await _rejectInvite(
-            'ورود به پروفایل این شخص ممکن نیست (فوت‌شده یا ناموجود در شجره). این کد پذیرفته نشد.');
+            tr('ورود به پروفایل این شخص ممکن نیست (فوت‌شده یا ناموجود در شجره). این کد پذیرفته نشد.'));
         return;
       }
       if (redeem.error == 'rate_limited') {
-        await _rejectInvite('تعداد تلاش‌ها بیش از حد مجاز است. چند دقیقهٔ دیگر تلاش کنید.');
+        await _rejectInvite(tr('تعداد تلاش‌ها بیش از حد مجاز است. چند دقیقهٔ دیگر تلاش کنید.'));
         return;
       }
       // اگر کد قدیمیِ قبل از نسخه سرورمحور بود یا اتصال موقتاً قطع بود،
@@ -197,7 +198,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     if (parsed.creatorId.isNotEmpty) {
       await prefs.setString('inviter', parsed.creatorId);
     }
-    await prefs.setString('entry_method', 'کد دعوت');
+    await prefs.setString('entry_method', tr('کد دعوت'));
     await Session.load();
 
     final data = AppData.instance;
@@ -211,21 +212,21 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       parsed.targetId,
       ReportItem(
         type: 'register',
-        subject: 'ثبت‌نام ${target?.displayName ?? parsed.targetId}',
-        note: 'از طرف ${creator?.displayName ?? 'مدیر'}',
+        subject: trf('ثبت‌نام {0}', [target?.displayName ?? parsed.targetId]),
+        note: trf('از طرف {0}', [creator?.displayName ?? tr('مدیر')]),
         ts: ts,
       ),
     );
     // Registration notifications are best-effort; network latency must not
     // keep a successfully authenticated person at the invite gate.
     unawaited(sendToAdmin(
-      'ثبت‌نام جدید: ${target?.displayName ?? parsed.targetId}',
-      'از طرف: ${creator?.displayName ?? 'مدیر'}\nزمان: $ts',
+      trf('ثبت‌نام جدید: {0}', [target?.displayName ?? parsed.targetId]),
+      trf('از طرف: {0}\nزمان: {1}', [creator?.displayName ?? tr('مدیر'), ts]),
     ));
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('خوش آمدید! ورود با موفقیت انجام شد ✓')));
+    ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+        content: Text(tr('خوش آمدید! ورود با موفقیت انجام شد ✓'))));
     await Future.delayed(const Duration(milliseconds: 900));
     _finish();
   }
@@ -242,11 +243,11 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setD) {
           return AlertDialog(
-            title: const Row(
+            title:       Row(
               children: [
                 Icon(Icons.support_agent_rounded, size: 20),
                 SizedBox(width: 8),
-                Text('ارتباط با مدیر', style: TextStyle(fontSize: 16)),
+                Text(tr('ارتباط با مدیر'), style: TextStyle(fontSize: 16)),
               ],
             ),
             content: SizedBox(
@@ -255,8 +256,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'اگر نتوانستید وارد شوید، پیام متنی یا صوتی بگذارید؛ مدیر پیگیری می‌کند.',
+                        Text(
+                    tr('اگر نتوانستید وارد شوید، پیام متنی یا صوتی بگذارید؛ مدیر پیگیری می‌کند.'),
                     style: TextStyle(
                         fontSize: 12.5, color: Brand.textMuted, height: 1.6),
                   ),
@@ -264,7 +265,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                   TextField(
                     controller: ctrl,
                     maxLines: 4,
-                    decoration: const InputDecoration(hintText: 'متن پیام…'),
+                    decoration:       InputDecoration(hintText: tr('متن پیام…')),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -283,8 +284,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                           size: 17,
                         ),
                         label: Text(vr.recording
-                            ? '${faDigits(sec)} ثانیه — توقف'
-                            : 'پیام صوتی'),
+                            ? trf('{0} ثانیه — توقف', [faDigits(sec)])
+                            : tr('پیام صوتی')),
                         onPressed: () async {
                           if (!vr.recording) {
                             final ok = await vr.start();
@@ -316,11 +317,11 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                         const Icon(Icons.check_circle_rounded,
                             color: Colors.green, size: 17),
                         const SizedBox(width: 4),
-                        const Text('صوتی ضبط شد',
+                              Text(tr('صوتی ضبط شد'),
                             style:
                                 TextStyle(fontSize: 11.5, color: Brand.teal)),
                         IconButton(
-                          tooltip: 'حذف صوت',
+                          tooltip: tr('حذف صوت'),
                           icon: const Icon(Icons.delete_outline, size: 17),
                           onPressed: () => setD(() => clip = null),
                         ),
@@ -333,7 +334,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('انصراف'),
+                child:       Text(tr('انصراف')),
               ),
               ElevatedButton(
                 onPressed: () {
@@ -341,7 +342,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                   if (!hasText && clip == null) return;
                   Navigator.pop(ctx, true);
                 },
-                child: const Text('ارسال'),
+                child:       Text(tr('ارسال')),
               ),
             ],
           );
@@ -360,19 +361,19 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
         'ty': 'msg',
         'k': key,
         'id': key,
-        'n': 'درخواست کمک برای ورود',
-        'x': text.isEmpty ? 'پیام صوتی' : text,
+        'n': tr('درخواست کمک برای ورود'),
+        'x': text.isEmpty ? tr('پیام صوتی') : text,
         'i': 'adm',
         't': now,
       }, clip!.bytes, 'sup_$now.${clip!.ext}');
     } else {
-      ok = await sendToAdmin('درخواست کمک برای ورود', text);
+      ok = await sendToAdmin(tr('درخواست کمک برای ورود'), text);
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok
-            ? 'پیام شما برای مدیر ارسال شد ✓ به‌زودی با شما تماس می‌گیرد.'
-            : 'ارسال ممکن نشد — اینترنت را بررسی و دوباره تلاش کنید.')));
+            ? tr('پیام شما برای مدیر ارسال شد ✓ به‌زودی با شما تماس می‌گیرد.')
+            : tr('ارسال ممکن نشد — اینترنت را بررسی و دوباره تلاش کنید.'))));
   }
 
   @override
@@ -395,16 +396,16 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                     child: Image.asset('assets/icon.png', width: 66, height: 66),
                   ),
                   const SizedBox(height: 14),
-                  const Text(
-                    'بگ‌زاده‌های بانه',
+                        Text(
+                    tr('بگ‌زاده‌های بانه'),
                     style: TextStyle(
                         color: Colors.white,
                         fontSize: 24,
                         fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'شبکه‌ی خصوصی طایفه‌ی میر محمد خان',
+                        Text(
+                    tr('شبکه‌ی خصوصی طایفه‌ی میر محمد خان'),
                     style: TextStyle(color: Colors.white70, fontSize: 13),
                   ),
                   const SizedBox(height: 26),
@@ -416,12 +417,12 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                     ),
                     child: Column(
                       children: [
-                        const Text('کد دعوت خود را وارد کنید',
+                              Text(tr('کد دعوت خود را وارد کنید'),
                             style: TextStyle(
                                 fontWeight: FontWeight.bold, fontSize: 15)),
                         const SizedBox(height: 6),
-                        const Text(
-                          'با کد دعوت، مستقیم وارد پروفایل خود می‌شوید.',
+                              Text(
+                          tr('با کد دعوت، مستقیم وارد پروفایل خود می‌شوید.'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: 11, color: Brand.textMuted),
@@ -461,7 +462,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                                   fontWeight: FontWeight.w600),
                             ),
                             icon: const Icon(Icons.qr_code_scanner_rounded),
-                            label: const Text('اسکن بارکد / QR'),
+                            label:       Text(tr('اسکن بارکد / QR')),
                             onPressed: busy
                                 ? null
                                 : () async {
@@ -507,13 +508,13 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                                   height: 22,
                                   child: CircularProgressIndicator(
                                       strokeWidth: 2))
-                              : const Text('ورود با کد دعوت'),
+                              :       Text(tr('ورود با کد دعوت')),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text('— یا —',
+                        Text(tr('— یا —'),
                       style: TextStyle(color: Colors.white70, fontSize: 12)),
                   const SizedBox(height: 12),
                   ElevatedButton.icon(
@@ -523,7 +524,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                       minimumSize: const Size(260, 52),
                     ),
                     icon: const Icon(Icons.badge_rounded),
-                    label: const Text('احراز هویت پله‌به‌پله (بدون کد)'),
+                    label:       Text(tr('احراز هویت پله‌به‌پله (بدون کد)')),
                     onPressed: busy
                         ? null
                         : () async {
@@ -544,8 +545,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                           },
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'اگر کد دعوت ندارید، با احراز هویت پله‌به‌پله وارد شوید:\nنام، فامیلی، نام پدر و پدربزرگ — سپس چند سؤال از اقوام',
+                        Text(
+                    tr('اگر کد دعوت ندارید، با احراز هویت پله‌به‌پله وارد شوید:\nنام، فامیلی، نام پدر و پدربزرگ — سپس چند سؤال از اقوام'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 11.5),
                   ),
@@ -557,7 +558,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10)),
                     icon: const Icon(Icons.support_agent_rounded, size: 18),
-                    label: const Text('نتوانستم وارد شوم — ارتباط با مدیر'),
+                    label:       Text(tr('نتوانستم وارد شوم — ارتباط با مدیر')),
                     onPressed: busy ? null : _contactAdmin,
                   ),
                 ],

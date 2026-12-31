@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'i18n.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
@@ -84,12 +85,12 @@ class _CropScreenState extends State<CropScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF101418),
         foregroundColor: Colors.white,
-        title: const Text('کادر عکس را تنظیم کنید',
+        title:       Text(tr('کادر عکس را تنظیم کنید'),
             style: TextStyle(fontSize: 15)),
         actions: [
           TextButton(
             onPressed: src == null ? null : _confirm,
-            child: const Text('تأیید',
+            child:       Text(tr('تأیید'),
                 style: TextStyle(
                     color: Color(0xFF7ED9A8), fontWeight: FontWeight.bold)),
           ),
@@ -101,8 +102,8 @@ class _CropScreenState extends State<CropScreen> {
           : Column(
               children: [
                 const SizedBox(height: 10),
-                const Text(
-                    'عکس را جابه‌جا کنید و با دو انگشت بزرگ‌نمایی کنید؛\nهمین ناحیهٔ داخل قاب، عکس پروفایل می‌شود.',
+                      Text(
+                    tr('عکس را جابه‌جا کنید و با دو انگشت بزرگ‌نمایی کنید؛\nهمین ناحیهٔ داخل قاب، عکس پروفایل می‌شود.'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 14),

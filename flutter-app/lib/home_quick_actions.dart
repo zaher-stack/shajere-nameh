@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'i18n.dart';
 import 'package:flutter/material.dart';
 
 import 'home_navigation.dart';
@@ -33,7 +34,7 @@ class HomeQuickActions extends StatelessWidget {
         children: [
           _tile(
             icon: Icons.search_rounded,
-            title: 'جستجوی خانواده',
+            title: tr('جستجوی خانواده'),
             color: const Color(0xFF2A9D8F),
             onTap: familySearchAction(onSelectTab),
           ),
@@ -45,19 +46,19 @@ class HomeQuickActions extends StatelessWidget {
                 painter: _HubIconPainter(Color(0xFFE76F51)),
               ),
             ),
-            title: 'نسبت دو نفر',
+            title: tr('نسبت دو نفر'),
             color: const Color(0xFFE76F51),
             onTap: onRelation,
           ),
           _tile(
             icon: Icons.badge_rounded,
-            title: 'شناسنامه‌ی من',
+            title: tr('شناسنامه‌ی من'),
             color: const Color(0xFF6D597A),
             onTap: onCard,
           ),
           _tile(
             icon: Icons.menu_book_rounded,
-            title: 'کتاب شجره',
+            title: tr('کتاب شجره'),
             color: const Color(0xFFB07D62),
             onTap: onBook,
           ),

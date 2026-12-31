@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'i18n.dart';
 import 'net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat.dart';
@@ -198,10 +199,10 @@ class SecuritySettings {
   }
 
   static String get statusText {
-    if (I.t == 0) return 'پیش‌فرض امن فعال است';
+    if (I.t == 0) return tr('پیش‌فرض امن فعال است');
     final d = DateTime.fromMillisecondsSinceEpoch(I.t);
     String two(int n) => n < 10 ? '0$n' : '$n';
-    return 'آخرین انتشار: ${two(d.hour)}:${two(d.minute)} — '
-        '${FundRegistry.faJalaliDate(d)}';
+    return trf('آخرین انتشار: {0}:{1} — {2}',
+        [two(d.hour), two(d.minute), FundRegistry.faJalaliDate(d)]);
   }
 }

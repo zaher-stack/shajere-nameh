@@ -1,4 +1,5 @@
 import 'channels.dart';
+import 'i18n.dart';
 import 'data.dart';
 import 'engine.dart';
 import 'security_settings.dart';
@@ -151,13 +152,13 @@ bool isMahram(Person a, Person b) {
 ChatPermission canChatWith(Person target, String? myId, bool isAdmin) {
   if (isAdmin) return const ChatPermission(true);
   if (myId == null || myId.isEmpty) {
-    return const ChatPermission(false, 'ابتدا وارد حساب کاربری خود شوید.');
+    return       ChatPermission(false, tr('ابتدا وارد حساب کاربری خود شوید.'));
   }
   if (myId == target.id) return const ChatPermission(true);
   final s = SecuritySettings.I;
   if (s.chatWomanRule == 'open') return const ChatPermission(true);
   final me = AppData.instance.byId(myId);
-  if (me == null) return const ChatPermission(false, 'مشخصات حساب یافت نشد.');
+  if (me == null) return       ChatPermission(false, tr('مشخصات حساب یافت نشد.'));
   final meFemale = me.gender == 'Female';
   final targetFemale = target.gender == 'Female';
   if (!meFemale && !targetFemale) return const ChatPermission(true);
@@ -166,15 +167,15 @@ ChatPermission canChatWith(Person target, String? myId, bool isAdmin) {
   }
   if (s.chatWomanRule == 'cousins') {
     if (relationDistance(me, target) <= 4) return const ChatPermission(true);
-    return const ChatPermission(
+    return       ChatPermission(
       false,
-      'بر اساس تنظیمات حریم خصوصی، گفتگوی مستقیم فقط تا بستگان نزدیک (پسرعمو/دخترعمو) مجاز است.',
+      tr('بر اساس تنظیمات حریم خصوصی، گفتگوی مستقیم فقط تا بستگان نزدیک (پسرعمو/دخترعمو) مجاز است.'),
     );
   }
   if (isMahram(me, target)) return const ChatPermission(true);
-  return const ChatPermission(
+  return       ChatPermission(
     false,
-    'برای حفظ حریم خصوصی بانوان، گفتگوی مستقیم فقط با محارم (پدر، مادر، برادر، خواهر، عمو، عمه، دایی، خاله، همسر و فرزندان) مجاز است.',
+    tr('برای حفظ حریم خصوصی بانوان، گفتگوی مستقیم فقط با محارم (پدر، مادر، برادر، خواهر، عمو، عمه، دایی، خاله، همسر و فرزندان) مجاز است.'),
   );
 }
 
@@ -214,14 +215,14 @@ String describeFor(Person p,
   final parts = <String>[];
   final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
   if (p.gender == 'Female') {
-    parts.add('نام محفوظ');
-    if (p.surnameAtBirth.isNotEmpty) parts.add('اهل ${p.surnameAtBirth}');
+    parts.add(tr('نام محفوظ'));
+    if (p.surnameAtBirth.isNotEmpty) parts.add(trf('اهل {0}', [p.surnameAtBirth]));
   } else {
     if (father != null && father.name.isNotEmpty) {
-      parts.add('فرزند ${shortName(father.name)}');
+      parts.add(trf('فرزند {0}', [shortName(father.name)]));
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      parts.add('اهل ${p.surnameAtBirth}');
+      parts.add(trf('اهل {0}', [p.surnameAtBirth]));
     }
   }
   return parts.join(' · ');
@@ -240,9 +241,9 @@ String displayNameFor(Person p,
   if (!isProtectedWoman(p)) return p.displayName;
   if (fullAccess ?? canViewFull(p, myId, isAdmin)) return p.displayName;
   if (comparison) {
-    return isProtectedWoman(p) ? 'بانوی خانواده' : p.displayName;
+    return isProtectedWoman(p) ? tr('بانوی خانواده') : p.displayName;
   }
-  return 'بانوی خانواده';
+  return tr('بانوی خانواده');
 }
 
 class PersonSearchPrivacy {

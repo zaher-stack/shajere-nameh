@@ -58,6 +58,11 @@ def parametrize(raw):
     templ = TOKEN_RE.sub(repl, raw)
     return dart_decode(templ), counter[0]
 
+
+# HAND-ADDITIONS (merged adjacent-literal keys, keep on regeneration):
+#   "نسخهٔ فعلی: {0} — ... کرده‌ایم."  (changelog.dart header)
+#   "آخرین انتشار: {0}:{1} — {2}"      (security_settings.dart statusText)
+
 def main():
     uniq_path = os.environ.get('UNIQ_JSON', '/tmp/uniq.json')
     parts_glob = os.environ.get('TRANS_PARTS_GLOB', '/home/user/.trans_parts/part*.tsv')

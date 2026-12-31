@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../view_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
@@ -39,11 +40,11 @@ class _CardScreenState extends State<CardScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('شناسنامه‌ی خانوادگی')),
+        title:       Text(tr('شناسنامه‌ی خانوادگی'))),
       body: p == null
-          ? const Center(child: Text('شخصی انتخاب نشده است'))
+          ?       Center(child: Text(tr('شخصی انتخاب نشده است')))
           : (isProtectedWoman(p) && !canViewFull(p, Session.myId, Session.isAdmin))
-              ? const Center(
+              ?       Center(
                   child: Padding(
                     padding: EdgeInsets.all(28),
                     child: Column(
@@ -52,13 +53,13 @@ class _CardScreenState extends State<CardScreen> {
                         Icon(Icons.lock_rounded, size: 48, color: Colors.blueGrey),
                         SizedBox(height: 12),
                         Text(
-                          'دسترسی به شناسنامه‌ی این عضو محدود است',
+                          tr('دسترسی به شناسنامه‌ی این عضو محدود است'),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                         ),
                         SizedBox(height: 8),
                         Text(
-                          'برای حفظ حریم خصوصی بانوان نسل‌های جدید، فقط بستگان نزدیک تا درجهٔ مجاز امکان مشاهده دارند.',
+                          tr('برای حفظ حریم خصوصی بانوان نسل‌های جدید، فقط بستگان نزدیک تا درجهٔ مجاز امکان مشاهده دارند.'),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 12.5, height: 1.7),
                         ),
@@ -92,14 +93,14 @@ class _CardScreenState extends State<CardScreen> {
                               top: Radius.circular(18)),
                         ),
                         child: Column(
-                          children: const [
-                            Text('شناسنامه‌ی خانوادگی',
+                          children:       [
+                            Text(tr('شناسنامه‌ی خانوادگی'),
                                 style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold)),
                             SizedBox(height: 6),
-                            Text('طایفه‌ی میر محمد خان — بگ‌زاده‌های بانه',
+                            Text(tr('طایفه‌ی میر محمد خان — بگ‌زاده‌های بانه'),
                                 style: TextStyle(
                                     color: Colors.white70, fontSize: 12)),
                           ],
@@ -119,20 +120,20 @@ class _CardScreenState extends State<CardScreen> {
                                     fontWeight: FontWeight.bold,
                                     color: Color(0xFF1D3557))),
                             const SizedBox(height: 10),
-                            _row('جنسیت',
-                                p.gender == 'Male' ? 'مرد' : p.gender == 'Female' ? 'زن' : '—'),
+                            _row(tr('جنسیت'),
+                                p.gender == 'Male' ? tr('مرد') : p.gender == 'Female' ? tr('زن') : '—'),
                             if (p.subClanId != null)
-                              _row('شاخه',
+                              _row(tr('شاخه'),
                                   data.clanById(p.subClanId!)?.name ?? '—'),
                             if (p.rootDistance != null)
-                              _row('نسل شما تا میرمحمد خان', '${p.rootDistance}'),
+                              _row(tr('نسل شما تا میرمحمد خان'), '${p.rootDistance}'),
                             if (p.fatherId.isNotEmpty)
-                              _row('پدر', p.fatherId == Session.myId ? (data.byId(p.fatherId)?.displayName ?? '—') : displayNameFor(data.byId(p.fatherId) ?? p, myId: Session.myId, isAdmin: Session.isAdmin)),
+                              _row(tr('پدر'), p.fatherId == Session.myId ? (data.byId(p.fatherId)?.displayName ?? '—') : displayNameFor(data.byId(p.fatherId) ?? p, myId: Session.myId, isAdmin: Session.isAdmin)),
                             if (p.motherId.isNotEmpty)
-                              _row('مادر', displayNameFor(data.byId(p.motherId) ?? p, myId: Session.myId, isAdmin: Session.isAdmin)),
+                              _row(tr('مادر'), displayNameFor(data.byId(p.motherId) ?? p, myId: Session.myId, isAdmin: Session.isAdmin)),
                             if (p.partnerName.isNotEmpty)
                               _row(
-                                  'همسر',
+                                  tr('همسر'),
                                   p.partnerId.isNotEmpty
                                       ? displayNameFor(data.byId(p.partnerId) ?? p,
                                           myId: Session.myId,
@@ -142,10 +143,10 @@ class _CardScreenState extends State<CardScreen> {
                                           ? p.partnerName
                                           : '—')),
                             if (p.surnameAtBirth.isNotEmpty)
-                              _row('اصلیت', p.surnameAtBirth),
+                              _row(tr('اصلیت'), p.surnameAtBirth),
                             if (data.childrenIds(p.id).isNotEmpty)
                               _row(
-                                  'فرزندان',
+                                  tr('فرزندان'),
                                   data
                                       .childrenIds(p.id)
                                       .map((id) =>
@@ -176,8 +177,8 @@ class _CardScreenState extends State<CardScreen> {
                                   children: [
                                     Text(
                                       paternal != null
-                                          ? 'مسیر نیاکان (شجره‌ی پدری):'
-                                          : 'اتصال از طریق شجره‌ی مادری:',
+                                          ? tr('مسیر نیاکان (شجره‌ی پدری):')
+                                          : tr('اتصال از طریق شجره‌ی مادری:'),
                                       style: const TextStyle(
                                           fontWeight: FontWeight.bold),
                                     ),
@@ -206,8 +207,8 @@ class _CardScreenState extends State<CardScreen> {
                           borderRadius: const BorderRadius.vertical(
                               bottom: Radius.circular(18)),
                         ),
-                        child: const Text(
-                          'این سند متعلق به شبکه‌ی خصوصی خانواده است · قابل انتشار نیست',
+                        child:       Text(
+                          tr('این سند متعلق به شبکه‌ی خصوصی خانواده است · قابل انتشار نیست'),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 10, color: Colors.grey),
                         ),

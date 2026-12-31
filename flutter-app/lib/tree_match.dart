@@ -1,4 +1,5 @@
 import 'data.dart';
+import 'i18n.dart';
 
 /// موتور تطبیق هوشمند شجره‌نامه — مکمل موتور نسبت‌شناسی.
 ///
@@ -40,18 +41,18 @@ class MatchResult {
 /// فاصله‌های اضافه جمع، حروف کوچک لاتین.
 String normName(String s) {
   var t = s.trim();
-  const map = {
-    'ي': 'ی',
-    'ى': 'ی',
-    'ئ': 'ی',
-    'ك': 'ک',
-    'ة': 'ه',
-    'ۀ': 'ه',
-    'ٱ': 'ا',
-    'أ': 'ا',
-    'إ': 'ا',
-    'آ': 'آ',
-    'ؤ': 'و',
+  final map = {
+    'ي': tr('ی'),
+    'ى': tr('ی'),
+    'ئ': tr('ی'),
+    'ك': tr('ک'),
+    'ة': tr('ه'),
+    'ۀ': tr('ه'),
+    'ٱ': tr('ا'),
+    'أ': tr('ا'),
+    'إ': tr('ا'),
+    'آ': tr('آ'),
+    'ؤ': tr('و'),
     'ـ': '',
     '‌': '',
     '‏': '',
@@ -117,7 +118,7 @@ double nameSimilarity(String a, String b) {
   final g = _ratio(ta.first, tb.first);
   if (g > best) best = g * 0.98;
   // هم‌پوشانی توکن‌ها با وزن کمتر برای واژه‌های متداول
-  const common = {'بن', 'پور', 'فرزند', 'پسر', 'دختر', 'ال'};
+  final common = {tr('بن'), tr('پور'), tr('فرزند'), tr('پسر'), tr('دختر'), tr('ال')};
   final sa = ta.toSet(), sb = tb.toSet();
   final inter = sa.intersection(sb).length;
   final union = sa.union(sb).length;
@@ -251,7 +252,7 @@ class TreeMatcher {
         );
       }
       // مغایرت — یادداشت‌های ساختاری برای مدیر
-      notes.add('شجره‌نامه: «${occupant.name}» / کاربر: «$typed»');
+      notes.add(trf('شجره‌نامه: «{0}» / کاربر: «{1}»', [occupant.name, typed]));
       notes.addAll(_consistencyNotes(
           typed: typed,
           occupant: occupant,
@@ -260,7 +261,7 @@ class TreeMatcher {
           chosenAlive: chosenAlive));
       final cands = _candidates(typed, anchor: anchor, field: field);
       if (cands.isNotEmpty) {
-        notes.add('احتمالاً منظور کاربر یکی از این افراد است: ' +
+        notes.add(tr('احتمالاً منظور کاربر یکی از این افراد است: ') +
             cands
                 .take(3)
                 .map((p) =>
@@ -283,9 +284,9 @@ class TreeMatcher {
       final top = cands.first;
       final sim = nameSimilarity(typed, top.name);
       if (sim >= 0.9) {
-        notes.add('شباهت بسیار بالا با «${top.name}» — احتمالاً همین شخص است');
+        notes.add(trf('شباهت بسیار بالا با «{0}» — احتمالاً همین شخص است', [top.name]));
       } else {
-        notes.add('نام‌های مشابه در شجره: ' +
+        notes.add(tr('نام‌های مشابه در شجره: ') +
             cands.take(3).map((p) => p.name).join('، '));
       }
     }
@@ -344,8 +345,8 @@ class TreeMatcher {
         occupantGender != null &&
         occupantGender != want) {
       out.add(
-          'هشدار: جنسیت این شخص در شجره «${occupantGender == 'm' ? 'مرد' : 'زن'}» است ولی این نقش '
-          '${want == 'm' ? 'مرد' : 'زن'} می‌خواهد');
+          trf('هشدار: جنسیت این شخص در شجره «{0}» است ولی این نقش ', [occupantGender == 'm' ? tr('مرد') : tr('زن')])
+          trf('{0} می‌خواهد', [want == 'm' ? tr('مرد') : tr('زن')]));
     }
 
     // فوت/زنده اگر کاربر انتخاب کرده باشد
@@ -353,8 +354,8 @@ class TreeMatcher {
       final treeAlive = !occupant.deceased;
       if (treeAlive != chosenAlive) {
         out.add(chosenAlive
-            ? 'شجره‌نامه این شخص را فوت‌شده ثبت کرده ولی کاربر گفته زنده است'
-            : 'شجره‌نامه این شخص را زنده ثبت کرده ولی کاربر گفته فوت شده است');
+            ? tr('شجره‌نامه این شخص را فوت‌شده ثبت کرده ولی کاربر گفته زنده است')
+            : tr('شجره‌نامه این شخص را زنده ثبت کرده ولی کاربر گفته فوت شده است'));
       }
     }
 
@@ -364,13 +365,13 @@ class TreeMatcher {
       for (final c in cands.take(3)) {
         if (_isDescendantOf(c, anchor, data)) {
           out.add(
-              'هشدار: «${c.name}» در نسل پایین‌تر همین خانواده است — ورودی کاربر ممکن است چرخه ایجاد کند');
+              trf('هشدار: «{0}» در نسل پایین‌تر همین خانواده است — ورودی کاربر ممکن است چرخه ایجاد کند', [c.name]));
           break;
         }
       }
       // خودِ anchor یا همسرش نباید برای والدین نوشته شود
       if (nameSimilarity(typed, anchor.name) >= 0.9) {
-        out.add('هشدار: نام واردشده با خودِ همین شخص یکی است');
+        out.add(tr('هشدار: نام واردشده با خودِ همین شخص یکی است'));
       }
     }
     return out;
@@ -418,10 +419,10 @@ class TreeMatcher {
   List<String> aliveNotes(Person occupant, bool chosenAlive) {
     final out = <String>[];
     if (occupant.deceased && chosenAlive) {
-      out.add('شجره‌نامه: فوت‌شده / کاربر: زنده');
+      out.add(tr('شجره‌نامه: فوت‌شده / کاربر: زنده'));
     }
     if (!occupant.deceased && !chosenAlive) {
-      out.add('شجره‌نامه: زنده / کاربر: فوت‌شده');
+      out.add(tr('شجره‌نامه: زنده / کاربر: فوت‌شده'));
     }
     return out;
   }

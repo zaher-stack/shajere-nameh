@@ -28,6 +28,54 @@ PATTERNS = {
 }
 ID_RE = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*')
 
+# Data-plane literals: intentionally NOT localised. These are canonical
+# wire/storage formats and data-matching tokens (admin report templates the
+# admin parser/extractor depends on, person-data gender/name matching,
+# character-normalisation maps, sentinel values, the spoiler wire marker).
+# UI around them is fully bilingual; see ROLLBACK-BILINGUAL.md / progress doc.
+DATA_PLANE_TEMPLATES = {
+    # engine.dart smartGender: matching Persian person-name data
+    'خانم', 'بیگم', 'سیده', 'بگ', 'خان', 'آقا', 'میرزا', 'ملا', 'سرهنگ', 'نایب',
+    # tree_match.dart: matching stored person/relation data
+    'میر محمد خان', 'میرمحمدخان', 'مرد', 'زن',
+    # tree_chart_screen.dart: relation-value comparison on stored nodes
+    'فرزند',
+    # kinship.dart: sentinel default for the "you" parameter
+    'شما',
+    # device-label sentinels (fa + ckb forms of tr('نامشخص'))
+    'نامشخص', 'نادیار',
+    # invite_gate_screen.dart: admin invite codeword inside user-entered codes
+    'مدیر',
+    # chat_screen.dart: spoiler wire-format marker (parsed by other clients)
+    '{0}||متن مخفی||',
+    # notify_admin.dart: subject fragment of the canonical report format
+    'شخص مورد نظر:',
+    # person_report.dart / channels.dart: canonical admin report format
+    'گزارش\u200cدهنده: {0} ({1})\n',
+    'پروفایل دارای مغایرت: {0} — شناسه: {1}\n',
+    'توضیحات:\n{0}',
+    'کاربر: {0} ({1})\n',
+    # sessions.dart: canonical multi-device alert text (admin inbox + DM)
+    '⚠️ هشدار ورود چند دستگاهی\n\n',
+    'این حساب در ۷ روز اخیر با {0} دستگاه وارد شده است:\n\n',
+    'آیا این ورود\u200cها به خودتان relate است؟\n',
+    'برای پاسخ، در این گفتگو بنویسید: «بله خودم هستم» یا «نه، غیرمجاز است». ',
+    'پاسخ شما در پنل مدیریت بررسی خواهد شد.',
+    # tree_screen.dart: canonical admin report lines
+    'نسبت با {0}: {1}\n',
+    'جایگاه مورد سؤال: {0}',
+    'کاربر فرد «{0}» را برای جایگاه ',
+    '«{0}» تأیید کرد؛ پیوند برای بررسی مدیر است.',
+    'کاربر «{0}» را برای «{1}» ',
+    'انتخاب کرد؛ این پیوند برای بررسی مدیر است.',
+    'کاربر «{0}» را همسرِ {1} ',
+    'کاربر این فرد را از فهرست حذف کرد',
+    # admin_panel_screen.dart: sendToAdmin multi-device alert body
+    'کاربر «{0}» ({1}) در ۷ روز اخیر با ',
+    'چند دستگاه وارد شده است. لطفاً بررسی کنید آیا این ورود به ',
+    'خود کاربر مربوط است یا خیر.',
+}
+
 def dart_decode(s):
     out, i = [], 0
     simple = {'n': '\n', 'r': '\r', 't': '\t', '\\': '\\', "'": "'", '"': '"', '$': '$'}
@@ -131,6 +179,10 @@ def main():
             for start, templ, _ in scan_literals(src):
                 if not has_arabic_letters(templ) or templ in PATTERNS:
                     continue
+                # single-character literals are character-normalisation map
+                # entries (Arabic-script variant folding), never UI text
+                if len(templ) == 1 or templ in DATA_PLANE_TEMPLATES:
+                    continue
                 before = src[max(0, start - 24):start].rstrip()
                 wrapped = before.endswith('tr(') or before.endswith('trf(')
                 line = src.count('\n', 0, start) + 1
@@ -147,10 +199,8 @@ def main():
     print(f'wrapped+translated literals: {ok}')
     print(f'wrapped but missing key:     {wrapped_missing}')
     print(f'uncovered bare literals:     {uncovered}')
-    for p in problems[:60]:
+    for p in problems:
         print(' ', p)
-    if len(problems) > 60:
-        print(f'  ... and {len(problems) - 60} more')
     if strict and (wrapped_missing or uncovered):
         print('STRICT GATE: FAILED')
         return 1

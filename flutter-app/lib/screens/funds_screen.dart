@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,24 +29,24 @@ String _faDigit(int c) => String.fromCharCode(0x06F0 + (c - 0x30));
 
 /// مبلغ به حروف: «دو میلیون تومان» (تا میلیارد)
 String _faWords(int n) {
-  if (n <= 0) return 'صفر تومان';
-  const ones = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
-  const tens = ['', 'ده', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
-  const hunds = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
+  if (n <= 0) return tr('صفر تومان');
+  final ones = ['', tr('یک'), tr('دو'), tr('سه'), tr('چهار'), tr('پنج'), tr('شش'), tr('هفت'), tr('هشت'), tr('نه')];
+  final tens = ['', tr('ده'), tr('بیست'), tr('سی'), tr('چهل'), tr('پنجاه'), tr('شصت'), tr('هفتاد'), tr('هشتاد'), tr('نود')];
+  final hunds = ['', tr('صد'), tr('دویست'), tr('سیصد'), tr('چهارصد'), tr('پانصد'), tr('ششصد'), tr('هفتصد'), tr('هشتصد'), tr('نهصد')];
   String three(int x) {
     final h = x ~/ 100, t = (x % 100) ~/ 10, o = x % 10;
     final parts = <String>[
       if (h > 0) hunds[h],
       if (t > 0 && o == 0) tens[t],
-      if (t > 0 && o > 0) '${tens[t]} و ${ones[o]}',
+      if (t > 0 && o > 0) trf('{0} و {1}', [tens[t], ones[o]]),
       if (t == 0 && o > 0) ones[o],
     ];
-    return parts.join(' و ');
+    return parts.join(tr(' و '));
   }
 
   var rest = n;
   final chunks = <String>[];
-  const units = [(1000000000, 'میلیارد'), (1000000, 'میلیون'), (1000, 'هزار')];
+  final units = [(1000000000, tr('میلیارد')), (1000000, tr('میلیون')), (1000, tr('هزار'))];
   for (final (div, name) in units) {
     if (rest >= div) {
       chunks.add('${three(rest ~/ div)} $name');
@@ -53,7 +54,7 @@ String _faWords(int n) {
     }
   }
   if (rest > 0) chunks.add(three(rest));
-  return '${chunks.join(' و ')} تومان';
+  return trf('{0} تومان', [chunks.join(tr(' و '))]);
 }
 
 class FundsScreen extends StatefulWidget {
@@ -117,7 +118,7 @@ class _FundsScreenState extends State<FundsScreen> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('💰 صندوق‌های مالی'),
+                  Text(tr('💰 صندوق‌های مالی')),
             if (FundRegistry.hasDueFor(me)) ...[
               const SizedBox(width: 7),
               Container(
@@ -147,7 +148,7 @@ class _FundsScreenState extends State<FundsScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                        'درگاه پرداخت فعال: ${Gateway.label} — پرداخت‌های شما بلافاصله برای شورا گزارش می‌شود.',
+                        trf('درگاه پرداخت فعال: {0} — پرداخت‌های شما بلافاصله برای شورا گزارش می‌شود.', [Gateway.label]),
                         style: const TextStyle(fontSize: 11, height: 1.7)),
                   ),
                 ],
@@ -158,7 +159,7 @@ class _FundsScreenState extends State<FundsScreen> {
               onChanged: (v) => setState(() => _q = v),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: 'جستجوی صندوق با نام یا شماره…',
+                hintText: tr('جستجوی صندوق با نام یا شماره…'),
                 hintStyle: const TextStyle(fontSize: 12),
                 prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 filled: true,
@@ -177,9 +178,9 @@ class _FundsScreenState extends State<FundsScreen> {
             ),
             const SizedBox(height: 10),
             if (funds.isEmpty)
-              const Padding(
+                    Padding(
                 padding: EdgeInsets.all(24),
-                child: Text('فعلاً درخواست پرداختی برای شما ثبت نشده است.',
+                child: Text(tr('فعلاً درخواست پرداختی برای شما ثبت نشده است.'),
                     style: TextStyle(color: Brand.textMuted)),
               ),
             for (final f in funds) _fundCard(f),
@@ -228,7 +229,7 @@ class _FundsScreenState extends State<FundsScreen> {
                     decoration: BoxDecoration(
                         color: const Color(0xFF1D3557),
                         borderRadius: BorderRadius.circular(8)),
-                    child: Text('صندوق ${ServerClock.faDigits(f.no.toString().padLeft(2, '0'))}',
+                    child: Text(trf('صندوق {0}', [ServerClock.faDigits(f.no.toString().padLeft(2, '0'))]),
                         style: const TextStyle(
                             color: Colors.white,
                             fontSize: 9.5,
@@ -248,12 +249,12 @@ class _FundsScreenState extends State<FundsScreen> {
                       borderRadius: BorderRadius.circular(10)),
                   child: Text(
                       f.alwaysOpen
-                          ? 'همیشه باز'
+                          ? tr('همیشه باز')
                           : f.kind == 'monthly'
-                              ? 'ماهیانه'
+                              ? tr('ماهیانه')
                               : f.kind == 'occasion'
-                                  ? 'مناسبتی'
-                                  : 'سفارشی',
+                                  ? tr('مناسبتی')
+                                  : tr('سفارشی'),
                       style: const TextStyle(fontSize: 9.5)),
                 ),
                 if (FundRegistry.isManager(f, Session.myId,
@@ -265,7 +266,7 @@ class _FundsScreenState extends State<FundsScreen> {
                     decoration: BoxDecoration(
                         color: const Color(0xFFFFE9D6),
                         borderRadius: BorderRadius.circular(10)),
-                    child: const Text('مدیر صندوق',
+                    child:       Text(tr('مدیر صندوق'),
                         style: TextStyle(
                             fontSize: 9.5, color: Color(0xFFB45309))),
                   ),
@@ -284,7 +285,7 @@ class _FundsScreenState extends State<FundsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                        'مبلغ: ${f.minAmount > 0 ? 'از ${_faNum(f.minAmount)}' : ''} ${f.maxAmount > 0 ? 'تا ${_faNum(f.maxAmount)}' : ''} تومان',
+                        trf('مبلغ: {0} {1} تومان', [f.minAmount > 0 ? trf('از {0}', [_faNum(f.minAmount)]) : '', f.maxAmount > 0 ? trf('تا {0}', [_faNum(f.maxAmount)]) : '']),
                         style: const TextStyle(
                             fontSize: 10, color: Brand.textMuted)),
                     if (f.amount > 0)
@@ -304,7 +305,7 @@ class _FundsScreenState extends State<FundsScreen> {
                       backgroundColor: Brand.navy,
                       padding: const EdgeInsets.symmetric(vertical: 9)),
                   icon: const Icon(Icons.settings_rounded, size: 15),
-                  label: const Text('مدیریت صندوق',
+                  label:       Text(tr('مدیریت صندوق'),
                       style: TextStyle(fontSize: 12)),
                   onPressed: () async {
                     await Navigator.push(
@@ -319,7 +320,7 @@ class _FundsScreenState extends State<FundsScreen> {
             ],
             const SizedBox(height: 8),
             if (!eligible)
-              const Text('شما واجد شرایط پرداخت در این صندوق نیستید.',
+                    Text(tr('شما واجد شرایط پرداخت در این صندوق نیستید.'),
                   style: TextStyle(fontSize: 10.5, color: Brand.textMuted)),
             if (eligible &&
                 (f.kind == 'monthly' ||
@@ -338,7 +339,7 @@ class _FundsScreenState extends State<FundsScreen> {
                                 const EdgeInsets.symmetric(vertical: 10)),
                         icon: const Icon(Icons.calendar_month_rounded,
                             size: 16),
-                        label: const Text('ماه‌ها و پرداخت اقساط',
+                        label:       Text(tr('ماه‌ها و پرداخت اقساط'),
                             style: TextStyle(fontSize: 12)),
                         onPressed: () async {
                           await Navigator.push(
@@ -357,7 +358,7 @@ class _FundsScreenState extends State<FundsScreen> {
                         decoration: BoxDecoration(
                             color: const Color(0xFFFFE1DC),
                             borderRadius: BorderRadius.circular(10)),
-                        child: Text('$overdue قسط عقب افتاده',
+                        child: Text(trf('{0} قسط عقب افتاده', [overdue]),
                             style: const TextStyle(
                                 fontSize: 10.5,
                                 color: Color(0xFFC0392B),
@@ -388,8 +389,8 @@ class _FundsScreenState extends State<FundsScreen> {
                                   fontWeight: FontWeight.bold)),
                           Text(
                               r.amount > 0
-                                  ? '${_faNum(r.amount)} تومان — ${_faWords(r.amount)}'
-                                  : 'مبلغ دلخواه',
+                                  ? trf('{0} تومان — {1}', [_faNum(r.amount), _faWords(r.amount)])
+                                  : tr('مبلغ دلخواه'),
                               style: const TextStyle(
                                   fontSize: 11, color: Brand.teal)),
                         ],
@@ -402,7 +403,7 @@ class _FundsScreenState extends State<FundsScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 14, vertical: 8)),
                         onPressed: () => _pay(f, r),
-                        child: const Text('پرداخت',
+                        child:       Text(tr('پرداخت'),
                             style: TextStyle(fontSize: 11)),
                       ),
                   ],
@@ -423,32 +424,32 @@ class _FundsScreenState extends State<FundsScreen> {
       final entered = await showDialog<int>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('مبلغ پرداخت (تومان)'),
+          title:       Text(tr('مبلغ پرداخت (تومان)')),
           content: TextField(
             controller: ctrl,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
                 hintText: minA > 0 && maxA > 0
-                    ? 'بین ${_faNum(minA)} و ${_faNum(maxA)}'
+                    ? trf('بین {0} و {1}', [_faNum(minA), _faNum(maxA)])
                     : minA > 0
-                        ? 'حداقل ${_faNum(minA)}'
-                        : 'مبلغ دلخواه'),
+                        ? trf('حداقل {0}', [_faNum(minA)])
+                        : tr('مبلغ دلخواه')),
           ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('انصراف')),
+                child:       Text(tr('انصراف'))),
             ElevatedButton(
                 onPressed: () => Navigator.pop(
                     ctx, int.tryParse(ctrl.text.trim()) ?? 0),
-                child: const Text('تأیید')),
+                child:       Text(tr('تأیید'))),
           ],
         ),
       );
       if (entered == null || entered <= 0) return;
       if ((minA > 0 && entered < minA) || (maxA > 0 && entered > maxA)) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('مبلغ خارج از بازه‌ی مجاز است')));
+        ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+            content: Text(tr('مبلغ خارج از بازه‌ی مجاز است'))));
         return;
       }
       amount = entered;
@@ -465,16 +466,16 @@ class _FundsScreenState extends State<FundsScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('پرداخت انجام شد؟'),
+          title:       Text(tr('پرداخت انجام شد؟')),
           content:
-              const Text('پس از پرداخت در درگاه، «تأیید» را بزنید.'),
+                    Text(tr('پس از پرداخت در درگاه، «تأیید» را بزنید.')),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('انصراف')),
+                child:       Text(tr('انصراف'))),
             ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('تأیید')),
+                child:       Text(tr('تأیید'))),
           ],
         ),
       );
@@ -487,16 +488,16 @@ class _FundsScreenState extends State<FundsScreen> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('درگاه پرداخت آزمایشی'),
+          title:       Text(tr('درگاه پرداخت آزمایشی')),
           content: Text(
-              'مبلغ: ${_faNum(amount)} تومان\n${_faWords(amount)}\n\nدر نسخه‌ی نهایی، درگاه واقعی (${Gateway.label}) باز می‌شود.'),
+              trf('مبلغ: {0} تومان\n{1}\n\nدر نسخه‌ی نهایی، درگاه واقعی ({2}) باز می‌شود.', [_faNum(amount), _faWords(amount), Gateway.label])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('انصراف')),
+                child:       Text(tr('انصراف'))),
             ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('پرداخت موفق')),
+                child:       Text(tr('پرداخت موفق'))),
           ],
         ),
       );
@@ -508,8 +509,8 @@ class _FundsScreenState extends State<FundsScreen> {
         amountToman: amount, orderId: orderId, desc: r.title);
     if (res == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('درگاه پرداخت در دسترس نیست')));
+      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+          content: Text(tr('درگاه پرداخت در دسترس نیست'))));
       return;
     }
     final url = Uri.parse(res['url']!);
@@ -518,16 +519,16 @@ class _FundsScreenState extends State<FundsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('پرداخت انجام شد؟'),
-        content: const Text(
-            'اگر پرداخت را در درگاه کامل کردید، «تأیید» را بزنید تا گزارش برای شورا ثبت شود.'),
+        title:       Text(tr('پرداخت انجام شد؟')),
+        content:       Text(
+            tr('اگر پرداخت را در درگاه کامل کردید، «تأیید» را بزنید تا گزارش برای شورا ثبت شود.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('انصراف')),
+              child:       Text(tr('انصراف'))),
           ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('تأیید')),
+              child:       Text(tr('تأیید'))),
         ],
       ),
     );
@@ -553,8 +554,8 @@ class _FundsScreenState extends State<FundsScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok
-            ? 'پرداخت ثبت شد و گزارش برای شورا ارسال شد ✓'
-            : 'پرداخت تأیید نشد؛ در صورت کسر وجه با شورا تماس بگیرید')));
+            ? tr('پرداخت ثبت شد و گزارش برای شورا ارسال شد ✓')
+            : tr('پرداخت تأیید نشد؛ در صورت کسر وجه با شورا تماس بگیرید'))));
     setState(() {});
   }
 }
@@ -610,18 +611,18 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
               ),
             const SizedBox(height: 8),
             Text(
-              'درگاه: ${Gateway.label}${f.cardOn && f.cardNumber.isNotEmpty ? ' · کارت به کارت فعال' : ''}',
+              trf('درگاه: {0}{1}', [Gateway.label, f.cardOn && f.cardNumber.isNotEmpty ? tr(' · کارت به کارت فعال') : '']),
               style: const TextStyle(fontSize: 11, color: Brand.textMuted),
             ),
             const SizedBox(height: 10),
             if (!eligible)
-              const Text('شما واجد شرایط پرداخت در این صندوق نیستید.',
+                    Text(tr('شما واجد شرایط پرداخت در این صندوق نیستید.'),
                   style: TextStyle(color: Brand.textMuted)),
             if (f.alwaysOpen) _freePayCard(eligible),
             if (!f.alwaysOpen && periods.isEmpty)
-              const Padding(
+                    Padding(
                 padding: EdgeInsets.all(20),
-                child: Text('هنوز ماه فعالی ثبت نشده است.',
+                child: Text(tr('هنوز ماه فعالی ثبت نشده است.'),
                     style: TextStyle(color: Brand.textMuted)),
               ),
             if (!f.alwaysOpen)
@@ -651,25 +652,25 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('پرداخت دلخواه',
+                  Text(tr('پرداخت دلخواه'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
             const SizedBox(height: 4),
-            const Text(
-              'صندوق اختیاری است: بدون قسط، بدون مهلت و بدون سقف — هر وقت '
-              'خواستید هر مبلغی را بپردازید.',
+                  Text(
+              tr('صندوق اختیاری است: بدون قسط، بدون مهلت و بدون سقف — هر وقت ')
+              tr('خواستید هر مبلغی را بپردازید.'),
               style: TextStyle(fontSize: 11, height: 1.7),
             ),
             if (last != null) ...[
               const SizedBox(height: 6),
               Text(
-                'آخرین پرداخت شما: ${_faNum(last.amount)} تومان'
-                '${mine.length > 1 ? ' · ${mine.length} پرداخت مجموع ${_faNum(total)} تومان' : ''}',
+                trf('آخرین پرداخت شما: {0} تومان', [_faNum(last.amount)])
+                ${mine.length > 1 ? trf(' · {0} پرداخت مجموع {1} تومان', [mine.length, _faNum(total)]) : ''},
                 style: const TextStyle(fontSize: 10.5, color: Brand.teal),
               ),
             ],
             const SizedBox(height: 10),
             if (!eligible)
-              const Text('شما واجد شرایط پرداخت نیستید.',
+                    Text(tr('شما واجد شرایط پرداخت نیستید.'),
                   style: TextStyle(fontSize: 11, color: Brand.textMuted))
             else
               SizedBox(
@@ -679,7 +680,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                       backgroundColor: Brand.coral,
                       padding: const EdgeInsets.symmetric(vertical: 10)),
                   icon: const Icon(Icons.favorite_rounded, size: 16),
-                  label: const Text('پرداخت دلخواه',
+                  label:       Text(tr('پرداخت دلخواه'),
                       style: TextStyle(fontSize: 12)),
                   onPressed: _payFree,
                 ),
@@ -696,25 +697,25 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     final entered = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('مبلغ پرداخت (تومان)'),
+        title:       Text(tr('مبلغ پرداخت (تومان)')),
         content: TextField(
           controller: ctrl,
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
               hintText: f.minAmount > 0 && f.maxAmount > 0
-                  ? 'بین ${_faNum(f.minAmount)} و ${_faNum(f.maxAmount)}'
+                  ? trf('بین {0} و {1}', [_faNum(f.minAmount), _faNum(f.maxAmount)])
                   : f.minAmount > 0
-                      ? 'حداقل ${_faNum(f.minAmount)}'
-                      : 'مبلغ دلخواه'),
+                      ? trf('حداقل {0}', [_faNum(f.minAmount)])
+                      : tr('مبلغ دلخواه')),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('انصراف')),
+              child:       Text(tr('انصراف'))),
           ElevatedButton(
               onPressed: () =>
                   Navigator.pop(ctx, int.tryParse(ctrl.text.trim()) ?? 0),
-              child: const Text('تأیید')),
+              child:       Text(tr('تأیید'))),
         ],
       ),
     );
@@ -722,7 +723,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     if ((f.minAmount > 0 && entered < f.minAmount) ||
         (f.maxAmount > 0 && entered > f.maxAmount)) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('مبلغ خارج از بازهٔ مجاز است')));
+                SnackBar(content: Text(tr('مبلغ خارج از بازهٔ مجاز است'))));
       return;
     }
     if (!mounted) return;
@@ -782,16 +783,16 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                             fontWeight: FontWeight.bold, fontSize: 13.5)),
                     Text(
                       !mine
-                          ? 'خارج از تعهد شما'
+                          ? tr('خارج از تعهد شما')
                           : paid
-                              ? 'پرداخت شده ✓'
+                              ? tr('پرداخت شده ✓')
                               : pend != null
-                                  ? 'گزارش شده — در انتظار تأیید شورا'
+                                  ? tr('گزارش شده — در انتظار تأیید شورا')
                                   : !started
-                                      ? 'هنوز شروع نشده'
+                                      ? tr('هنوز شروع نشده')
                                       : overdue
-                                          ? 'مهلت گذشته${f.allowLate ? ' (با اجازهٔ شورا قابل پرداخت)' : ''}'
-                                          : 'قسط پرداخت‌نشده',
+                                          ? trf('مهلت گذشته{0}', [f.allowLate ? tr(' (با اجازهٔ شورا قابل پرداخت)') : ''])
+                                          : tr('قسط پرداخت‌نشده'),
                       style: TextStyle(
                           fontSize: 11,
                           color: paid
@@ -810,7 +811,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 8)),
                   onPressed: () => _payPeriod(period),
-                  child: const Text('پرداخت', style: TextStyle(fontSize: 12)),
+                  child:       Text(tr('پرداخت'), style: TextStyle(fontSize: 12)),
                 ),
             ],
           ),
@@ -828,32 +829,32 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
       final entered = await showDialog<int>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('مبلغ قسط (تومان)'),
+          title:       Text(tr('مبلغ قسط (تومان)')),
           content: TextField(
             controller: ctrl,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
                 hintText: minA > 0 && maxA > 0
-                    ? 'بین ${_faNum(minA)} و ${_faNum(maxA)}'
+                    ? trf('بین {0} و {1}', [_faNum(minA), _faNum(maxA)])
                     : minA > 0
-                        ? 'حداقل ${_faNum(minA)}'
-                        : 'مبلغ دلخواه'),
+                        ? trf('حداقل {0}', [_faNum(minA)])
+                        : tr('مبلغ دلخواه')),
           ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('انصراف')),
+                child:       Text(tr('انصراف'))),
             ElevatedButton(
                 onPressed: () =>
                     Navigator.pop(ctx, int.tryParse(ctrl.text.trim()) ?? 0),
-                child: const Text('تأیید')),
+                child:       Text(tr('تأیید'))),
           ],
         ),
       );
       if (entered == null || entered <= 0) return;
       if ((minA > 0 && entered < minA) || (maxA > 0 && entered > maxA)) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('مبلغ خارج از بازهٔ مجاز است')));
+        ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+            content: Text(tr('مبلغ خارج از بازهٔ مجاز است'))));
         return;
       }
       amount = entered;
@@ -869,9 +870,9 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
       if (f.gatewayOn) {
         methods.add(ListTile(
           leading: const Icon(Icons.account_balance_rounded, color: Brand.teal),
-          title: Text('پرداخت اینترنتی — ${Gateway.label}',
+          title: Text(trf('پرداخت اینترنتی — {0}', [Gateway.label]),
               style: const TextStyle(fontSize: 13.5)),
-          subtitle: const Text('موفقیت پرداخت از گزارش درگاه تأیید می‌شود',
+          subtitle:       Text(tr('موفقیت پرداخت از گزارش درگاه تأیید می‌شود'),
               style: TextStyle(fontSize: 11)),
           onTap: () {
             Navigator.pop(context);
@@ -883,9 +884,9 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         methods.add(ListTile(
           leading:
               const Icon(Icons.credit_card_rounded, color: Brand.navy),
-          title: const Text('کارت به کارت',
+          title:       Text(tr('کارت به کارت'),
               style: TextStyle(fontSize: 13.5)),
-          subtitle: const Text('شماره کارت شورا را می‌گیرید و پرداخت می‌کنید',
+          subtitle:       Text(tr('شماره کارت شورا را می‌گیرید و پرداخت می‌کنید'),
               style: TextStyle(fontSize: 11)),
           onTap: () {
             Navigator.pop(context);
@@ -895,8 +896,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
       }
     }
     if (methods.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('روش پرداختی برای این صندوق فعال نیست')));
+      ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+          content: Text(tr('روش پرداختی برای این صندوق فعال نیست'))));
       return;
     }
     await showModalBottomSheet(
@@ -914,7 +915,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                      'پرداخت ${period.isEmpty ? 'دلخواه' : FundRegistry.faPeriodLabel(period)} — ${_faNum(amount)} تومان',
+                      trf('پرداخت {0} — {1} تومان', [period.isEmpty ? tr('دلخواه') : FundRegistry.faPeriodLabel(period), _faNum(amount)]),
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 14)),
                   Text(_faWords(amount),
@@ -944,16 +945,16 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('درگاه پرداخت آزمایشی'),
+          title:       Text(tr('درگاه پرداخت آزمایشی')),
           content: Text(
-              'مبلغ: ${_faNum(amount)} تومان\n${_faWords(amount)}\n\nدر نسخهٔ نهایی، درگاه واقعی (${Gateway.label}) باز می‌شود.'),
+              trf('مبلغ: {0} تومان\n{1}\n\nدر نسخهٔ نهایی، درگاه واقعی ({2}) باز می‌شود.', [_faNum(amount), _faWords(amount), Gateway.label])),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('انصراف')),
+                child:       Text(tr('انصراف'))),
             ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('پرداخت موفق')),
+                child:       Text(tr('پرداخت موفق'))),
           ],
         ),
       );
@@ -967,7 +968,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     if (res == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('درگاه پرداخت در دسترس نیست')));
+                  SnackBar(content: Text(tr('درگاه پرداخت در دسترس نیست'))));
       }
       return;
     }
@@ -977,16 +978,16 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('پرداخت انجام شد؟'),
-        content: const Text(
-            'پس از پرداخت در درگاه، «بررسی موفقیت» را بزنید تا نتیجه از گزارش درگاه تأیید شود.'),
+        title:       Text(tr('پرداخت انجام شد؟')),
+        content:       Text(
+            tr('پس از پرداخت در درگاه، «بررسی موفقیت» را بزنید تا نتیجه از گزارش درگاه تأیید شود.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('انصراف')),
+              child:       Text(tr('انصراف'))),
           ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('بررسی موفقیت')),
+              child:       Text(tr('بررسی موفقیت'))),
         ],
       ),
     );
@@ -1000,12 +1001,12 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     final done = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('پرداخت کارت به کارت'),
+        title:       Text(tr('پرداخت کارت به کارت')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('مبلغ: ${_faNum(amount)} تومان'),
+            Text(trf('مبلغ: {0} تومان', [_faNum(amount)])),
             Text(_faWords(amount),
                 style: const TextStyle(fontSize: 12, color: Brand.textMuted)),
             const SizedBox(height: 8),
@@ -1027,8 +1028,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                       await Clipboard.setData(
                           ClipboardData(text: f.cardNumber));
                       if (ctx.mounted) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                            content: Text('شماره کارت کپی شد ✓')));
+                        ScaffoldMessenger.of(ctx).showSnackBar(      SnackBar(
+                            content: Text(tr('شماره کارت کپی شد ✓'))));
                       }
                     },
                   ),
@@ -1036,17 +1037,17 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
               ),
             ),
             const SizedBox(height: 6),
-            const Text('پس از واریز، «پرداخت کردم» را بزنید تا برای شورا گزارش شود.',
+                  Text(tr('پس از واریز، «پرداخت کردم» را بزنید تا برای شورا گزارش شود.'),
                 style: TextStyle(fontSize: 11, color: Brand.textMuted)),
           ],
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('انصراف')),
+              child:       Text(tr('انصراف'))),
           ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('پرداخت کردم')),
+              child:       Text(tr('پرداخت کردم'))),
         ],
       ),
     );
@@ -1071,9 +1072,9 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(switch (status) {
-          'ok' => 'پرداخت ثبت شد و گزارش برای شورا ارسال شد ✓',
-          'pending' => 'گزارش پرداخت ثبت شد؛ پس از تأیید شورا پرداخت‌شده حساب می‌شود',
-          _ => 'پرداخت تأیید نشد؛ در صورت کسر وجه با شورا تماس بگیرید',
+          'ok' => tr('پرداخت ثبت شد و گزارش برای شورا ارسال شد ✓'),
+          'pending' => tr('گزارش پرداخت ثبت شد؛ پس از تأیید شورا پرداخت‌شده حساب می‌شود'),
+          _ => tr('پرداخت تأیید نشد؛ در صورت کسر وجه با شورا تماس بگیرید'),
         })));
     setState(() {});
   }

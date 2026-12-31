@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../data.dart';
 import '../invite_sheet.dart';
 import '../privacy.dart';
@@ -73,8 +74,8 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                     const Icon(Icons.card_giftcard_rounded,
                         color: Colors.white, size: 20),
                     const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text('دعوت عضو جدید',
+                          Expanded(
+                      child: Text(tr('دعوت عضو جدید'),
                           style: TextStyle(
                               color: Colors.white,
                               fontSize: 17,
@@ -83,8 +84,8 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'نام بستگانی را که می‌خواهید دعوت کنید جستجو کنید و برایش کد دعوت بسازید',
+                      Text(
+                  tr('نام بستگانی را که می‌خواهید دعوت کنید جستجو کنید و برایش کد دعوت بسازید'),
                   style: TextStyle(color: Colors.white70, fontSize: 11),
                 ),
                 const SizedBox(height: 10),
@@ -94,7 +95,7 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                   onChanged: _search,
                   textDirection: TextDirection.rtl,
                   decoration: InputDecoration(
-                    hintText: 'نام، سال، مکان یا اطلاعات مجاز…',
+                    hintText: tr('نام، سال، مکان یا اطلاعات مجاز…'),
                     prefixIcon: const Icon(Icons.search_rounded),
                     filled: true,
                     fillColor: Colors.white,
@@ -111,11 +112,11 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
           ),
           Expanded(
             child: results.isEmpty
-                ? const Center(
+                ?       Center(
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
-                        'نام فرد مورد نظر را بنویسید.\nفقط فرزندان پدری طایفه‌ی میر محمد خان می‌توانند دعوت شوند.',
+                        tr('نام فرد مورد نظر را بنویسید.\nفقط فرزندان پدری طایفه‌ی میر محمد خان می‌توانند دعوت شوند.'),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             color: Brand.textMuted,
@@ -160,9 +161,9 @@ class _InvitePickerScreenState extends State<InvitePickerScreen> {
                               ? () => showInviteSheet(context, p)
                               : () {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
+                                            SnackBar(
                                           content: Text(
-                                              'نسل پدری این شخص به طایفهی میر محمد خان نمی‌رسد؛ امکان دعوت ندارد')));
+                                              tr('نسل پدری این شخص به طایفهی میر محمد خان نمی‌رسد؛ امکان دعوت ندارد'))));
                                 },
                         ),
                       );

@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import '../chat.dart';
 import '../data.dart';
@@ -82,8 +83,8 @@ class _EventsScreenState extends State<EventsScreen> {
                 const SizedBox(width: 4),
                 const Icon(Icons.event_rounded, color: Colors.white, size: 20),
                 const SizedBox(width: 8),
-                const Expanded(
-                  child: Text('برنامه‌ها و گردهمایی‌ها',
+                      Expanded(
+                  child: Text(tr('برنامه‌ها و گردهمایی‌ها'),
                       style: TextStyle(
                           color: Colors.white,
                           fontSize: 17,
@@ -96,11 +97,11 @@ class _EventsScreenState extends State<EventsScreen> {
             child: loading
                 ? const Center(child: CircularProgressIndicator())
                 : events.isEmpty
-                    ? const Center(
+                    ?       Center(
                         child: Padding(
                           padding: EdgeInsets.all(24),
                           child: Text(
-                            'هنوز برنامه‌ای ثبت نشده است.\nبرنامه‌های گردهمایی، مراسم و اطلاعیه‌های طایفه توسط مدیر اعلام و در همین‌جا نمایش داده می‌شود.',
+                            tr('هنوز برنامه‌ای ثبت نشده است.\nبرنامه‌های گردهمایی، مراسم و اطلاعیه‌های طایفه توسط مدیر اعلام و در همین‌جا نمایش داده می‌شود.'),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 color: Brand.textMuted, height: 1.9, fontSize: 12.5),
@@ -164,10 +165,10 @@ class _EventsScreenState extends State<EventsScreen> {
                                           ),
                                           child: Text(
                                             dd == 0
-                                                ? 'امروز'
+                                                ? tr('امروز')
                                                 : dd == 1
-                                                    ? 'فردا'
-                                                    : '$dd روز دیگر',
+                                                    ? tr('فردا')
+                                                    : trf('{0} روز دیگر', [dd]),
                                             style: TextStyle(
                                                 fontSize: 10,
                                                 fontWeight: FontWeight.bold,
@@ -181,10 +182,10 @@ class _EventsScreenState extends State<EventsScreen> {
                                   const SizedBox(height: 8),
                                   if ('${e['wh'] ?? ''}'.isNotEmpty)
                                     _infoRow(Icons.schedule_rounded,
-                                        'زمان: ${e['wh']}'),
+                                        trf('زمان: {0}', [e['wh']])),
                                   if ('${e['pl'] ?? ''}'.isNotEmpty)
                                     _infoRow(Icons.place_rounded,
-                                        'مکان: ${e['pl']}'),
+                                        trf('مکان: {0}', [e['pl']])),
                                   if ('${e['de'] ?? ''}'.isNotEmpty)
                                     Padding(
                                       padding: const EdgeInsets.only(top: 6),
@@ -195,8 +196,8 @@ class _EventsScreenState extends State<EventsScreen> {
                                   const SizedBox(height: 6),
                                   Text(
                                     poster != null
-                                        ? 'اعلام‌شده توسط ${poster.displayName}'
-                                        : 'اعلام‌شده توسط مدیر طایفه',
+                                        ? trf('اعلام‌شده توسط {0}', [poster.displayName])
+                                        : tr('اعلام‌شده توسط مدیر طایفه'),
                                     style: const TextStyle(
                                         fontSize: 9.5, color: Brand.textMuted),
                                   ),

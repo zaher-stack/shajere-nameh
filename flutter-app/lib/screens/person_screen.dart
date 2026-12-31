@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../view_scope.dart';
 import '../contacts.dart';
 import '../chat_transport.dart';
@@ -32,7 +33,7 @@ Future<void> _openProfilePhoto(BuildContext context, Person p) async {
   if ((path == null || path.isEmpty) && (memBytes == null || memBytes.isEmpty)) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تصویر پروفایل برای این شخص ثبت نشده است.')),
+              SnackBar(content: Text(tr('تصویر پروفایل برای این شخص ثبت نشده است.'))),
       );
     }
     return;
@@ -103,8 +104,8 @@ class _PersonScreenState extends State<PersonScreen> {
     final p = data.byId(widget.personId);
     if (p == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('شخص')),
-        body: const Center(child: Text('یافت نشد')),
+        appBar: AppBar(title:       Text(tr('شخص'))),
+        body:       Center(child: Text(tr('یافت نشد'))),
       );
     }
     if (!canViewFull(p, Session.myId, Session.isAdmin)) {
@@ -115,7 +116,7 @@ class _PersonScreenState extends State<PersonScreen> {
               icon: const Icon(Icons.arrow_forward_rounded),
               onPressed: () => backView(context),
             ),
-            title: const Text('حریم خصوصی'),
+            title:       Text(tr('حریم خصوصی')),
           ),
           body: Center(
             child: Padding(
@@ -133,8 +134,8 @@ class _PersonScreenState extends State<PersonScreen> {
                         size: 46, color: Brand.navy),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'دسترسی به این پروفایل محدود است',
+                        Text(
+                    tr('دسترسی به این پروفایل محدود است'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 16,
@@ -142,8 +143,8 @@ class _PersonScreenState extends State<PersonScreen> {
                         color: Brand.navy),
                   ),
                   const SizedBox(height: 10),
-                  const Text(
-                    'برای حفظ حریم خصوصی بانوان نسل‌های جدید، مشاهدهٔ پروفایل و جزئیات فقط برای بستگان نزدیک تا درجهٔ مجاز (تعیین‌شده توسط مدیر) امکان‌پذیر است.',
+                        Text(
+                    tr('برای حفظ حریم خصوصی بانوان نسل‌های جدید، مشاهدهٔ پروفایل و جزئیات فقط برای بستگان نزدیک تا درجهٔ مجاز (تعیین‌شده توسط مدیر) امکان‌پذیر است.'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 12.5, height: 1.8, color: Brand.textMuted),
@@ -152,7 +153,7 @@ class _PersonScreenState extends State<PersonScreen> {
                   OutlinedButton.icon(
                     onPressed: () => backView(context),
                     icon: const Icon(Icons.arrow_forward_rounded),
-                    label: const Text('بازگشت'),
+                    label:       Text(tr('بازگشت')),
                   ),
                 ],
               ),
@@ -183,7 +184,7 @@ class _PersonScreenState extends State<PersonScreen> {
                     Expanded(
                       child: Text(
                         p.gender == 'Female'
-                            ? 'بانوی خانواده'
+                            ? tr('بانوی خانواده')
                             : p.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -281,14 +282,14 @@ class _PersonScreenState extends State<PersonScreen> {
                   runSpacing: 5,
                   alignment: WrapAlignment.center,
                   children: [
-                    if (p.deceased) _badge('مرحوم', Colors.white24),
+                    if (p.deceased) _badge(tr('مرحوم'), Colors.white24),
                     if (p.gender.isNotEmpty)
-                      _badge(p.gender == 'Male' ? 'مرد' : 'زن', Colors.white24),
+                      _badge(p.gender == 'Male' ? tr('مرد') : tr('زن'), Colors.white24),
                     if (p.rootDistance != null)
-                      _badge('${p.rootDistance} نسل تا میر محمد خان',
+                      _badge(trf('{0} نسل تا میر محمد خان', [p.rootDistance]),
                           Colors.white24),
                     if (clan != null)
-                      _badge('شاخه‌ی ${clan.name}', Colors.white24),
+                      _badge(trf('شاخه‌ی {0}', [clan.name]), Colors.white24),
                   ],
                 ),
                   ],
@@ -343,14 +344,14 @@ class _PersonScreenState extends State<PersonScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
+                        Padding(
                     padding: EdgeInsets.all(4),
                     child: Row(
                       children: [
                         Icon(Icons.family_restroom_rounded,
                             size: 18, color: Brand.teal),
                         SizedBox(width: 8),
-                        Text('اعضای خانواده',
+                        Text(tr('اعضای خانواده'),
                             style: TextStyle(fontWeight: FontWeight.bold)),
                       ],
                     ),
@@ -373,8 +374,8 @@ class _PersonScreenState extends State<PersonScreen> {
                         const Icon(Icons.account_tree_rounded,
                             size: 18, color: Brand.navy),
                         const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text('شجره‌ی نیاکان تا میر محمد خان',
+                              Expanded(
+                          child: Text(tr('شجره‌ی نیاکان تا میر محمد خان'),
                               style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
                         Container(
@@ -387,7 +388,7 @@ class _PersonScreenState extends State<PersonScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            momLinks == 0 ? 'خط پدری' : 'ترکیبی',
+                            momLinks == 0 ? tr('خط پدری') : tr('ترکیبی'),
                             style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.bold,
@@ -401,8 +402,8 @@ class _PersonScreenState extends State<PersonScreen> {
                     const SizedBox(height: 4),
                     Text(
                       momLinks == 0
-                          ? 'کل مسیر از خط پدری است'
-                          : 'شامل $momLinks پیوند از خط مادری',
+                          ? tr('کل مسیر از خط پدری است')
+                          : trf('شامل {0} پیوند از خط مادری', [momLinks]),
                       style: const TextStyle(
                           fontSize: 10.5, color: Brand.textMuted),
                     ),
@@ -422,16 +423,16 @@ class _PersonScreenState extends State<PersonScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                          Row(
                       children: [
                         Icon(Icons.family_restroom_rounded,
                             size: 18, color: Brand.coral),
                         SizedBox(width: 8),
                         Expanded(
-                          child: Text('شجره‌ی مادری تا میر محمد خان',
+                          child: Text(tr('شجره‌ی مادری تا میر محمد خان'),
                               style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
-                        Text('خط مادری',
+                        Text(tr('خط مادری'),
                             style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.bold,
@@ -439,7 +440,7 @@ class _PersonScreenState extends State<PersonScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    const Text('مسیر از طرف مادر تا میر محمد خان',
+                          Text(tr('مسیر از طرف مادر تا میر محمد خان'),
                         style:
                             TextStyle(fontSize: 10.5, color: Brand.textMuted)),
                     const SizedBox(height: 12),
@@ -621,33 +622,33 @@ class _ContactCardState extends State<_ContactCard> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('ویرایش اطلاعات تماس من'),
+        title:       Text(tr('ویرایش اطلاعات تماس من')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: mobCtrl,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'شماره تلفن',
+              decoration:       InputDecoration(
+                labelText: tr('شماره تلفن'),
                 hintText: '09xxxxxxxxx',
               ),
             ),
             const SizedBox(height: 8),
             TextField(
               controller: addrCtrl,
-              decoration: const InputDecoration(labelText: 'آدرس'),
+              decoration:       InputDecoration(labelText: tr('آدرس')),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('انصراف'),
+            child:       Text(tr('انصراف')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ذخیره'),
+            child:       Text(tr('ذخیره')),
           ),
         ],
       ),
@@ -663,8 +664,8 @@ class _ContactCardState extends State<_ContactCard> {
     setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(saved
-          ? 'ثبت شد — شماره‌تان روی پروفایل شما دیده می‌شود'
-          : 'ذخیره نشد؛ اینترنت را چک کنید و دوباره تلاش کنید'),
+          ? tr('ثبت شد — شماره‌تان روی پروفایل شما دیده می‌شود')
+          : tr('ذخیره نشد؛ اینترنت را چک کنید و دوباره تلاش کنید')),
     ));
   }
 
@@ -696,13 +697,13 @@ class _ContactCardState extends State<_ContactCard> {
                 const Icon(Icons.contact_phone_rounded,
                     size: 18, color: Brand.coral),
                 const SizedBox(width: 8),
-                const Text('اطلاعات تماس',
+                      Text(tr('اطلاعات تماس'),
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 const Spacer(),
                 if (isSelf)
                   TextButton(
                     onPressed: _saving ? null : _editMyContact,
-                    child: Text(_saving ? 'در حال ذخیره…' : 'ویرایش',
+                    child: Text(_saving ? tr('در حال ذخیره…') : tr('ویرایش'),
                         style: const TextStyle(fontSize: 12)),
                   ),
               ],
@@ -711,12 +712,12 @@ class _ContactCardState extends State<_ContactCard> {
             if (mob.isNotEmpty) _row(Icons.phone_rounded, mob),
             if (addr.isNotEmpty) _row(Icons.location_on_rounded, addr),
             if (mob.isEmpty && addr.isEmpty)
-              const Text('ثبت نشده',
+                    Text(tr('ثبت نشده'),
                   style: TextStyle(color: Brand.textMuted)),
             const SizedBox(height: 8),
-            const Text(
-              'این اطلاعات برای مدیر برنامه و بستگان درجه ۱ تا ۴ قابل مشاهده است؛ '
-              'برای دیگران محرمانه می‌ماند.',
+                  Text(
+              tr('این اطلاعات برای مدیر برنامه و بستگان درجه ۱ تا ۴ قابل مشاهده است؛ ')
+              tr('برای دیگران محرمانه می‌ماند.'),
               style: TextStyle(fontSize: 10.5, color: Brand.textMuted),
             ),
           ],
@@ -786,7 +787,7 @@ class _LineageRow extends StatelessWidget {
                     ? const Text('🌳',
                         style: TextStyle(fontSize: 13, color: Colors.white))
                     : Text(
-                        isMe ? 'من' : '$index',
+                        isMe ? tr('من') : '$index',
                         style: TextStyle(
                             color: Colors.white,
                             fontSize: isMe ? 10 : 12,
@@ -831,7 +832,7 @@ class _LineageRow extends StatelessWidget {
                     ),
                   ),
                   if (isMe)
-                    const Text('شما',
+                          Text(tr('شما'),
                         style: TextStyle(fontSize: 10, color: Brand.coral))
                   else
                     const Icon(Icons.chevron_left_rounded,
@@ -864,7 +865,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
     if (ancestor == null) return '';
     final f = byId(ancestor.fatherId);
     if (f == null) return '';
-    final w = ancestor.gender == 'Female' ? 'دختر' : 'پسر';
+    final w = ancestor.gender == 'Female' ? tr('دختر') : tr('پسر');
     return ' ($w ${nameOf(f)})';
   }
 
@@ -874,7 +875,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
       out.add((text: text, bold: bold));
   void joinClauses(List<List<ProsePart>> clauses) {
     for (var i = 0; i < clauses.length; i++) {
-      if (i > 0) add(' و ');
+      if (i > 0) add(tr(' و '));
       for (final seg in clauses[i]) add(seg.text, bold: seg.bold);
     }
   }
@@ -883,7 +884,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
       [(text: prefix, bold: false), (text: name, bold: true), (text: suffix, bold: false)];
 
   final isMe = p.id == myId;
-  final endVerb = isMe ? 'هستید' : 'است';
+  final endVerb = isMe ? tr('هستید') : tr('است');
 
   final father = byId(p.fatherId);
   final mother = byId(p.motherId);
@@ -901,11 +902,11 @@ List<ProsePart> buildFamilyProseParts(Person p,
   final visibleKids = rawKids.where(canSee).toList();
 
   final first = <List<ProsePart>>[];
-  if (father != null && canSee(father)) first.add(clause('فرزند ', nameOf(father)));
+  if (father != null && canSee(father)) first.add(clause(tr('فرزند '), nameOf(father)));
   if (pgf != null && canSee(pgf)) {
-    first.add(clause('نوه ', nameOf(pgf), aside(pgf)));
+    first.add(clause(tr('نوه '), nameOf(pgf), aside(pgf)));
   }
-  if (mother != null && canSee(mother)) first.add(clause('فرزند ', nameOf(mother)));
+  if (mother != null && canSee(mother)) first.add(clause(tr('فرزند '), nameOf(mother)));
   if (first.isEmpty &&
       mgf == null &&
       mgm == null &&
@@ -916,7 +917,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
   }
 
   if (isMe) {
-    add('شما ');
+    add(tr('شما '));
     add(nameOf(p), bold: true);
   } else {
     add(nameOf(p), bold: true);
@@ -931,10 +932,10 @@ List<ProsePart> buildFamilyProseParts(Person p,
   }
 
   final mat = <List<ProsePart>>[];
-  if (mgf != null) mat.add(clause('نوه ', nameOf(mgf), aside(mgf)));
-  if (mgm != null) mat.add(clause('نوه ', nameOf(mgm), aside(mgm)));
+  if (mgf != null) mat.add(clause(tr('نوه '), nameOf(mgf), aside(mgf)));
+  if (mgm != null) mat.add(clause(tr('نوه '), nameOf(mgm), aside(mgm)));
   if (mat.isNotEmpty) {
-    add(' و از طرف مادری ');
+    add(tr(' و از طرف مادری '));
     joinClauses(mat);
     add(' $endVerb.');
   }
@@ -944,53 +945,53 @@ List<ProsePart> buildFamilyProseParts(Person p,
     if (visibleSpouses.length == 1) {
       final sp = visibleSpouses.first;
       final spName = nameOf(sp);
-      add(isMe ? ' همسر شما ' : ' همسرش ');
+      add(isMe ? tr(' همسر شما ') : tr(' همسرش '));
       add(spName, bold: true);
-      add(' است.');
+      add(tr(' است.'));
       final tA = bloodKinshipTerm(sp, p);
       final tB = bloodKinshipTerm(p, sp);
       if (tA != null && tB != null) {
         add(' ');
         if (isMe) {
-          add('شما و ');
+          add(tr('شما و '));
         } else {
           add(nameOf(p), bold: true);
-          add(' و ');
+          add(tr(' و '));
         }
         add(spName, bold: true);
-        add(' علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.');
+        add(trf(' علاوه بر زن و شوهری، {0} و {1}ِ یکدیگر نیز هستند.', [tA, tB]));
       }
     } else {
-      add(isMe ? ' همسران شما ' : ' همسرانش ');
+      add(isMe ? tr(' همسران شما ') : tr(' همسرانش '));
       for (var i = 0; i < visibleSpouses.length; i++) {
         if (i == visibleSpouses.length - 1) {
-          add(' و ');
+          add(tr(' و '));
         } else if (i > 0) {
           add('، ');
         }
         add(nameOf(visibleSpouses[i]), bold: true);
       }
-      add(' هستند.');
+      add(tr(' هستند.'));
       for (final sp in visibleSpouses) {
         final tA = bloodKinshipTerm(sp, p);
         final tB = bloodKinshipTerm(p, sp);
         if (tA != null && tB != null) {
           add(' ');
-          add(isMe ? 'شما و ' : '${nameOf(p)} و ');
+          add(isMe ? tr('شما و ') : trf('{0} و ', [nameOf(p)]));
           add(nameOf(sp), bold: true);
-          add(' علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.');
+          add(trf(' علاوه بر زن و شوهری، {0} و {1}ِ یکدیگر نیز هستند.', [tA, tB]));
         }
       }
     }
   } else if (hasFallbackPartnerName) {
-    add(isMe ? ' همسر شما ' : ' همسرش ');
+    add(isMe ? tr(' همسر شما ') : tr(' همسرش '));
     add(p.partnerName, bold: true);
-    add(' است.');
+    add(tr(' است.'));
   } else if (rawSpouses.isEmpty) {
     // تنها وقتی هیچ همسری در کل شجره‌نامه ثبت نشده (نه زمانی که به علت حریم پنهان است)
     add(isMe
-        ? ' همسر شما در شجره‌نامه ثبت نشده است.'
-        : ' همسرش در شجره‌نامه ثبت نشده است.');
+        ? tr(' همسر شما در شجره‌نامه ثبت نشده است.')
+        : tr(' همسرش در شجره‌نامه ثبت نشده است.'));
   }
 
   // کمکی: تبدیل لیست فرزندان یک گروه به عبارات «X پسر به نام‌های ... و Y دختر به نام‌های ...»
@@ -1003,8 +1004,8 @@ List<ProsePart> buildFamilyProseParts(Person p,
       final segs = <ProsePart>[
         (
           text: sons.length == 1
-              ? '۱ پسر به نام '
-              : '${sons.length} پسر به نام‌های ',
+              ? tr('۱ پسر به نام ')
+              : trf('{0} پسر به نام‌های ', [sons.length]),
           bold: false,
         ),
       ];
@@ -1018,8 +1019,8 @@ List<ProsePart> buildFamilyProseParts(Person p,
       final segs = <ProsePart>[
         (
           text: daughters.length == 1
-              ? '۱ دختر به نام '
-              : '${daughters.length} دختر به نام‌های ',
+              ? tr('۱ دختر به نام ')
+              : trf('{0} دختر به نام‌های ', [daughters.length]),
           bold: false,
         ),
       ];
@@ -1044,20 +1045,20 @@ List<ProsePart> buildFamilyProseParts(Person p,
       for (final k in spKids) matchedKidIds.add(k.id);
       final clauses = kidsClauses(spKids);
       if (clauses.isEmpty) continue;
-      add(' از ');
+      add(tr(' از '));
       add(nameOf(sp), bold: true);
       add(': ');
       joinClauses(clauses);
-      add(isMe ? ' دارید.' : ' دارد.');
+      add(isMe ? tr(' دارید.') : tr(' دارد.'));
     }
     final unassigned =
         visibleKids.where((k) => !matchedKidIds.contains(k.id)).toList();
     if (unassigned.isNotEmpty) {
       final clauses = kidsClauses(unassigned);
       if (clauses.isNotEmpty) {
-        add(' سایر فرزندان: ');
+        add(tr(' سایر فرزندان: '));
         joinClauses(clauses);
-        add(isMe ? ' دارید.' : ' دارد.');
+        add(isMe ? tr(' دارید.') : tr(' دارد.'));
       }
     }
   } else if (visibleKids.isNotEmpty) {
@@ -1065,12 +1066,12 @@ List<ProsePart> buildFamilyProseParts(Person p,
     if (clauses.isNotEmpty) {
       add(' ');
       if (isMe) {
-        add('شما ');
+        add(tr('شما '));
         joinClauses(clauses);
-        add(' دارید.');
+        add(tr(' دارید.'));
       } else {
         joinClauses(clauses);
-        add(' دارد.');
+        add(tr(' دارد.'));
       }
     }
   }
@@ -1082,8 +1083,8 @@ List<ProsePart> buildFamilyProseParts(Person p,
     final tB = bloodKinshipTerm(father, mother);
     if (tA != null && tB != null) {
       add(' ');
-      add(isMe ? 'پدر و مادر شما' : 'پدر و مادرش');
-      add(' علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.');
+      add(isMe ? tr('پدر و مادر شما') : tr('پدر و مادرش'));
+      add(trf(' علاوه بر زن و شوهری، {0} و {1}ِ یکدیگر نیز هستند.', [tA, tB]));
     }
   }
 
@@ -1099,7 +1100,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
     final parts = <List<ProsePart>>[];
     if (bros.isNotEmpty) {
       final segs = <ProsePart>[
-        (text: '${bros.length} برادر به نام‌های ', bold: false),
+        (text: trf('{0} برادر به نام‌های ', [bros.length]), bold: false),
       ];
       for (var i = 0; i < bros.length; i++) {
         if (i > 0) segs.add((text: '، ', bold: false));
@@ -1109,7 +1110,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
     }
     if (sis.isNotEmpty) {
       final segs = <ProsePart>[
-        (text: '${sis.length} خواهر به نام‌های ', bold: false),
+        (text: trf('{0} خواهر به نام‌های ', [sis.length]), bold: false),
       ];
       for (var i = 0; i < sis.length; i++) {
         if (i > 0) segs.add((text: '، ', bold: false));
@@ -1119,12 +1120,12 @@ List<ProsePart> buildFamilyProseParts(Person p,
     }
     add(' ');
     if (isMe) {
-      add('شما ');
+      add(tr('شما '));
       joinClauses(parts);
-      add(' دارید.');
+      add(tr(' دارید.'));
     } else {
       joinClauses(parts);
-      add(' دارد.');
+      add(tr(' دارد.'));
     }
   }
   return out;
@@ -1171,11 +1172,11 @@ class _FamilyProseCardState extends State<_FamilyProseCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+                  Row(
               children: [
                 Icon(Icons.menu_book_rounded, size: 16, color: Brand.teal),
                 SizedBox(width: 6),
-                Text('شرح خانواده',
+                Text(tr('شرح خانواده'),
                     style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,
@@ -1252,7 +1253,7 @@ class _RelativesCardState extends State<_RelativesCard> {
                             fontWeight: FontWeight.bold,
                             color: Brand.navy)),
                   ),
-                  Text('${people.length} نفر',
+                  Text(trf('{0} نفر', [people.length]),
                       style: const TextStyle(
                           fontSize: 10, color: Brand.textMuted)),
                   const SizedBox(width: 4),
@@ -1392,12 +1393,12 @@ class _RelativesCardState extends State<_RelativesCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+                  Row(
               children: [
                 Icon(Icons.family_restroom_rounded,
                     size: 16, color: Brand.teal),
                 SizedBox(width: 6),
-                Text('عمو و عمه و خاله و دایی',
+                Text(tr('عمو و عمه و خاله و دایی'),
                     style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,
@@ -1407,38 +1408,38 @@ class _RelativesCardState extends State<_RelativesCard> {
             const SizedBox(height: 10),
             _drawer(
               key: 'uncles',
-              title: 'عموها',
+              title: tr('عموها'),
               icon: Icons.male_rounded,
               people: uncles,
-              sonWord: 'پسرعمو',
-              daughterWord: 'دخترعمو',
+              sonWord: tr('پسرعمو'),
+              daughterWord: tr('دخترعمو'),
               tint: const Color(0xFFF6FAF7),
             ),
             _drawer(
               key: 'auntsPat',
-              title: 'عمه‌ها',
+              title: tr('عمه‌ها'),
               icon: Icons.female_rounded,
               people: auntsPat,
-              sonWord: 'پسرعمه',
-              daughterWord: 'دخترعمه',
+              sonWord: tr('پسرعمه'),
+              daughterWord: tr('دخترعمه'),
               tint: const Color(0xFFFAF6FA),
             ),
             _drawer(
               key: 'unclesMat',
-              title: 'دایی‌ها',
+              title: tr('دایی‌ها'),
               icon: Icons.male_rounded,
               people: unclesMat,
-              sonWord: 'پسردایی',
-              daughterWord: 'دختردایی',
+              sonWord: tr('پسردایی'),
+              daughterWord: tr('دختردایی'),
               tint: const Color(0xFFF6FAF7),
             ),
             _drawer(
               key: 'auntsMat',
-              title: 'خاله‌ها',
+              title: tr('خاله‌ها'),
               icon: Icons.female_rounded,
               people: auntsMat,
-              sonWord: 'پسرخاله',
-              daughterWord: 'دخترخاله',
+              sonWord: tr('پسرخاله'),
+              daughterWord: tr('دخترخاله'),
               tint: const Color(0xFFFAF6FA),
             ),
           ],
@@ -1554,16 +1555,16 @@ class _FamilyGroupState extends State<_FamilyGroup> {
     }
 
     String? clanBadge(Person? x) =>
-        x != null && x.rootDistance != null ? 'از نسل میر محمد خان' : null;
+        x != null && x.rootDistance != null ? tr('از نسل میر محمد خان') : null;
 
     // والدین
     final f = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
     final m = p.motherId.isNotEmpty ? data.byId(p.motherId) : null;
     final parentRows = <Widget>[
       if (f != null && canSeePerson(f, Session.myId, Session.isAdmin))
-        row(f, 'پدر', badge: clanBadge(f)),
+        row(f, tr('پدر'), badge: clanBadge(f)),
       if (m != null && canSeePerson(m, Session.myId, Session.isAdmin))
-        row(m, 'مادر', badge: clanBadge(m)),
+        row(m, tr('مادر'), badge: clanBadge(m)),
     ];
 
     bool canSee(Person x) => canSeePerson(x, Session.myId, Session.isAdmin);
@@ -1585,7 +1586,7 @@ class _FamilyGroupState extends State<_FamilyGroup> {
     final spouses = spouseMap.entries.toList();
 
     final boxes = <Widget>[
-      box('پدر و مادر', Icons.favorite_rounded, parentRows,
+      box(tr('پدر و مادر'), Icons.favorite_rounded, parentRows,
           tint: const Color(0xFFF6FBF8)),
     ];
 
@@ -1599,14 +1600,14 @@ class _FamilyGroupState extends State<_FamilyGroup> {
             .toList();
         final rows = <Widget>[
           if (sp != null)
-            row(sp, 'همسر ${i + 1}', badge: clanBadge(sp), boldName: true),
+            row(sp, trf('همسر {0}', [i + 1]), badge: clanBadge(sp), boldName: true),
           ...ks.map((k) => row(
-              k, k.gender == 'Female' ? 'فرزند (دختر)' : 'فرزند (پسر)')),
+              k, k.gender == 'Female' ? tr('فرزند (دختر)') : tr('فرزند (پسر)'))),
         ];
         boxes.add(box(
             sp != null
-                ? 'همسر: ${displayNameFor(sp, myId: Session.myId, isAdmin: Session.isAdmin)}'
-                : 'همسر ${i + 1}',
+                ? trf('همسر: {0}', [displayNameFor(sp, myId: Session.myId, isAdmin: Session.isAdmin)])
+                : trf('همسر {0}', [i + 1]),
             Icons.favorite_rounded,
             rows,
             tint: i.isEven
@@ -1620,30 +1621,30 @@ class _FamilyGroupState extends State<_FamilyGroup> {
                   p.gender == 'Male' ? k.motherId : k.fatherId))
           .toList();
       boxes.add(box(
-          'سایر فرزندان',
+          tr('سایر فرزندان'),
           Icons.child_care_rounded,
           rest
               .map((k) => row(k,
-                  k.gender == 'Female' ? 'فرزند (دختر)' : 'فرزند (پسر)'))
+                  k.gender == 'Female' ? tr('فرزند (دختر)') : tr('فرزند (پسر)')))
               .toList(),
           tint: const Color(0xFFFAFAF7)));
     } else {
       final sp = spouses.isNotEmpty ? spouses.first.value : null;
       if (sp != null) {
         boxes.add(box(
-            'همسر',
+            tr('همسر'),
             Icons.favorite_rounded,
-            [row(sp, 'همسر', badge: clanBadge(sp))],
+            [row(sp, tr('همسر'), badge: clanBadge(sp))],
             tint: const Color(0xFFFDFAF4)));
       } else if (rawSpousesList.isEmpty) {
         boxes.add(box(
-            'همسر',
+            tr('همسر'),
             Icons.favorite_border_rounded,
-            const [
+                  [
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Text(
-                  'همسری برای این فرد در شجره‌نامه ثبت نشده است. اگر اطلاعات را دارید از دکمهٔ «گزارش» ثبت کنید.',
+                  tr('همسری برای این فرد در شجره‌نامه ثبت نشده است. اگر اطلاعات را دارید از دکمهٔ «گزارش» ثبت کنید.'),
                   style: TextStyle(fontSize: 11, color: Brand.textMuted, height: 1.6),
                 ),
               ),
@@ -1652,15 +1653,15 @@ class _FamilyGroupState extends State<_FamilyGroup> {
       }
       final boys = kids
           .where((k) => k.gender != 'Female')
-          .map((k) => row(k, 'فرزند (پسر)'))
+          .map((k) => row(k, tr('فرزند (پسر)')))
           .toList();
       final girls = kids
           .where((k) => k.gender == 'Female')
-          .map((k) => row(k, 'فرزند (دختر)'))
+          .map((k) => row(k, tr('فرزند (دختر)')))
           .toList();
-      boxes.add(box('پسران', Icons.boy_rounded, boys,
+      boxes.add(box(tr('پسران'), Icons.boy_rounded, boys,
           tint: const Color(0xFFF7FBFD)));
-      boxes.add(box('دختران', Icons.girl_rounded, girls,
+      boxes.add(box(tr('دختران'), Icons.girl_rounded, girls,
           tint: const Color(0xFFFDF7FB)));
     }
 
@@ -1676,26 +1677,26 @@ class _FamilyGroupState extends State<_FamilyGroup> {
     final hasOwnFamily = spouses.isNotEmpty || kids.isNotEmpty;
 
     boxes.add(box(
-      'برادران',
+      tr('برادران'),
       Icons.male_rounded,
-      bros.map((s) => row(s, 'برادر')).toList(),
+      bros.map((s) => row(s, tr('برادر'))).toList(),
       tint: const Color(0xFFF6FAF7),
       collapsible: hasOwnFamily,
       key: 'bros',
       trailing: hasOwnFamily
-          ? Text('${bros.length} برادر',
+          ? Text(trf('{0} برادر', [bros.length]),
               style: const TextStyle(fontSize: 10, color: Brand.textMuted))
           : null,
     ));
     boxes.add(box(
-      'خواهران',
+      tr('خواهران'),
       Icons.female_rounded,
-      sis.map((s) => row(s, 'خواهر')).toList(),
+      sis.map((s) => row(s, tr('خواهر'))).toList(),
       tint: const Color(0xFFFAF6FA),
       collapsible: hasOwnFamily,
       key: 'sis',
       trailing: hasOwnFamily
-          ? Text('${sis.length} خواهر',
+          ? Text(trf('{0} خواهر', [sis.length]),
               style: const TextStyle(fontSize: 10, color: Brand.textMuted))
           : null,
     ));
@@ -1724,28 +1725,28 @@ class _ActionBar extends StatelessWidget {
           child: Row(
             children: [
               if (!hiddenFemale) ...[
-                _action(context, Icons.card_giftcard_rounded, 'دعوت', Brand.coral,
+                _action(context, Icons.card_giftcard_rounded, tr('دعوت'), Brand.coral,
                     () => showInviteSheet(context, person)),
                 _sep(),
               ],
-              _action(context, Icons.warning_amber_rounded, 'گزارش',
+              _action(context, Icons.warning_amber_rounded, tr('گزارش'),
                   const Color(0xFFB07D62), () {
                 final note = TextEditingController();
                 showDialog<void>(
                   context: context,
                   builder: (ctx) => AlertDialog(
                     title: Text(
-                        'گزارش مشکل: ${displayNameFor(person, myId: Session.myId, isAdmin: Session.isAdmin)}'),
+                        trf('گزارش مشکل: {0}', [displayNameFor(person, myId: Session.myId, isAdmin: Session.isAdmin)])),
                     content: TextField(
                       controller: note,
                       maxLines: 4,
-                      decoration: const InputDecoration(
-                          hintText: 'مشکل یا اصلاح صحیح را بنویسید…'),
+                      decoration:       InputDecoration(
+                          hintText: tr('مشکل یا اصلاح صحیح را بنویسید…')),
                     ),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(ctx),
-                          child: const Text('انصراف')),
+                          child:       Text(tr('انصراف'))),
                       ElevatedButton(
                         onPressed: () async {
                           Navigator.pop(ctx);
@@ -1754,10 +1755,10 @@ class _ActionBar extends StatelessWidget {
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               content: Text(ok
-                                  ? 'گزارش برای مدیر ارسال شد ✓'
-                                  : 'ارسال ممکن نشد')));
+                                  ? tr('گزارش برای مدیر ارسال شد ✓')
+                                  : tr('ارسال ممکن نشد'))));
                         },
-                        child: const Text('ارسال گزارش'),
+                        child:       Text(tr('ارسال گزارش')),
                       ),
                     ],
                   ),
@@ -1765,13 +1766,13 @@ class _ActionBar extends StatelessWidget {
               }),
               _sep(),
               if (full) ...[
-                _action(context, Icons.badge_rounded, 'شناسنامه', Brand.plum,
+                _action(context, Icons.badge_rounded, tr('شناسنامه'), Brand.plum,
                     () {
                   openView(context, CardScreen(personId: person.id));
                 }),
                 _sep(),
               ],
-              _action(context, Icons.chat_bubble_rounded, 'پیام', Brand.teal,
+              _action(context, Icons.chat_bubble_rounded, tr('پیام'), Brand.teal,
                   () {
                 final perm = canChatWith(person, Session.myId, Session.isAdmin);
                 if (!perm.allowed) {
@@ -1784,7 +1785,7 @@ class _ActionBar extends StatelessWidget {
               }),
               _sep(),
               _action(
-                  context, Icons.compare_arrows_rounded, 'نسبت', Brand.teal,
+                  context, Icons.compare_arrows_rounded, tr('نسبت'), Brand.teal,
                   () {
                 openView(context, RelationScreen(initialA: person.id));
               }),
@@ -1860,7 +1861,7 @@ class _LimitedHeader extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            isFemale ? 'بانوی خانواده' : p.displayName,
+            isFemale ? tr('بانوی خانواده') : p.displayName,
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -1870,8 +1871,8 @@ class _LimitedHeader extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             isFemale
-                ? 'به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ تا ۴ نمایش داده می‌شود'
-                : 'اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ تا ۴',
+                ? tr('به حریم خصوصی بانوان، نام و جزئیات فقط برای بستگان درجه ۱ تا ۴ نمایش داده می‌شود')
+                : tr('اطلاعات شناسایی محدود — جزئیات کامل فقط برای بستگان درجه ۱ تا ۴'),
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -1895,7 +1896,7 @@ class _IdentityCard extends StatelessWidget {
     final rows = <Widget>[];
     if (!isFemale) {
       if (father != null && father.name.isNotEmpty) {
-        rows.add(_row('نام پدر', father.name));
+        rows.add(_row(tr('نام پدر'), father.name));
       }
       final brothers = data
           .siblingsIds(p.id)
@@ -1905,11 +1906,11 @@ class _IdentityCard extends StatelessWidget {
           .map((s) => shortName(s.name))
           .toList();
       if (brothers.isNotEmpty) {
-        rows.add(_row('نام برادران', brothers.join('، ')));
+        rows.add(_row(tr('نام برادران'), brothers.join('، ')));
       }
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      rows.add(_row('اهل', p.surnameAtBirth));
+      rows.add(_row(tr('اهل'), p.surnameAtBirth));
     }
     return Card(
       child: Padding(
@@ -1917,17 +1918,17 @@ class _IdentityCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+                  Row(
               children: [
                 Icon(Icons.badge_rounded, size: 18, color: Brand.navy),
                 SizedBox(width: 8),
-                Text('اطلاعات شناسایی',
+                Text(tr('اطلاعات شناسایی'),
                     style: TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 8),
             if (rows.isEmpty)
-              const Text('اطلاعاتی ثبت نشده است',
+                    Text(tr('اطلاعاتی ثبت نشده است'),
                   style: TextStyle(color: Brand.textMuted))
             else
               ...rows,
@@ -1974,13 +1975,13 @@ class _RelationCard extends StatelessWidget {
               children: [
                 const Icon(Icons.link_rounded, size: 18, color: Brand.teal),
                 const SizedBox(width: 8),
-                Text(isDirect ? 'رابطهٔ خانوادگی' : 'نقطه‌ی اشتراک شما',
+                Text(isDirect ? tr('رابطهٔ خانوادگی') : tr('نقطه‌ی اشتراک شما'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 10),
             if (myId.isEmpty)
-              const Text('برای مشاهده‌ی نسبت، وارد حساب خود شوید.',
+                    Text(tr('برای مشاهده‌ی نسبت، وارد حساب خود شوید.'),
                   style: TextStyle(color: Brand.textMuted, fontSize: 12))
             else
               RelationPathsCard(aId: myId, bId: target.id),
@@ -2006,11 +2007,11 @@ class _LineageCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+                  Row(
               children: [
                 Icon(Icons.account_tree_rounded, size: 18, color: Brand.navy),
                 SizedBox(width: 8),
-                Text('نردبان شجره تا میر محمد خان',
+                Text(tr('نردبان شجره تا میر محمد خان'),
                     style: TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
@@ -2081,9 +2082,9 @@ class _PresenceStatsCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
+                          Expanded(
                       child: Text(
-                        'وضعیت حضور و فعالیت در برنامه',
+                        tr('وضعیت حضور و فعالیت در برنامه'),
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                       ),
                     ),
@@ -2111,19 +2112,19 @@ class _PresenceStatsCard extends StatelessWidget {
                     spacing: 14,
                     runSpacing: 6,
                     children: [
-                      _statPill('کل ورودها', '${toFaDigits(rec.totalOpens)} بار'),
-                      _statPill('روزهای فعال', '${toFaDigits(rec.activeDays.length)} روز'),
+                      _statPill(tr('کل ورودها'), trf('{0} بار', [toFaDigits(rec.totalOpens)])),
+                      _statPill(tr('روزهای فعال'), trf('{0} روز', [toFaDigits(rec.activeDays.length)])),
                       if (rec.distinctDeviceCount > 0)
-                        _statPill('دستگاه‌ها', '${toFaDigits(rec.distinctDeviceCount)} گوشی'),
+                        _statPill(tr('دستگاه‌ها'), trf('{0} گوشی', [toFaDigits(rec.distinctDeviceCount)])),
                       if (rec.device.isNotEmpty)
-                        _statPill('سیستم', rec.device),
+                        _statPill(tr('سیستم'), rec.device),
                     ],
                   ),
                   if (rec.firstSeen > 0 || rec.entryMethod.isNotEmpty || rec.inviterId.isNotEmpty) ...[
                     const Divider(height: 16),
                     if (rec.firstSeen > 0)
                       Text(
-                        'اولین ورود: ${FundRegistry.faJalaliDateTime(DateTime.fromMillisecondsSinceEpoch(rec.firstSeen))}',
+                        trf('اولین ورود: {0}', [FundRegistry.faJalaliDateTime(DateTime.fromMillisecondsSinceEpoch(rec.firstSeen))]),
                         style: const TextStyle(
                           fontSize: 11.5,
                           color: Brand.textMuted,
@@ -2134,7 +2135,7 @@ class _PresenceStatsCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
                         child: Text(
-                          'روش ورود: ${rec.entryMethod}',
+                          trf('روش ورود: {0}', [rec.entryMethod]),
                           style: const TextStyle(fontSize: 11.5, color: Brand.textMuted),
                         ),
                       ),
@@ -2147,8 +2148,8 @@ class _PresenceStatsCard extends StatelessWidget {
                               : () => openView(context, PersonScreen(personId: rec.inviterId)),
                           child: Text(
                             rec.inviterId == 'ADMIN'
-                                ? 'دعوت‌شده توسط: مدیر برنامه'
-                                : 'دعوت‌شده توسط: ${AppData.instance.byId(rec.inviterId)?.displayName ?? rec.inviterId} ↗',
+                                ? tr('دعوت‌شده توسط: مدیر برنامه')
+                                : trf('دعوت‌شده توسط: {0} ↗', [AppData.instance.byId(rec.inviterId)?.displayName ?? rec.inviterId]),
                             style: TextStyle(
                               fontSize: 11.8,
                               fontWeight: FontWeight.bold,
@@ -2162,8 +2163,8 @@ class _PresenceStatsCard extends StatelessWidget {
                   ],
                 ] else ...[
                   const SizedBox(height: 6),
-                  const Text(
-                    'این شخص تاکنون هیچ‌وقت وارد برنامه نشده است.',
+                        Text(
+                    tr('این شخص تاکنون هیچ‌وقت وارد برنامه نشده است.'),
                     style: TextStyle(fontSize: 11.5, color: Brand.textMuted),
                   ),
                 ],

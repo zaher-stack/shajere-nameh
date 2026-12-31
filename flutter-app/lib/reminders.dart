@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'i18n.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -24,18 +25,18 @@ class Reminders {
         AndroidFlutterLocalNotificationsPlugin>();
     if (android != null) {
       await android.requestNotificationsPermission();
-      await android.createNotificationChannel(const AndroidNotificationChannel(
+      await android.createNotificationChannel(      AndroidNotificationChannel(
         'alerts',
-        'اعلان‌های برنامه',
-        description: 'اعلان‌های صندوق، اطلاعیه و بخش‌های مختلف برنامه',
+        tr('اعلان‌های برنامه'),
+        description: tr('اعلان‌های صندوق، اطلاعیه و بخش‌های مختلف برنامه'),
         importance: Importance.high,
         playSound: true,
         enableVibration: true,
       ));
-      await android.createNotificationChannel(const AndroidNotificationChannel(
+      await android.createNotificationChannel(      AndroidNotificationChannel(
         'reminders',
-        'یادآوری‌های رویدادها',
-        description: 'یادآوری رویدادها و گردهمایی‌های طایفه',
+        tr('یادآوری‌های رویدادها'),
+        description: tr('یادآوری رویدادها و گردهمایی‌های طایفه'),
         importance: Importance.high,
         playSound: true,
         enableVibration: true,
@@ -83,8 +84,8 @@ class Reminders {
       id,
       title,
       body,
-      const NotificationDetails(
-        android: AndroidNotificationDetails('alerts', 'اعلان‌های برنامه',
+            NotificationDetails(
+        android: AndroidNotificationDetails('alerts', tr('اعلان‌های برنامه'),
             icon: 'ic_stat_notify',
             largeIcon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             color: Color(0xFF145DA0),
@@ -120,11 +121,11 @@ class Reminders {
       final title = '${e['ti'] ?? e['title'] ?? 'رویداد'}';
       final dayBefore = DateTime(when.year, when.month, when.day - 1, 9);
       if (dayBefore.isAfter(now)) {
-        await _zoned(id++, 'یادآوری رویداد', 'فردا: $title', dayBefore, tehran);
+        await _zoned(id++, tr('یادآوری رویداد'), trf('فردا: {0}', [title]), dayBefore, tehran);
       }
       final sameDay = DateTime(when.year, when.month, when.day, 8);
       if (sameDay.isAfter(now)) {
-        await _zoned(id++, 'رویداد امروز', title, sameDay, tehran);
+        await _zoned(id++, tr('رویداد امروز'), title, sameDay, tehran);
       }
     }
   }
@@ -136,8 +137,8 @@ class Reminders {
       title,
       body,
       tz.TZDateTime.from(dt, loc),
-      const NotificationDetails(
-        android: AndroidNotificationDetails('reminders', 'یادآوری‌های رویدادها',
+            NotificationDetails(
+        android: AndroidNotificationDetails('reminders', tr('یادآوری‌های رویدادها'),
             icon: 'ic_stat_notify',
             largeIcon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             color: Color(0xFF145DA0),

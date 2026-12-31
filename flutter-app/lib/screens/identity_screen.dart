@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../i18n.dart';
 import 'package:flutter/material.dart';
 import '../net_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,7 +35,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
   int stepIndex = 0;
   bool iraqi = false;
   bool busy = false;
-  String busyLabel = 'در حال بررسی…';
+  String busyLabel = tr('در حال بررسی…');
   String message = '';
   int attempts = 0;
   bool questionsPhase = false;
@@ -57,15 +58,15 @@ class _IdentityScreenState extends State<IdentityScreen> {
     specs = [
       _Spec(
         'first_name',
-        'نام شما چیست؟',
-        'مثلاً: علی (نام دقیق خود را بنویسید)',
+        tr('نام شما چیست؟'),
+        tr('مثلاً: علی (نام دقیق خود را بنویسید)'),
         (p) => p.given.isNotEmpty || p.name.isNotEmpty,
         (p, t) => matchFirstNameStrict(t, p),
       ),
       _Spec(
         'surname',
-        'فامیلی شما چیست؟',
-        'مثلاً: احمدی (عراقی‌ها رد شوند)',
+        tr('فامیلی شما چیست؟'),
+        tr('مثلاً: احمدی (عراقی‌ها رد شوند)'),
         (p) => p.surnameNow.isNotEmpty || p.surnameAtBirth.isNotEmpty,
         (p, t) {
           final s = [p.surnameNow, p.surnameAtBirth]
@@ -76,8 +77,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       ),
       _Spec(
         'father',
-        'نام پدر شما چیست؟',
-        'مثلاً: محمد',
+        tr('نام پدر شما چیست؟'),
+        tr('مثلاً: محمد'),
         (p) =>
             p.fatherId.isNotEmpty &&
             (data.byId(p.fatherId)?.name.isNotEmpty ?? false),
@@ -88,8 +89,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       ),
       _Spec(
         'gf',
-        'نام پدربزرگ پدری شما چیست؟',
-        'مثلاً: حسن',
+        tr('نام پدربزرگ پدری شما چیست؟'),
+        tr('مثلاً: حسن'),
         (p) {
           final f = data.byId(p.fatherId);
           return f != null &&
@@ -127,7 +128,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
     if (_skipCurrent()) {
       setState(() {
         busy = true;
-        busyLabel = 'در حال رفتن به گام بعد…';
+        busyLabel = tr('در حال رفتن به گام بعد…');
       });
       await Future<void>.delayed(const Duration(milliseconds: 16));
       if (!mounted) return;
@@ -136,14 +137,14 @@ class _IdentityScreenState extends State<IdentityScreen> {
       return;
     }
     if (text.isEmpty) {
-      setState(() => message = 'لطفاً پاسخ را بنویسید.');
+      setState(() => message = tr('لطفاً پاسخ را بنویسید.'));
       return;
     }
 
     // نمایش فوری نشانگر در حال بررسی تا کاربر هیچ‌گاه حس قفل‌شدن نداشته باشد
     setState(() {
       busy = true;
-      busyLabel = 'در حال بررسی در شجره‌نامه…';
+      busyLabel = tr('در حال بررسی در شجره‌نامه…');
       message = '';
     });
     await Future<void>.delayed(const Duration(milliseconds: 16));
@@ -167,8 +168,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
         busy = false;
         attempts++;
         message = attempts >= 2
-            ? 'شما ۲ بار خطا داشته‌اید و باید احراز هویت را از اول شروع کنید.'
-            : 'موردی با این مشخصات دقیق یافت نشد. املای نام را بررسی کنید (۱ فرصت دیگر باقی است).';
+            ? tr('شما ۲ بار خطا داشته‌اید و باید احراز هویت را از اول شروع کنید.')
+            : tr('موردی با این مشخصات دقیق یافت نشد. املای نام را بررسی کنید (۱ فرصت دیگر باقی است).');
       });
       if (attempts >= 2 && mounted) {
         if (candidates.length == 1) {
@@ -192,7 +193,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
     setState(() {
       busy = false;
       message = ambiguousBlocked
-          ? 'بیش از یک نفر با همین مشخصات دقیق یافت شد. برای جلوگیری از ورود اشتباه به حساب شخص دیگر، لطفاً از کد دعوت اختصاصی استفاده کنید یا با مدیر تماس بگیرید.'
+          ? tr('بیش از یک نفر با همین مشخصات دقیق یافت شد. برای جلوگیری از ورود اشتباه به حساب شخص دیگر، لطفاً از کد دعوت اختصاصی استفاده کنید یا با مدیر تماس بگیرید.')
           : '';
     });
   }
@@ -208,8 +209,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       if (moms.length > 1) {
         return _Spec(
           'mother',
-          'نام مادر شما چیست؟',
-          'برای تشخیص دقیق‌تر هویت شما',
+          tr('نام مادر شما چیست؟'),
+          tr('برای تشخیص دقیق‌تر هویت شما'),
           (p) =>
               p.motherId.isNotEmpty &&
               (data.byId(p.motherId)?.name.isNotEmpty ?? false),
@@ -228,8 +229,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       if (partners.length > 1) {
         return _Spec(
           'spouse',
-          'نام همسر شما چیست؟',
-          'برای تشخیص دقیق‌تر هویت شما',
+          tr('نام همسر شما چیست؟'),
+          tr('برای تشخیص دقیق‌تر هویت شما'),
           (p) => p.partnerName.isNotEmpty,
           (p, t) => matchAnswerStrict(t, [p.partnerName]),
         );
@@ -243,8 +244,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       if (years.length > 1) {
         return _Spec(
           'birth_year',
-          'سال تولد شما چیست؟',
-          'مثلاً: 1375 یا 1996',
+          tr('سال تولد شما چیست؟'),
+          tr('مثلاً: 1375 یا 1996'),
           (p) => p.birthYear.isNotEmpty,
           (p, t) {
             final y = normKey(t.replaceAll(RegExp(r'[^\d۰-۹٠-٩]'), ''));
@@ -262,8 +263,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       if (places.length > 1) {
         return _Spec(
           'birth_place',
-          'محل تولد شما کجاست؟',
-          'مثلاً: بانه',
+          tr('محل تولد شما کجاست؟'),
+          tr('مثلاً: بانه'),
           (p) => p.birthPlace.isNotEmpty,
           (p, t) => matchAnswerStrict(t, [p.birthPlace]),
         );
@@ -277,8 +278,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       if (sabs.length > 1) {
         return _Spec(
           'origin',
-          'اصلیت یا محله‌ی شما چیست؟',
-          'برای تشخیص دقیق‌تر هویت شما',
+          tr('اصلیت یا محله‌ی شما چیست؟'),
+          tr('برای تشخیص دقیق‌تر هویت شما'),
           (p) => p.surnameAtBirth.isNotEmpty,
           (p, t) => matchAnswerStrict(t, [p.surnameAtBirth]),
         );
@@ -292,8 +293,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
       if (childSigs.length > 1) {
         return _Spec(
           'child',
-          'نام یکی از فرزندان خود را بنویسید',
-          'برای تشخیص دقیق‌تر هویت شما',
+          tr('نام یکی از فرزندان خود را بنویسید'),
+          tr('برای تشخیص دقیق‌تر هویت شما'),
           (p) => data.childrenIds(p.id).isNotEmpty,
           (p, t) {
             final kids = data
@@ -354,7 +355,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
       questionsInsufficient = true;
       questionsPhase = false;
       message =
-          'برای این پروفایل در شجره‌نامه اطلاعات کافی (به‌ویژه دربارهٔ بانوان و بستگان خانواده) ثبت نشده است تا هویت فقط با سؤال تأیید شود. برای ورود از کد دعوت اختصاصی استفاده کنید یا از مدیر برنامه بخواهید اطلاعات شجره‌نامهٔ شما را کامل کند.';
+          tr('برای این پروفایل در شجره‌نامه اطلاعات کافی (به‌ویژه دربارهٔ بانوان و بستگان خانواده) ثبت نشده است تا هویت فقط با سؤال تأیید شود. برای ورود از کد دعوت اختصاصی استفاده کنید یا از مدیر برنامه بخواهید اطلاعات شجره‌نامهٔ شما را کامل کند.');
       return;
     }
     questionsPhase = true;
@@ -389,14 +390,14 @@ class _IdentityScreenState extends State<IdentityScreen> {
     if (busy || target == null) return;
     setState(() {
       busy = true;
-      busyLabel = 'در حال تأیید هویت…';
+      busyLabel = tr('در حال تأیید هویت…');
       message = '';
     });
     if (await Sessions.deviceBlocked()) {
       if (!mounted) return;
       setState(() {
         busy = false;
-        message = 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.';
+        message = tr('این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.');
       });
       return;
     }
@@ -421,8 +422,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
         busy = false;
         attempts++;
         message = attempts >= 2
-            ? 'شما ۲ بار خطا داشته‌اید و باید احراز هویت را از اول شروع کنید.'
-            : 'برخی پاسخ‌ها دقیقاً صحیح نبود. دوباره بررسی کنید (۱ فرصت دیگر باقی است).';
+            ? tr('شما ۲ بار خطا داشته‌اید و باید احراز هویت را از اول شروع کنید.')
+            : tr('برخی پاسخ‌ها دقیقاً صحیح نبود. دوباره بررسی کنید (۱ فرصت دیگر باقی است).');
       });
       if (attempts >= 2 && mounted) {
         await Future<void>.delayed(const Duration(milliseconds: 1100));
@@ -434,14 +435,14 @@ class _IdentityScreenState extends State<IdentityScreen> {
       setState(() {
         busy = false;
         message =
-            'ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد.';
+            tr('ورود فقط از خط پدری مجاز است: پدر شما باید از طایفهٔ میر محمد خان باشد.');
       });
       return;
     }
     if (target!.deceased) {
       setState(() {
         busy = false;
-        message = 'ورود به پروفایل افراد فوت‌شده امکان‌پذیر نیست.';
+        message = tr('ورود به پروفایل افراد فوت‌شده امکان‌پذیر نیست.');
       });
       return;
     }
@@ -486,8 +487,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
                               color: Colors.white),
                           onPressed: () => Navigator.pop(context),
                         ),
-                        const Expanded(
-                          child: Text('احراز هویت پله‌به‌پله',
+                              Expanded(
+                          child: Text(tr('احراز هویت پله‌به‌پله'),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                   color: Colors.white,
@@ -498,7 +499,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('گام $current از $total',
+                    Text(trf('گام {0} از {1}', [current, total]),
                         style: const TextStyle(
                             color: Colors.white70, fontSize: 12)),
                     const SizedBox(height: 8),
@@ -536,8 +537,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                 const SizedBox(height: 10),
                                 Text(
                                   questionsInsufficient
-                                      ? 'اطلاعات کافی برای احراز هویت نیست'
-                                      : 'تشخیص یکتای هویت ممکن نشد',
+                                      ? tr('اطلاعات کافی برای احراز هویت نیست')
+                                      : tr('تشخیص یکتای هویت ممکن نشد'),
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15),
@@ -554,7 +555,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                 const SizedBox(height: 14),
                                 ElevatedButton(
                                   onPressed: () => Navigator.pop(context),
-                                  child: const Text('بازگشت و ورود با کد دعوت'),
+                                  child:       Text(tr('بازگشت و ورود با کد دعوت')),
                                 ),
                               ],
                             ),
@@ -582,8 +583,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                 ),
                                 if (skipping) ...[
                                   const SizedBox(height: 6),
-                                  const Text(
-                                    'این مورد در شجره ثبت نشده — به گام بعد می‌رویم…',
+                                        Text(
+                                    tr('این مورد در شجره ثبت نشده — به گام بعد می‌رویم…'),
                                     style: TextStyle(
                                         color: Brand.textMuted, fontSize: 12),
                                   ),
@@ -596,8 +597,8 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                         ? null
                                         : (v) =>
                                             setState(() => iraqi = v ?? false),
-                                    title: const Text(
-                                        'عراقی هستم و فامیلی ندارم (رد شود)',
+                                    title:       Text(
+                                        tr('عراقی هستم و فامیلی ندارم (رد شود)'),
                                         style: TextStyle(fontSize: 12.5)),
                                     controlAffinity:
                                         ListTileControlAffinity.leading,
@@ -608,7 +609,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                 if (stepIndex > 0) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    'افراد منطبق دقیق تا این مرحله: ${candidates.length} نفر',
+                                    trf('افراد منطبق دقیق تا این مرحله: {0} نفر', [candidates.length]),
                                     style: const TextStyle(
                                         fontSize: 11, color: Brand.textMuted),
                                   ),
@@ -648,15 +649,15 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                     Text(busyLabel),
                                   ],
                                 )
-                              : Text(skipping ? 'گام بعد' : 'تأیید و ادامه'),
+                              : Text(skipping ? tr('گام بعد') : tr('تأیید و ادامه')),
                         ),
                       ] else ...[
                         Card(
                           child: Padding(
                             padding: const EdgeInsets.all(12),
                             child: Text(
-                              'هویت شما با تطابق دقیق پیدا شد: ${target?.displayName ?? ''} 🎉\n\n'
-                              'برای اطمینان کامل، چند سؤال درباره‌ی بستگانتان می‌پرسیم. همه باید دقیقاً درست باشند.',
+                              trf('هویت شما با تطابق دقیق پیدا شد: {0} 🎉\n\n', [target?.displayName ?? ''])
+                              tr('برای اطمینان کامل، چند سؤال درباره‌ی بستگانتان می‌پرسیم. همه باید دقیقاً درست باشند.'),
                               style:
                                   const TextStyle(fontSize: 12.5, height: 1.8),
                             ),
@@ -701,7 +702,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
                                     Text(busyLabel),
                                   ],
                                 )
-                              : const Text('تأیید هویت'),
+                              :       Text(tr('تأیید هویت')),
                         ),
                       ],
                     ],

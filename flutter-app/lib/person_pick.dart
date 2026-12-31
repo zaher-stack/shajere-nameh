@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'i18n.dart';
 import 'data.dart';
 import 'privacy.dart';
 import 'session.dart';
@@ -7,13 +8,13 @@ import 'search/advanced_search_field.dart';
 import 'search/search_options.dart';
 
 Future<String?> showPersonPicker(BuildContext context,
-    {String title = 'انتخاب شخص'}) async {
+    {String? title}) async {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => _PersonPickerSheet(title: title),
+    builder: (_) => _PersonPickerSheet(title: title ?? tr('انتخاب شخص')),
   );
 }
 
@@ -67,8 +68,8 @@ class _PersonPickerSheetState extends State<_PersonPickerSheet> {
                 onChanged: _search,
                 initialOptions: const SearchOptions(),
                 textDirection: TextDirection.rtl,
-                decoration: const InputDecoration(
-                    hintText: 'نام، سال، مکان یا اطلاعات مجاز را بنویسید…',
+                decoration:       InputDecoration(
+                    hintText: tr('نام، سال، مکان یا اطلاعات مجاز را بنویسید…'),
                     prefixIcon: Icon(Icons.search_rounded)),
               ),
             ),

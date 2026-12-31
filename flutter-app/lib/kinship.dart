@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'i18n.dart';
 import 'data.dart';
 import 'privacy.dart';
 import 'session.dart';
@@ -279,9 +280,9 @@ List<String> fullChain(Person p, String throughId) {
 String parentNounOf(Person child, String parentId) {
   final p = AppData.instance.byId(parentId);
   final g = p?.gender ?? '';
-  if (g == 'Female') return 'مادر';
-  if (g == 'Male') return 'پدر';
-  return child.fatherId == parentId ? 'پدر' : 'مادر';
+  if (g == 'Female') return tr('مادر');
+  if (g == 'Male') return tr('پدر');
+  return child.fatherId == parentId ? tr('پدر') : tr('مادر');
 }
 
 /// جمله‌ی ساده‌ی مسیر: «شما فرزند X، X فرزند Y است»
@@ -293,12 +294,12 @@ String routeSentence(List<String> path, String you) {
     if (per != null) names.add(_name(per));
   }
   if (names.isEmpty) return '';
-  if (names.length == 1) return '$you فرزندِ ${names[0]} است.';
-  final parts = <String>['$you فرزندِ ${names.first}'];
+  if (names.length == 1) return trf('{0} فرزندِ {1} است.', [you, names[0]]);
+  final parts = <String>[trf('{0} فرزندِ {1}', [you, names.first])];
   for (var i = 0; i < names.length - 1; i++) {
-    parts.add('${names[i]} فرزندِ ${names[i + 1]}');
+    parts.add(trf('{0} فرزندِ {1}', [names[i], names[i + 1]]));
   }
-  return parts.join('، ') + ' است.';
+  return parts.join('، ') + tr(' است.');
 }
 
 class Kinship {
@@ -314,50 +315,50 @@ String _name(Person p) => displayNameFor(p,
     myId: Session.myId, isAdmin: Session.isAdmin, comparison: true);
 
 String _sibWord(String g) {
-  if (g == 'Male') return 'برادر';
-  if (g == 'Female') return 'خواهر';
-  return 'خواهر یا برادر';
+  if (g == 'Male') return tr('برادر');
+  if (g == 'Female') return tr('خواهر');
+  return tr('خواهر یا برادر');
 }
 
 String _prefix(String g) {
-  if (g == 'Male') return 'پسر';
-  if (g == 'Female') return 'دختر';
-  return 'فرزند';
+  if (g == 'Male') return tr('پسر');
+  if (g == 'Female') return tr('دختر');
+  return tr('فرزند');
 }
 
 String _uncleWord(String g, String side) {
-  if (side == 'M') return g == 'Female' ? 'خاله' : 'دایی';
-  return g == 'Female' ? 'عمه' : 'عمو';
+  if (side == 'M') return g == 'Female' ? tr('خاله') : tr('دایی');
+  return g == 'Female' ? tr('عمه') : tr('عمو');
 }
 
 String _descTerm(int depth, String g) {
   if (depth <= 1) return _prefix(g);
-  if (depth == 2) return 'نوه';
-  if (depth == 3) return 'نتیجه';
-  if (depth == 4) return 'نبیره';
-  if (depth == 5) return 'ندیده';
-  return 'نواده‌ی $depth نسلی';
+  if (depth == 2) return tr('نوه');
+  if (depth == 3) return tr('نتیجه');
+  if (depth == 4) return tr('نبیره');
+  if (depth == 5) return tr('ندیده');
+  return trf('نواده‌ی {0} نسلی', [depth]);
 }
 
 String _descPhrase(int depth, String g) {
   if (depth <= 1) return '${_prefix(g)}ِ';
-  if (depth == 2) return 'نوه‌ی';
-  if (depth == 3) return 'نتیجه‌ی';
-  if (depth == 4) return 'نبیره‌ی';
-  if (depth == 5) return 'ندیده‌ی';
-  return 'نواده‌ی ($depth نسلی)';
+  if (depth == 2) return tr('نوه‌ی');
+  if (depth == 3) return tr('نتیجه‌ی');
+  if (depth == 4) return tr('نبیره‌ی');
+  if (depth == 5) return tr('ندیده‌ی');
+  return trf('نواده‌ی ({0} نسلی)', [depth]);
 }
 
 String _ancTerm(int depth, String g) {
-  if (depth <= 1) return g == 'Female' ? 'مادر' : 'پدر';
-  if (depth == 2) return g == 'Female' ? 'مادربزرگ' : 'پدربزرگ';
-  if (depth == 3) return g == 'Female' ? 'جدّه' : 'جدّ';
-  return 'نیای $depth نسلی';
+  if (depth <= 1) return g == 'Female' ? tr('مادر') : tr('پدر');
+  if (depth == 2) return g == 'Female' ? tr('مادربزرگ') : tr('پدربزرگ');
+  if (depth == 3) return g == 'Female' ? tr('جدّه') : tr('جدّ');
+  return trf('نیای {0} نسلی', [depth]);
 }
 
 String _sibPhrase(String g1, String g2) {
   if (g1 == g2) return _sibWord(g1);
-  return 'خواهر و برادر';
+  return tr('خواهر و برادر');
 }
 
 class _Answer {
@@ -374,13 +375,14 @@ class _Hit {
   _Hit(this.term, this.line);
 }
 
-String _is(String you) => you == 'شما' ? 'شماست' : '$you است';
+String _is(String you) =>
+    (you == 'شما' || you == tr('شما')) ? tr('شماست') : trf('{0} است', [you]);
 
 String _uncleWordForLevel(String g, String side, int dA) {
   final base = _uncleWord(g, side);
   if (dA <= 2) return base;
-  if (dA == 3) return '$base بزرگ';
-  return '$base درجه‌ی ${dA - 1}';
+  if (dA == 3) return trf('{0} بزرگ', [base]);
+  return trf('{0} درجه‌ی {1}', [base, dA - 1]);
 }
 
 _Answer _solve(Person a, Person b, CommonLink c, String you,
@@ -409,7 +411,7 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
     final t = _solve(u, v, uc.first, you, withAnchor: false).term;
     final uRel = _ancTerm(1, u.gender);
     final vRel = _ancTerm(1, v.gender);
-    return '${_name(v)} ($vRelِ ${_name(b)}) $tِ ${_name(u)} ($uRelِ $you) است';
+    return trf('{0} ({1}ِ {2}) {3}ِ {4} ({5}ِ {6}) است', [_name(v), vRel, _name(b), t, _name(u), uRel, you]);
   }
 
   if (dA == 0) {
@@ -418,9 +420,9 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
     return _Answer(
       _descTerm(dB, b.gender),
       [
-        '${_name(b)} ${_descPhrase(dB, b.gender)} ${_name(a)} است؛ '
-            'یعنی ${_descTerm(dB, b.gender)} ${_is(you)}',
-        'مسیر اتصال: ${routeSentence(pathB, _name(b))}',
+        trf('{0} {1} {2} است؛ ', [_name(b), _descPhrase(dB, b.gender), _name(a)])
+            trf('یعنی {0} {1}', [_descTerm(dB, b.gender), _is(you)]),
+        trf('مسیر اتصال: {0}', [routeSentence(pathB, _name(b))]),
       ],
     );
   }
@@ -429,20 +431,20 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
         (b.gender != 'Male' && sideOfPath(pathA) == 'M');
     String term;
     if (dA == 1) {
-      term = isMom ? 'مادر' : 'پدر';
+      term = isMom ? tr('مادر') : tr('پدر');
     } else if (dA == 2) {
-      final midSide = sideOfEdge(pathA[0], pathA[1]) == 'M' ? 'مادری' : 'پدری';
+      final midSide = sideOfEdge(pathA[0], pathA[1]) == 'M' ? tr('مادری') : tr('پدری');
       term = '${isMom ? 'مادربزرگ' : 'پدربزرگ'} $midSide';
     } else if (dA == 3) {
-      term = isMom ? 'جدّه' : 'جدّ';
+      term = isMom ? tr('جدّه') : tr('جدّ');
     } else {
-      term = 'نیای $dA نسلی';
+      term = trf('نیای {0} نسلی', [dA]);
     }
     return _Answer(
       term,
       [
         '${_name(b)} $term ${_is(you)}',
-        'مسیر اتصال: ${routeSentence(pathA, you)}',
+        trf('مسیر اتصال: {0}', [routeSentence(pathA, you)]),
       ],
     );
   }
@@ -455,7 +457,7 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
       _sibWord(b.gender),
       [
         '${_name(b)} ${_sibWord(b.gender)} ${_is(you)}؛ '
-            'هر دو فرزندِ ${_name(C)} هستید.',
+            trf('هر دو فرزندِ {0} هستید.', [_name(C)]),
       ],
     );
   }
@@ -466,8 +468,8 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
     return _Answer(
       term,
       [
-        '${_name(b)} ${_sibWord(b.gender)}ِ ${_name(Y)} ($yRel $you) است، '
-            'یعنی $term $you.',
+        trf('{0} {1}ِ {2} ({3} {4}) است، ', [_name(b), _sibWord(b.gender), _name(Y), yRel, you])
+            trf('یعنی {0} {1}.', [term, you]),
       ],
     );
   }
@@ -480,9 +482,9 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
     return _Answer(
       term,
       [
-        '${_name(X)} ($sib $you) ${_ancTerm(dB - 1, X.gender)}ِ ${_name(b)} است.',
-        '${_name(b)} ${_descPhrase(dB - 1, b.gender)} ${_name(X)} است، '
-            'یعنی $term $you.',
+        trf('{0} ({1} {2}) {3}ِ {4} است.', [_name(X), sib, you, _ancTerm(dB - 1, X.gender), _name(b)]),
+        trf('{0} {1} {2} است، ', [_name(b), _descPhrase(dB - 1, b.gender), _name(X)])
+            trf('یعنی {0} {1}.', [term, you]),
       ],
     );
   }
@@ -509,11 +511,11 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
   final yRel = _ancTerm(dA - 1, Y.gender);
   final xRel = _ancTerm(dB - 1, X.gender);
   final siblingLine =
-      '${_name(Y)} ($yRel $you) و ${_name(X)} ($xRelِ ${_name(b)}) '
-      '${_sibPhrase(Y.gender, X.gender)} هستند.';
+      trf('{0} ({1} {2}) و {3} ({4}ِ {5}) ', [_name(Y), yRel, you, _name(X), xRel, _name(b)])
+      trf('{0} هستند.', [_sibPhrase(Y.gender, X.gender)]);
   final conclusion =
-      '${_name(b)} ${_descPhrase(dB - 1, b.gender)} ${_name(X)} است، '
-      'یعنی $term $you.';
+      trf('{0} {1} {2} است، ', [_name(b), _descPhrase(dB - 1, b.gender), _name(X)])
+      trf('یعنی {0} {1}.', [term, you]);
   final anchor = _anchorLine();
   final lines = <String>[
     if (anchor != null) anchor,
@@ -531,16 +533,16 @@ _Answer _solve(Person a, Person b, CommonLink c, String you,
 /// نسبتِ خونیِ خالص بین دو نفر (بدون احتساب پیوند ازدواج)؛
 /// برای بیانِ «علاوه بر زن و شوهری، X و Y نسبت دیگری نیز دارند».
 /// اگر نسبت خونی‌ای در کار نباشد null برمی‌گرداند.
-String? bloodKinshipTerm(Person a, Person b, {String you = 'شما'}) {
+String? bloodKinshipTerm(Person a, Person b, {String you = tr('شما')}) {
   if (a.id == b.id) return null;
   final cs = commonLinks(a, b);
   if (cs.isEmpty) return null;
   return _solve(a, b, cs.first, you, withAnchor: false).term;
 }
 
-Kinship kinship(Person a, Person b, {String you = 'شما'}) {
+Kinship kinship(Person a, Person b, {String you = tr('شما')}) {
   if (a.id == b.id) {
-    return Kinship('خود شخص', 'هر دو نفر یک شخص هستید.');
+    return Kinship(tr('خود شخص'), tr('هر دو نفر یک شخص هستید.'));
   }
   final commons = commonLinks(a, b);
   _Answer? blood;
@@ -552,15 +554,15 @@ Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   if (a.partnerId == b.id || b.partnerId == a.id) {
     if (blood != null) {
       // خویشاوند خونی + ازدواج (مثلاً پسرعمو/دخترعمویی که با هم ازدواج کرده‌اند)
-      final m = '${_name(a)} و ${_name(b)} با هم ازدواج کرده‌اند؛ '
-          'نسبت خونی آن‌ها «${blood.term}» است.';
+      final m = trf('{0} و {1} با هم ازدواج کرده‌اند؛ ', [_name(a), _name(b)])
+          trf('نسبت خونی آن‌ها «{0}» است.', [blood.term]);
       final bLines =
           blood.bold.isNotEmpty ? blood.bold : [blood.lines.first];
       return Kinship(
           blood.term, [m, ...blood.lines].join('\n'), [m, ...bLines]);
     }
-    final line = '${_name(b)} همسر ${_is(you)}.';
-    return Kinship('همسر', line, [line]);
+    final line = trf('{0} همسر {1}.', [_name(b), _is(you)]);
+    return Kinship(tr('همسر'), line, [line]);
   }
 
   // پیوند ازدواج با یکی از خویشاوندان خونی (عروس/داماد/زن پسرعمو/شوهر دخترخاله ...)
@@ -598,14 +600,14 @@ Kinship kinship(Person a, Person b, {String you = 'شما'}) {
     final cs = commonLinks(spA, spB);
     if (cs.isNotEmpty) {
       final t = _solve(spA, spB, cs.first, you, withAnchor: false).term;
-      if (t == 'خواهر' || t == 'برادر') {
+      if (t == tr('خواهر') || t == tr('برادر')) {
         final bothMale = a.gender == 'Male' && b.gender == 'Male';
         final bothFemale = a.gender == 'Female' && b.gender == 'Female';
         if (bothMale || bothFemale) {
-          final term = bothMale ? 'باجناق' : 'جاری';
-          final link = bothMale ? 'خواهرند' : 'برادرند';
-          final line = '${_name(a)} و ${_name(b)} با هم $term‌اند؛ '
-              'همسرانشان $link.';
+          final term = bothMale ? tr('باجناق') : tr('جاری');
+          final link = bothMale ? tr('خواهرند') : tr('برادرند');
+          final line = trf('{0} و {1} با هم {2}‌اند؛ ', [_name(a), _name(b), term])
+              trf('همسرانشان {0}.', [link]);
           return Kinship(term, line, [line]);
         }
       }
@@ -613,8 +615,8 @@ Kinship kinship(Person a, Person b, {String you = 'شما'}) {
   }
 
   return Kinship(
-    'خویشاوند از راه ازدواج',
-    'نیای مشترک ثبت‌شده‌ای بین $you و ${_name(b)} نیست؛ نسبت احتمالاً از راه ازدواج است.',
+    tr('خویشاوند از راه ازدواج'),
+    trf('نیای مشترک ثبت‌شده‌ای بین {0} و {1} نیست؛ نسبت احتمالاً از راه ازدواج است.', [you, _name(b)]),
   );
 }
 
@@ -649,32 +651,32 @@ _Hit _hitFor(Person a, Person u, Person b, String you) {
   if (u.fatherId == a.id || u.motherId == a.id) {
     final son = u.gender == 'Male';
     final term = son
-        ? (b.gender == 'Female' ? 'عروس' : 'داماد')
-        : (b.gender == 'Male' ? 'داماد' : 'عروس');
-    final kin = son ? 'پسر' : 'دختر';
-    final line = '${_name(b)} همسرِ ${_name(u)} است؛ ${_name(u)} $kinِ $you است، '
-        'پس ${_name(b)} $termِ $you است.';
+        ? (b.gender == 'Female' ? tr('عروس') : tr('داماد'))
+        : (b.gender == 'Male' ? tr('داماد') : tr('عروس'));
+    final kin = son ? tr('پسر') : tr('دختر');
+    final line = trf('{0} همسرِ {1} است؛ {2} {3}ِ {4} است، ', [_name(b), _name(u), _name(u), kin, you])
+        trf('پس {0} {1}ِ {2} است.', [_name(b), term, you]);
     return _Hit(term, line);
   }
   // والدین a → نامادری / پدرخوانده
   if (u.id == a.fatherId || u.id == a.motherId) {
     final isF = u.id == a.fatherId;
     final term = isF
-        ? (b.gender == 'Female' ? 'نامادری' : 'پدرخوانده')
-        : (b.gender == 'Male' ? 'پدرخوانده' : 'نامادری');
-    final line = '${_name(b)} همسرِ ${_name(u)} (${isF ? 'پدر' : 'مادر'}ِ $you) است؛ '
-        'یعنی $termِ $you است.';
+        ? (b.gender == 'Female' ? tr('نامادری') : tr('پدرخوانده'))
+        : (b.gender == 'Male' ? tr('پدرخوانده') : tr('نامادری'));
+    final line = trf('{0} همسرِ {1} ({2}ِ {3}) است؛ ', [_name(b), _name(u), isF ? tr('پدر') : tr('مادر'), you])
+        trf('یعنی {0}ِ {1} است.', [term, you]);
     return _Hit(term, line);
   }
   // خویشاوند فرعی a (برادر، پسرعمو، دخترخاله، عمو ...) با b ازدواج کرده
-  String t = 'خویشاوند';
+  String t = tr('خویشاوند');
   final cs = commonLinks(a, u);
   if (cs.isNotEmpty) {
     t = _solve(a, u, cs.first, you).term;
   }
-  final term = b.gender == 'Female' ? 'زنِ $t' : 'شوهرِ $t';
-  final line = '${_name(b)} همسرِ ${_name(u)} است؛ ${_name(u)} ${t}ِ $you است، '
-      'پس ${_name(b)} ${term}ِ $you است.';
+  final term = b.gender == 'Female' ? trf('زنِ {0}', [t]) : trf('شوهرِ {0}', [t]);
+  final line = trf('{0} همسرِ {1} است؛ {2} {3}ِ {4} است، ', [_name(b), _name(u), _name(u), t, you])
+      trf('پس {0} {1}ِ {2} است.', [_name(b), term, you]);
   return _Hit(term, line);
 }
 
@@ -690,23 +692,18 @@ _Hit? _marriedViaSpouse(Person a, Person b, String you) {
   final t = _solve(sp, b, cs.first, you).term;
   final male = a.gender == 'Male';
   final String term;
-  switch (t) {
-    case 'پدر':
-      term = male ? 'پدرزن' : 'پدرشوهر';
-      break;
-    case 'مادر':
-      term = male ? 'مادرزن' : 'مادرشوهر';
-      break;
-    case 'برادر':
-      term = male ? 'برادرزن' : 'برادرشوهر';
-      break;
-    case 'خواهر':
-      term = male ? 'خواهرزن' : 'خواهرشوهر';
-      break;
-    default:
-      term = '$tِ همسر';
+  if (t == tr('پدر')) {
+    term = male ? tr('پدرزن') : tr('پدرشوهر');
+  } else if (t == tr('مادر')) {
+    term = male ? tr('مادرزن') : tr('مادرشوهر');
+  } else if (t == tr('برادر')) {
+    term = male ? tr('برادرزن') : tr('برادرشوهر');
+  } else if (t == tr('خواهر')) {
+    term = male ? tr('خواهرزن') : tr('خواهرشوهر');
+  } else {
+    term = trf('{0}ِ همسر', [t]);
   }
-  final line = '${_name(b)} ${t}ِ همسر شما (${_name(sp)}) است؛ '
-      'یعنی $termِ $you است.';
+  final line = trf('{0} {1}ِ همسر شما ({2}) است؛ ', [_name(b), t, _name(sp)])
+      trf('یعنی {0}ِ {1} است.', [term, you]);
   return _Hit(term, line);
 }

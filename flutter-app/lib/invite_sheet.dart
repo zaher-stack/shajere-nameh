@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -21,11 +22,11 @@ class InviteSheet extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('🔒 محدودیت صدور کد دعوت',
+                  Text(tr('🔒 محدودیت صدور کد دعوت'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
-            const Text(
-              'برای امنیت بیشتر شبکه، فقط اعضای خانواده، عمو/عمه و عموزاده‌های نزدیک (تا سقف تعیین‌شده توسط مدیر) می‌توانند برای یکدیگر کد دعوت صادر کنند.',
+                  Text(
+              tr('برای امنیت بیشتر شبکه، فقط اعضای خانواده، عمو/عمه و عموزاده‌های نزدیک (تا سقف تعیین‌شده توسط مدیر) می‌توانند برای یکدیگر کد دعوت صادر کنند.'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, height: 1.8, color: Brand.textMuted),
             ),
@@ -34,7 +35,7 @@ class InviteSheet extends StatelessWidget {
               width: double.infinity,
               child: OutlinedButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('متوجه شدم'),
+                child:       Text(tr('متوجه شدم')),
               ),
             ),
           ],
@@ -47,11 +48,11 @@ class InviteSheet extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('🚫 دعوت فقط برای فرزندان پدری طایفه',
+                  Text(tr('🚫 دعوت فقط برای فرزندان پدری طایفه'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
-            const Text(
-              'برای حفظ امنیت شبکه‌ی خانواده، کد دعوت فقط برای فرزندان پدری طایفهی میر محمد خان ساخته می‌شود. نسل این شخص از پدر، به طایفه نمی‌رسد.',
+                  Text(
+              tr('برای حفظ امنیت شبکه‌ی خانواده، کد دعوت فقط برای فرزندان پدری طایفهی میر محمد خان ساخته می‌شود. نسل این شخص از پدر، به طایفه نمی‌رسد.'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, height: 1.8, color: Brand.textMuted),
             ),
@@ -60,7 +61,7 @@ class InviteSheet extends StatelessWidget {
               width: double.infinity,
               child: OutlinedButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('متوجه شدم'),
+                child:       Text(tr('متوجه شدم')),
               ),
             ),
           ],
@@ -73,11 +74,11 @@ class InviteSheet extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('🚫 برای افراد فوت‌شده دعوت صادر نمی‌شود',
+                  Text(tr('🚫 برای افراد فوت‌شده دعوت صادر نمی‌شود'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
-            const Text(
-              'کد دعوت فقط برای افراد زنده ساخته می‌شود و ورود به پروفایل افراد فوت‌شده ممکن نیست.',
+                  Text(
+              tr('کد دعوت فقط برای افراد زنده ساخته می‌شود و ورود به پروفایل افراد فوت‌شده ممکن نیست.'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, height: 1.8, color: Brand.textMuted),
             ),
@@ -86,7 +87,7 @@ class InviteSheet extends StatelessWidget {
               width: double.infinity,
               child: OutlinedButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('متوجه شدم'),
+                child:       Text(tr('متوجه شدم')),
               ),
             ),
           ],
@@ -110,18 +111,18 @@ class InviteSheet extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('🎁 کد دعوت',
+                    Text(tr('🎁 کد دعوت'),
                   style:
                       TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
               const SizedBox(height: 6),
-              Text('برای: ${person.displayName}',
+              Text(trf('برای: {0}', [person.displayName]),
                   style:
                       const TextStyle(fontSize: 12, color: Brand.textMuted)),
               const SizedBox(height: 16),
               if (snap.hasData) ...[
                 const SizedBox(height: 10),
                 Text(
-                  '⏳ این کد فقط تا ${faDigits(inviteValidDays)} روز (تا انتهای فردا) معتبر است.',
+                  trf('⏳ این کد فقط تا {0} روز (تا انتهای فردا) معتبر است.', [faDigits(inviteValidDays)]),
                   style: const TextStyle(fontSize: 11, color: Brand.textMuted),
                 ),
               ],
@@ -164,7 +165,7 @@ class InviteSheet extends StatelessWidget {
                       style: ElevatedButton.styleFrom(
                           backgroundColor: Brand.coral),
                       icon: const Icon(Icons.share_rounded),
-                      label: const Text('اشتراک‌گذاری'),
+                      label:       Text(tr('اشتراک‌گذاری')),
                       onPressed: () => Share.share(msg),
                     ),
                   ),
@@ -172,11 +173,11 @@ class InviteSheet extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.copy_rounded),
-                      label: const Text('کپی کد'),
+                      label:       Text(tr('کپی کد')),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: code));
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                            content: Text('کد کپی شد ✓')));
+                        ScaffoldMessenger.of(context).showSnackBar(      SnackBar(
+                            content: Text(tr('کد کپی شد ✓'))));
                       },
                     ),
                   ),

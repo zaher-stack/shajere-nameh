@@ -48,8 +48,8 @@ AppLang get currentLang =>
 AppCalendar get currentCalendar =>
     kI18nDisabled ? AppCalendar.jalali : localePrefs.value.calendar;
 
-Future<void> loadLocalePrefs() async {
-  if (kI18nDisabled) return;
+Future<bool> loadLocalePrefs() async {
+  if (kI18nDisabled) return false;
   try {
     final prefs = await SharedPreferences.getInstance();
     final lang =
@@ -71,8 +71,10 @@ Future<void> loadLocalePrefs() async {
       calendar: cal,
       calendarExplicit: explicit,
     );
+    return prefs.containsKey('i18n_lang');
   } catch (_) {
     // هرگز مانع استارت نشو؛ پیش‌فرض فارسی/شمسی می‌ماند.
+    return false;
   }
 }
 
@@ -205,6 +207,15 @@ List<String> _monthNames(AppCalendar cal, AppLang lang) {
   return lang == AppLang.ckb ? kMonthsCkbGregorian : kMonthsFaGregorian;
 }
 
+List<String> monthNamesFor(AppCalendar cal, AppLang lang) =>
+    _monthNames(cal, lang);
+
+/// نام کوتاه روزهای هفته، از شنبه (هم‌تراز Jalali.weekDay).
+List<String> weekdayShortNames(AppLang lang) =>
+    lang == AppLang.ckb
+        ? const ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ھ']
+        : Jalali.weekNames;
+
 // ---------------------------------------------------------------------------
 // قالب‌بندی مرکزی تاریخ (تنها مسیر مجاز نمایش تاریخ در برنامه)
 // ---------------------------------------------------------------------------
@@ -234,24 +245,34 @@ String formatAppDateTime(DateTime dt) {
   return '${formatAppDate(dt, numeric: true)} ${_digitsFor(hm, currentLang)}';
 }
 
-/// برچسب دورهٔ صندوق با کلید داخلی شمسی `yyyy-mm`؛ نمایش بر اساس تقویم کاربر.
+/// برچسب دورهٔ صندوق. کلید داخلی دوره میلادی `yyyy-mm` است
+/// (FundRegistry.periodOf)؛ نمایش بر اساس تقویم انتخابی کاربر تبدیل می‌شود.
 String formatAppPeriod(String periodKey) {
   final parts = periodKey.split('-');
   if (parts.length != 2) return periodKey;
-  final jy = int.tryParse(parts[0]) ?? 0;
-  final jm = int.tryParse(parts[1]) ?? 0;
-  if (jy == 0 || jm < 1 || jm > 12) return periodKey;
+  final gy = int.tryParse(parts[0]) ?? 0;
+  final gm = int.tryParse(parts[1]) ?? 0;
+  if (gy == 0 || gm < 1 || gm > 12) return periodKey;
   final cal = currentCalendar;
   final lang = currentLang;
-  if (cal == AppCalendar.jalali) {
-    final month = _monthNames(cal, lang)[jm - 1];
-    final year = _digitsFor('$jy', lang);
+  if (cal == AppCalendar.gregorian) {
+    final month = _monthNames(cal, lang)[gm - 1];
+    final year = _digitsFor('$gy', lang);
     return lang == AppLang.ckb ? '$monthی $year' : '$month $year';
   }
-  final g = Jalali(jy, jm, 15).toGregorian();
-  final month = _monthNames(cal, lang)[g[1] - 1];
-  final year = _digitsFor('${g[0]}', lang);
+  final j = Jalali.fromGregorian(gy, gm, 15);
+  final month = _monthNames(cal, lang)[j.jm - 1];
+  final year = _digitsFor('${j.jy}', lang);
   return lang == AppLang.ckb ? '$monthی $year' : '$month $year';
+}
+
+/// ماه/روز عددی در تقویم انتخابی کاربر — مثال: «۹/۳۰» یا «12/21».
+String formatAppMonthDay(DateTime dt) {
+  if (currentCalendar == AppCalendar.jalali) {
+    final j = Jalali.fromGregorian(dt.year, dt.month, dt.day);
+    return _digitsFor('${j.jm}/${j.jd}', currentLang);
+  }
+  return _digitsFor('${dt.month}/${dt.day}', currentLang);
 }
 
 // ---------------------------------------------------------------------------
@@ -454,4 +475,158 @@ Future<void> showLocaleSettingsSheet(BuildContext context) async {
       );
     },
   );
+}
+
+/// درِ ورودی برنامه: در اولین اجرا از کاربر می‌خواهد زبانش را انتخاب کند
+/// (بعد از انتخاب، دیگر نمایش داده نمی‌شود). هر دو زبان روی همین صفحه
+/// نوشته شده‌اند تا کاربر قبل از انتخاب هم بتواند بخواند.
+class LanguageGate extends StatefulWidget {
+  final Widget child;
+  const LanguageGate({super.key, required this.child});
+
+  @override
+  State<LanguageGate> createState() => _LanguageGateState();
+}
+
+class _LanguageGateState extends State<LanguageGate> {
+  bool _loaded = false;
+  bool _hasLang = false;
+  AppLang _sel = AppLang.fa;
+
+  @override
+  void initState() {
+    super.initState();
+    loadLocalePrefs().then((has) {
+      if (!mounted) return;
+      setState(() {
+        _loaded = true;
+        _hasLang = has;
+        _sel = localePrefs.value.lang;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (kI18nDisabled || (_loaded && _hasLang)) return widget.child;
+    if (!_loaded) {
+      return const Scaffold(
+          body: Center(child: CircularProgressIndicator()));
+    }
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'زبان خود را انتخاب کنید',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'زمانەکەت هەڵبژێرە',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 24),
+                RadioListTile<AppLang>(
+                  value: AppLang.fa,
+                  groupValue: _sel,
+                  title: const Text('فارسی'),
+                  subtitle: const Text('تقویم شمسی'),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _sel = v);
+                  },
+                ),
+                RadioListTile<AppLang>(
+                  value: AppLang.ckb,
+                  groupValue: _sel,
+                  title: const Text('کوردیی ناوەندی'),
+                  subtitle: const Text('ساڵنامەی زایینی'),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _sel = v);
+                  },
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: () async {
+                    await setAppLang(_sel);
+                    if (!mounted) return;
+                    setState(() => _hasLang = true);
+                  },
+                  child: const Text('ادامه / بەردەوامبوون'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bilingual text classifiers. Status/title strings elsewhere in the app are
+// produced via tr(), so runtime checks must match BOTH the fa and the ckb
+// wording. Centralised here (i18n.dart is coverage-gate exempt).
+bool _hasAny(String s, List<String> frags) => frags.any(s.contains);
+
+/// sync/update status currently means "working on it"
+bool statusLooksBusy(String s) => _hasAny(s, ['در حال', 'خەریک']);
+
+/// sync/update status means "up to date / done ok"
+bool statusLooksOk(String s) =>
+    s.contains('✓') || _hasAny(s, ['به‌روز است', 'نوێیە']);
+
+/// sync/update status means an error occurred
+bool statusLooksError(String s) =>
+    _hasAny(s, ['نشد', 'خطا', 'نیست', 'نەدرا', 'هەڵە', 'نییە']);
+
+/// update status means installation is in progress/done
+bool statusLooksInstalling(String s) => _hasAny(s, ['نصب', 'دامەزراندن']);
+
+/// a just-sent confirmation message (e.g. OTP sent)
+bool statusLooksSent(String s) => _hasAny(s, ['ارسال شد', 'نێردرا']);
+
+/// platform descriptor refers to a web browser
+bool labelLooksWebBrowser(String s) {
+  final t = s.toLowerCase();
+  return t.contains('web') || t.contains('مرورگر') || t.contains('وێبگەڕ');
+}
+
+/// admin DM-channel title sentinel (produced via tr('پیام به مدیر'))
+bool isAdminDmTitle(String s) => s == 'پیام به مدیر' || s == tr('پیام به مدیر');
+
+/// admin-reply message title prefix (produced via tr('پاسخ مدیر'))
+bool isAdminReplyTitle(String s) =>
+    s.startsWith('پاسخ مدیر') || s.startsWith('وەڵامی بەڕێوەبەر');
+
+/// report-ish subject/body keywords (fa + ckb) for admin inbox classification
+bool textLooksLikeReport(String s) => _hasAny(s, [
+      'گزارش', 'مغایرت', 'مشکل', 'اصلاح',
+      'ڕاپۆرت', 'ناکۆکی', 'کێشە', 'چاککردنەوە',
+    ]);
+
+/// Classify an admin-inbox message: 'report' | 'warn' | 'request' | 'general'
+String adminKindCode(String title, String body) {
+  final all = '$title$body'.toLowerCase();
+  if (textLooksLikeReport(all)) return 'report';
+  if (_hasAny(all, [
+    'هشدار', 'ورود', 'مسدود', 'چند دستگاه',
+    'ئاگاداری', 'چوونەژوورەوە', 'قەدەغەکراو', 'چەند ئامێر',
+  ])) {
+    return 'warn';
+  }
+  if (_hasAny(all, [
+    'درخواست', 'کنند', 'احراز',
+    'داواکاری', 'بکەن', 'پشتڕاستکردنەوە',
+  ])) {
+    return 'request';
+  }
+  return 'general';
 }

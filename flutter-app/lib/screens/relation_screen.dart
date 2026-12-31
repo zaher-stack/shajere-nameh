@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../i18n.dart';
 import '../view_scope.dart';
 import '../data.dart';
 import '../privacy.dart';
@@ -55,7 +56,7 @@ class _PersonPicker extends StatelessWidget {
                     color: Brand.teal.withOpacity(0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('من',
+                  child:       Text(tr('من'),
                       style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.bold,
@@ -101,8 +102,8 @@ class _PersonPicker extends StatelessWidget {
             onChanged: onQuery,
             initialOptions: const SearchOptions(),
             textDirection: TextDirection.rtl,
-            decoration: const InputDecoration(
-              hintText: 'نام، سال، مکان یا اطلاعات مجاز را بنویسید…',
+            decoration:       InputDecoration(
+              hintText: tr('نام، سال، مکان یا اطلاعات مجاز را بنویسید…'),
               prefixIcon: Icon(Icons.search_rounded),
             ),
           ),
@@ -158,7 +159,7 @@ class _RelationScreenState extends State<RelationScreen> {
 
   void _calc() {
     if (a == null || b == null) {
-      setState(() => result = 'ابتدا هر دو نفر را از فهرست پیشنهادی انتخاب کنید.');
+      setState(() => result = tr('ابتدا هر دو نفر را از فهرست پیشنهادی انتخاب کنید.'));
       return;
     }
     setState(() {
@@ -174,7 +175,7 @@ class _RelationScreenState extends State<RelationScreen> {
         final tA = bloodKinshipTerm(b!, a!);
         final tB = bloodKinshipTerm(a!, b!);
         if (tA != null && tB != null) {
-          extra = 'علاوه بر زن و شوهری، $tA و ${tB}ِ یکدیگر نیز هستند.';
+          extra = trf('علاوه بر زن و شوهری، {0} و {1}ِ یکدیگر نیز هستند.', [tA, tB]);
         }
       }
     });
@@ -188,7 +189,7 @@ class _RelationScreenState extends State<RelationScreen> {
           icon: const Icon(Icons.arrow_forward_rounded),
           onPressed: () => backView(context),
         ),
-        title: const Text('🔗 نسبت دو نفر')),
+        title:       Text(tr('🔗 نسبت دو نفر'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -197,12 +198,12 @@ class _RelationScreenState extends State<RelationScreen> {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
-                children: const [
+                children:       [
                   Icon(Icons.lightbulb_rounded, size: 17, color: Brand.teal),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'هر دو نفر را انتخاب کنید تا نسبت کامل، شجره‌ی هر دو و نقطه‌ی اشتراکشان نمایش داده شود. برای مقایسه با خودتان، دکمه‌ی «من» را بزنید.',
+                      tr('هر دو نفر را انتخاب کنید تا نسبت کامل، شجره‌ی هر دو و نقطه‌ی اشتراکشان نمایش داده شود. برای مقایسه با خودتان، دکمه‌ی «من» را بزنید.'),
                       style: TextStyle(fontSize: 11, height: 1.8),
                     ),
                   ),
@@ -212,7 +213,7 @@ class _RelationScreenState extends State<RelationScreen> {
           ),
           const SizedBox(height: 12),
           _PersonPicker(
-            label: 'نفر اول',
+            label: tr('نفر اول'),
             selected: a,
             suggestions: sugA,
             onMe: () {
@@ -246,7 +247,7 @@ class _RelationScreenState extends State<RelationScreen> {
           ),
           const SizedBox(height: 14),
           _PersonPicker(
-            label: 'نفر دوم',
+            label: tr('نفر دوم'),
             selected: b,
             suggestions: sugB,
             onMe: () {
@@ -281,7 +282,7 @@ class _RelationScreenState extends State<RelationScreen> {
           const SizedBox(height: 16),
           ElevatedButton.icon(
             icon: const Icon(Icons.link_rounded),
-            label: const Text('محاسبه‌ی نسبت'),
+            label:       Text(tr('محاسبه‌ی نسبت')),
             onPressed: _calc,
           ),
           const SizedBox(height: 16),
@@ -294,7 +295,7 @@ class _RelationScreenState extends State<RelationScreen> {
                   children: [
                     if (a != null && b != null)
                       Text(
-                        '${displayNameFor(a!, myId: Session.myId, isAdmin: Session.isAdmin)} و ${displayNameFor(b!, myId: Session.myId, isAdmin: Session.isAdmin)}',
+                        trf('{0} و {1}', [displayNameFor(a!, myId: Session.myId, isAdmin: Session.isAdmin), displayNameFor(b!, myId: Session.myId, isAdmin: Session.isAdmin)]),
                         style: const TextStyle(
                             fontSize: 12, color: Brand.textMuted),
                       ),

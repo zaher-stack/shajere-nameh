@@ -268,9 +268,15 @@ Future<ParsedCode?> parseInviteCode(String code) async {
 }
 
 String inviteMessage(String name, String code, String creatorName) {
-  return '🎁 شما به شبکه‌ی خانواده‌ی بگ‌زاده‌های بانه دعوت شدید!\n\n'
-      'کد دعوت شما: $code\n\n'
-      'در برنامه، این کد را وارد کنید تا مستقیم وارد شوید.\n'
-      '(دعوت‌نامه‌ی $name${creatorName.isNotEmpty ? ' — از طرف $creatorName' : ''})\n'
-      'این کد فقط تا ${faDigits(inviteValidDays)} روز (تا انتهای فردا) معتبر است.';
+  return tr('🎁 شما به شبکه‌ی خانواده‌ی بگ‌زاده‌های بانه دعوت شدید!\n\n') +
+      trf('کد دعوت شما: {0}\n\n', [code]) +
+      tr('در برنامه، این کد را وارد کنید تا مستقیم وارد شوید.\n') +
+      trf('(دعوت‌نامه‌ی {0}{1})\n', [
+        name,
+        creatorName.isNotEmpty
+            ? trf(' — از طرف {0}', [creatorName])
+            : ''
+      ]) +
+      trf('این کد فقط تا {0} روز (تا انتهای فردا) معتبر است.',
+          [localizeDigits('$inviteValidDays')]);
 }
