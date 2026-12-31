@@ -16,6 +16,23 @@
   <title>بگ‌زاده‌های بانه</title>
   <link rel="manifest" href="manifest.json">
   <link rel="preload" href="flutter_bootstrap.js?v=1.17.29-197" as="script">
+  <script>
+    // شروع موازی دانلود هسته Wasm — فقط اگر مرورگر دقیقاً همان بررسی‌های dart2wasm بوت‌استرپ را پاس کند؛
+    // در غیر این صورت هیچ پیش‌بارگیری انجام نمی‌شود و مسیر JS قبلی دست‌نخورده می‌ماند.
+    try {
+      var _w = WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,95,1,120,0]))
+        && WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))
+        && !WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,2,23,1,14,119,97,115,109,58,106,115,45,115,116,114,105,110,103,4,99,97,115,116,0,0]), { builtins: ["js-string"] })
+        && WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10,13,1,11,0,2,64,31,64,1,2,0,11,11,11]));
+      if (_w) {
+        ['/main.dart.wasm', '/canvaskit/skwasm.wasm'].forEach(function (h) {
+          var l = document.createElement('link');
+          l.rel = 'preload'; l.href = h; l.as = 'fetch';
+          document.head.appendChild(l);
+        });
+      }
+    } catch (_) {}
+  </script>
   <style>
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
@@ -63,6 +80,19 @@
     #app-splash .sp-retry { display: none; margin-top: 18px; background: #F2B138; color: #14213D; border: 0; border-radius: 10px; padding: 9px 18px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
     #app-splash .sp-retry.show { display: inline-block; }
     #app-splash .sp-ver { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); font-size: 11px; color: rgba(255,255,255,0.45); }
+    #app-splash .sp-pct { margin-top: 9px; font-size: 12px; color: rgba(255,255,255,0.62); min-height: 16px; font-variant-numeric: tabular-nums; }
+    #app-splash .sp-skel { margin-top: 26px; width: min(320px, 86vw); display: flex; flex-direction: column; gap: 14px; opacity: 0.55; }
+    #app-splash .sk-row { display: flex; align-items: center; gap: 10px; animation: skPulse 1.5s ease-in-out infinite alternate; }
+    #app-splash .sk-row:nth-child(2) { animation-delay: 0.25s; }
+    #app-splash .sk-row:nth-child(3) { animation-delay: 0.5s; }
+    #app-splash .sk-ava { width: 40px; height: 40px; flex: none; border-radius: 50%; background: rgba(255,255,255,0.16); }
+    #app-splash .sk-lines { flex: 1; display: flex; flex-direction: column; gap: 7px; }
+    #app-splash .sk-l1 { height: 10px; width: 55%; border-radius: 99px; background: rgba(255,255,255,0.22); }
+    #app-splash .sk-l2 { height: 8px; width: 80%; border-radius: 99px; background: rgba(255,255,255,0.13); }
+    #app-splash .sk-l1.short { width: 38%; } #app-splash .sk-l1.mid { width: 62%; }
+    #app-splash .sk-l2.mid { width: 60%; }
+    @keyframes skPulse { from { opacity: 0.5; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { #app-splash .sk-row { animation: none; } }
     #pwa-install-banner {
       display: none; position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 12px; right: 12px;
       z-index: 99980; background: #14213D; color: #fff; border-radius: 14px;
@@ -89,7 +119,13 @@
     <h1 class="sp-title">بگ‌زاده‌های بانه</h1>
     <p class="sp-sub">شبکه خانوادگی، گفتگو و شجره‌نامه</p>
     <div class="sp-bar-wrap"><div class="sp-bar" id="sp-bar"></div></div>
+    <div class="sp-pct" id="sp-pct">۱۸٪</div>
     <div class="sp-stage" id="sp-stage">در حال بارگذاری…</div>
+    <div class="sp-skel" aria-hidden="true">
+      <div class="sk-row"><div class="sk-ava"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div>
+      <div class="sk-row"><div class="sk-ava"></div><div class="sk-lines"><div class="sk-l1 short"></div><div class="sk-l2 mid"></div></div></div>
+      <div class="sk-row"><div class="sk-ava"></div><div class="sk-lines"><div class="sk-l1 mid"></div><div class="sk-l2"></div></div></div>
+    </div>
     <button class="sp-retry" id="sp-retry" onclick="location.reload()">تلاش مجدد</button>
     <div class="sp-ver">v1.17.29</div>
   </div>
@@ -101,10 +137,10 @@
   </div>
   <script>
     (function () {
-      var bar = document.getElementById('sp-bar'), stage = document.getElementById('sp-stage'),
+      var bar = document.getElementById('sp-bar'), stage = document.getElementById('sp-stage'), pctEl = document.getElementById('sp-pct'),
           splash = document.getElementById('app-splash'), retry = document.getElementById('sp-retry'),
           pct = 18, closed = false;
-      function setProgress(p, t) { if (closed) return; if (p > pct) { pct = p; if (bar) bar.style.width = pct + '%'; } if (t && stage && (typeof lastProgressAt === 'undefined' || Date.now() - lastProgressAt > 3000)) stage.textContent = t; }
+      function setProgress(p, t) { if (closed) return; if (p > pct) { pct = p; if (bar) bar.style.width = pct + '%'; if (pctEl) pctEl.textContent = pct + '%'; } if (t && stage && (typeof lastProgressAt === 'undefined' || Date.now() - lastProgressAt > 3000)) stage.textContent = t; }
       function dismiss() {
         if (closed) return; closed = true;
         if (bar) bar.style.width = '100%'; if (stage) stage.textContent = 'آماده شد ✓';
@@ -131,7 +167,7 @@
         if (d.type !== 'bgb-progress' || closed || !d.total) return;
         lastProgressAt = Date.now();
         var pa = Math.min(100, Math.round(d.got / d.total * 100));
-        var nm = d.path === '/main.dart.js' ? 'هسته برنامه' : (d.path.indexOf('canvaskit') >= 0 ? 'موتور گرافیکی' : 'دارایی‌ها');
+        var nm = (d.path === '/main.dart.js' || d.path === '/main.dart.wasm') ? 'هسته برنامه' : (d.path.indexOf('canvaskit') >= 0 ? 'موتور گرافیکی' : 'دارایی‌ها');
         if (stage) stage.textContent = 'در حال دریافت ' + nm + '… ' + pa + '%';
         setProgress(18 + Math.round(72 * pa / 100), null);
       });
