@@ -596,6 +596,18 @@ class Updater {
         if (hash.isNotEmpty && !_isSha256(hash)) return null;
       }
     }
+    // زنجیره‌ای که از فایل کامل بزرگ‌تر باشد ارزش ندارد؛ مسیر خودکار آن را
+    // رد می‌کند و فایل کامل دانلود می‌شود (این فقط برای پچ‌های حجیمِ
+    // گذر بسته‌بندی رخ می‌دهد که مجموعشان از APK بزرگ‌تر شده است).
+    if (apkSizeBytes > 0) {
+      final total = chain.fold<int>(
+        0,
+        (sum, patch) =>
+            sum +
+            (patch['size'] is num ? (patch['size'] as num).toInt() : 0),
+      );
+      if (total >= apkSizeBytes) return null;
+    }
     return chain;
   }
 

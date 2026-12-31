@@ -211,21 +211,32 @@ void main() {
   });
 
   test('a patch chain larger than the full APK is not usable', () {
-    Updater.currentAppVersion = '1.17.29';
-    Updater.updateMeta.value = {
-      'apkVersion': '1.17.30',
-      'apkSha256': 'a' * 64,
-      'apkSizeBytes': 1000,
-      'apkPatches': {
-        '1.17.29': {
-          'url': 'https://example.com/patch-1.17.29.bsdiff',
-          'size': 1500,
-          'sha256': 'b' * 64,
-          'fromVersion': '1.17.29',
-          'toVersion': '1.17.30',
-          'fromSha256': 'c' * 64,
-          'toSha256': 'a' * 64,
-        },
+    final savedVersion = Updater.apkVersionLatest;
+    final savedHash = Updater.apkSha256;
+    final savedSize = Updater.apkSizeBytes;
+    final savedPatches = Updater.apkPatches;
+    final savedAppVersion = Updater.currentAppVersion;
+    addTearDown(() {
+      Updater.apkVersionLatest = savedVersion;
+      Updater.apkSha256 = savedHash;
+      Updater.apkSizeBytes = savedSize;
+      Updater.apkPatches = savedPatches;
+      Updater.setCurrentAppVersionForTesting(savedAppVersion);
+    });
+
+    Updater.setCurrentAppVersionForTesting('1.17.29');
+    Updater.apkVersionLatest = '1.17.30';
+    Updater.apkSha256 = 'a' * 64;
+    Updater.apkSizeBytes = 1000;
+    Updater.apkPatches = <String, Map<String, dynamic>>{
+      '1.17.29': <String, dynamic>{
+        'url': 'https://example.test/patch-1.17.29.bsdiff',
+        'size': 1500,
+        'fromVersion': '1.17.29',
+        'toVersion': '1.17.30',
+        'fromSha256': 'c' * 64,
+        'sha256': 'b' * 64,
+        'toSha256': 'a' * 64,
       },
     };
     expect(Updater.canDeltaUpdateFromCurrent, isFalse);
