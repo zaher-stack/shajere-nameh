@@ -110,6 +110,7 @@ jobs:
           tar -xzf /tmp/web_slim.tar.gz -C "$STAGE"
           rm -f /tmp/web_slim.tar.gz
           sed -i -E "s/1\.[0-9]+\.[0-9]+-[0-9]+/${VER}/g" "$STAGE/index.html" "$STAGE/sw.js"
+          sed -i "s/__BGB_SW_VERSION__/${VER}/g" "$STAGE/sw.js"
           sed -i -E "s/v1\.[0-9]+\.[0-9]+/v${VER_SHORT}/g" "$STAGE/index.html"
           python3 - "$VER" <<'PYP'
           import re, sys
@@ -143,6 +144,28 @@ jobs:
               fi
             fi
           done
+          # مانیفست دارایی‌ها با SHA-256 (مرجع کش SW v2) — پس از همهٔ پچ‌ها از روی STAGE نهایی
+          python3 - "$VER" <<'PYM'
+          import hashlib, json, os, sys
+          ver = sys.argv[1]
+          root = "/tmp/web_ci_stage"
+          files = {}
+          for dp, _dns, fns in os.walk(root):
+              for fn in sorted(fns):
+                  if fn.endswith((".br", ".gz", ".zst")): continue
+                  if fn in ("asset-manifest.json", "SHA256SUMS.txt", "version.json", "flutter_service_worker.js"): continue
+                  full = os.path.join(dp, fn)
+                  if os.path.islink(full): continue
+                  rel = "/" + os.path.relpath(full, root).replace(os.sep, "/")
+                  h = hashlib.sha256()
+                  with open(full, "rb") as fh:
+                      for chunk in iter(lambda: fh.read(1 << 20), b""): h.update(chunk)
+                  files[rel] = {"sha256": h.hexdigest(), "size": os.path.getsize(full)}
+          files = dict(sorted(files.items()))
+          with open(os.path.join(root, "asset-manifest.json"), "w", encoding="utf-8") as fh:
+              json.dump({"version": ver, "files": files}, fh, separators=(",", ":"), sort_keys=True)
+          print(f"asset-manifest: {len(files)} files version={ver}")
+          PYM
           # ===== انتشار اتمیک نسخه‌دار (فعال‌سازی با یک rename روی symlink) =====
           # هر نسخه در releases/<VER> کامل ساخته و با checksum راستی‌آزمایی
           # می‌شود؛ بعد «current» با یک mv اتمیک روی آن قرار می‌گیرد و smoke
@@ -213,6 +236,11 @@ jobs:
           if [ -f "$REL_DIR/main.dart_module1.wasm" ]; then
             MWT="$(curl -sk -D - -o /dev/null --max-time 15 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/main.dart_module1.wasm" | tr -d '\r' | grep -i '^content-type:' | head -1)"
             case "$MWT" in *wasm*) ;; *) echo "::error::smoke wasm module content-type: $MWT"; smoke_ok=0;; esac
+          fi
+          MANV="$(curl -sk --max-time 15 --resolve shajare.payeshschool.ir:443:127.0.0.1 "https://shajare.payeshschool.ir/asset-manifest.json" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
+          if [ "$MANV" != "$VER" ]; then
+            echo "::error::smoke asset-manifest version mismatch: got '$MANV' want '$VER'"
+            smoke_ok=0
           fi
           if [ "$smoke_ok" != "1" ]; then
             echo "::error::activation smoke failed; rolling back to $PREV_TARGET"

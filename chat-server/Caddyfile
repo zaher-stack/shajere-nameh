@@ -22,7 +22,7 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 	}
 
 	# صفحه اصلی و فایل‌های کنترلی همیشه تازه
-	@always_fresh path / /index.html /version.json /sw.js /flutter_service_worker.js /main.dart.js_*.part.js /main.dart.wasm_*.part.wasm /assets/FontManifest.json /assets/fonts/*
+	@always_fresh path / /index.html /version.json /sw.js /flutter_service_worker.js /main.dart.js_*.part.js /main.dart.wasm_*.part.wasm /assets/FontManifest.json /assets/fonts/* /asset-manifest.json
 	header @always_fresh {
 		Cache-Control "no-cache, must-revalidate"
 	}
@@ -49,6 +49,13 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 	}
 	header @js_fresh {
 		Cache-Control "no-cache, must-revalidate"
+	}
+
+	# ماژول‌های wasm نام ثابت ولی محتوای نسخه‌ای دارند: کش HTTP یک‌ساعته + SWR
+	# (در مرورگرهای دارای SW، کش نسخه‌دار SW مرجع است و این هدر فقط پشتیبانِ مرورگرهای بدون SW است)
+	@wasm_cache path /main.dart.wasm /main.dart.mjs /main.dart_module*.wasm
+	header @wasm_cache {
+		Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
 	}
 
 	# بسته شجره‌نامه
@@ -104,7 +111,7 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 	}
 
 	# CORS دارایی‌های استاتیک
-	@static_assets path /main.dart.js /flutter_bootstrap.js /flutter.js /canvaskit/* /icons/* /favicon.png /assets/* /manifest.json
+	@static_assets path /main.dart.js /flutter_bootstrap.js /flutter.js /main.dart.wasm /main.dart.mjs /main.dart_module*.wasm /main.dart.wasm_*.part.wasm /main.dart.js_*.part.js /canvaskit/* /icons/* /favicon.png /assets/* /manifest.json /asset-manifest.json
 	header @static_assets {
 		Access-Control-Allow-Origin "*"
 		Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
@@ -113,7 +120,7 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		Access-Control-Max-Age "86400"
 	}
 	@static_options {
-		path /main.dart.js /flutter_bootstrap.js /flutter.js /canvaskit/* /icons/* /favicon.png /assets/*
+		path /main.dart.js /flutter_bootstrap.js /flutter.js /main.dart.wasm /main.dart.mjs /main.dart_module*.wasm /main.dart.wasm_*.part.wasm /main.dart.js_*.part.js /canvaskit/* /icons/* /favicon.png /assets/* /asset-manifest.json
 		method OPTIONS
 	}
 	handle @static_options {

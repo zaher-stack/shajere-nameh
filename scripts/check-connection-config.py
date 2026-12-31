@@ -157,6 +157,16 @@ _pub = read("flutter-app/pubspec.yaml")
 _pm = re.search(r"^version:\s*(\d+\.\d+\.\d+)\+(\d+)", _pub, re.M)
 _pub_tok = f"{_pm.group(1)}-{_pm.group(2)}" if _pm else ""
 _pub_short = _pm.group(1) if _pm else ""
+check("SW v2 uses the deploy asset manifest with sha256",
+      "asset-manifest.json" in sw and "sha256Hex" in sw and "migrateAssets" in sw)
+check("SW v2 caches are version-namespaced and legacy caches purged",
+      "bgb-v-" in sw and "bgb-meta" in sw and "bgb-sw-updated" in sw)
+check("SW v2 never intercepts API/control paths",
+      "isPassthroughPath" in sw and "/appmeta/" in sw and "/version.json" in sw)
+check("web registers versioned SW and requests persistent storage",
+      "updateViaCache" in _idx and "/sw.js?v=" in _idx and "storage.persist" in _idx)
+check("deploy stamps SW version and generates asset manifest",
+      "__BGB_SW_VERSION__" in dw and "asset-manifest.json" in dw)
 check("web version placeholders match pubspec (repo == live)",
       bool(_pm) and _pub_tok in _idx and ("v" + _pub_short + "<") in _idx)
 check("app listens to connectivity changes and kicks recovery",

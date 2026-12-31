@@ -1,18 +1,390 @@
-/* Service Worker: Push notifications + E2EE preview + instant shell (SWR) + versioned bundle/engine cache */
-var ENGINE_CACHE_PREFIX = 'bgb-engine-';
-var ENGINE_CACHE = ENGINE_CACHE_PREFIX + 'v1';
-var JS_CACHE = 'bgb-bundle-v1';
-var SHELL_CACHE = 'bgb-shell-v1';
-var VERSIONED_JS_PATHS = { '/main.dart.js': 1, '/flutter_bootstrap.js': 1, '/flutter.js': 1 };
-// failover بین‌میزبان، دقیقاً مثل اندروید (دامنه ← آینه ← IP): اگر مسیر اولیه روی
-// تونل کند گیر کرد، تکه‌ها از میزبانِ در دسترسِ دیگر ادامه پیدا می‌کنند و برنده
-// «چسبنده» می‌شود تا نوسان نکند. استاتیک‌ها در Caddy هدر CORS دارند.
+/* Service Worker v2 — کش نسخه‌دار، مانیفست هش‌دار، خودترمیمی کامل.
+   اصول طراحی:
+   ۱) نام کش‌ها نسخه‌دار است (bgb-v<VER>) و در activate همهٔ کش‌های قدیمی bgb-* و flutter-*
+      پاک می‌شوند؛ دادهٔ مسموم یا باگ کش نسخهٔ قبلی هرگز به نسخهٔ جدید سرایت نمی‌کند.
+   ۲) تنها مرجع کش، مانیفست دارایی‌ها با SHA-256 است که دیپلو تولید می‌کند. بایت‌های
+      مهاجرت‌کرده از کش قبلی با هش واقعی‌شان راستی‌آزمایی می‌شوند؛ بایت HTML به‌جای
+      دارایی هرگز کش نمی‌شود. فایل‌های بی‌تغییر بین نسخه‌ها بدون دانلود از کش قبلی
+      کپی می‌شوند (صرفه‌جویی ترافیک) و فقط تغییرکرده‌ها از شبکه می‌آیند.
+   ۳) مسیرهای کنترلی (/api/ و /ws و /call و /appmeta/ و /version.json) و همهٔ متدهای
+      غیر GET دست‌نخورده از SW رد می‌شوند؛ چت و چک آپدیت هیچ‌وقت گیر کش نمی‌شوند.
+   ۴) پوسته: هم‌نسخه → فوری از کش + رفرش پس‌زمینه؛ ناهم‌نسخه → اول شبکه، کش فقط آفلاین.
+   ۵) هر خطای SW به شبکهٔ مستقیم برمی‌گردد؛ SW نباید هیچ درخواستی را بشکند.
+   موتور دانلود تکه‌ای/جریانی مقاوم (fetchAssetSmart و…) همان موتور قبلی است. */
+var SW_VERSION = '__BGB_SW_VERSION__';
+if (!SW_VERSION || SW_VERSION.indexOf('__BGB') === 0) SW_VERSION = 'dev';
+var VER = SW_VERSION;
+var META_CACHE = 'bgb-meta';
+var CACHE = 'bgb-v-' + VER;
+var META_MANIFEST_KEY = '/asset-manifest.json';
+var MANIFEST_FRESH_MS = 600000;
+var stickyOrigin = null;
+
+function canon(path) { return self.location.origin + path; }
+
+function guessCT(path) {
+  if (path.slice(-5) === '.wasm') return 'application/wasm';
+  if (path.slice(-3) === '.js' || path.slice(-4) === '.mjs') return 'text/javascript; charset=utf-8';
+  if (path.slice(-5) === '.html') return 'text/html; charset=utf-8';
+  if (path.slice(-5) === '.json') return 'application/json';
+  if (path.slice(-4) === '.png') return 'image/png';
+  if (path.slice(-4) === '.otf') return 'font/otf';
+  if (path.slice(-4) === '.ttf') return 'font/ttf';
+  if (path.slice(-4) === '.svg') return 'image/svg+xml';
+  if (path.slice(-4) === '.css') return 'text/css; charset=utf-8';
+  if (path.slice(-4) === '.txt') return 'text/plain; charset=utf-8';
+  return 'application/octet-stream';
+}
+
+async function sha256Hex(buf) {
+  try {
+    if (!self.crypto || !self.crypto.subtle) return null;
+    var d = await crypto.subtle.digest('SHA-256', buf);
+    var u = new Uint8Array(d), out = '';
+    for (var i = 0; i < u.length; i++) out += ('0' + u[i].toString(16)).slice(-2);
+    return out;
+  } catch (_) { return null; }
+}
+
+function fetchTimeout(input, ms, init) {
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var t = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, ms) : null;
+  var opts = {};
+  if (init) { for (var k in init) opts[k] = init[k]; }
+  if (ctrl) opts.signal = ctrl.signal;
+  return fetch(input, opts).then(function (r) { if (t) clearTimeout(t); return r; },
+    function (e) { if (t) clearTimeout(t); throw e; });
+}
+
+function manifestUrls() {
+  var out = [], seen = {};
+  function push(o) { var u = o + META_MANIFEST_KEY; if (!seen[u]) { seen[u] = 1; out.push(u); } }
+  push(self.location.origin);
+  HOSTS.forEach(push);
+  return out;
+}
+
+var manifest = null, manifestP = null, lastManifestFetch = 0;
+
+async function readMetaManifest() {
+  try {
+    var mc = await caches.open(META_CACHE);
+    var hit = await mc.match(canon(META_MANIFEST_KEY));
+    if (!hit) return null;
+    var j = await hit.json();
+    return (j && j.files && typeof j.files === 'object') ? j : null;
+  } catch (_) { return null; }
+}
+
+async function storeMetaManifest(m) {
+  try {
+    var mc = await caches.open(META_CACHE);
+    await mc.put(canon(META_MANIFEST_KEY), new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (_) {}
+}
+
+async function fetchManifest() {
+  var urls = manifestUrls();
+  for (var i = 0; i < urls.length; i++) {
+    try {
+      var r = await fetchTimeout(urls[i], 9000, { cache: 'no-store' });
+      if (!r || !r.ok) continue;
+      var j = await r.clone().json();
+      if (j && j.files && typeof j.files === 'object') return j;
+    } catch (_) {}
+  }
+  return null;
+}
+
+function ensureManifest() {
+  if (manifest) return Promise.resolve(manifest);
+  if (!manifestP) {
+    manifestP = (async function () {
+      var m = await readMetaManifest();
+      if (m && m.version === VER) { manifest = m; lastManifestFetch = Date.now(); return m; }
+      var fresh = await fetchManifest();
+      if (fresh && fresh.version === VER) {
+        manifest = fresh; lastManifestFetch = Date.now();
+        await storeMetaManifest(fresh);
+        return manifest;
+      }
+      // مانیفست ناهم‌نسخه (سرور جلوتر از SW است) برای روتینگ به کار نمی‌رود؛
+      // صفحه با چک نسخه خودش را تازه می‌کند. آفلاین: آخرین مانیفست ذخیره‌شده.
+      if (m) { manifest = m; lastManifestFetch = Date.now(); }
+      return manifest;
+    })();
+    manifestP.then(function () { manifestP = null; }, function () { manifestP = null; });
+  }
+  return manifestP;
+}
+
+async function refreshManifestBg() {
+  if (Date.now() - lastManifestFetch < MANIFEST_FRESH_MS) return;
+  try {
+    var fresh = await fetchManifest();
+    if (fresh && fresh.version === VER) {
+      manifest = fresh; lastManifestFetch = Date.now();
+      await storeMetaManifest(fresh);
+    }
+  } catch (_) {}
+}
+
+// کپی فایل‌های بی‌تغییر از کش‌های نسخهٔ قبلی — فقط با هش واقعیِ بایت‌ها.
+// کش مسموم نسخهٔ قبلی (HTML به‌جای wasm و…) این‌جا گیر می‌افتد و وارد کش جدید نمی‌شود.
+async function migrateAssets(man) {
+  try {
+    var cache = await caches.open(CACHE);
+    var names = await caches.keys();
+    var sources = [];
+    for (var i = 0; i < names.length; i++) {
+      var n = names[i];
+      if (n === CACHE || n === META_CACHE) continue;
+      if (n.indexOf('bgb-') !== 0 && n.indexOf('flutter-') !== 0) continue;
+      try { sources.push(await caches.open(n)); } catch (_) {}
+    }
+    if (!sources.length) return;
+    var byPath = {};
+    for (var s = 0; s < sources.length; s++) {
+      var ks = [];
+      try { ks = await sources[s].keys(); } catch (_) {}
+      for (var k = 0; k < ks.length; k++) {
+        try {
+          var p = new URL(ks[k].url).pathname;
+          if (!byPath[p]) byPath[p] = { c: sources[s], k: ks[k] };
+        } catch (_) {}
+      }
+    }
+    for (var path in man.files) {
+      var entry = man.files[path];
+      var src = byPath[path];
+      if (!src || !entry || !entry.sha256) continue;
+      try {
+        if (await cache.match(canon(path))) continue;
+        var resp = await src.c.match(src.k, { ignoreSearch: true });
+        if (!resp) continue;
+        var buf = await resp.clone().arrayBuffer();
+        var h = await sha256Hex(buf);
+        if (h === entry.sha256) {
+          await cache.put(canon(path), new Response(buf, { status: 200, headers: { 'Content-Type': guessCT(path) } }));
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+function shellVersionOf(text) {
+  try {
+    var m = /flutter_bootstrap\.js\?v=([0-9][^"'\s]*)/.exec(text);
+    if (m) return m[1];
+    var m2 = /class="sp-ver">v?([0-9][^<]*?)</.exec(text);
+    if (m2) return m2[1].trim();
+  } catch (_) {}
+  return '';
+}
+
+async function shellVersionOfResp(resp) {
+  try { return shellVersionOf(await resp.clone().text()); } catch (_) { return ''; }
+}
+
+function isHtmlResp(resp) {
+  try { return (resp.headers.get('content-type') || '').toLowerCase().indexOf('html') >= 0; } catch (_) { return false; }
+}
+
+async function refreshShell(cache) {
+  try {
+    var resp = await fetchTimeout(canon('/index.html'), 15000, { cache: 'no-store' });
+    if (resp && resp.ok && isHtmlResp(resp)) {
+      await cache.put(canon('/index.html'), resp.clone());
+    }
+  } catch (_) {}
+}
+
+async function handleShell(req, bg) {
+  var cache = await caches.open(CACHE);
+  var cached = null;
+  try { cached = await cache.match(canon('/index.html')); } catch (_) {}
+  if (cached) {
+    var ver = await shellVersionOfResp(cached);
+    if (ver && ver === VER) {
+      // هم‌نسخه: فوری از کش (بازشدن آنی) + رفرش پس‌زمینه (با waitUntil زنده می‌ماند)
+      if (bg) bg.push(refreshShell(cache)); else refreshShell(cache);
+      return cached;
+    }
+    // ناهم‌نسخه (پوستهٔ نسخهٔ قبلی، شاید باگ‌دار): اول شبکه؛ کش فقط آخرین سنگر آفلاین
+    var urls = candidateUrls(req.url);
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        var r = await fetchTimeout(urls[i], 20000, { cache: 'no-store' });
+        if (r && r.ok && isHtmlResp(r)) {
+          try { await cache.put(canon('/index.html'), r.clone()); } catch (_) {}
+          return r;
+        }
+      } catch (_) {}
+    }
+    return cached;
+  }
+  var urls2 = candidateUrls(req.url);
+  var lastErr = null;
+  for (var j = 0; j < urls2.length; j++) {
+    try {
+      var r2 = await fetchTimeout(urls2[j], 20000, { cache: 'no-store' });
+      if (r2 && r2.ok) {
+        try { await cache.put(canon('/index.html'), r2.clone()); } catch (_) {}
+        return r2;
+      }
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('shell unavailable');
+}
+
+var inflight = {};
+
+async function handleStatic(req, url) {
+  var path = url.pathname;
+  var man = await ensureManifest();
+  if (!man || !man.files || !man.files[path]) {
+    // خارج از مانیفست این نسخه: شبکه + کش HTTP مرورگر (مثلاً data.enc با هدر خودش)
+    return fetch(req);
+  }
+  var entry = man.files[path];
+  var cache = await caches.open(CACHE);
+  try {
+    var hit = await cache.match(canon(path), { ignoreSearch: true });
+    if (hit) return hit;
+  } catch (_) {}
+  if (!inflight[path]) {
+    inflight[path] = (async function () {
+      var resp = await fetchAssetSmart(req);
+      var buf = await resp.clone().arrayBuffer();
+      var ct = resp.headers.get('content-type') || guessCT(path);
+      var expectHtml = path.slice(-5) === '.html';
+      if (resp.ok && isHtmlResp(resp) && !expectHtml) {
+        // سرور به‌جای دارایی HTML برگرداند (try_files) — هرگز کش نکن و HTML را هم تحویل نده
+        return new Response('asset unavailable: ' + path, { status: 502, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
+      var store = resp.ok;
+      if (store && entry.sha256) {
+        var h = await sha256Hex(buf);
+        store = !h || h === entry.sha256;
+      }
+      if (store) {
+        try { await cache.put(canon(path), new Response(buf, { status: 200, headers: { 'Content-Type': ct } })); } catch (_) {}
+      }
+      return new Response(buf, { status: resp.status, statusText: resp.statusText, headers: { 'Content-Type': ct } });
+    })();
+    var p = inflight[path];
+    var clear = function () { if (inflight[path] === p) delete inflight[path]; };
+    p.then(clear, clear);
+  }
+  var r = await inflight[path];
+  try { return r.clone(); } catch (_) { return r; }
+}
+
+// پس از اولین رندر: بقیهٔ دارایی‌های مانیفست (فونت، آیکون، قطعه‌های تنبل) در پس‌زمینه
+// کامل می‌شوند تا بازدید بعدی همه‌چیز فوری از کش بیاید. روی ذخیرهٔ داده/2G انجام نمی‌شود.
+async function idleTopUp() {
+  try {
+    var conn = (typeof navigator !== 'undefined') ? navigator.connection : null;
+    if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return;
+  } catch (_) {}
+  var man = await ensureManifest();
+  if (!man || !man.files) return;
+  var cache = await caches.open(CACHE);
+  for (var path in man.files) {
+    if (path === '/index.html') continue;
+    try {
+      var hit = await cache.match(canon(path), { ignoreSearch: true });
+      if (hit) continue;
+      await handleStatic(new Request(canon(path)), new URL(canon(path)));
+    } catch (_) {}
+  }
+}
+
+// install: مانیفست تازه + مهاجرت دیسکی فایل‌های بی‌تغییر (بدون هیچ دانلود اضافه‌ای —
+// دانلود شبکه‌ای در install انجام نمی‌شود تا با بوت اول رقابت نکند).
+// skipWaiting آخر کار است تا activate کش‌های قبلی را قبل از مهاجرت پاک نکند.
+self.addEventListener('install', function (e) {
+  e.waitUntil((async function () {
+    try {
+      var man = await fetchManifest();
+      if (man && man.version === VER) {
+        manifest = man; lastManifestFetch = Date.now();
+        await storeMetaManifest(man);
+        await migrateAssets(man);
+      }
+    } catch (_) {}
+    try { await self.skipWaiting(); } catch (_) {}
+  })());
+});
+
+self.addEventListener('activate', function (e) {
+  e.waitUntil((async function () {
+    try {
+      var ks = await caches.keys();
+      await Promise.all(ks.filter(function (k) {
+        if (k === CACHE || k === META_CACHE) return false;
+        return k.indexOf('bgb-') === 0 || k.indexOf('flutter-') === 0;
+      }).map(function (k) { return caches.delete(k).catch(function () {}); }));
+    } catch (_) {}
+    try {
+      var mm = await readMetaManifest();
+      if (mm && mm.version !== VER) {
+        var mc = await caches.open(META_CACHE);
+        await mc.delete(canon(META_MANIFEST_KEY));
+      }
+    } catch (_) {}
+    try { await self.clients.claim(); } catch (_) {}
+    try {
+      var cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      cs.forEach(function (c) { try { c.postMessage({ type: 'bgb-sw-updated', version: VER }); } catch (_) {} });
+    } catch (_) {}
+  })());
+});
+
+function isPassthroughPath(path) {
+  return path === '/api' || path.indexOf('/api/') === 0 ||
+    path === '/ws' || path === '/call' || path.indexOf('/appmeta/') === 0 ||
+    path === '/version.json' || path === '/health' ||
+    path === META_MANIFEST_KEY || path === '/sw.js' || path === '/manifest.json';
+}
+
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (!req || req.method !== 'GET') return;
+  var url;
+  try { url = new URL(req.url); } catch (_) { return; }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+  var sameOrigin = url.origin === self.location.origin;
+  var knownHost = HOSTS.indexOf(url.origin) >= 0;
+  if (!sameOrigin && !knownHost) return;
+  try { if (req.headers && req.headers.has && req.headers.has('range')) return; } catch (_) {}
+  var path = url.pathname;
+  // مسیرهای کنترلی هرگز گیر کش نمی‌شوند: چت، تماس، آپدیت و متادیتا همیشه مستقیم از شبکه
+  if (sameOrigin && isPassthroughPath(path)) return;
+  if (sameOrigin && (req.mode === 'navigate' || path === '/')) {
+    var bg = [];
+    var handled = handleShell(req, bg);
+    e.respondWith(handled.catch(function () { return fetch(req.url, { cache: 'no-store' }); }));
+    e.waitUntil(handled.then(function () { return Promise.all(bg); }, function () {}).then(function () { return refreshManifestBg(); }));
+    return;
+  }
+  e.respondWith(handleStatic(req, url).catch(function () { return fetch(req); }));
+});
+
+self.addEventListener('message', function (e) {
+  var d = (e && e.data) || {};
+  if (d.type === 'bgb-idle-precache') {
+    e.waitUntil(idleTopUp());
+  } else if (d.type === 'bgb-skip-waiting') {
+    try { self.skipWaiting(); } catch (_) {}
+  }
+});
+
 var HOSTS = [
   'https://shajare.payeshschool.ir',
   'https://bagzadeh.payeshschool.ir',
   'https://85.133.145.228'
 ];
-var stickyOrigin = null;
 
 function orderedOrigins(preferred) {
   var out = [];
@@ -64,50 +436,11 @@ function extendBudget(ctx) {
 }
 
 
-function isImmutableEngineAsset(pathname) {
-  return pathname.indexOf('/canvaskit/') === 0 ||
-    pathname.indexOf('/assets/assets/fonts/') === 0 ||
-    pathname.indexOf('/icons/') === 0 ||
-    pathname === '/favicon.png';
-}
 
-function isVersionedJs(url) {
-  return !!VERSIONED_JS_PATHS[url.pathname] && url.searchParams.has('v');
-}
 
-function verTuple(v) {
-  var m = /^(\d+)\.(\d+)\.(\d+)-(\d+)$/.exec(v || '');
-  return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0];
-}
 
 // نگه‌داشتن فقط ۳ نسخهٔ اخیر از هر باندل نسخه‌دار (پوستهٔ SWR برای نسخهٔ قبلی هم باندل لازم دارد)
-function pruneJsCache(cache) {
-  return cache.keys().then(function (keys) {
-    var byPath = {};
-    keys.forEach(function (k) {
-      var u;
-      try { u = new URL(k.url); } catch (_) { return; }
-      if (!byPath[u.pathname]) byPath[u.pathname] = [];
-      byPath[u.pathname].push({ k: k, t: verTuple(u.searchParams.get('v')) });
-    });
-    var dels = [];
-    Object.keys(byPath).forEach(function (p) {
-      var arr = byPath[p].slice().sort(function (a, b) {
-        for (var i = 0; i < 4; i++) { if (b.t[i] !== a.t[i]) return b.t[i] - a.t[i]; }
-        return 0;
-      });
-      arr.slice(3).forEach(function (x) { dels.push(cache.delete(x.k)); });
-    });
-    return Promise.all(dels);
-  }).catch(function () {});
-}
 
-function putIfOk(cache, key, resp) {
-  if (resp && resp.ok && resp.status === 200) {
-    try { cache.put(key, resp.clone()); } catch (_) {}
-  }
-  return resp;
-}
 
 // دانلود هوشمند دارایی‌ها: روی تونل‌های VPN ناپایدار (مثل Lantern) دو خرابی دیده شده:
 // ۱) وسط دانلود چند مگابایتی جریان کاملاً می‌ایستد (بدون خطا)؛
@@ -363,101 +696,6 @@ async function fetchStreamed(input, stallMs, ctx) {
   return new Response(chunks, { status: resp.status, statusText: resp.statusText, headers: new Headers(resp.headers) });
 }
 
-
-// install عمداً precache نمی‌کند: بوت وب (index.html) تا controlling شدن SW صبر می‌کند،
-// پس لود اول هم از مسیر تکه‌ای fetch handler می‌گذرد و هر دارایی دقیقاً یک بار دانلود و
-// در کش runtime ذخیره می‌شود. precache قدیمی باندل/موتور را دوباره می‌گرفت (حجم تکراری
-// روی تونل بد) و با بوت اول رقابت می‌کرد.
-self.addEventListener('install', function (e) {
-  e.waitUntil((async function () {
-    // نام کش موتور از روی engineRevision داخل bootstrap (جلوگیری از ناهماهنگی موتور و باندل)
-    try {
-      var bResp = await Promise.race([
-        fetch('/flutter_bootstrap.js', { cache: 'no-store' }),
-        swSleep(3000).then(function () { return null; })
-      ]);
-      if (bResp && bResp.ok) {
-        var bText = await bResp.text();
-        var m2 = /"engineRevision"\s*:\s*"([0-9a-f]{8,})/.exec(bText);
-        if (m2) ENGINE_CACHE = ENGINE_CACHE_PREFIX + m2[1].slice(0, 12);
-      }
-    } catch (_) {}
-    try { await self.skipWaiting(); } catch (_) {}
-  })());
-});
-
-self.addEventListener('activate', function (e) {
-  e.waitUntil(
-    caches.keys().then(function (ks) {
-      return Promise.all(
-        ks.filter(function (k) {
-          return k.indexOf('bgb-static-') === 0 || k.indexOf('flutter-') === 0 ||
-            (k.indexOf(ENGINE_CACHE_PREFIX) === 0 && k !== ENGINE_CACHE) ||
-            (k.indexOf('bgb-shell-') === 0 && k !== SHELL_CACHE);
-        }).map(function (k) { return caches.delete(k); })
-      );
-    }).then(function () { return self.clients.claim(); })
-  );
-});
-
-self.addEventListener('fetch', function (e) {
-  var req = e.request;
-  if (req.method !== 'GET') return;
-  var url;
-  try { url = new URL(req.url); } catch (_) { return; }
-  var isKnownHost = HOSTS.indexOf(url.origin) >= 0;
-  if (url.origin !== self.location.origin && !isKnownHost) return;
-
-  // پوستهٔ برنامه: پاسخ فوری از کش + به‌روزرسانی پس‌زمینه (SWR)
-  // فقط پوستهٔ اصلی برنامه — مسیر /call صفحهٔ تماس است و نباید پوستهٔ چت بگیرد
-  // (قبلاً هر navigate ـی پوسته می‌گرفت و دکمه تماس به‌جای صفحه تماس، برنامه را باز می‌کرد)
-  if (url.origin === self.location.origin && (url.pathname === '/' || url.pathname === '/index.html')) {
-    e.respondWith(
-      caches.open(SHELL_CACHE).then(function (cache) {
-        return cache.match('/index.html').then(function (cached) {
-          var network = fetch('/index.html', { cache: 'no-store' }).then(function (resp) {
-            if (resp && resp.ok && resp.status === 200) {
-              try { cache.put('/index.html', resp.clone()); } catch (_) {}
-            }
-            return resp;
-          }).catch(function () { return cached; });
-          return cached || network;
-        });
-      })
-    );
-    return;
-  }
-
-  if (isImmutableEngineAsset(url.pathname)) {
-    e.respondWith(
-      caches.open(ENGINE_CACHE).then(function (cache) {
-        return cache.match(req).then(function (hit) {
-          if (hit) return hit;
-          return fetchAssetSmart(req).then(function (resp) { return putIfOk(cache, req, resp); });
-        });
-      })
-    );
-    return;
-  }
-
-  // باندل‌های نسخه‌دار (main/bootstrap/flutter.js با ?v=...) — ۳ نسخهٔ اخیر نگه داشته می‌شود
-  if (isVersionedJs(url)) {
-    e.respondWith(
-      caches.open(JS_CACHE).then(function (cache) {
-        return cache.match(req).then(function (hit) {
-          if (hit) return hit;
-          return fetchAssetSmart(req).then(function (resp) {
-            if (resp && resp.ok && resp.status === 200) {
-              var clone = resp.clone();
-              cache.put(req, clone).then(function () { return pruneJsCache(cache); }).catch(function () {});
-            }
-            return resp;
-          });
-        });
-      })
-    );
-  }
-});
 function readSwCfg() {
   return new Promise(function (res) {
     try {
