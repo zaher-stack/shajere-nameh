@@ -1,48 +1,123 @@
 import 'package:bagzadeh_baneh/telegram_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('normalizePhoneNational', () {
-    test('plain national number stays', () {
-      expect(normalizePhoneNational('09123456789'), '09123456789');
+  group('canonicalPhoneIntl — Iran', () {
+    test('cc 98 + bare 10 digits', () {
+      expect(canonicalPhoneIntl(ccDigits: '98', nationalDigits: '9123456789'),
+          '989123456789');
     });
 
-    test('+98 prefix becomes 0', () {
-      expect(normalizePhoneNational('+989123456789'), '09123456789');
-      expect(normalizePhoneNational('989123456789'), '09123456789');
-      expect(normalizePhoneNational('00989123456789'), '09123456789');
+    test('cc 98 + trunk 0 number', () {
+      expect(
+          canonicalPhoneIntl(ccDigits: '98', nationalDigits: '09123456789'),
+          '989123456789');
     });
 
-    test('spaces and dashes are stripped', () {
-      expect(normalizePhoneNational('0912 345 6789'), '09123456789');
-      expect(normalizePhoneNational('+98 912-345-6789'), '09123456789');
+    test('cc 0098 + trunk number', () {
+      expect(
+          canonicalPhoneIntl(ccDigits: '0098', nationalDigits: '09123456789'),
+          '989123456789');
     });
 
-    test('Persian and Arabic digits become ASCII', () {
-      expect(normalizePhoneNational('۰۹۱۲۳۴۵۶۷۸۹'), '09123456789');
-      expect(normalizePhoneNational('٠٩١٢٣٤٥٦٧٨٩'), '09123456789');
+    test('no cc: infer from trunk / bare / intl forms', () {
+      expect(canonicalPhoneIntl(nationalDigits: '09123456789'),
+          '989123456789');
+      expect(canonicalPhoneIntl(nationalDigits: '9123456789'),
+          '989123456789');
+      expect(canonicalPhoneIntl(nationalDigits: '989123456789'),
+          '989123456789');
+      expect(canonicalPhoneIntl(nationalDigits: '+989123456789'),
+          '989123456789');
+      expect(canonicalPhoneIntl(nationalDigits: '00989123456789'),
+          '989123456789');
     });
 
-    test('10-digit number without leading zero gets 0', () {
-      expect(normalizePhoneNational('9123456789'), '09123456789');
+    test('spaces, dashes and Persian digits are normalized', () {
+      expect(canonicalPhoneIntl(nationalDigits: '0912 345 6789'),
+          '989123456789');
+      expect(canonicalPhoneIntl(nationalDigits: '+98 912-345-6789'),
+          '989123456789');
+      expect(canonicalPhoneIntl(nationalDigits: '۰۹۱۲۳۴۵۶۷۸۹'),
+          '989123456789');
+      expect(canonicalPhoneIntl(nationalDigits: '٠٩١٢٣٤٥٦٧٨٩'),
+          '989123456789');
     });
   });
 
-  group('isValidPhoneNational', () {
-    test('accepts 09xxxxxxxxx only', () {
-      expect(isValidPhoneNational('09123456789'), isTrue);
-      expect(isValidPhoneNational('0912345678'), isFalse);
-      expect(isValidPhoneNational('08123456789'), isFalse);
-      expect(isValidPhoneNational(''), isFalse);
+  group('canonicalPhoneIntl — Iraq', () {
+    test('cc 964 + bare 10 digits', () {
+      expect(
+          canonicalPhoneIntl(ccDigits: '964', nationalDigits: '7701234567'),
+          '9647701234567');
+    });
+
+    test('cc 964 + trunk 0 number', () {
+      expect(
+          canonicalPhoneIntl(ccDigits: '964', nationalDigits: '07701234567'),
+          '9647701234567');
+    });
+
+    test('no cc: infer from trunk / bare / intl forms', () {
+      expect(canonicalPhoneIntl(nationalDigits: '07701234567'),
+          '9647701234567');
+      expect(canonicalPhoneIntl(nationalDigits: '7701234567'),
+          '9647701234567');
+      expect(canonicalPhoneIntl(nationalDigits: '9647701234567'),
+          '9647701234567');
+      expect(canonicalPhoneIntl(nationalDigits: '009647701234567'),
+          '9647701234567');
+    });
+  });
+
+  group('canonicalPhoneIntl — invalid & manual cc', () {
+    test('invalid shapes return null', () {
+      expect(canonicalPhoneIntl(nationalDigits: ''), isNull);
+      expect(canonicalPhoneIntl(nationalDigits: '12345'), isNull);
+      expect(canonicalPhoneIntl(nationalDigits: '08123456789'), isNull);
+      expect(
+          canonicalPhoneIntl(ccDigits: '98', nationalDigits: '7701234567'),
+          isNull);
+      expect(
+          canonicalPhoneIntl(ccDigits: '964', nationalDigits: '9123456789'),
+          isNull);
+    });
+
+    test('manual foreign cc is concatenated without trunk zero', () {
+      expect(canonicalPhoneIntl(ccDigits: '44', nationalDigits: '07123456789'),
+          '447123456789');
+    });
+
+    test('canonicalPhoneFromRaw matches stored tree numbers', () {
+      expect(canonicalPhoneFromRaw('0912 345 6789'), '989123456789');
+      expect(canonicalPhoneFromRaw('+9647701234567'), '9647701234567');
+      expect(canonicalPhoneFromRaw('junk'), isNull);
+    });
+  });
+
+  group('LatinDigitsInputFormatter', () {
+    test('converts to ASCII digits and drops other characters', () {
+      const f = LatinDigitsInputFormatter();
+      final out = f.formatEditUpdate(
+        const TextEditingValue(text: ''),
+        const TextEditingValue(text: '۰۹۱۲abc۹٨ +'),
+      );
+      expect(out.text, '091298');
+      expect(out.selection.baseOffset, 6);
     });
   });
 
   group('newTelegramToken', () {
-    test('has tg_cb_ prefix and is hex', () {
+    test('has tg_cb_/tg_wb_ prefix and is hex', () {
       final t = newTelegramToken();
-      expect(t.startsWith('tg_cb_'), isTrue);
+      expect(RegExp(r'^tg_(cb|wb)_[0-9a-f]{24}$').hasMatch(t), isTrue);
       expect(t.length, 'tg_cb_'.length + 24);
-      expect(RegExp(r'^tg_cb_[0-9a-f]{24}$').hasMatch(t), isTrue);
+    });
+
+    test('web/native token detection', () {
+      expect(telegramTokenIsWeb('tg_wb_0123456789abcdef01234567'), isTrue);
+      expect(telegramTokenIsWeb('tg_cb_0123456789abcdef01234567'), isFalse);
     });
 
     test('two tokens differ', () {
@@ -51,24 +126,50 @@ void main() {
   });
 
   group('tgReturnMatches', () {
-    final pending = TgPendingLogin(
+    final pendingNative = TgPendingLogin(
       token: 'tg_cb_0123456789abcdef01234567',
-      phone: '09123456789',
+      phone: '989123456789',
+      tsMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    final pendingWebIraq = TgPendingLogin(
+      token: 'tg_wb_0123456789abcdef01234567',
+      phone: '9647701234567',
       tsMs: DateTime.now().millisecondsSinceEpoch,
     );
 
-    test('token and phone both match (bot returns +98 form)', () {
+    test('token and phone both match (bot returns intl form)', () {
       expect(
         tgReturnMatches(
-            pending, 'tg_cb_0123456789abcdef01234567', '+989123456789'),
+            pendingNative, 'tg_cb_0123456789abcdef01234567', '+989123456789'),
+        isTrue,
+      );
+    });
+
+    test('returned trunk form also matches canonical pending', () {
+      expect(
+        tgReturnMatches(
+            pendingNative, 'tg_cb_0123456789abcdef01234567', '09123456789'),
+        isTrue,
+      );
+    });
+
+    test('web Iraqi pending matches bare and trunk forms', () {
+      expect(
+        tgReturnMatches(pendingWebIraq,
+            'tg_wb_0123456789abcdef01234567', '9647701234567'),
+        isTrue,
+      );
+      expect(
+        tgReturnMatches(pendingWebIraq,
+            'tg_wb_0123456789abcdef01234567', '07701234567'),
         isTrue,
       );
     });
 
     test('wrong token does not match', () {
       expect(
-        tgReturnMatches(pending, 'tg_cb_ffffffffffffffffffffffff',
-            '+989123456789'),
+        tgReturnMatches(
+            pendingNative, 'tg_cb_ffffffffffffffffffffffff', '+989123456789'),
         isFalse,
       );
     });
@@ -76,17 +177,21 @@ void main() {
     test('different phone does not match', () {
       expect(
         tgReturnMatches(
-            pending, 'tg_cb_0123456789abcdef01234567', '+989359876543'),
+            pendingNative, 'tg_cb_0123456789abcdef01234567', '+989359876543'),
         isFalse,
       );
     });
   });
 
   group('isTelegramReturnUri', () {
-    test('requires both cb and phone', () {
+    test('requires both cb and phone on tg-auth and tg-return paths', () {
       expect(
           isTelegramReturnUri(
               Uri.parse('https://x.ir/tg-auth?cb=a&phone=0912')),
+          isTrue);
+      expect(
+          isTelegramReturnUri(
+              Uri.parse('https://x.ir/tg-return?cb=a&phone=0912')),
           isTrue);
       expect(
           isTelegramReturnUri(Uri.parse('https://x.ir/tg-auth?cb=a')),
@@ -101,6 +206,17 @@ void main() {
       expect(
         telegramBotStartUrl('tg_cb_abc'),
         'https://t.me/Shajera_bot?start=tg_cb_abc',
+      );
+    });
+
+    test('admin contact url carries tg_reg_ payload', () {
+      expect(
+        telegramAdminContactUrl('989123456789'),
+        'https://t.me/Shajera_bot?start=tg_reg_989123456789',
+      );
+      expect(
+        telegramAdminContactUrl('9647701234567'),
+        'https://t.me/Shajera_bot?start=tg_reg_9647701234567',
       );
     });
   });

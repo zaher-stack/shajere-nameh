@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_transport.dart';
@@ -54,21 +55,69 @@ String digitsToAscii(String s) {
   return b.toString();
 }
 
-/// شماره به قالب ملی ایران (09xxxxxxxxx) تبدیل می‌شود:
-/// +98 / 0098 / 98 و ارقام فارسی یا عربی پشتیبانی می‌شوند.
-String normalizePhoneNational(String raw) {
-  var d = digitsToAscii(raw);
-  if (d.startsWith('0098')) {
-    d = '0${d.substring(4)}';
-  } else if (d.startsWith('98') && d.length == 12) {
-    d = '0${d.substring(2)}';
+/// شمارهٔ بین‌المللی بدون «+» از پیش‌شماره و شمارهٔ ملی ساخته می‌شود:
+/// ایران: 98 + ده رقم با شروع 9 — عراق: 964 + ده رقم با شروع 7.
+/// اگر پیش‌شماره خالی باشد از روی خود شماره حدس زده می‌شود (صفر ابتدایی،
+/// بدون صفر، یا شکل بین‌المللی کامل با +98/0098/98 و +964/00964/964).
+/// ارقام فارسی و عربی هم پشتیبانی می‌شوند. نامعتبر یعنی null.
+String? canonicalPhoneIntl({
+  String ccDigits = '',
+  required String nationalDigits,
+}) {
+  var cc = digitsToAscii(ccDigits);
+  if (cc.startsWith('00')) cc = cc.substring(2);
+  var nat = digitsToAscii(nationalDigits);
+  if (cc == '98' || cc == '964') {
+    if (nat.startsWith('0')) nat = nat.substring(1);
+    final okStart = cc == '98' ? nat.startsWith('9') : nat.startsWith('7');
+    return (nat.length == 10 && okStart) ? '$cc$nat' : null;
   }
-  if (d.length == 10 && d.startsWith('9')) d = '0$d';
-  return d;
+  if (cc.isNotEmpty) {
+    // پیش‌شمارهٔ دستیِ دیگر: بدون صفر ابتدایی به شماره چسبانده می‌شود.
+    if (nat.startsWith('0')) nat = nat.substring(1);
+    if (nat.length >= 7 && cc.length + nat.length <= 15) return '$cc$nat';
+    return null;
+  }
+  if (nat.startsWith('00964')) {
+    final r = nat.substring(5);
+    return (r.length == 10 && r.startsWith('7')) ? '964$r' : null;
+  }
+  if (nat.startsWith('0098')) {
+    final r = nat.substring(4);
+    return (r.length == 10 && r.startsWith('9')) ? '98$r' : null;
+  }
+  if (nat.length == 13 && nat.startsWith('964') && nat[3] == '7') return nat;
+  if (nat.length == 12 && nat.startsWith('98') && nat[2] == '9') return nat;
+  if (nat.length == 11 && nat.startsWith('09')) {
+    return '98${nat.substring(1)}';
+  }
+  if (nat.length == 11 && nat.startsWith('07')) {
+    return '964${nat.substring(1)}';
+  }
+  if (nat.length == 10 && nat.startsWith('9')) return '98$nat';
+  if (nat.length == 10 && nat.startsWith('7')) return '964$nat';
+  return null;
 }
 
-bool isValidPhoneNational(String normalized) =>
-    RegExp(r'^09\d{9}$').hasMatch(normalized);
+/// هر شمارهٔ خام (بازگشتی از ربات یا ذخیره‌شده در شجره‌نامه)
+/// به فرم بین‌المللی کانونی تبدیل می‌شود؛ نامعتبر یعنی null.
+String? canonicalPhoneFromRaw(String raw) =>
+    canonicalPhoneIntl(nationalDigits: raw);
+
+/// ورودیِ فقط‌ارقام لاتین: ارقام فارسی/عربی به لاتین تبدیل و بقیه حذف می‌شوند.
+class LatinDigitsInputFormatter extends TextInputFormatter {
+  const LatinDigitsInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final converted = digitsToAscii(newValue.text);
+    return TextEditingValue(
+      text: converted,
+      selection: TextSelection.collapsed(offset: converted.length),
+    );
+  }
+}
 
 // ===== token یک‌بارمصرف و نشست در انتظار =====
 
@@ -77,11 +126,21 @@ String newTelegramToken() {
   final hex = List<int>.generate(12, (_) => rnd.nextInt(256))
       .map((e) => e.toRadixString(16).padLeft(2, '0'))
       .join();
-  return 'tg_cb_$hex';
+  // پیشوند token مبدأ درخواست را مشخص می‌کند تا ربات لینک بازگشت را
+  // دقیقاً به همان‌جا برگرداند: برنامهٔ نیتیو tg_cb_ و وب/PWA ‏tg_wb_.
+  return kIsWeb ? 'tg_wb_$hex' : 'tg_cb_$hex';
 }
+
+/// آیا این token از جریان وب (مرورگر یا PWA نصب‌شده) آمده است؟
+bool telegramTokenIsWeb(String token) => token.startsWith('tg_wb_');
 
 String telegramBotStartUrl(String token) =>
     'https://t.me/$kTelegramBotUsername?start=${Uri.encodeComponent(token)}';
+
+/// لینک ربات برای «درخواست ثبت شماره» (وقتی شماره در شجره‌نامه نیست)؛
+/// شماره به شکل بین‌المللیِ بدون + در پارامتر start می‌رود.
+String telegramAdminContactUrl(String canonicalIntl) =>
+    'https://t.me/$kTelegramBotUsername?start=${Uri.encodeComponent('tg_reg_$canonicalIntl')}';
 
 class TgPendingLogin {
   final String token;
@@ -100,11 +159,11 @@ class TgPendingLogin {
 
 Future<void> saveTgPending({
   required String token,
-  required String phoneNational,
+  required String phone,
 }) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString(_kPendingToken, token);
-  await prefs.setString(_kPendingPhone, phoneNational);
+  await prefs.setString(_kPendingPhone, phone);
   await prefs.setInt(
       _kPendingTs, DateTime.now().millisecondsSinceEpoch);
 }
@@ -116,7 +175,9 @@ Future<TgPendingLogin?> loadTgPending() async {
     final phone = (prefs.getString(_kPendingPhone) ?? '').trim();
     final ts = prefs.getInt(_kPendingTs) ?? 0;
     if (token.isEmpty || phone.isEmpty || ts == 0) return null;
-    final pending = TgPendingLogin(token: token, phone: phone, tsMs: ts);
+    // نشست‌های ذخیره‌شده با قالب قدیمی (09…) هم به فرم کانونی تبدیل می‌شوند.
+    final canonical = canonicalPhoneFromRaw(phone) ?? phone;
+    final pending = TgPendingLogin(token: token, phone: canonical, tsMs: ts);
     if (!pending.isFresh) {
       await clearTgPending();
       return null;
@@ -139,7 +200,7 @@ Future<void> clearTgPending() async {
 /// تطابق کامل لینک بازگشتی با نشست در انتظار: token و هر دو شماره.
 bool tgReturnMatches(TgPendingLogin pending, String cb, String returnedPhone) =>
     pending.token == cb &&
-    normalizePhoneNational(returnedPhone) == pending.phone;
+    canonicalPhoneFromRaw(returnedPhone) == pending.phone;
 
 // ===== درخواست نشست از سرور =====
 
@@ -183,8 +244,7 @@ String tgOutcomeMessage(TgLoginOutcome o) {
   }
 }
 
-Future<TgLoginOutcome> verifyTelegramPhoneOnServer(
-    String phoneNational) async {
+Future<TgLoginOutcome> verifyTelegramPhoneOnServer(String phoneIntl) async {
   try {
     final api = ChatBackendConfig.resolvedApiBase();
     if (api == null) return const TgLoginOutcome(TgLoginOutcomeType.offline);
@@ -195,7 +255,7 @@ Future<TgLoginOutcome> verifyTelegramPhoneOnServer(
           Uri.parse('$api/auth/telegram/verify'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
-            'phone': phoneNational,
+            'phone': phoneIntl,
             'device_id': deviceId,
             'device_label': deviceLabel,
           }),

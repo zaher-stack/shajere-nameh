@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data.dart';
 import '../i18n.dart';
 import '../session.dart';
 import '../sessions.dart';
@@ -11,6 +13,8 @@ import '../theme.dart';
 
 /// صفحهٔ ورود با تلگرام: شماره وارد می‌شود، کاربر به ربات هدایت می‌شود و
 /// پس از اشتراک شماره از طریق لینک بازگشتی (ربات) مقایسه و ورود انجام می‌شود.
+/// پیش از رفتن به تلگرام وجود شماره در شجره‌نامه بررسی می‌شود؛ اگر نباشد،
+/// کاربر مستقیم برای «ثبت شماره» به مدیر در ربات وصل می‌شود.
 class TelegramLoginScreen extends StatefulWidget {
   const TelegramLoginScreen({super.key});
 
@@ -19,12 +23,15 @@ class TelegramLoginScreen extends StatefulWidget {
 }
 
 class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
+  final ccCtrl = TextEditingController();
   final ctrl = TextEditingController();
   StreamSubscription<Uri>? _linkSub;
   bool _busy = false;
   bool _waiting = false;
   bool _handling = false;
   String _message = '';
+  bool _notInTree = false;
+  String _canonicalForAdmin = '';
 
   @override
   void initState() {
@@ -38,6 +45,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   void dispose() {
     tgLoginScreenActive = false;
     _linkSub?.cancel();
+    ccCtrl.dispose();
     ctrl.dispose();
     super.dispose();
   }
@@ -66,11 +74,101 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
     });
   }
 
+  void _onInputChanged() {
+    if (_notInTree || _message.isNotEmpty) {
+      setState(() {
+        _notInTree = false;
+        _canonicalForAdmin = '';
+        _message = '';
+      });
+    }
+  }
+
+  /// آیا این شماره (به فرم بین‌المللی کانونی) در شجره‌نامه ثبت شده است؟
+  /// داده معمولاً هنگام نمایش درگاه آماده است؛ اگر نباشد عبور می‌کنیم و
+  /// مرجع نهایی همان بررسی سرور می‌ماند.
+  bool _phoneInTree(String canonicalIntl) {
+    try {
+      for (final p in AppData.instance.persons.values) {
+        if (p.mobile.isEmpty) continue;
+        if (canonicalPhoneFromRaw(p.mobile) == canonicalIntl) return true;
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _pickCountry() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  tr('انتخاب کشور'),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Text('🇮🇷', style: TextStyle(fontSize: 26)),
+              title: Text(tr('ایران')),
+              trailing: const Text(
+                '+98',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              onTap: () => Navigator.of(ctx).pop('98'),
+            ),
+            ListTile(
+              leading: const Text('🇮🇶', style: TextStyle(fontSize: 26)),
+              title: Text(tr('عراق')),
+              trailing: const Text(
+                '+964',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              onTap: () => Navigator.of(ctx).pop('964'),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        ccCtrl.text = picked;
+        _notInTree = false;
+        _canonicalForAdmin = '';
+        _message = '';
+      });
+    }
+  }
+
+  Future<void> _openAdminContact() async {
+    if (_canonicalForAdmin.isEmpty) return;
+    try {
+      await launchUrl(
+        Uri.parse(telegramAdminContactUrl(_canonicalForAdmin)),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+  }
+
   Future<void> _start() async {
     if (_busy || _waiting) return;
     setState(() {
       _busy = true;
       _message = '';
+      _notInTree = false;
+      _canonicalForAdmin = '';
     });
     if (await Sessions.deviceBlocked()) {
       if (!mounted) return;
@@ -81,18 +179,31 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
       });
       return;
     }
-    final phone = normalizePhoneNational(ctrl.text);
-    if (!isValidPhoneNational(phone)) {
+    final canonical = canonicalPhoneIntl(
+      ccDigits: ccCtrl.text,
+      nationalDigits: ctrl.text,
+    );
+    if (canonical == null) {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _message = tr(
-            'شماره موبایل معتبر نیست. شماره را با پیش‌شماره‌ی ایران وارد کنید.');
+        _message = tr('شماره موبایل معتبر نیست.');
+      });
+      return;
+    }
+    if (!_phoneInTree(canonical)) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _notInTree = true;
+        _canonicalForAdmin = canonical;
+        _message =
+            tr('شماره‌ی شما در شجره‌نامه ثبت نشده — با مدیر تماس بگیرید');
       });
       return;
     }
     final token = newTelegramToken();
-    await saveTgPending(token: token, phoneNational: phone);
+    await saveTgPending(token: token, phone: canonical);
     if (!mounted) return;
     setState(() => _waiting = true);
     bool launched = false;
@@ -170,21 +281,68 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     if (!_waiting) ...[
-                      TextField(
-                        controller: ctrl,
-                        keyboardType: TextInputType.phone,
-                        textDirection: TextDirection.ltr,
-                        textAlign: TextAlign.left,
-                        style: const TextStyle(
-                            fontSize: 17,
-                            letterSpacing: 1.5,
-                            fontWeight: FontWeight.bold),
-                        decoration: InputDecoration(
-                          labelText: tr('شماره موبایل'),
-                          prefixText: '+98 ',
-                          hintText: tr('مثال: 09123456789'),
-                        ),
-                        onSubmitted: (_) => _start(),
+                      // پیش‌شماره (راست‌ترین خانه) + شماره ملی (راست‌چین).
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 96,
+                            child: TextField(
+                              controller: ccCtrl,
+                              keyboardType: TextInputType.phone,
+                              textDirection: TextDirection.ltr,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 17,
+                                  letterSpacing: 1.2,
+                                  fontWeight: FontWeight.bold),
+                              inputFormatters: const [
+                                LatinDigitsInputFormatter(),
+                                LengthLimitingTextInputFormatter(4),
+                              ],
+                              decoration: InputDecoration(
+                                labelText: tr('پیش‌شماره'),
+                                prefixText: '+',
+                                suffixIcon: IconButton(
+                                  icon: const Icon(
+                                      Icons.arrow_drop_down_rounded),
+                                  tooltip: tr('انتخاب کشور'),
+                                  onPressed: _pickCountry,
+                                ),
+                              ),
+                              onChanged: (_) => _onInputChanged(),
+                              onSubmitted: (_) => _start(),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: ctrl,
+                              keyboardType: TextInputType.phone,
+                              textDirection: TextDirection.rtl,
+                              style: const TextStyle(
+                                  fontSize: 17,
+                                  letterSpacing: 1.5,
+                                  fontWeight: FontWeight.bold),
+                              inputFormatters: const [
+                                LatinDigitsInputFormatter(),
+                                LengthLimitingTextInputFormatter(11),
+                              ],
+                              decoration: InputDecoration(
+                                labelText: tr('شماره موبایل'),
+                                hintText: '912 345 6789',
+                                hintStyle: TextStyle(
+                                  color:
+                                      Brand.textMuted.withOpacity(0.3),
+                                  fontSize: 16,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                              onChanged: (_) => _onInputChanged(),
+                              onSubmitted: (_) => _start(),
+                            ),
+                          ),
+                        ],
                       ),
                       if (_message.isNotEmpty) ...[
                         const SizedBox(height: 10),
@@ -193,6 +351,14 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                               color: Brand.coral, fontSize: 12),
+                        ),
+                      ],
+                      if (_notInTree) ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.person_add_rounded),
+                          label: Text(tr('ارتباط با مدیر برای ثبت شماره')),
+                          onPressed: _openAdminContact,
                         ),
                       ],
                       const SizedBox(height: 16),
