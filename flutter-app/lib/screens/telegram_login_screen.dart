@@ -296,7 +296,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                                   fontSize: 17,
                                   letterSpacing: 1.2,
                                   fontWeight: FontWeight.bold),
-                              inputFormatters: const [
+                              inputFormatters: [
                                 LatinDigitsInputFormatter(),
                                 LengthLimitingTextInputFormatter(4),
                               ],
@@ -324,7 +324,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                                   fontSize: 17,
                                   letterSpacing: 1.5,
                                   fontWeight: FontWeight.bold),
-                              inputFormatters: const [
+                              inputFormatters: [
                                 LatinDigitsInputFormatter(),
                                 LengthLimitingTextInputFormatter(11),
                               ],
