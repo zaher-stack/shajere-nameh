@@ -485,6 +485,14 @@ jobs:
               f = Path(e['new_file'])
               out[key] = {'apk_sha': sha256_file(f), 'apk_size': f.stat().st_size,
                           'patch_size': e['patch_size'], 'patch_sha': e['patch_sha'], 'large': e['large']}
+          # متادیتای تک‌معماری باید حتی وقتی هنوز پچ قبلی وجود ندارد (اولین
+          # انتشار split) هم URL/SHA/حجم هر معماری را داشته باشد تا مشتری
+          # جدید همان مسیر کم‌حجم را بگیرد؛ پچ از انتشار بعد ساخته می‌شود.
+          for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64'):
+              f = Path(f'bagzadeh-{abi}.apk')
+              if f.exists() and abi not in out:
+                  out[abi] = {'apk_sha': sha256_file(f), 'apk_size': f.stat().st_size,
+                              'patch_size': 0, 'patch_sha': '', 'large': False}
           Path('metain.json').write_text(json.dumps(out), encoding='utf-8')
           print('metain:', json.dumps(out))
           PY
