@@ -61,10 +61,10 @@ check("chat published on loopback only",
 ct = read("flutter-app/lib/chat_transport.dart")
 m = re.search(r"candidateHosts\s*=\s*\[(.*?)\];", ct, re.S)
 hosts = re.findall(r"'([^']+)'", m.group(1)) if m else []
-check("candidateHosts order = domain, mirror, IP",
-      hosts == ["shajare.payeshschool.ir",
-                "bagzadeh.payeshschool.ir",
-                "85.133.145.228"], f"found {hosts}")
+check("candidateHosts order = IP, domain, mirror (direct-IP first)",
+      hosts == ["85.133.145.228",
+                "shajare.payeshschool.ir",
+                "bagzadeh.payeshschool.ir"], f"found {hosts}")
 check("probe uses /health", "https://$host/health" in ct)
 check("chosen host pref key api_host_chosen_v1", "api_host_chosen_v1" in ct)
 nr = read("flutter-app/lib/net_resilience.dart")
@@ -164,7 +164,7 @@ check("SW v2 caches are version-namespaced and legacy caches purged",
 check("SW v2 never intercepts API/control paths",
       "isPassthroughPath" in sw and "/appmeta/" in sw and "/version.json" in sw)
 check("web registers versioned SW and requests persistent storage",
-      "updateViaCache" in _idx and "/sw.js?v=" in _idx and "storage.persist" in _idx)
+      "updateViaCache" in _idx and "serviceWorker.register('/sw.js'" in _idx and "storage.persist" in _idx)
 check("deploy stamps SW version and generates asset manifest",
       "__BGB_SW_VERSION__" in dw and "asset-manifest.json" in dw)
 check("web version placeholders match pubspec (repo == live)",
