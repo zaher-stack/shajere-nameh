@@ -893,7 +893,18 @@ const localInviteCodes = new Map();
 const localBlockedDevices = new Map(); // device_key -> row
 const localTrustedDevices = new Map(); // uid|device_key -> row
 
-async function ensureAuthTables() {
+let _authTablesPromise = null;
+function ensureAuthTables() {
+  if (!pool) return Promise.resolve();
+  if (!_authTablesPromise) {
+    _authTablesPromise = _ensureAuthTablesOnce().catch((e) => {
+      console.error('[auth] ensureAuthTables failed (will retry next call):', e && e.message);
+      _authTablesPromise = null;
+    });
+  }
+  return _authTablesPromise;
+}
+async function _ensureAuthTablesOnce() {
   if (!pool) return;
   await pool.query(`
     CREATE TABLE IF NOT EXISTS user_sessions (
