@@ -118,6 +118,18 @@ shajare.payeshschool.ir, bagzadeh.payeshschool.ir, 85.133.145.228 {
 		respond `[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"ir.bagzadeh.bagzadeh_baneh","sha256_cert_fingerprints":["4D:BB:5F:C4:95:5A:75:E6:F7:BC:1A:8A:AA:25:C3:FD:EC:24:6C:55:61:3F:27:04:B2:70:83:28:7B:19:92:73"]}}]` 200
 	}
 
+	# بازگشت پاسخ ربات به مبدأ درخواست (اپ نصب‌شده): روی دامنه‌های تأییدشده
+	# اندروید لینک /tg-auth را مستقیم در اپ باز می‌کند و این صفحه لود نمی‌شود؛
+	# اما هاست IP برای App Link قابل تأیید نیست و لینک اصلی ربات (IP) در
+	# مرورگر باز می‌شود. این صفحه مرورگر را با intent مستقیم (پکیج مشخص)
+	# به اپ نصب‌شده برمی‌گرداند و اگر اپ نصب نباشد به نسخهٔ وب (/tg-return)
+	# می‌رود. پارامترها فقط با JS خوانده و encode می‌شوند (بدون تزریق HTML).
+	handle /tg-auth {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>بازگشت به برنامه</title><style>body{font-family:system-ui,sans-serif;background:#0e3a34;color:#eafffa;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:24px}.btn{background:#2aabee;color:#fff;text-decoration:none;font-size:17px;font-weight:700;padding:14px 30px;border-radius:14px;margin-top:16px;display:inline-block}.alt{background:#54656e}.hint{opacity:.75;font-size:13px;margin-top:14px}</style></head><body><h2>در حال بازگشت به برنامه…</h2><p>اگر برنامه خودکار باز نشد، دکمهٔ زیر را بزنید:</p><a class="btn" id="openApp" href="#">باز کردن برنامه</a><div id="altBox"></div><p class="hint">ورود با تلگرام — شجره‌نامهٔ بگزادهٔ بانه</p><script>var q=new URLSearchParams(location.search);var cb=q.get('cb')||'',ph=q.get('phone')||'';var qs='?cb='+encodeURIComponent(cb)+'&phone='+encodeURIComponent(ph);var fb=encodeURIComponent(location.origin+'/tg-return'+qs);var intent='intent://'+location.host+'/tg-auth'+qs+'#Intent;scheme=https;package=ir.bagzadeh.bagzadeh_baneh;S.browser_fallback_url='+fb+';end';var custom='bagzadeh://auth/telegram'+qs;document.getElementById('openApp').href=intent;setTimeout(function(){location.href=intent;},350);setTimeout(function(){var a=document.createElement('a');a.href=custom;a.className='btn alt';a.textContent='باز کردن برنامه (روش جایگزین)';document.getElementById('altBox').appendChild(a);},2000);</script></body></html>` 200
+	}
+
 	# CORS دارایی‌های استاتیک
 	@static_assets path /main.dart.js /flutter_bootstrap.js /flutter.js /main.dart.wasm /main.dart.mjs /main.dart_module*.wasm /main.dart.wasm_*.part.wasm /main.dart.js_*.part.js /canvaskit/* /icons/* /favicon.png /assets/* /manifest.json /asset-manifest.json
 	header @static_assets {

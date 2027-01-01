@@ -337,14 +337,30 @@ Future<TgLoginOutcome?> handleTelegramReturnUri(Uri uri) async {
   if (cb.isEmpty || phone.isEmpty) return null;
 
   final pending = await loadTgPending();
+  final String verifyPhone;
+  final String signalToken;
   if (pending == null) {
-    return const TgLoginOutcome(TgLoginOutcomeType.expired);
+    // بازگشت پاسخ ربات به مبدأ درخواست: اگر نشست در انتظار (مثلاً به‌دلیل
+    // کشته‌شدن پروسس برنامه هنگام باز بودن تلگرام) در دسترس نباشد، شمارهٔ
+    // داخل لینک برگشتی همان شماره‌ای است که کاربر در ربات به اشتراک گذاشته
+    // و لینک فقط پس از آن اشتراک ساخته می‌شود؛ با همان شماره روی سرور
+    // بررسی می‌شود تا ورود از هر مبدأیی کامل شود.
+    final canon = canonicalPhoneFromRaw(phone);
+    if (canon == null ||
+        !(cb.startsWith('tg_cb_') || cb.startsWith('tg_wb_'))) {
+      return const TgLoginOutcome(TgLoginOutcomeType.expired);
+    }
+    verifyPhone = canon;
+    signalToken = cb;
+  } else {
+    final ok = tgReturnMatches(pending, cb, phone);
+    await clearTgPending();
+    if (!ok) return const TgLoginOutcome(TgLoginOutcomeType.mismatch);
+    verifyPhone = pending.phone;
+    signalToken = pending.token;
   }
-  final ok = tgReturnMatches(pending, cb, phone);
-  await clearTgPending();
-  if (!ok) return const TgLoginOutcome(TgLoginOutcomeType.mismatch);
 
-  final res = await verifyTelegramPhoneOnServer(pending.phone);
+  final res = await verifyTelegramPhoneOnServer(verifyPhone);
   if (_tgDebugLog) {
     debugPrint('[TG] return outcome=${res.type} pid=${res.personId}'
         ' cred=${res.deviceCredential.isNotEmpty}');
@@ -355,7 +371,7 @@ Future<TgLoginOutcome?> handleTelegramReturnUri(Uri uri) async {
     // در وب، لینک بازگشتی ممکن است در تب دیگری (Custom Tab) باز شده باشد؛
     // با این سیگنال، تب مبدأ (در حالت انتظار) متوجه می‌شود و خودش وارد
     // برنامه می‌شود. در نیتیو این فراخوانی بی‌اثر است.
-    tg_ls.tgSignalLoginDone(pending.token);
+    tg_ls.tgSignalLoginDone(signalToken);
   }
   return res;
 }

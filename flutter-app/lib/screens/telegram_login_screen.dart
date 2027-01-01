@@ -249,14 +249,15 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
     final token = newTelegramToken();
     _waitingToken = token;
     tgClearLoginDone();
-    // تلگرام باید هرچه زودتر و نزدیک به لحظهٔ لمس کاربر باز شود (روی وب،
-    // بلاک‌کنندهٔ پاپ‌آپ مرورگر به ژست کاربر نیاز دارد)؛ ذخیرهٔ نشست
-    // در انتظار بلافاصله پس از آن انجام می‌شود.
+    // نشست در انتظار قبل از باز کردن تلگرام ذخیره می‌شود تا اگر پروسس
+    // برنامه هنگام بودن تلگرام در پیش‌زمینه کشته شد، لینک برگشتی ربات
+    // همیشه نشست تازه داشته باشد؛ باز کردن تلگرام بلافاصله بعد از آن است
+    // و هنوز در همان زنجیرهٔ لمس کاربر انجام می‌شود.
+    await saveTgPending(token: token, phone: canonical);
     final launchFuture = launchUrl(
       Uri.parse(telegramBotStartUrl(token)),
       mode: LaunchMode.externalApplication,
     );
-    await saveTgPending(token: token, phone: canonical);
     if (!mounted) return;
     setState(() {
       _waiting = true;
