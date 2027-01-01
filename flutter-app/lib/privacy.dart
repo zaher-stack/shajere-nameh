@@ -216,13 +216,13 @@ String describeFor(Person p,
   final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
   if (p.gender == 'Female') {
     parts.add(tr('نام محفوظ'));
-    if (p.surnameAtBirth.isNotEmpty) parts.add(trf('اهل {0}', [p.surnameAtBirth]));
+    if (p.surnameAtBirth.isNotEmpty) parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameAtBirth)]));
   } else {
     if (father != null && father.name.isNotEmpty) {
-      parts.add(trf('فرزند {0}', [shortName(father.name)]));
+      parts.add(trf('فرزند {0}', [shortName(father.displayName)]));
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      parts.add(trf('اهل {0}', [p.surnameAtBirth]));
+      parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameAtBirth)]));
     }
   }
   return parts.join(' · ');

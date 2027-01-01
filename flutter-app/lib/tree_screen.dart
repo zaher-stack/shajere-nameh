@@ -690,7 +690,7 @@ class _TreeInterviewScreenState extends State<TreeInterviewScreen>
   String _anchorName() {
     final n = node;
     final a = _anchorPerson();
-    if (a != null) return a.name;
+    if (a != null) return a.displayName;
     if (n != null && n.slotAnchor.startsWith('draft:')) {
       final id = n.slotAnchor.substring('draft:'.length);
       for (final draft in p?.queue ?? const <TNode>[]) {

@@ -1149,16 +1149,16 @@ class AppData {
     final parts = <String>[];
     final father = p.fatherId.isNotEmpty ? byId(p.fatherId) : null;
     if (father != null && father.name.isNotEmpty) {
-      parts.add(trf('فرزند {0}', [shortName(father.name)]));
+      parts.add(trf('فرزند {0}', [shortName(father.displayName)]));
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      parts.add(trf('اهل {0}', [p.surnameAtBirth]));
+      parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameAtBirth)]));
     } else if (p.surnameNow.isNotEmpty) {
-      parts.add(trf('اهل {0}', [p.surnameNow]));
+      parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameNow)]));
     }
     if (p.subClanId != null) {
       final c = clanById(p.subClanId!);
-      if (c != null) parts.add(trf('شاخه‌ی {0}', [c.name]));
+      if (c != null) parts.add(trf('شاخه‌ی {0}', [c.displayName]));
     }
     return parts.join(' · ');
   }
