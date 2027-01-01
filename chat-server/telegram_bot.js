@@ -32,6 +32,8 @@ const path = require('path');
 // ===== پیکربندی =====
 const BOT_TOKEN = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const LINK_HOSTS = ['https://85.133.145.228', 'https://shajare.payeshschool.ir', 'https://bagzadeh.payeshschool.ir'];
+// راز مشترک ثبت خودکار لینک بازگشت روی سرور (مقدار واقعی با env ست می‌شود)
+const TG_LINK_SECRET = String(process.env.TG_LINK_SECRET || '__TG_LINK_SECRET__').trim();
 const APP_DEEPLINK = String(process.env.APP_DEEPLINK || '').replace(/\/+$/, '');
 const APP_WEB_DEEPLINK = String(process.env.APP_WEB_DEEPLINK || '').replace(/\/+$/, '');
 // شناسهٔ عددی مدیر(ها) برای بخش مدیریت ربات (چندتا با کاما جدا می‌شوند).
@@ -203,7 +205,7 @@ function requestContactKeyboard() {
   return {
     keyboard: [[
       {
-        text: '📞 اشتراک‌گذاری شماره موبایل',
+        text: '📲 اشتراک‌گذاری شماره موبایل 👇',
         request_contact: true,
       },
     ]],
@@ -492,6 +494,8 @@ async function handleMessage(msg) {
 
     const isWeb = isWebToken(entry.token);
     console.log(`[tg] login contact chat=${chatId} kind=${isWeb ? 'web' : 'native'}`);
+    // بازگشت خودکار به مبدأ: ثبت شماره روی سرور تا اپ بدون دکمهٔ ادامه وارد شود.
+    await registerTgLink(entry.token, phone);
     const links = buildAppLinks(entry.token, phone, isWeb);
     const kb = [[{ text: '✅ تأیید و ادامه', url: links[0] }]];
     if (links[1]) kb.push([{ text: '🌐 ادامه با لینک جایگزین اول', url: links[1] }]);

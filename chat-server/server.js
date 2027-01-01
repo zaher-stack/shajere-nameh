@@ -3708,6 +3708,42 @@ const server = http.createServer(async (req, res) => {
   // شماره، شماره را اینجا می‌فرستد. سرور دو بررسی انجام می‌دهد:
   // ۱) شماره در شجره‌نامه هست؟  ۲) شخص از فرزندان پدری طایفهٔ میر محمد خان است؟
   // صدور نشست فقط در صورت برقراربودن هر دو شرط انجام می‌شود.
+  if (url.pathname === '/api/auth/telegram/link' && req.method === 'POST') {
+    if (!checkIpRate('tg_link_set', req, 30)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      if (!TG_LINK_SECRET || TG_LINK_SECRET.startsWith('__') || String(req.headers['x-tg-link-secret'] || '') !== TG_LINK_SECRET) {
+        return sendJson(res, 403, { ok: false, error: 'forbidden' });
+      }
+      const b = await readJsonBody(req);
+      const cb = String(b.cb || '').trim();
+      const phone = normalizePhoneDigitsServer(b.phone || '');
+      if (!/^tg_(cb|wb)_[0-9a-f]{24}$/.test(cb) || !phone) {
+        return sendJson(res, 400, { ok: false, error: 'bad_link' });
+      }
+      purgeTgLinks();
+      tgLinkByCb.set(cb, { phone, ts: Date.now() });
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/auth/telegram/link' && req.method === 'GET') {
+    if (!checkIpRate('tg_link_get', req, 180)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const cb = String(url.searchParams.get('cb') || '').trim();
+      if (!/^tg_(cb|wb)_[0-9a-f]{24}$/.test(cb)) {
+        return sendJson(res, 404, { ok: false, error: 'not_found' });
+      }
+      purgeTgLinks();
+      const entry = tgLinkByCb.get(cb);
+      if (!entry) return sendJson(res, 404, { ok: false, error: 'not_found' });
+      return sendJson(res, 200, { ok: true, phone: entry.phone });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
   if (url.pathname === '/api/auth/telegram/verify' && req.method === 'POST') {
     if (!checkIpRate('tg_verify', req, 10)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
     try {

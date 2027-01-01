@@ -37,6 +37,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   bool _showQr = false;
   String _canonicalForAdmin = '';
   Timer? _donePoll;
+  Timer? _linkPoll;
   String _waitingToken = '';
 
   @override
@@ -52,6 +53,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   void dispose() {
     tgLoginScreenActive = false;
     _donePoll?.cancel();
+    _linkPoll?.cancel();
     _linkSub?.cancel();
     ccCtrl.dispose();
     ctrl.dispose();
@@ -61,6 +63,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
   Future<void> _onLink(Uri uri) async {
     if (_handling || !mounted) return;
     _handling = true;
+    _linkPoll?.cancel();
     setState(() => _busy = true);
     TgLoginOutcome outcome;
     try {
@@ -294,6 +297,45 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
       _waiting = false;
       _showQr = false;
       _message = '';
+    });
+  }
+
+  /// نظرسنجی «بازگشت خودکار به مبدأ»: ربات پس از رسیدن شماره، آن را روی
+  /// سرور ثبت می‌کند؛ اپِ در حالت انتظار متوجه شده و خودش ورود را کامل
+  /// می‌کند و کاربر نیازی به دکمهٔ «تأیید و ادامه» در ربات ندارد.
+  void _startLinkPoll(String token) {
+    _linkPoll?.cancel();
+    _linkPoll = Timer.periodic(const Duration(seconds: 2), (_) {
+      unawaited(_checkLinkedPhone(token));
+    });
+  }
+
+  Future<void> _checkLinkedPhone(String token) async {
+    if (!mounted || !_waiting || _handling) return;
+    final phone = await fetchTelegramLinkedPhone(token);
+    if (phone == null || !mounted || !_waiting || _handling) return;
+    _handling = true;
+    _linkPoll?.cancel();
+    TgLoginOutcome outcome;
+    try {
+      outcome = await verifyTelegramPhoneOnServer(phone);
+    } catch (_) {
+      outcome = const TgLoginOutcome(TgLoginOutcomeType.offline);
+    }
+    if (outcome.type == TgLoginOutcomeType.success) {
+      await establishTelegramSession(outcome.personId, outcome.token,
+          deviceCredential: outcome.deviceCredential);
+      tgSignalLoginDone(token);
+    }
+    if (!mounted) return;
+    _handling = false;
+    if (outcome.type == TgLoginOutcomeType.success) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _waiting = false;
+      _message = tgOutcomeMessage(outcome);
     });
   }
 
