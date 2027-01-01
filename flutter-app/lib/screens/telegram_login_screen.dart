@@ -391,7 +391,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
     return ValueListenableBuilder<bool>(
       valueListenable: ChatThemeStore.darkMode,
       builder: (context, dark, _) {
-        final bg = dark ? const Color(0xFF17212B) : Cowhite;
+        final bg = dark ? const Color(0xFF17212B) : Colors.white;
         final fg = dark ? const Color(0xFFF5F5F5) : const Color(0xFF222222);
         final muted =
             dark ? const Color(0xFF8A9BA8) : const Color(0xFF8E8E8E);
@@ -708,6 +708,4 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
       },
     );
   }
-}
- }
 }
