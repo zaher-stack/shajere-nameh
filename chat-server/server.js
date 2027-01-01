@@ -3618,8 +3618,27 @@ const server = http.createServer(async (req, res) => {
       const ttlDays = Math.max(1, Math.min(7, Number(b.valid_days) || 2));
       const expiresMs = Number(b.expires_ms) > now ? Math.min(Number(b.expires_ms), now + 7 * 86400000) : now + ttlDays * 86400000;
       const prefix = code.split('-').slice(0, 2).join('-').slice(0, 24);
+      // کد قبلاً صادرشده نباید دوباره به‌عنوان کد تازه برگردد:
+      // اگر همان کد مصرف/ابطال/منقضی شده باشد خطای مشخص می‌دهیم تا
+      // کلاینت با نانس تازه کد جدید بسازد. کد فعالِ قبلی (استفاده‌نشده)
+      // برای جلوگیری از صدورهای تکراری همان قبلی برمی‌گردد.
+      const terminalError = (rec) => {
+        if (!rec) return '';
+        if (String(rec.person_id) !== personId) return 'code_conflict';
+        if (rec.revoked) return 'revoked';
+        if (Number(rec.used_ms) > 0) return 'already_used';
+        if (Number(rec.expires_ms) > 0 && now > Number(rec.expires_ms)) return 'expired';
+        return '';
+      };
       if (pool) {
         await ensureAuthTables();
+        const existing = await pool.query('SELECT * FROM invite_codes WHERE code_hash = $1 LIMIT 1', [codeHash]);
+        if (existing.rows.length) {
+          const rec = existing.rows[0];
+          const termErr = terminalError(rec);
+          if (termErr) return sendJson(res, 409, { ok: false, error: termErr, reused: true });
+          return sendJson(res, 201, { ok: true, code, person_id: personId, creator_id: creatorId, expires_ms: Number(rec.expires_ms) || expiresMs });
+        }
         await pool.query(
           `INSERT INTO invite_codes (code_hash, code_prefix, person_id, creator_id, created_ms, expires_ms, revoked)
            VALUES ($1,$2,$3,$4,$5,$6,FALSE)
@@ -3627,12 +3646,15 @@ const server = http.createServer(async (req, res) => {
           [codeHash, prefix, personId, creatorId, now, expiresMs]
         );
       } else {
-        if (!localInviteCodes.has(codeHash)) {
-          localInviteCodes.set(codeHash, { code_hash: codeHash, code_prefix: prefix, person_id: personId, creator_id: creatorId, created_ms: now, expires_ms: expiresMs, used_by: '', used_device: '', used_ms: 0, revoked: false, revoked_ms: 0 });
+        const rec = localInviteCodes.get(codeHash);
+        if (rec) {
+          const termErr = terminalError(rec);
+          if (termErr) return sendJson(res, 409, { ok: false, error: termErr, reused: true });
+          return sendJson(res, 201, { ok: true, code, person_id: personId, creator_id: creatorId, expires_ms: Number(rec.expires_ms) || expiresMs });
         }
+        localInviteCodes.set(codeHash, { code_hash: codeHash, code_prefix: prefix, person_id: personId, creator_id: creatorId, created_ms: now, expires_ms: expiresMs, used_by: '', used_device: '', used_ms: 0, revoked: false, revoked_ms: 0 });
       }
-      return sendJson(res, 201, { ok: true, code, person_id: personId, creator_id: creatorId, expires_ms: expiresMs });
-    } catch (_) {
+      return sendJson(res, 201, { ok: true, code, person_id: personId, creator_id: creatorId, expires_ms: expiresMs });    } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });
     }
   }

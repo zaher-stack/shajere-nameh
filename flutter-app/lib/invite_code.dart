@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'i18n.dart';
 import 'package:cryptography/cryptography.dart';
 import 'net_client.dart';
@@ -85,6 +86,15 @@ Future<String> _mac(String payload) async {
   return suffix;
 }
 
+String _nonce4() {
+  final r = Random.secure();
+  var out = '';
+  for (var i = 0; i < 4; i++) {
+    out += _b32[r.nextInt(_b32.length)];
+  }
+  return out;
+}
+
 Future<String> makeInviteCode(String personId, String creatorId,
     {DateTime? validUntil}) async {
   final creator = creatorId.isEmpty ? 'ADMIN' : creatorId;
@@ -93,19 +103,39 @@ Future<String> makeInviteCode(String personId, String creatorId,
   final until = validUntil ??
       DateTime.now().toUtc().add(Duration(days: inviteValidDays));
   final days = until.millisecondsSinceEpoch ~/ 86400000;
-  final suffix = await _mac('invite:$personId.$creator.$days');
-  final code = '$personId-$creator-${_b32Int(days)}-$suffix';
-  await registerInviteOnServer(
-    code: code,
-    personId: personId,
-    creatorId: creator,
-    expiresMs: until.millisecondsSinceEpoch,
-  );
+  final expiresMs = until.millisecondsSinceEpoch;
+  var code = '';
+  // هر صدور نانس تازه دارد تا کد قبلیِ مصرف‌شده/ابطال‌شده/منقضی دوباره
+  // ساخته نشود. اگر سرور همین کد را پایانی اعلام کند، با نانس جدید تکرار می‌شود.
+  for (var attempt = 0; attempt < 4; attempt++) {
+    final nonce = _nonce4();
+    final suffix = await _mac('invite:$personId.$creator.$days.$nonce');
+    code = '$personId-$creator-${_b32Int(days)}-$nonce-$suffix';
+    final res = await registerInviteOnServer(
+      code: code,
+      personId: personId,
+      creatorId: creator,
+      expiresMs: expiresMs,
+    );
+    if (res.ok) return res.code.isNotEmpty ? res.code : code;
+    if (res.error != 'already_used' &&
+        res.error != 'revoked' &&
+        res.error != 'expired') {
+      return code;
+    }
+  }
   return code;
 }
 
 /// ثبت کد دعوت در سرور تا یک‌بارمصرف و قابل ابطال از پنل مدیریت باشد.
-Future<bool> registerInviteOnServer({
+class _InviteIssueResult {
+  final bool ok;
+  final String code;
+  final String error;
+  const _InviteIssueResult({required this.ok, this.code = '', this.error = ''});
+}
+
+Future<_InviteIssueResult> registerInviteOnServer({
   required String code,
   required String personId,
   required String creatorId,
@@ -113,7 +143,7 @@ Future<bool> registerInviteOnServer({
 }) async {
   try {
     final api = ChatBackendConfig.resolvedApiBase();
-    if (api == null) return false;
+    if (api == null) return const _InviteIssueResult(ok: false, error: 'offline');
     final resp = await Net.client.post(
           Uri.parse('$api/invites/issue'),
           headers: Session.authHeaders(jsonContent: true),
@@ -125,9 +155,22 @@ Future<bool> registerInviteOnServer({
           }),
         )
         .timeout(const Duration(seconds: 6));
-    return resp.statusCode == 200 || resp.statusCode == 201;
+    if (resp.statusCode == 200 || resp.statusCode == 201) {
+      var issued = code;
+      try {
+        final j = jsonDecode(resp.body);
+        if (j is Map && j['code'] != null) issued = '${j['code']}';
+      } catch (_) {}
+      return _InviteIssueResult(ok: true, code: issued);
+    }
+    var err = '';
+    try {
+      final j = jsonDecode(resp.body);
+      if (j is Map) err = '${j['error'] ?? ''}';
+    } catch (_) {}
+    return _InviteIssueResult(ok: false, error: err);
   } catch (_) {
-    return false;
+    return const _InviteIssueResult(ok: false, error: 'offline');
   }
 }
 
@@ -245,6 +288,25 @@ const int kInviteMaxAttempts = 3;
 Future<ParsedCode?> parseInviteCode(String code) async {
   final raw = code.trim().toUpperCase();
   final parts = raw.split('-');
+  // قالب جدید یکتا: شناسه-سازنده-تاریخ-نانس-امضا
+  // (هر صدور کد تازه می‌سازد؛ کد مصرف‌شده دوباره صادر نمی‌شود)
+  if (parts.length == 5) {
+    final pid = parts[0];
+    final creator = parts[1];
+    final days = _b32Decode(parts[2]);
+    if (days == null) return null;
+    if (AppData.instance.byId(pid) == null) return null;
+    final suffix = await _mac('invite:$pid.$creator.$days.${parts[3]}');
+    if (parts[4] != suffix) return null;
+    final today = await _serverTodayDays();
+    if (today > days) {
+      return ParsedCode(pid, creator, expired: true);
+    }
+    if (days > today + inviteValidDays) {
+      return ParsedCode(pid, creator, expired: true);
+    }
+    return ParsedCode(pid, creator);
+  }
   // قالب جدید: شناسه-سازنده-تاریخ-امضا (انقضا لازم است)
   if (parts.length == 4) {
     final pid = parts[0];

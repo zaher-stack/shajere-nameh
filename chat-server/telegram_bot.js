@@ -495,14 +495,24 @@ async function handleMessage(msg) {
     const isWeb = isWebToken(entry.token);
     console.log(`[tg] login contact chat=${chatId} kind=${isWeb ? 'web' : 'native'}`);
     // بازگشت خودکار به مبدأ: ثبت شماره روی سرور تا اپ بدون دکمهٔ ادامه وارد شود.
-    await registerTgLink(entry.token, phone);
+    const registered = await registerTgLink(entry.token, phone);
     const links = buildAppLinks(entry.token, phone, isWeb);
-    const kb = [[{ text: '✅ تأیید و ادامه', url: links[0] }]];
-    if (links[1]) kb.push([{ text: '🌐 ادامه با لینک جایگزین اول', url: links[1] }]);
-    if (links[2]) kb.push([{ text: '🌐 ادامه با لینک جایگزین دوم', url: links[2] }]);
+    // دکمهٔ اصلی همیشه به مبدأ همان درخواست برمی‌گردد:
+    // درخواست از برنامهٔ نصب‌شده → «بازگشت به برنامه»؛ از وب → «بازگشت به مرورگر».
+    const backLabel = isWeb ? '🌐 بازگشت به مرورگر' : '📲 بازگشت به برنامه';
+    const backTarget = isWeb ? 'مرورگر' : 'برنامه';
+    const kb = [[{ text: backLabel, url: links[0] }]];
+    if (links[1]) kb.push([{ text: '↩️ لینک جایگزین اول', url: links[1] }]);
+    if (links[2]) kb.push([{ text: '↩️ لینک جایگزین دوم', url: links[2] }]);
+    const head = registered
+      ? `✅ شماره دریافت شد.\n\n<b>ورودتان خودکار کامل می‌شود.</b>`
+      : `✅ شماره دریافت شد.`;
+    const foot = registered
+      ? `\n\n👇 <b>همین حالا به ${backTarget} برگردید</b> تا ورودتان کامل شود.\nاگر ${backTarget} باز نشد، روی دکمهٔ زیر بزنید:`
+      : `\n\n👇 برای تکمیل ورود، روی دکمهٔ زیر بزنید و به ${backTarget} برگردید.`;
     await sendMessage(
       chatId,
-      `✅ شماره دریافت شد.\n\n<b>ورودتان خودکار کامل می‌شود</b>؛ به برنامه برگردید.\nاگر برنامه باز نشد، روی دکمهٔ زیر بزنید:` +
+      head + foot +
         (links.length > 1 ? `\n\nاگر دکمهٔ اول باز نشد، لینک‌های جایگزین را امتحان کنید.` : ``),
       { inline_keyboard: kb }
     );

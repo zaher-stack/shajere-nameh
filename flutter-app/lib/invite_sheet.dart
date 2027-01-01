@@ -9,12 +9,32 @@ import 'invite_code.dart';
 import 'session.dart';
 import 'theme.dart';
 
-class InviteSheet extends StatelessWidget {
+class InviteSheet extends StatefulWidget {
   final Person person;
   const InviteSheet({super.key, required this.person});
 
   @override
+  State<InviteSheet> createState() => _InviteSheetState();
+}
+
+class _InviteSheetState extends State<InviteSheet> {
+  late Future<String> _codeFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _codeFuture = makeInviteCode(widget.person.id, Session.myId);
+  }
+
+  void _regenerate() {
+    setState(() {
+      _codeFuture = makeInviteCode(widget.person.id, Session.myId);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final person = widget.person;
     if (isLineageMember(person) &&
         !canIssueInviteFor(person, Session.myId, Session.isAdmin)) {
       return Padding(
@@ -95,7 +115,7 @@ class InviteSheet extends StatelessWidget {
       );
     }
     return FutureBuilder<String>(
-      future: makeInviteCode(person.id, Session.myId),
+      future: _codeFuture,
       builder: (ctx, snap) {
         final code = snap.data ?? '…';
         final creatorName =
@@ -158,6 +178,11 @@ class InviteSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
+              TextButton.icon(
+                onPressed: _regenerate,
+                icon: Icon(Icons.refresh_rounded),
+                label:       Text(tr('ساخت کد جدید')),
+              ),
               Row(
                 children: [
                   Expanded(
