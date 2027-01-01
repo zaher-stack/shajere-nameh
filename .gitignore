@@ -16,3 +16,5 @@ family-app/data/
 
 # درخواست‌های ثبت شمارهٔ ربات تلگرام (زمان اجرا روی REZA)
 chat-server/reg_requests.json
+
+genout/

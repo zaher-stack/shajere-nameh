@@ -1438,6 +1438,20 @@ let treeFetching = false;
 let treeParsed = new Map();
 let treeChildrenMap = new Map();
 
+// ===== ورود با تلگرام: پل «بازگشت خودکار به مبدأ» =====
+// ربات پس از دریافت شمارهٔ کاربر، آن را با کلید نشست (cb) اینجا ثبت می‌کند؛
+// اپِ در حالت انتظار با نظرسنجی متوجه می‌شود و ورود را خودکار کامل می‌کند
+// (بدون نیاز به دکمهٔ «تأیید و ادامه» در ربات). مقدار واقعی راز هنگام
+// استقرار روی سرور جایگزین می‌شود و در ریپو placeholder می‌ماند.
+const TG_LINK_SECRET = '__TG_LINK_SECRET__';
+const tgLinkByCb = new Map(); // cb -> { phone, ts }
+function purgeTgLinks() {
+  const now = Date.now();
+  for (const [k, v] of tgLinkByCb) {
+    if (now - v.ts > 10 * 60 * 1000) tgLinkByCb.delete(k);
+  }
+}
+
 // ===== قاعدهٔ فوت‌شده: هیچ‌کس با پروفایل شخص فوت‌شده وارد نمی‌شود =====
 // رکورد شجره روی سرور: توکن z1 در دادهٔ خام یعنی فوت‌شده (همان قرارداد data.dart در کلاینت).
 function personDeceasedServer(pid) {

@@ -227,6 +227,31 @@ function buildAppLink(token, phone, isWeb) {
   return buildAppLinks(token, phone, isWeb)[0];
 }
 
+// ثبت خودکار شماره روی سرور؛ اپِ مبدأ (در حالت انتظار) با نظرسنجی متوجه
+// می‌شود و ورود را خودش کامل می‌کند — کاربر نیازی به دکمهٔ «تأیید و ادامه» ندارد.
+async function registerTgLink(token, phone) {
+  for (const host of LINK_HOSTS) {
+    try {
+      const r = await Promise.race([
+        httpRequest(host + '/api/auth/telegram/link', {
+          method: 'POST',
+          headers: { 'x-tg-link-secret': TG_LINK_SECRET },
+          body: { cb: token, phone },
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000)),
+      ]);
+      if (r.status === 200) {
+        console.log(`[tg-link] registered via ${host}`);
+        return true;
+      }
+      console.error(`[tg-link] register via ${host} status=${r.status}`);
+    } catch (e) {
+      console.error(`[tg-link] register via ${host} failed: ${e.message}`);
+    }
+  }
+  return false;
+}
+
 function userLabel(from) {
   const name = esc([from.first_name, from.last_name].filter(Boolean).join(' '));
   const uname = from.username ? `@${esc(from.username)}` : '';
@@ -441,8 +466,9 @@ async function handleMessage(msg) {
     await sendMessage(
       chatId,
       `👋 سلام${username ? ' ' + esc(username) : ''}!\n\n` +
-        `برای ورود به برنامه‌ی شجره‌نامه با تلگرام، شماره موبایل خود را به من اشتراک‌گذاری کنید.\n\n` +
-        `👉 روی دکمه‌ی زیر بزنید و شماره خود را تأیید کنید. پس از آن، دکمهٔ ادامه شما را به برنامه برمی‌گرداند.`,
+        `برای ورود به برنامه‌ی شجره‌نامه با تلگرام:\n\n` +
+        `<b>👇 همین دکمهٔ «📲 اشتراک‌گذاری شماره موبایل» را بزنید 👇</b>\n\n` +
+        `به‌محض رسیدن شماره‌تان اینجا، ورودتان در برنامه <b>خودکار</b> کامل می‌شود؛ کافی است به برنامه برگردید.`,
       requestContactKeyboard()
     );
     return;
@@ -472,7 +498,7 @@ async function handleMessage(msg) {
     if (links[2]) kb.push([{ text: '🌐 ادامه با لینک جایگزین دوم', url: links[2] }]);
     await sendMessage(
       chatId,
-      `✅ شماره دریافت شد.\n\nبرای ادامه و ورود به برنامه روی دکمهٔ زیر بزنید:` +
+      `✅ شماره دریافت شد.\n\n<b>ورودتان خودکار کامل می‌شود</b>؛ به برنامه برگردید.\nاگر برنامه باز نشد، روی دکمهٔ زیر بزنید:` +
         (links.length > 1 ? `\n\nاگر دکمهٔ اول باز نشد، لینک‌های جایگزین را امتحان کنید.` : ``),
       { inline_keyboard: kb }
     );
@@ -483,7 +509,7 @@ async function handleMessage(msg) {
   if (text) {
     await sendMessage(
       chatId,
-      `👆 برای ورود، روی دکمه‌ی «اشتراک‌گذاری شماره موبایل» بزنید و شماره خود را تأیید کنید.`
+      `👇 برای ورود، روی دکمهٔ «📲 اشتراک‌گذاری شماره موبایل» بزنید و شماره خود را تأیید کنید.`
     );
   }
 }

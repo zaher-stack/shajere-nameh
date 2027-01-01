@@ -323,6 +323,30 @@ Future<void> establishTelegramSession(String personId, String token,
 /// سیگنال بین‌تبی تکمیل ورود تلگرام در وب (localStorage)؛ در نیتیو بی‌اثر.
 String? tgReadLoginDone() => tg_ls.tgReadLoginDone();
 void tgClearLoginDone() => tg_ls.tgClearLoginDone();
+void tgSignalLoginDone(String token) => tg_ls.tgSignalLoginDone(token);
+
+/// پرس‌وجو از سرور: آیا ربات برای این نشست (cb) شماره ثبت کرده است؟
+/// بازگشت خودکار به مبدأ: اپ در حالت انتظار این را دوره‌ای می‌پرسد و
+/// به‌محض ثبت شماره روی سرور، ورود را خودش کامل می‌کند (بدون دکمهٔ ادامه).
+Future<String?> fetchTelegramLinkedPhone(String cb) async {
+  try {
+    final api = ChatBackendConfig.resolvedApiBase();
+    if (api == null) return null;
+    final resp = await Net.client
+        .get(Uri.parse(
+            '$api/auth/telegram/link?cb=${Uri.encodeQueryComponent(cb)}'))
+        .timeout(const Duration(seconds: 8));
+    if (resp.statusCode != 200) return null;
+    final decoded = jsonDecode(resp.body);
+    if (decoded is Map<String, dynamic>) {
+      final ph = '${decoded['phone'] ?? ''}'.trim();
+      if (ph.isNotEmpty) return ph;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
 
 /// آیا این Uri لینک بازگشتی ربات است (پارامترهای cb و phone دارد)؟
 bool isTelegramReturnUri(Uri uri) =>

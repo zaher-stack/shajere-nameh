@@ -67,6 +67,39 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
         await _handleTelegramUri(initial);
       }
     } catch (_) {}
+    unawaited(_resumeTelegramLink());
+  }
+
+  /// بازگشت خودکار به مبدأ: اگر کاربر بعد از اشتراک شماره در ربات، برنامه را
+  /// از نو باز کند (پروسس قبلی کشته شده بود)، شمارهٔ ثبت‌شدهٔ روی سرور را
+  /// پیدا می‌کنیم و ورود را همین‌جا کامل می‌کنیم.
+  Future<void> _resumeTelegramLink() async {
+    try {
+      final pending = await loadTgPending();
+      if (pending == null || _tgHandling || busy || !mounted) return;
+      final phone = await fetchTelegramLinkedPhone(pending.token);
+      if (phone == null || _tgHandling || !mounted) return;
+      _tgHandling = true;
+      final outcome = await verifyTelegramPhoneOnServer(phone);
+      if (outcome.type == TgLoginOutcomeType.success) {
+        await establishTelegramSession(outcome.personId, outcome.token,
+            deviceCredential: outcome.deviceCredential);
+        await clearTgPending();
+        tgSignalLoginDone(pending.token);
+      }
+      _tgHandling = false;
+      if (!mounted) return;
+      if (outcome.type == TgLoginOutcomeType.success) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr('خوش آمدید! ورود با موفقیت انجام شد ✓'))));
+        await Future.delayed(const Duration(milliseconds: 900));
+        if (mounted) _finish();
+        return;
+      }
+      setState(() => message = tgOutcomeMessage(outcome));
+    } catch (_) {
+      _tgHandling = false;
+    }
   }
 
   Future<void> _handleTelegramUri(Uri uri) async {
