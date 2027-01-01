@@ -204,7 +204,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           content:       SelectableText(
             tr('برای بازکردن صفحهٔ رسمی انتخاب ایمیل گوگل (و محدودکردن ورود فقط به reza.ahmadi.baneh@gmail.com)، ') +
             tr('متغیرهای GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در سرور ثبت کنید.\n\n') +
-            'Redirect URI:\nhttps://shajare.payeshschool.ir/api/admin/auth/google/callback\n\n' +
+            'Redirect URI:\nhttps://85.133.145.228/api/admin/auth/google/callback\\n(backup domain: https://shajare.payeshschool.ir/api/admin/auth/google/callback)\n\n' +
             tr('در حال حاضر می‌توانید با «رمز مدیریت» وارد شوید و بعد از نخستین ورود، اثر انگشت فعال می‌شود.'),
             style: TextStyle(fontSize: 12.5, height: 1.7),
           ),

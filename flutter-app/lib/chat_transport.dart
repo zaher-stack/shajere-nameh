@@ -21,9 +21,9 @@ class ChatBackendConfig {
   static const String _kApiUrlPref = 'chat_api_url';
   // پیش‌فرض داخلیِ سرور خودمان — حتی بدون --dart-define هم ارتباط برقرار باشد
   static const String _compiledWs = String.fromEnvironment('CHAT_WS_URL',
-      defaultValue: 'wss://shajare.payeshschool.ir/ws');
+      defaultValue: 'wss://85.133.145.228/ws');
   static const String _compiledApi = String.fromEnvironment('CHAT_API_URL',
-      defaultValue: 'https://shajare.payeshschool.ir/api');
+      defaultValue: 'https://85.133.145.228/api');
 
   static String? _wsUrl = _compiledWs;
   static String? _apiUrl = _compiledApi;
@@ -56,7 +56,7 @@ class ChatBackendConfig {
   /// جست‌وجوی خودکار میزبان خاموش می‌شود.
   static bool get _explicitCustom =>
       _compiledApi.isNotEmpty &&
-      _compiledApi != 'https://shajare.payeshschool.ir/api';
+      _compiledApi != 'https://85.133.145.228/api';
 
   static List<String> _orderedHosts() {
     final preferred = <String>[];

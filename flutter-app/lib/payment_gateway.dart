@@ -80,7 +80,7 @@ class Gateway {
             'amount': amountToman,
             'currency': 'IRT',
             'description': desc,
-            'callback_url': 'https://shajare.payeshschool.ir/callback',
+            'callback_url': 'https://85.133.145.228/callback',
           });
           final r = await _post(
               'https://api.zarinpal.com/pg/v4/payment/request.json', body, {});
@@ -111,7 +111,7 @@ class Gateway {
           final body = jsonEncode({
             'merchant': config.merchantId,
             'amount': amountToman * 10,
-            'callbackUrl': 'https://shajare.payeshschool.ir/callback',
+            'callbackUrl': 'https://85.133.145.228/callback',
             'description': desc,
           });
           final r = await _post('https://gateway.zibal.ir/v1/request', body, {});

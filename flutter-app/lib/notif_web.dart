@@ -158,7 +158,7 @@ Future<void> ensureWebPushSubscribed(String uid) async {
     if (pm == null || pm.isUndefinedOrNull) return;
 
     final apiBase = (ChatBackendConfig.resolvedApiBase() ??
-            'https://shajare.payeshschool.ir/api')
+            'https://85.133.145.228/api')
         .replaceAll(RegExp(r'/+$'), '');
 
     var sub = await pm

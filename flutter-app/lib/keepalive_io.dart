@@ -87,9 +87,9 @@ class _BgNotifTaskHandler extends TaskHandler {
       // این فهرست باید با ChatBackendConfig.candidateHosts هم‌گام بماند.
       final chosenHost = (prefs.getString('api_host_chosen_v1') ?? '').trim();
       const candidateHosts = [
+        '85.133.145.228',
         'shajare.payeshschool.ir',
-        'bagzadeh.payeshschool.ir',
-        '85.133.145.228'
+        'bagzadeh.payeshschool.ir'
       ];
       final host =
           candidateHosts.contains(chosenHost) ? chosenHost : candidateHosts.first;

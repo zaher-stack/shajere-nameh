@@ -63,7 +63,7 @@ class CallLauncher {
   }
 
   static String _serverOrigin() {
-    final api = ChatBackendConfig.resolvedApiBase() ?? 'https://shajare.payeshschool.ir/api';
+    final api = ChatBackendConfig.resolvedApiBase() ?? 'https://85.133.145.228/api';
     return api.replaceAll(RegExp(r'/api/?$'), '').replaceAll(RegExp(r'/+$'), '');
   }
 

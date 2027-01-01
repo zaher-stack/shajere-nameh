@@ -69,7 +69,7 @@ class _AdminStorageScreenState extends State<AdminStorageScreen> {
   }
 
   String _apiBase() {
-    final raw = ChatBackendConfig.resolvedApiBase() ?? 'https://shajare.payeshschool.ir/api';
+    final raw = ChatBackendConfig.resolvedApiBase() ?? 'https://85.133.145.228/api';
     return raw.endsWith('/api') ? raw : '$raw/api';
   }
 
