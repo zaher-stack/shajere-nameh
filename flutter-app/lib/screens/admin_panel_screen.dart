@@ -3108,9 +3108,9 @@ class _OnlineUsersTabState extends State<_OnlineUsersTab> {
                         final name =
                             p?.displayName ?? (uid.isEmpty ? tr('کاربر مهمان') : uid);
                         final place = (p?.birthPlace?.isNotEmpty ?? false)
-                            ? p!.birthPlace
+                            ? soraniIfCkb(p!.birthPlace)
                             : ((p?.address?.isNotEmpty ?? false)
-                                ? p!.address
+                                ? soraniIfCkb(p!.address)
                                 : tr('نامشخص'));
                         return Card(
                           margin: const EdgeInsets.only(bottom: 6),

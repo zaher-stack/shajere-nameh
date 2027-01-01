@@ -330,7 +330,7 @@ class _PersonScreenState extends State<PersonScreen> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(p.bio,
+                child: Text(soraniIfCkb(p.bio),
                     style: const TextStyle(height: 1.8, fontSize: 12.5)),
               ),
             ),
@@ -710,7 +710,7 @@ class _ContactCardState extends State<_ContactCard> {
             ),
             const SizedBox(height: 10),
             if (mob.isNotEmpty) _row(Icons.phone_rounded, mob),
-            if (addr.isNotEmpty) _row(Icons.location_on_rounded, addr),
+            if (addr.isNotEmpty) _row(Icons.location_on_rounded, soraniIfCkb(addr)),
             if (mob.isEmpty && addr.isEmpty)
                     Text(tr('ثبت نشده'),
                   style: TextStyle(color: Brand.textMuted)),
@@ -985,7 +985,7 @@ List<ProsePart> buildFamilyProseParts(Person p,
     }
   } else if (hasFallbackPartnerName) {
     add(isMe ? tr(' همسر شما ') : tr(' همسرش '));
-    add(p.partnerName, bold: true);
+    add(soraniIfCkb(p.partnerName), bold: true);
     add(tr(' است.'));
   } else if (rawSpouses.isEmpty) {
     // تنها وقتی هیچ همسری در کل شجره‌نامه ثبت نشده (نه زمانی که به علت حریم پنهان است)
@@ -1896,21 +1896,21 @@ class _IdentityCard extends StatelessWidget {
     final rows = <Widget>[];
     if (!isFemale) {
       if (father != null && father.name.isNotEmpty) {
-        rows.add(_row(tr('نام پدر'), father.name));
+        rows.add(_row(tr('نام پدر'), father.displayName));
       }
       final brothers = data
           .siblingsIds(p.id)
           .map((e) => data.byId(e))
           .whereType<Person>()
           .where((s) => s.gender == 'Male' && s.name.isNotEmpty)
-          .map((s) => shortName(s.name))
+          .map((s) => shortName(s.displayName))
           .toList();
       if (brothers.isNotEmpty) {
         rows.add(_row(tr('نام برادران'), brothers.join('، ')));
       }
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      rows.add(_row(tr('اهل'), p.surnameAtBirth));
+      rows.add(_row(tr('اهل'), soraniIfCkb(p.surnameAtBirth)));
     }
     return Card(
       child: Padding(

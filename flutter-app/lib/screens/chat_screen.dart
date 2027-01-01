@@ -1807,7 +1807,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final me = AppData.instance.byId(Session.myId);
     final name = me?.displayName ?? Session.myId;
     final branch = (me?.subClanId != null
-            ? AppData.instance.clanById(me!.subClanId!)?.name
+            ? AppData.instance.clanById(me!.subClanId!)?.displayName
             : null) ??
         '';
     final noteCtrl = TextEditingController();

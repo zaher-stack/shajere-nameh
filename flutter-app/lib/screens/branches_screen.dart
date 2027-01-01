@@ -80,7 +80,7 @@ class BranchesScreen extends StatelessWidget {
                     ),
                     Expanded(
                       child: Text(
-                        c.name,
+                        c.displayName,
                         style: TextStyle(
                           fontSize: depth == 0 ? 17 : 15,
                           fontWeight: FontWeight.bold,
@@ -110,7 +110,7 @@ class BranchesScreen extends StatelessWidget {
                     ),
                   ),
                 if (c.desc.isNotEmpty)
-                  Text(c.desc,
+                  Text(c.displayDesc,
                       style: TextStyle(fontSize: 12, color: subColor)),
                 const SizedBox(height: 4),
                 Row(

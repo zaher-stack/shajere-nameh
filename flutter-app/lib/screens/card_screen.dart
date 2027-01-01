@@ -124,7 +124,7 @@ class _CardScreenState extends State<CardScreen> {
                                 p.gender == 'Male' ? tr('مرد') : p.gender == 'Female' ? tr('زن') : '—'),
                             if (p.subClanId != null)
                               _row(tr('شاخه'),
-                                  data.clanById(p.subClanId!)?.name ?? '—'),
+                                  data.clanById(p.subClanId!)?.displayName ?? '—'),
                             if (p.rootDistance != null)
                               _row(tr('نسل شما تا میرمحمد خان'), '${p.rootDistance}'),
                             if (p.fatherId.isNotEmpty)

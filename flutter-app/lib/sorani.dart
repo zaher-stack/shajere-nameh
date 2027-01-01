@@ -37,6 +37,8 @@ const Map<String, String> _kSoraniDict = {
   'بیگم': 'بیگم',
   'توکلی': 'تەوەکولی',
   'ثریا': 'سورەیا',
+  'ظاهر': 'زاهیر',
+  'ذوالفقار': 'زوڵفەقار',
   'جبرئیل': 'جەبرئیل',
   'جلال': 'جەلال',
   'جلیل': 'جەلیل',
@@ -263,6 +265,14 @@ String _soraniWord(String raw) {
     }
     if (i == chars.length - 1 && ch == 'ه' && _soraniIsConsonant(prev)) {
       b.write('ە');
+      continue;
+    }
+    if (ch == 'ظ' || ch == 'ذ' || ch == 'ض') {
+      b.write('ز');
+      continue;
+    }
+    if (ch == 'ث') {
+      b.write('س');
       continue;
     }
     b.write(ch);

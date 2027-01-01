@@ -125,6 +125,10 @@ class Person {
       };
 }
 
+/// در حالت کردی، متن دادهٔ شجره (مکان، شغل، شرح حال…) را سورانی می‌کند؛ در فارسی دست‌نخورده.
+String soraniIfCkb(String v) =>
+    (v.isEmpty || currentLang != AppLang.ckb) ? v : soraniConvert(v);
+
 class SubClan {
   final int id;
   final String name, anchor, desc;
@@ -138,6 +142,11 @@ class SubClan {
     this.parent,
     this.council,
   });
+
+  String get displayName =>
+      currentLang == AppLang.ckb ? soraniConvert(name) : name;
+  String get displayDesc =>
+      currentLang == AppLang.ckb ? soraniConvert(desc) : desc;
 
   factory SubClan.fromJson(Map<String, dynamic> j) {
     return SubClan(

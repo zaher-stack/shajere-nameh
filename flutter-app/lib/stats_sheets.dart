@@ -346,7 +346,7 @@ void showBranchStatsSheet(BuildContext context, SubClan c) {
 
   _showSheet(
     context,
-    c.name,
+    c.displayName,
     c.anchor.isNotEmpty ? tr('جزئیات زیرمجموعهٔ این شاخه') : tr('جزئیات این شاخه'),
     [
       const SizedBox(height: 12),
@@ -446,7 +446,7 @@ List<Widget> _villageSection(List<Person> people, BuildContext context) {
             side: const BorderSide(color: Color(0xFFEAD9B5)),
             avatar: const Icon(Icons.place_rounded,
                 size: 15, color: Color(0xFFB45309)),
-            label: Text('${e.key} (${_fa(e.value.length)})',
+            label: Text('${soraniIfCkb(e.key)} (${_fa(e.value.length)})',
                 style: const TextStyle(fontSize: 11.5)),
             onPressed: () => _showVillageSheet(context, e.key, e.value),
           ),
