@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
   <title>بگ‌زاده‌های بانه</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="flutter_bootstrap.js?v=1.17.46-214" as="script">
+  <link rel="preload" href="flutter_bootstrap.js?v=1.17.47-215" as="script">
   <script>
     // شروع موازی دانلود هسته Wasm — فقط اگر مرورگر دقیقاً همان بررسی‌های dart2wasm بوت‌استرپ را پاس کند؛
     // در غیر این صورت هیچ پیش‌بارگیری انجام نمی‌شود و مسیر JS قبلی دست‌نخورده می‌ماند.
@@ -127,7 +127,7 @@
       <div class="sk-row"><div class="sk-ava"></div><div class="sk-lines"><div class="sk-l1 mid"></div><div class="sk-l2"></div></div></div>
     </div>
     <button class="sp-retry" id="sp-retry" onclick="location.reload()">تلاش مجدد</button>
-    <div class="sp-ver">v1.17.46</div>
+    <div class="sp-ver">v1.17.47</div>
   </div>
   <div id="pwa-install-banner">
     <div class="pwa-ico">📥</div>
@@ -306,7 +306,7 @@
         if (booted()) return;
         dropPending();
         var s = document.createElement('script');
-        s.src = origin + '/flutter_bootstrap.js?v=1.17.46-214';
+        s.src = origin + '/flutter_bootstrap.js?v=1.17.47-215';
         s.async = true;
         s.onerror = function () { nextBootstrap(); };
         pending.push(s);
