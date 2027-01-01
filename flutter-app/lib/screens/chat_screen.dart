@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import '../channels.dart';
 import '../chat.dart';
+import '../sessions.dart';
 import '../chat_transport.dart';
 import '../data.dart';
 import '../funds.dart';
@@ -3214,6 +3215,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ),
                                   ),
                                 ),
+                                if ('${m['mdact'] ?? ''}' == '1' && !mine)
+                                  _mdAlertActions(p, m),
                               ],
                             );
                           },
@@ -3367,6 +3370,78 @@ class _ChatScreenState extends State<ChatScreen> {
                 },
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mdAlertActions(TelegramPalette p, Map<String, dynamic> m) {
+    final uid = '${m['mduid'] ?? ''}';
+    final key = '${m['mdkey'] ?? ''}';
+    final model = '${m['mdmodel'] ?? ''}';
+    final serial = '${m['mdserial'] ?? ''}';
+    final du = '${m['mddu'] ?? ''}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.verified_rounded, size: 16),
+              label: Text(tr('خودم هستم')),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2E9F4C),
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(42),
+              ),
+              onPressed: () async {
+                await Sessions.trustDevice(
+                    uid: uid, deviceKey: key, model: model, serial: serial);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(tr('این دستگاه به دستگاه‌های مورد اعتماد شما اضافه شد.'))));
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.block_rounded, size: 16),
+              label: Text(tr('من نبودم؛ این دستگاه بلاک شود')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFE53935),
+                side: const BorderSide(color: Color(0xFFE53935)),
+                minimumSize: const Size.fromHeight(42),
+              ),
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                    title: Text(tr('مسدودسازی دستگاه')),
+                    content: Text(tr('این دستگاه فوراً مسدود می‌شود، نشست‌های آن از حساب خارج می‌شود و گزارش آن (کاربر، مدل دستگاه و زمان) برای مدیر ارسال خواهد شد. ادامه می‌دهید؟')),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(c, false),
+                          child: Text(tr('لغو'))),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(c, true),
+                          child: Text(tr('بله، بلاک شود'))),
+                    ],
+                  ),
+                );
+                if (ok != true || !mounted) return;
+                await Sessions.reportSuspectDevice(
+                    uid: uid,
+                    deviceKey: key,
+                    model: model,
+                    serial: serial,
+                    du: du);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(tr('دستگاه مسدود شد و گزارش برای مدیر ارسال شد.'))));
+              },
+            ),
+          ),
         ],
       ),
     );

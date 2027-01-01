@@ -7,6 +7,7 @@ import 'app_secret.dart';
 import 'chat_transport.dart';
 import 'data.dart';
 import 'session.dart';
+import 'sessions.dart';
 
 const _b32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -190,6 +191,7 @@ Future<InviteRedeemResult> redeemInviteOnServer(
   try {
     final api = ChatBackendConfig.resolvedApiBase();
     if (api == null) return const InviteRedeemResult(ok: false, error: 'offline');
+    final ident = await Sessions.deviceIdentity();
     final resp = await Net.client.post(
           Uri.parse('$api/invites/redeem'),
           headers: {'Content-Type': 'application/json'},
@@ -197,6 +199,9 @@ Future<InviteRedeemResult> redeemInviteOnServer(
             'code': code.trim().toUpperCase(),
             'device_id': deviceId,
             'device_label': deviceLabel,
+            'device_model': ident['model'] ?? '',
+            'device_serial': ident['serial'] ?? '',
+            'device_key': ident['key'] ?? '',
           }),
         )
         .timeout(const Duration(seconds: 8));
@@ -222,6 +227,7 @@ Future<String?> issueServerSession(
     if (api == null || uid.isEmpty) return null;
     // ورود قدم‌به‌قدم/ویزارد هرگز برای پروفایل فوت‌شده نشست نمی‌خواهد (سرور هم رد می‌کند).
     if (AppData.instance.byId(uid)?.deceased == true) return null;
+    final ident = await Sessions.deviceIdentity();
     final resp = await Net.client.post(
           Uri.parse('$api/auth/session'),
           headers: {
@@ -234,6 +240,9 @@ Future<String?> issueServerSession(
             'entry_method': entryMethod,
             'device_id': deviceId,
             'device_label': deviceLabel,
+            'device_model': ident['model'] ?? '',
+            'device_serial': ident['serial'] ?? '',
+            'device_key': ident['key'] ?? '',
             if (Session.deviceCredential.isNotEmpty)
               'device_credential': Session.deviceCredential,
           }),

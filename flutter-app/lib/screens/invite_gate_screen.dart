@@ -83,7 +83,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
       final outcome = await verifyTelegramPhoneOnServer(phone);
       if (outcome.type == TgLoginOutcomeType.success) {
         await establishTelegramSession(outcome.personId, outcome.token,
-            deviceCredential: outcome.deviceCredential);
+            deviceCredential: outcome.deviceCredential, phoneIntl: phone);
         await clearTgPending();
         tgSignalLoginDone(pending.token);
       }

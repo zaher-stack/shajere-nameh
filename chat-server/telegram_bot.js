@@ -496,25 +496,18 @@ async function handleMessage(msg) {
     console.log(`[tg] login contact chat=${chatId} kind=${isWeb ? 'web' : 'native'}`);
     // بازگشت خودکار به مبدأ: ثبت شماره روی سرور تا اپ بدون دکمهٔ ادامه وارد شود.
     const registered = await registerTgLink(entry.token, phone);
-    const links = buildAppLinks(entry.token, phone, isWeb);
-    // دکمهٔ اصلی همیشه به مبدأ همان درخواست برمی‌گردد:
-    // درخواست از برنامهٔ نصب‌شده → «بازگشت به برنامه»؛ از وب → «بازگشت به مرورگر».
-    const backLabel = isWeb ? '🌐 بازگشت به مرورگر' : '📲 بازگشت به برنامه';
+    // طبق دستور مدیر: هیچ لینکی به کاربر تحویل داده نمی‌شود؛ فقط یک پیام
+    // اطلاع‌رسانی که به مبدأ درخواست (برنامه یا مرورگر) برگردد.
+    // تکمیل خودکار ورود در مبدأ با نظرسنجی اپ روی رجیستری سرور انجام می‌شود.
     const backTarget = isWeb ? 'مرورگر' : 'برنامه';
-    const kb = [[{ text: backLabel, url: links[0] }]];
-    if (links[1]) kb.push([{ text: '↩️ لینک جایگزین اول', url: links[1] }]);
-    if (links[2]) kb.push([{ text: '↩️ لینک جایگزین دوم', url: links[2] }]);
-    const head = registered
-      ? `✅ شماره دریافت شد.\n\n<b>ورودتان خودکار کامل می‌شود.</b>`
-      : `✅ شماره دریافت شد.`;
-    const foot = registered
-      ? `\n\n👇 <b>همین حالا به ${backTarget} برگردید</b> تا ورودتان کامل شود.\nاگر ${backTarget} باز نشد، روی دکمهٔ زیر بزنید:`
-      : `\n\n👇 برای تکمیل ورود، روی دکمهٔ زیر بزنید و به ${backTarget} برگردید.`;
+    const autoLine = registered
+      ? `\n\n<b>ورودتان به‌صورت خودکار کامل می‌شود.</b>`
+      : ``;
     await sendMessage(
       chatId,
-      head + foot +
-        (links.length > 1 ? `\n\nاگر دکمهٔ اول باز نشد، لینک‌های جایگزین را امتحان کنید.` : ``),
-      { inline_keyboard: kb }
+      `✅ شماره دریافت شد.${autoLine}\n\n` +
+        `👇 لطفاً همین حالا به <b>${backTarget}</b> برگردید و آن را بررسی کنید؛ ورود باید خودکار کامل شده باشد.\n\n` +
+        `اگر وارد نشدید، از داخل <b>${backTarget}</b> گزینهٔ «ورود با تلگرام» را دوباره بزنید.`
     );
     return;
   }

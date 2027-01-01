@@ -112,7 +112,9 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
 
   /// هویت بصری صفحه (ساده و سبک، به‌سبک تلگرام): پس‌زمینه با دارک‌مد کاربر
   /// می‌خواند و رنگ اصلی دکمهٔ «بعدی» آبی تلگرام است.
-  static const Color _tgBlue = Color(0xFF2AABEE);
+  // آبی رسمی تلگرام
+  static const Color _tgBlue = Color(0xFF229ED9);
+  static const Color _tgBlueLight = Color(0xFF2AABEE);
 
   /// نام کشور فعلی بر اساس پیش‌شماره (پیش‌فرض: ایران).
   String _countryName() => ccCtrl.text.trim() == '964'
@@ -324,7 +326,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
     }
     if (outcome.type == TgLoginOutcomeType.success) {
       await establishTelegramSession(outcome.personId, outcome.token,
-          deviceCredential: outcome.deviceCredential);
+          deviceCredential: outcome.deviceCredential, phoneIntl: phone);
       tgSignalLoginDone(token);
     }
     if (!mounted) return;
@@ -434,13 +436,31 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
               children: [
                 Center(
                   child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: const BoxDecoration(
-                      color: _tgBlue,
+                    width: 86,
+                    height: 86,
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [_tgBlueLight, _tgBlue],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: _tgBlue.withOpacity(0.35),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
                     ),
-                    child: const Icon(Icons.send_rounded,
-                        size: 32, color: Colors.white),
+                    child: Transform.rotate(
+                      angle: -0.42,
+                      child: const Padding(
+                        padding: EdgeInsets.only(right: 6, top: 2),
+                        child: Icon(Icons.send_rounded,
+                            size: 42, color: Colors.white),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -471,6 +491,25 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
         Widget formPanel() => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [_tgBlueLight, _tgBlue],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _tgBlue.withOpacity(0.30),
+                        blurRadius: 16,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
                 // ردیف کشور (بازکردن انتخاب‌گر کشور)
                 InkWell(
                   onTap: _busy ? null : _pickCountry,
@@ -486,10 +525,10 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                         Expanded(
                           child: Text(
                             _countryName(),
-                            style: TextStyle(fontSize: 16, color: fg),
+                            style: TextStyle(fontSize: 16, color: Colors.white),
                           ),
                         ),
-                        Icon(Icons.arrow_drop_down_rounded, color: muted),
+                        const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70),
                       ],
                     ),
                   ),
@@ -510,13 +549,22 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                           fontSize: 17,
                           letterSpacing: 1.2,
                           fontWeight: FontWeight.bold,
-                          color: fg,
+                          color: Colors.white,
                         ),
                         inputFormatters: [
                           LatinDigitsInputFormatter(),
                           LengthLimitingTextInputFormatter(4),
                         ],
-                        decoration: underline(null).copyWith(prefixText: '+'),
+                        decoration: underline(null).copyWith(
+                          prefixText: '+',
+                          enabledBorder: const UnderlineInputBorder(
+                              borderSide: BorderSide(color: Colors.white54)),
+                          focusedBorder: const UnderlineInputBorder(
+                              borderSide:
+                                  BorderSide(color: Colors.white, width: 2)),
+                          border: const UnderlineInputBorder(
+                              borderSide: BorderSide(color: Colors.white54)),
+                        ),
                         onChanged: (_) => _onInputChanged(),
                         onSubmitted: (_) => _start(),
                       ),
@@ -531,19 +579,35 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                           fontSize: 17,
                           letterSpacing: 1.5,
                           fontWeight: FontWeight.bold,
-                          color: fg,
+                          color: Colors.white,
                         ),
                         inputFormatters: [
                           LatinDigitsInputFormatter(),
                           LengthLimitingTextInputFormatter(11),
                         ],
-                        decoration: underline('912 345 6789'),
+                        decoration: underline('912 345 6789').copyWith(
+                          hintStyle: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 16,
+                              letterSpacing: 1.2),
+                          enabledBorder: const UnderlineInputBorder(
+                              borderSide: BorderSide(color: Colors.white54)),
+                          focusedBorder: const UnderlineInputBorder(
+                              borderSide:
+                                  BorderSide(color: Colors.white, width: 2)),
+                          border: const UnderlineInputBorder(
+                              borderSide: BorderSide(color: Colors.white54)),
+                        ),
                         onChanged: (_) => _onInputChanged(),
                         onSubmitted: (_) => _start(),
                       ),
                     ),
                   ],
                 ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
                 if (_message.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   messageText(),
@@ -642,7 +706,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  tr('پس از اشتراک شماره در ربات، دکمهٔ «تأیید و ادامه» را بزنید تا به برنامه برگردید.'),
+                  tr('پس از اشتراک شماره در ربات، به برنامه برگردید؛ ورودتان خودکار کامل می‌شود.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, height: 1.5, color: muted),
                 ),

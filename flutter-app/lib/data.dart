@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'crypto.dart';
+import 'sorani.dart';
 import 'fast_gunzip.dart';
 import 'web_blob_store.dart';
 import 'search/search_options.dart';
@@ -93,7 +94,11 @@ class Person {
     );
   }
 
-  String get displayName => name.isEmpty ? tr('(نامشخص)') : name;
+  String get displayName {
+    if (name.isEmpty) return tr('(نامشخص)');
+    // در حالت کردی، نام با موتور نوشتاری سورانی نمایش داده می‌شود.
+    return currentLang == AppLang.ckb ? soraniConvert(name) : name;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -1628,6 +1633,16 @@ class AppData {
       for (final v in raw) {
         final n = _normalizeSearchField(v, cat);
         if (n.isNotEmpty) res.add(n);
+        // جستجو با املای سورانی هم بیابد: شکل سورانی‌شدهٔ فیلد هم ایندکس می‌شود.
+        if (cat == SearchCategory.names ||
+            cat == SearchCategory.places ||
+            cat == SearchCategory.biography) {
+          final sv = soraniConvert(v);
+          if (sv != v) {
+            final sn = _normalizeSearchField(sv, cat);
+            if (sn.isNotEmpty && sn != n) res.add(sn);
+          }
+        }
       }
       return res.isEmpty ? _SearchEntry._emptyStrings : res;
     }

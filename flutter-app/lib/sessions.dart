@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'i18n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'data.dart';
+import 'chat_transport.dart';
+import 'device_ua.dart';
 import 'net_client.dart';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +31,10 @@ class UserSession {
   String inv;
   String em;
 
+  /// کلید هویت دستگاه (سریال‌محور یا مدل‌محور) و سریال دستگاه
+  String dk;
+  String ds;
+
   UserSession({
     required this.id,
     required this.uid,
@@ -39,6 +46,8 @@ class UserSession {
     this.du = '',
     this.inv = '',
     this.em = '',
+    this.dk = '',
+    this.ds = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -52,6 +61,8 @@ class UserSession {
         if (du.isNotEmpty) 'du': du,
         if (inv.isNotEmpty) 'inv': inv,
         if (em.isNotEmpty) 'em': em,
+        if (dk.isNotEmpty) 'dk': dk,
+        if (ds.isNotEmpty) 'ds': ds,
       };
 
   static UserSession fromJson(Map<String, dynamic> j) => UserSession(
@@ -65,6 +76,8 @@ class UserSession {
         du: '${j['du'] ?? ''}',
         inv: '${j['inv'] ?? ''}',
         em: '${j['em'] ?? ''}',
+        dk: '${j['dk'] ?? ''}',
+        ds: '${j['ds'] ?? ''}',
       );
 }
 
@@ -107,6 +120,103 @@ class Sessions {
     return deviceLabel();
   }
 
+  static String webModelFromUA(String ua) {
+    final str = ua.trim();
+    if (str.isEmpty) return '';
+    if (str.contains('iPhone')) return 'iPhone';
+    if (str.contains('iPad')) return 'iPad';
+    final m = RegExp(r'Android [^;]+;\s*([^;)]+?)(?:\s+Build/|\))').firstMatch(str);
+    if (m != null) {
+      var model = (m.group(1) ?? '').trim();
+      model = model.replaceAll(RegExp(r'\s+Build/.*$'), '').trim();
+      if (model.isNotEmpty) return model;
+    }
+    return '';
+  }
+
+  /// هویت دقیق دستگاه: مدل + سریال/شناسهٔ سخت‌افزاری (key)؛
+  /// تا همان گوشی با برنامهٔ نصبی و با وب یک دستگاه شناخته شود.
+  static Future<Map<String, String>> deviceIdentity() async {
+    try {
+      if (kIsWeb) {
+        final model = webModelFromUA(webUserAgent());
+        final du = await deviceId();
+        return {
+          'model': model,
+          'serial': '',
+          'key': model.isNotEmpty ? 'model:${model.toLowerCase()}' : 'du:$du',
+        };
+      }
+      final plugin = DeviceInfoPlugin();
+      final os = Platform.operatingSystem.toLowerCase();
+      if (os == 'android') {
+        final ai = await plugin.androidInfo;
+        final model = ai.model.toString().trim();
+        var serial = '';
+        try {
+          final v = (ai as dynamic).androidId;
+          if (v != null) serial = '$v'.trim();
+        } catch (_) {}
+        final du = await deviceId();
+        final key = serial.isNotEmpty && serial != 'unknown'
+            ? 'sn:$serial'
+            : (model.isNotEmpty ? 'model:${model.toLowerCase()}' : 'du:$du');
+        return {'model': model, 'serial': serial, 'key': key};
+      } else if (os == 'ios') {
+        final ii = await plugin.iosInfo;
+        final model = ii.model.toString().trim();
+        var serial = '';
+        try {
+          final v = (ii as dynamic).identifierForVendor;
+          if (v != null) serial = '$v'.trim();
+        } catch (_) {}
+        final du = await deviceId();
+        final key = serial.isNotEmpty
+            ? 'sn:$serial'
+            : (model.isNotEmpty ? 'model:${model.toLowerCase()}' : 'du:$du');
+        return {'model': model, 'serial': serial, 'key': key};
+      }
+    } catch (_) {}
+    final du = await deviceId();
+    return {'model': deviceLabel(), 'serial': '', 'key': 'du:$du'};
+  }
+
+  static String deviceKeyOf(UserSession s) {
+    if (s.dk.startsWith('sn:') || s.dk.startsWith('model:')) return s.dk;
+    if (s.dk.isNotEmpty) return s.dk;
+    if (s.ds.isNotEmpty) return 'sn:${s.ds}';
+    if (s.du.isNotEmpty) {
+      final dev = s.device.trim();
+      if (dev.isNotEmpty && dev != tr('مرورگر وب') && !dev.contains('اندروید')) {
+        return 'model:${dev.toLowerCase()}';
+      }
+      return s.du;
+    }
+    if (s.device.isNotEmpty) return 'model:${s.device.trim().toLowerCase()}';
+    return s.id;
+  }
+
+  static String entryMethodLabel(String em) {
+    final v = em.trim();
+    switch (v) {
+      case 'telegram_bot':
+      case 'telegram':
+        return tr('تلگرام');
+      case 'invite_code':
+        return tr('کد دعوت');
+      case 'verified_identity':
+        return tr('احراز هویت پله‌ای');
+      case 'wizard':
+        return tr('ورود قدم‌به‌قدم');
+      case 'device_credential':
+        return tr('ورود با اعتبار دستگاه');
+      case 'session_rotation':
+        return tr('تمدید نشست');
+      default:
+        return v;
+    }
+  }
+
   static Future<Map<String, String>> _geo() async {
     try {
       final resp = await Net.client.get(Uri.parse('https://ipapi.co/json/'))
@@ -144,7 +254,15 @@ class Sessions {
       final dl = deviceLabel();
       if (!kIsWeb && dl != 'نامشخص' && dl != tr('نامشخص') && Blocklist.isBlocked(dl)) return true;
       final du = await deviceId();
-      return Blocklist.isBlocked(du);
+      if (Blocklist.isBlocked(du)) return true;
+      final ident = await deviceIdentity();
+      final k = (ident['key'] ?? '').trim();
+      if (k.isNotEmpty && Blocklist.isBlocked(k)) return true;
+      final ser = (ident['serial'] ?? '').trim();
+      if (ser.isNotEmpty && Blocklist.isBlocked(ser)) return true;
+      final model = (ident['model'] ?? '').trim();
+      if (!kIsWeb && model.isNotEmpty && Blocklist.isBlocked(model)) return true;
+      return false;
     } catch (_) {
       return false;
     }
@@ -167,19 +285,25 @@ class Sessions {
     final geo = await _geo();
     final du = await deviceId();
     final inv = (prefs.getString('inviter') ?? '').trim();
-    final em = (prefs.getString('entry_method') ?? '').trim().isNotEmpty
-        ? prefs.getString('entry_method')!
-        : (inv.isNotEmpty ? tr('کد دعوت') : tr('ورود مستقیم'));
+    final em = entryMethodLabel(
+        (prefs.getString('entry_method') ?? '').trim().isNotEmpty
+            ? prefs.getString('entry_method')!
+            : (inv.isNotEmpty ? 'invite_code' : 'ورود مستقیم'));
     final id = 'sn${DateTime.now().millisecondsSinceEpoch}';
     currentId = id;
     await prefs.setString('session_id', id);
     await prefs.setString('session_uid', uid);
-    final deviceLabel = await deviceModel();
+    final ident = await deviceIdentity();
+    final deviceLabel = (ident['model'] ?? '').trim().isNotEmpty
+        ? ident['model']!
+        : await deviceModel();
     final s = UserSession(
       id: id,
       uid: uid,
       name: name,
       device: deviceLabel,
+      dk: ident['key'] ?? '',
+      ds: ident['serial'] ?? '',
       ip: geo['ip'] ?? '',
       city: geo['city'] ?? '',
       t: DateTime.now().millisecondsSinceEpoch,
@@ -206,7 +330,129 @@ class Sessions {
       ..sort((a, b) => b.t.compareTo(a.t));
   }
 
-  /// هشدار به مدیر اگر کاربر با بیش از یک دستگاه وارد شده باشد
+  static Future<Set<String>> trustedDeviceKeys(String uid) async {
+    final out = <String>{};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('trusted_device_keys_$uid') ?? '';
+      if (raw.isNotEmpty) {
+        out.addAll(raw.split('|').where((e) => e.isNotEmpty));
+      }
+    } catch (_) {}
+    try {
+      final list =
+          await ChatService.syncLatest('sessions', 'sessions_cache', 'id');
+      for (final m in list) {
+        if ('${m['ty'] ?? ''}' == 'trust' && '${m['uid'] ?? ''}' == uid) {
+          final dv = '${m['dv'] ?? ''}'.trim();
+          if (dv.isNotEmpty) out.add(dv);
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  static Future<void> _saveTrustedLocal(String uid, String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cur = (prefs.getString('trusted_device_keys_$uid') ?? '')
+          .split('|')
+          .where((e) => e.isNotEmpty)
+          .toSet();
+      cur.add(key);
+      await prefs.setString('trusted_device_keys_$uid', cur.join('|'));
+    } catch (_) {}
+  }
+
+  /// «خودم هستم»: دستگاه به فهرست مورد اعتماد کاربر اضافه می‌شود.
+  static Future<bool> trustDevice(
+      {required String uid,
+      required String deviceKey,
+      String model = '',
+      String serial = ''}) async {
+    final key = deviceKey.trim();
+    if (key.isEmpty) return false;
+    await _saveTrustedLocal(uid, key);
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase != null) {
+        await Net.client
+            .post(Uri.parse('$apiBase/me/devices/trust'),
+                headers: Session.authHeaders(jsonContent: true),
+                body: jsonEncode(
+                    {'device_key': key, 'model': model, 'serial': serial}))
+            .timeout(const Duration(seconds: 8));
+      }
+    } catch (_) {}
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await ChatService.post('sessions', {
+        'ty': 'trust',
+        'id': 'trust_${uid}_${key.hashCode}',
+        'uid': uid,
+        'dv': key,
+        't': now,
+      });
+    } catch (_) {}
+    return true;
+  }
+
+  /// «من نبودم»: بلاک سروری دستگاه + خروج فوری نشست‌هایش + گزارش به مدیر.
+  static Future<bool> reportSuspectDevice(
+      {required String uid,
+      required String deviceKey,
+      String model = '',
+      String serial = '',
+      String du = ''}) async {
+    final key = deviceKey.trim();
+    if (key.isEmpty) return false;
+    try {
+      final apiBase = ChatBackendConfig.resolvedApiBase();
+      if (apiBase != null) {
+        await Net.client
+            .post(Uri.parse('$apiBase/me/devices/report-suspect'),
+                headers: Session.authHeaders(jsonContent: true),
+                body: jsonEncode({
+                  'device_key': key,
+                  'model': model,
+                  'serial': serial,
+                  'du': du,
+                }))
+            .timeout(const Duration(seconds: 8));
+      }
+    } catch (_) {}
+    try {
+      await Blocklist.block(model.trim().isNotEmpty ? model.trim() : key,
+          Session.myId,
+          du: du);
+    } catch (_) {}
+    try {
+      await Blocklist.block(key, Session.myId);
+    } catch (_) {}
+    try {
+      final userName = AppData.instance.byId(uid)?.displayName ?? uid;
+      final when = FundRegistry.faJalaliDateTime(DateTime.now());
+      final serialTxt =
+          serial.trim().isNotEmpty ? serial.trim() : tr('نامشخص');
+      await sendToAdmin(
+        tr('🚫 گزارش دستگاه مشکوک'),
+        trf(
+            'کاربر «{0}» ({1}) گزارش داده است که ورود از دستگاه زیر متعلق به او نیست؛ دستگاه فوراً مسدود و نشست‌های آن از حساب خارج شد.\n\nمدل دستگاه: {2}\nسریال دستگاه: {3}\nشناسهٔ دستگاه: {4}\nزمان گزارش: {5}\n\nاین دستگاه در فهرست مسدودشده‌های مدیر قرار گرفت و با هیچ شماره‌ای امکان ورود ندارد.',
+            [
+              userName,
+              uid,
+              model.trim().isNotEmpty ? model.trim() : tr('نامشخص'),
+              serialTxt,
+              key,
+              when,
+            ]),
+        uid: uid,
+      );
+    } catch (_) {}
+    return true;
+  }
+
+  /// هشدار ورود چند‌دستگاهی: یک دستگاه ناشناس و اعتماد‌نشده در ۷ روز اخیر
   static Future<void> checkMultiDevice(
       {required String uid, required String name}) async {
     try {
@@ -214,60 +460,85 @@ class Sessions {
       final weekAgo =
           DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
       final recent = list.where((s) => s.t > weekAgo).toList();
-      // اسم دستگاه = هویت دستگاه (ردیف‌های قدیمی و جدیدِ یک گوشی یکی شمرده شوند)
-      final devices = recent.map((s) => s.du.isNotEmpty ? s.du : s.device).toSet();
-      if (devices.length <= 1) return;
+      final trusted = await trustedDeviceKeys(uid);
+      final byKey = <String, List<UserSession>>{};
+      for (final sess in recent) {
+        byKey.putIfAbsent(deviceKeyOf(sess), () => []).add(sess);
+      }
+      if (byKey.length <= 1) return;
+      final ident = await deviceIdentity();
+      final currentKey = (ident['key'] ?? '').trim();
+      UserSession? suspect;
+      for (final sess in recent) {
+        final k = deviceKeyOf(sess);
+        if (k == currentKey) continue;
+        if (trusted.contains(k)) continue;
+        if (suspect == null || sess.t > suspect.t) suspect = sess;
+      }
+      if (suspect == null &&
+          currentKey.isNotEmpty &&
+          !trusted.contains(currentKey)) {
+        for (final sess in recent) {
+          if (deviceKeyOf(sess) == currentKey &&
+              (suspect == null || sess.t > suspect!.t)) {
+            suspect = sess;
+          }
+        }
+      }
+      if (suspect == null) return;
+      final suspectKey = deviceKeyOf(suspect);
       final prefs = await SharedPreferences.getInstance();
-      final key = 'md_alert_${uid}_${DateTime.now().day}';
-      if (prefs.getBool(key) == true) return;
-      await prefs.setBool(key, true);
+      final dayKey =
+          'md_alert_${uid}_${suspectKey.hashCode}_${DateTime.now().day}';
+      if (prefs.getBool(dayKey) == true) return;
+      await prefs.setBool(dayKey, true);
       final detail = recent
-          .take(4)
-          .map((s) =>
-              '• ${s.device} — ${s.city.isEmpty ? s.ip : s.city} (${_fmt(s.t)})')
+          .take(6)
+          .map((sess) =>
+              '• ${sess.device}${sess.ds.trim().isNotEmpty ? ' (${sess.ds.trim()})' : ''} — ${sess.city.isEmpty ? sess.ip : sess.city} (${_fmt(sess.t)})')
           .join('\n');
-      // ۱) هشدار به مدیر (صندوق پیام)
       await sendToAdmin(
         tr('⚠️ هشدار امنیتی: ورود چند دستگاهی'),
-        trf('کاربر «{0}» در ۷ روز اخیر با {1} دستگاه وارد شده است:\n{2}\n\nلطفاً بررسی کنید آیا خودش بوده است.', [name, devices.length, detail]),
+        trf('کاربر «{0}» در ۷ روز اخیر با {1} دستگاه وارد شده است:\n{2}\n\nدستگاه جدید: {3} ({4})\n\nلطفاً بررسی کنید آیا خودش بوده است.', [name, byKey.length, detail, suspect.device, suspectKey]),
         uid: uid,
       );
-      // ۲) هشدار به خود کاربر + پیام چت از نام مدیر و سوال: آیا این ورود به شماست؟
-      await _notifyUserMultiDevice(uid, name, devices.length, detail);
+      await _notifyUserMultiDevice(uid, name, byKey.length, detail, suspect);
     } catch (_) {}
   }
 
-  /// هشدار چند‌دستوری به خود کاربر: یک پیام اعلان + یک پیام چت از نام مدیر
-  /// که از کاربر می‌پرسد آیا این ورود به خودش relate است. پاسخ کاربر
-  /// در پنل مدیریت (در بالای هشدار) نمایش داده می‌شود.
-  static Future<void> _notifyUserMultiDevice(
-      String uid, String name, int deviceCount, String detail) async {
+  /// هشدار چند‌دستگاهی به خود کاربر: پیام چت از نام مدیر با دو گزینهٔ
+  /// «خودم هستم» و «من نبودم؛ این دستگاه بلاک شود» (دکمه‌ها در حباب پیام).
+  static Future<void> _notifyUserMultiDevice(String uid, String name,
+      int deviceCount, String detail, UserSession suspect) async {
     if (uid.isEmpty) return;
-    final adminId = Session.myId.isNotEmpty
-        ? Session.myId
-        : (adminPersonId().isNotEmpty ? adminPersonId() : 'ADMIN');
+    final adminId = adminPersonId().isNotEmpty
+        ? adminPersonId()
+        : (Session.myId.isNotEmpty ? Session.myId : 'ADMIN');
+    final managerName =
+        AppData.instance.byId(adminId)?.displayName ?? tr('مدیر');
     final dmCh = dmChannelId(adminId, uid);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final question =
-        '⚠️ هشدار ورود چند دستگاهی\n\n'
-        'این حساب در ۷ روز اخیر با $deviceCount دستگاه وارد شده است:\n\n'
-        '$detail\n\n'
-        'آیا این ورود‌ها به خودتان relate است؟\n'
-        'برای پاسخ، در این گفتگو بنویسید: «بله خودم هستم» یا «نه، غیرمجاز است». '
-        'پاسخ شما در پنل مدیریت بررسی خواهد شد.';
-    // ارسال پیام چت از نام مدیر به کاربر
+    final suspectKey = deviceKeyOf(suspect);
+    final question = trf(
+        'حساب شما در ۷ روز اخیر با {0} دستگاه وارد شده است:\n\n{1}\n\nدستگاه جدید: {2}\n\nاگر این ورود از طرف خودتان بوده است، روی «خودم هستم» بزنید تا این دستگاه مورد اعتماد شود. اگر شما نبودید، روی «من نبودم؛ این دستگاه بلاک شود» بزنید تا دستگاه فوراً مسدود، از حساب خارج و گزارش آن برای مدیر ارسال شود.',
+        [deviceCount, detail, suspect.device]);
     try {
       await ChatService.post(dmCh, {
         'ty': 'msg',
         'k': 'mdchk_${now}_$uid',
         'id': 'mdchk_${now}_$uid',
-        'n': tr('هشدار ورود چند دستگاهی'),
+        'n': managerName,
         'x': question,
         'i': adminId,
         't': now,
+        'mdact': '1',
+        'mduid': uid,
+        'mdkey': suspectKey,
+        'mdmodel': suspect.device,
+        'mdserial': suspect.ds,
+        'mddu': suspect.du,
       });
     } catch (_) {}
-    // اعلان (در صورت پشتیبانی)
     if (!kIsWeb) {
       try {
         await NotifService.showAlert(

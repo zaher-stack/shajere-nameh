@@ -1126,6 +1126,26 @@ class Blocklist {
 
   static bool isBlocked(String device) => devices.contains(device);
 
+  static Future<void> _serverSync(String action, String key) async {
+    try {
+      final api = ChatBackendConfig.resolvedApiBase();
+      if (api == null || key.isEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      final tok = (prefs.getString('admin_email_token') ?? '').trim();
+      await Net.client
+          .post(Uri.parse('$api/admin/devices/$action'),
+              headers: {
+                ...Session.authHeaders(jsonContent: true),
+                if (tok.isNotEmpty) 'x-admin-token': tok,
+              },
+              body: jsonEncode({
+                'device_key': key,
+                if (tok.isNotEmpty) 'token': tok,
+              }))
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
+  }
+
   /// مسدودسازی دستگاه؛ اگر شناسهٔ پایدار (du) داده شود فقط همان
   /// دستگاه مسدود می‌شود (نه همهٔ گوشی‌های هم‌مدل)
   static Future<void> block(String device, String by, {String du = ''}) async {
@@ -1139,6 +1159,7 @@ class Blocklist {
       'by': by,
       't': DateTime.now().millisecondsSinceEpoch,
     });
+    await _serverSync('block', key);
   }
 
   static Future<void> unblock(String device) async {
@@ -1151,6 +1172,7 @@ class Blocklist {
       'by': Session.myId,
       't': DateTime.now().millisecondsSinceEpoch,
     });
+    await _serverSync('unblock', device);
     await load();
   }
 }

@@ -890,6 +890,8 @@ const userSessionCache = new Map(); // tokenHash -> { user_id, expires_ms, revok
 const localUserSessions = new Map();
 const localDeviceCredentials = new Map();
 const localInviteCodes = new Map();
+const localBlockedDevices = new Map(); // device_key -> row
+const localTrustedDevices = new Map(); // uid|device_key -> row
 
 async function ensureAuthTables() {
   if (!pool) return;
@@ -933,10 +935,31 @@ async function ensureAuthTables() {
       revoked_ms BIGINT NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_device_credentials_uid ON device_credentials(user_id, revoked);
+    CREATE TABLE IF NOT EXISTS blocked_devices (
+      device_key TEXT PRIMARY KEY,
+      device_du TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      serial TEXT NOT NULL DEFAULT '',
+      user_id TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      blocked_by TEXT NOT NULL DEFAULT '',
+      created_ms BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS trusted_devices (
+      user_id TEXT NOT NULL,
+      device_key TEXT NOT NULL,
+      model TEXT NOT NULL DEFAULT '',
+      serial TEXT NOT NULL DEFAULT '',
+      created_ms BIGINT NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, device_key)
+    );
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_key TEXT NOT NULL DEFAULT '';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_model TEXT NOT NULL DEFAULT '';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_serial TEXT NOT NULL DEFAULT '';
   `);
 }
 
-async function issueUserSession({ userId, deviceId = '', deviceLabel = '', entryMethod = '', ip = '', ttlDays = 90 }) {
+async function issueUserSession({ userId, deviceId = '', deviceLabel = '', entryMethod = '', ip = '', ttlDays = 90, deviceKey = '', deviceModel = '', deviceSerial = '' }) {
   const token = `bgbs_${crypto.randomBytes(24).toString('base64url')}`;
   const tokenHash = hashToken(token);
   const now = Date.now();
@@ -946,6 +969,9 @@ async function issueUserSession({ userId, deviceId = '', deviceLabel = '', entry
     user_id: String(userId).slice(0, 64),
     device_id: String(deviceId || '').slice(0, 96),
     device_label: String(deviceLabel || '').slice(0, 120),
+    device_key: String(deviceKey || '').slice(0, 128),
+    device_model: String(deviceModel || '').slice(0, 120),
+    device_serial: String(deviceSerial || '').slice(0, 96),
     entry_method: String(entryMethod || '').slice(0, 64),
     ip: String(ip || '').slice(0, 64),
     created_ms: now,
@@ -958,15 +984,136 @@ async function issueUserSession({ userId, deviceId = '', deviceLabel = '', entry
   if (pool) {
     await ensureAuthTables();
     await pool.query(
-      `INSERT INTO user_sessions (token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE)`,
-      [row.token_hash, row.user_id, row.device_id, row.device_label, row.entry_method, row.ip, row.created_ms, row.last_seen_ms, row.expires_ms]
+      `INSERT INTO user_sessions (token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked, device_key, device_model, device_serial)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE,$10,$11,$12)`,
+      [row.token_hash, row.user_id, row.device_id, row.device_label, row.entry_method, row.ip, row.created_ms, row.last_seen_ms, row.expires_ms, row.device_key, row.device_model, row.device_serial]
     );
   } else {
     localUserSessions.set(tokenHash, row);
   }
   userSessionCache.set(tokenHash, { user_id: row.user_id, expires_ms: row.expires_ms, revoked: false, cached_at: now });
   return { token, token_hash: tokenHash, expires_ms: expiresMs, user_id: row.user_id };
+}
+
+function deriveDeviceKey({ deviceId = '', deviceLabel = '', deviceModel = '', deviceSerial = '', deviceKey = '' } = {}) {
+  const explicit = String(deviceKey || '').trim();
+  if (explicit) return explicit.slice(0, 128);
+  const serial = String(deviceSerial || '').trim();
+  if (serial && serial !== 'unknown') return ('sn:' + serial).slice(0, 128);
+  let model = String(deviceModel || deviceLabel || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  // برچسب‌های عمومی قدیمی (بدون مدل واقعی) نباید کلید دستگاه شوند
+  if (model.includes('اندروید') || model.includes('مرورگر وب') || model === 'android' || model === 'ios') model = '';
+  if (model) return ('model:' + model).slice(0, 128);
+  const du = String(deviceId || '').trim();
+  if (du) return ('du:' + du).slice(0, 128);
+  return '';
+}
+
+async function findBlockedDevice({ key = '', du = '', serial = '', model = '' } = {}) {
+  const k = String(key || '').trim();
+  const d = String(du || '').trim();
+  const ser = String(serial || '').trim();
+  const m = String(model || '').trim();
+  if (!k && !d && !ser && !m) return null;
+  if (pool) {
+    try {
+      await ensureAuthTables();
+      const r = await pool.query(
+        `SELECT * FROM blocked_devices
+          WHERE ($1 <> '' AND device_key = $1)
+             OR ($2 <> '' AND device_du = $2)
+             OR ($3 <> '' AND serial = $3)
+             OR ($4 <> '' AND lower(model) = lower($4))
+          LIMIT 1`,
+        [k, d, ser, m]
+      );
+      return r.rows.length ? r.rows[0] : null;
+    } catch (_) { return null; }
+  }
+  for (const rec of localBlockedDevices.values()) {
+    if ((k && rec.device_key === k) || (d && rec.device_du === d) ||
+        (ser && rec.serial && rec.serial === ser) ||
+        (m && rec.model && rec.model.toLowerCase() === m.toLowerCase())) return rec;
+  }
+  return null;
+}
+
+async function upsertBlockedDevice({ key, du = '', model = '', serial = '', userId = '', reason = '', blockedBy = '' }) {
+  const now = Date.now();
+  const row = {
+    device_key: String(key || '').slice(0, 128),
+    device_du: String(du || '').slice(0, 96),
+    model: String(model || '').slice(0, 120),
+    serial: String(serial || '').slice(0, 96),
+    user_id: String(userId || '').slice(0, 64),
+    reason: String(reason || '').slice(0, 120),
+    blocked_by: String(blockedBy || '').slice(0, 64),
+    created_ms: now,
+  };
+  if (!row.device_key) return null;
+  if (pool) {
+    await ensureAuthTables();
+    await pool.query(
+      `INSERT INTO blocked_devices (device_key, device_du, model, serial, user_id, reason, blocked_by, created_ms)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (device_key) DO UPDATE SET
+         device_du = EXCLUDED.device_du, model = EXCLUDED.model, serial = EXCLUDED.serial,
+         user_id = EXCLUDED.user_id, reason = EXCLUDED.reason, blocked_by = EXCLUDED.blocked_by`,
+      [row.device_key, row.device_du, row.model, row.serial, row.user_id, row.reason, row.blocked_by, row.created_ms]
+    );
+  } else {
+    localBlockedDevices.set(row.device_key, row);
+  }
+  return row;
+}
+
+async function revokeSessionsForDevice({ key = '', du = '' }) {
+  const k = String(key || '').trim();
+  const d = String(du || '').trim();
+  if (!k && !d) return 0;
+  let n = 0;
+  if (pool) {
+    try {
+      await ensureAuthTables();
+      const r = await pool.query(
+        `UPDATE user_sessions SET revoked = TRUE, revoked_ms = $3, revoked_reason = 'device_blocked'
+          WHERE revoked = FALSE AND (($1 <> '' AND device_key = $1) OR ($2 <> '' AND device_id = $2))
+          RETURNING token_hash`,
+        [k, d, Date.now()]
+      );
+      n = r.rows.length;
+      for (const row of r.rows) userSessionCache.delete(row.token_hash);
+      if (d) {
+        await pool.query(
+          `UPDATE device_credentials SET revoked = TRUE, revoked_ms = $2 WHERE revoked = FALSE AND device_id = $1`,
+          [d, Date.now()]
+        );
+      }
+    } catch (_) {}
+    return n;
+  }
+  for (const row of localUserSessions.values()) {
+    if (!row.revoked && ((k && row.device_key === k) || (d && row.device_id === d))) {
+      row.revoked = true; row.revoked_ms = Date.now(); row.revoked_reason = 'device_blocked';
+      userSessionCache.delete(row.token_hash);
+      n++;
+    }
+  }
+  if (d) {
+    for (const c of localDeviceCredentials.values()) {
+      if (!c.revoked && c.device_id === d) { c.revoked = true; c.revoked_ms = Date.now(); }
+    }
+  }
+  return n;
+}
+
+async function sessionUidFromReq(req, url) {
+  try {
+    const tok = extractSessionToken(req, url);
+    if (!tok) return '';
+    const sv = await validateUserSession(tok, '');
+    return sv.ok ? String(sv.user_id || '') : '';
+  } catch (_) { return ''; }
 }
 
 async function validateUserSession(token, expectedUid = '') {
@@ -983,7 +1130,7 @@ async function validateUserSession(token, expectedUid = '') {
     if (pool) {
       await ensureAuthTables();
       const r = await pool.query(
-        'SELECT user_id, expires_ms, revoked FROM user_sessions WHERE token_hash = $1 LIMIT 1',
+        'SELECT user_id, expires_ms, revoked, device_key FROM user_sessions WHERE token_hash = $1 LIMIT 1',
         [h]
       );
       if (!r.rows.length) {
@@ -993,16 +1140,24 @@ async function validateUserSession(token, expectedUid = '') {
         user_id: String(r.rows[0].user_id),
         expires_ms: Number(r.rows[0].expires_ms),
         revoked: Boolean(r.rows[0].revoked),
+        device_key: String(r.rows[0].device_key || ''),
         cached_at: now,
       };
     } else {
       const lr = localUserSessions.get(h);
       if (!lr) return { ok: false, error: 'invalid_session' };
-      rec = { user_id: lr.user_id, expires_ms: lr.expires_ms, revoked: lr.revoked, cached_at: now };
+      rec = { user_id: lr.user_id, expires_ms: lr.expires_ms, revoked: lr.revoked, device_key: lr.device_key || '', cached_at: now };
     }
     userSessionCache.set(h, rec);
   }
   if (rec.revoked) return { ok: false, error: 'session_revoked' };
+  if (rec.device_key) {
+    const blkRow = await findBlockedDevice({ key: rec.device_key });
+    if (blkRow) {
+      userSessionCache.delete(h);
+      return { ok: false, error: 'device_blocked' };
+    }
+  }
   if (rec.expires_ms > 0 && now > rec.expires_ms) return { ok: false, error: 'session_expired' };
   if (personDeceasedServer(rec.user_id)) return { ok: false, error: 'person_deceased' };
   if (expectedUid && rec.user_id !== expectedUid) return { ok: false, error: 'session_uid_mismatch' };
@@ -3666,7 +3821,12 @@ const server = http.createServer(async (req, res) => {
       const code = String(b.code || '').trim().toUpperCase();
       const deviceId = String(b.device_id || '').trim().slice(0, 96);
       const deviceLabel = String(b.device_label || '').trim().slice(0, 120);
+      const deviceModelR = String(b.device_model || '').trim().slice(0, 120);
+      const deviceSerialR = String(b.device_serial || '').trim().slice(0, 96);
+      const deviceKeyR = deriveDeviceKey({ deviceId, deviceLabel, deviceModel: deviceModelR, deviceSerial: deviceSerialR, deviceKey: String(b.device_key || '') });
       if (!code) return sendJson(res, 400, { ok: false, error: 'missing_code' });
+      const blkRedeem = await findBlockedDevice({ key: deviceKeyR, du: deviceId, serial: deviceSerialR, model: deviceModelR });
+      if (blkRedeem) return sendJson(res, 403, { ok: false, error: 'device_blocked', message: 'این دستگاه توسط مدیر مسدود شده است و امکان ورود به هیچ حسابی از این دستگاه وجود ندارد.' });
       const codeHash = hashToken(code);
       const now = Date.now();
       let row = null;
@@ -3711,6 +3871,9 @@ const server = http.createServer(async (req, res) => {
         deviceLabel,
         entryMethod: 'invite_code',
         ip: getClientIp(req),
+        deviceKey: deviceKeyR,
+        deviceModel: deviceModelR,
+        deviceSerial: deviceSerialR,
       });
       setSessionCookie(res, req, row.person_id, sess.token);
       return sendJson(res, 200, {
@@ -3720,6 +3883,110 @@ const server = http.createServer(async (req, res) => {
         token: sess.token,
         expires_ms: sess.expires_ms,
       });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  // ===== اعتماد/بلاک دستگاه: «خودم هستم» و «من نبودم» =====
+  if (url.pathname === '/api/me/devices/trust' && req.method === 'POST') {
+    if (!checkIpRate('dev_trust', req, 30)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      const uid = await sessionUidFromReq(req, url);
+      if (!uid) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const model = String(b.model || b.device_model || '').trim().slice(0, 120);
+      const serial = String(b.serial || b.device_serial || '').trim().slice(0, 96);
+      const key = deriveDeviceKey({ deviceId: String(b.du || b.device_id || ''), deviceLabel: String(b.device_label || ''), deviceModel: model, deviceSerial: serial, deviceKey: String(b.device_key || '') });
+      if (!key) return sendJson(res, 400, { ok: false, error: 'missing_device' });
+      if (pool) {
+        await ensureAuthTables();
+        await pool.query(
+          `INSERT INTO trusted_devices (user_id, device_key, model, serial, created_ms)
+           VALUES ($1,$2,$3,$4,$5) ON CONFLICT (user_id, device_key) DO NOTHING`,
+          [uid, key, model, serial, Date.now()]
+        );
+      } else {
+        localTrustedDevices.set(uid + '|' + key, { user_id: uid, device_key: key, model, serial, created_ms: Date.now() });
+      }
+      return sendJson(res, 200, { ok: true, device_key: key });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/me/devices/report-suspect' && req.method === 'POST') {
+    if (!checkIpRate('dev_report', req, 20)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      const uid = await sessionUidFromReq(req, url);
+      if (!uid) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const model = String(b.model || b.device_model || '').trim().slice(0, 120);
+      const serial = String(b.serial || b.device_serial || '').trim().slice(0, 96);
+      const du = String(b.du || b.device_id || '').trim().slice(0, 96);
+      const key = deriveDeviceKey({ deviceId: du, deviceLabel: String(b.device_label || ''), deviceModel: model, deviceSerial: serial, deviceKey: String(b.device_key || '') });
+      if (!key) return sendJson(res, 400, { ok: false, error: 'missing_device' });
+      await upsertBlockedDevice({ key, du, model, serial, userId: uid, reason: 'reported_by_owner', blockedBy: uid });
+      const revokedCount = await revokeSessionsForDevice({ key, du });
+      return sendJson(res, 200, { ok: true, device_key: key, revoked_sessions: revokedCount });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/devices/blocked' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const q = String(b.q || '').trim().toLowerCase();
+      let rows = [];
+      if (pool) {
+        await ensureAuthTables();
+        const r = await pool.query('SELECT * FROM blocked_devices ORDER BY created_ms DESC LIMIT 500');
+        rows = r.rows;
+      } else {
+        rows = Array.from(localBlockedDevices.values());
+      }
+      if (q) {
+        rows = rows.filter((r) => [r.device_key, r.device_du, r.model, r.serial, r.user_id, r.reason, r.blocked_by]
+          .some((x) => String(x || '').toLowerCase().includes(q)));
+      }
+      return sendJson(res, 200, { ok: true, devices: rows });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/devices/block' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const model = String(b.model || b.device_model || '').trim().slice(0, 120);
+      const serial = String(b.serial || b.device_serial || '').trim().slice(0, 96);
+      const du = String(b.du || b.device_id || '').trim().slice(0, 96);
+      const key = deriveDeviceKey({ deviceId: du, deviceLabel: String(b.device_label || ''), deviceModel: model, deviceSerial: serial, deviceKey: String(b.device_key || '') });
+      if (!key) return sendJson(res, 400, { ok: false, error: 'missing_device' });
+      await upsertBlockedDevice({ key, du, model, serial, userId: String(b.user_id || ''), reason: String(b.reason || 'admin_block'), blockedBy: 'admin' });
+      const revokedCount = await revokeSessionsForDevice({ key, du });
+      return sendJson(res, 200, { ok: true, device_key: key, revoked_sessions: revokedCount });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/devices/unblock' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const key = String(b.device_key || '').trim();
+      if (!key) return sendJson(res, 400, { ok: false, error: 'missing_device_key' });
+      if (pool) {
+        await ensureAuthTables();
+        await pool.query('DELETE FROM blocked_devices WHERE device_key = $1', [key]);
+      } else {
+        localBlockedDevices.delete(key);
+      }
+      return sendJson(res, 200, { ok: true });
     } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });
     }
@@ -3773,6 +4040,9 @@ const server = http.createServer(async (req, res) => {
       const phone = normalizePhoneDigitsServer(b.phone || '');
       const deviceId = String(b.device_id || '').trim().slice(0, 96);
       const deviceLabel = String(b.device_label || '').trim().slice(0, 120);
+      const deviceModel = String(b.device_model || '').trim().slice(0, 120);
+      const deviceSerial = String(b.device_serial || '').trim().slice(0, 96);
+      const deviceKey = deriveDeviceKey({ deviceId, deviceLabel, deviceModel, deviceSerial, deviceKey: String(b.device_key || '') });
       if (!phone) return sendJson(res, 400, { ok: false, error: 'missing_phone' });
 
       // جستجوی شماره در شجره‌نامه: در داده‌های parsed، شماره با key 'u'
@@ -3792,27 +4062,36 @@ const server = http.createServer(async (req, res) => {
           matched: false,
           in_clan: false,
           error: 'phone_not_found',
-          message: 'شماره‌ی شما در شجره‌نامه ثبت نشده است. شماره‌ی خود را به مدیر شجره‌نامه بدهید تا در سیستم ثبت شود.',
+          message: 'شما جزو طایفهٔ میرمحمد خان نیستید و حق ورود ندارید. اگر از اعضای این طایفه هستید و شماره‌تان در شجره‌نامه ثبت نشده است، شماره‌تان را به مدیر شجره‌نامه بدهید تا در سیستم ثبت شود.',
         });
       }
 
       if (!isMirMohammadClanServer(matchedPersonId)) {
         return sendJson(res, 200, {
-          ok: true,
+          ok: false,
           matched: true,
           in_clan: false,
+          error: 'not_in_clan',
+          message: 'شما جزو طایفهٔ میرمحمد خان نیستید و حق ورود به این برنامه را ندارید. این برنامه خصوصی است و فقط برای اعضای این طایفه است.',
         });
       }
 
       const blocked = loginBlockedReasonServer(matchedPersonId);
       if (blocked) return sendJson(res, 403, { ok: false, matched: true, in_clan: true, error: blocked });
 
+      const blkDev = await findBlockedDevice({ key: deviceKey, du: deviceId, serial: deviceSerial, model: deviceModel });
+      if (blkDev) {
+        return sendJson(res, 403, { ok: false, matched: true, in_clan: true, error: 'device_blocked', message: 'این دستگاه توسط مدیر مسدود شده است و امکان ورود به هیچ حسابی از این دستگاه وجود ندارد.' });
+      }
       const sess = await issueUserSession({
         userId: matchedPersonId,
         deviceId,
         deviceLabel,
         entryMethod: 'telegram_bot',
         ip: getClientIp(req),
+        deviceKey,
+        deviceModel,
+        deviceSerial,
       });
       const cred = await issueDeviceCredential({ userId: matchedPersonId, deviceId });
       return sendJson(res, 200, {
@@ -3837,6 +4116,10 @@ const server = http.createServer(async (req, res) => {
       const bodyUid = String(b.user_id || '').trim().slice(0, 64);
       const hdrUid = String(reqUserId(req, url) || '').trim().slice(0, 64);
       const presentedCred = String(b.device_credential || '').trim();
+      const sessDeviceModel = String(b.device_model || '').trim().slice(0, 120);
+      const sessDeviceSerial = String(b.device_serial || '').trim().slice(0, 96);
+      const sessDeviceKey = deriveDeviceKey({ deviceId: String(b.device_id || ''), deviceLabel: String(b.device_label || ''), deviceModel: sessDeviceModel, deviceSerial: sessDeviceSerial, deviceKey: String(b.device_key || '') });
+      const deviceBlockedNow = () => findBlockedDevice({ key: sessDeviceKey, du: String(b.device_id || ''), serial: sessDeviceSerial, model: sessDeviceModel });
       // مسیر اثبات‌محور ۱: اعتبارنامهٔ دستگاه — بازیابی نشست پس از انقضا/پاک‌شدن توکن.
       // اعتبارنامه پس از مصرف می‌چرخد (حملهٔ بازپخش بی‌اثر می‌شود).
       if (presentedCred) {
@@ -3849,11 +4132,15 @@ const server = http.createServer(async (req, res) => {
           const uid = cv.user_id;
           const blockedCred = loginBlockedReasonServer(uid);
           if (blockedCred) return sendJson(res, 403, { ok: false, error: blockedCred });
+          if (await deviceBlockedNow()) return sendJson(res, 403, { ok: false, error: 'device_blocked', message: 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.' });
           await revokeDeviceCredential(cv.cred_hash);
           const sess = await issueUserSession({
             userId: uid,
             deviceId: String(b.device_id || ''),
             deviceLabel: String(b.device_label || ''),
+            deviceKey: sessDeviceKey,
+            deviceModel: sessDeviceModel,
+            deviceSerial: sessDeviceSerial,
             entryMethod: String(b.entry_method || 'device_credential'),
             ip: getClientIp(req),
           });
@@ -3872,10 +4159,14 @@ const server = http.createServer(async (req, res) => {
           const uid = sv.user_id;
           const blockedTok = loginBlockedReasonServer(uid);
           if (blockedTok) return sendJson(res, 403, { ok: false, error: blockedTok });
+          if (await deviceBlockedNow()) return sendJson(res, 403, { ok: false, error: 'device_blocked', message: 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.' });
           const sess = await issueUserSession({
             userId: uid,
             deviceId: String(b.device_id || ''),
             deviceLabel: String(b.device_label || ''),
+            deviceKey: sessDeviceKey,
+            deviceModel: sessDeviceModel,
+            deviceSerial: sessDeviceSerial,
             entryMethod: String(b.entry_method || 'session_rotation'),
             ip: getClientIp(req),
           });
@@ -3893,6 +4184,7 @@ const server = http.createServer(async (req, res) => {
       if (SESSION_ISSUE_REQUIRE_PROOF) return sendJson(res, 401, { ok: false, error: 'proof_required' });
       const blockedSess = loginBlockedReasonServer(uid);
       if (blockedSess) return sendJson(res, 403, { ok: false, error: blockedSess });
+      if (await deviceBlockedNow()) return sendJson(res, 403, { ok: false, error: 'device_blocked', message: 'این دستگاه توسط مدیر مسدود شده است و امکان ورود ندارد.' });
       legacySessionIssues++;
       console.log(`[legacy-session-issue] uid=${uid} entry=${String(b.entry_method || 'verified_identity').slice(0, 32)} total=${legacySessionIssues} require_proof=false`);
       const sess = await issueUserSession({
@@ -3998,7 +4290,7 @@ const server = http.createServer(async (req, res) => {
     if (pool) {
       await ensureAuthTables();
       const r = await pool.query(
-        'SELECT token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked, revoked_ms, revoked_reason FROM user_sessions WHERE user_id = $1 ORDER BY last_seen_ms DESC LIMIT 50',
+        'SELECT token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked, revoked_ms, revoked_reason, device_key, device_model, device_serial FROM user_sessions WHERE user_id = $1 ORDER BY last_seen_ms DESC LIMIT 50',
         [uid]
       );
       return sendJson(res, 200, { ok: true, current_hash: curHash, sessions: r.rows });
@@ -4047,7 +4339,7 @@ const server = http.createServer(async (req, res) => {
     if (!isAdminAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
     if (pool) {
       await ensureAuthTables();
-      const r = await pool.query('SELECT token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked, revoked_ms, revoked_reason FROM user_sessions ORDER BY created_ms DESC LIMIT 200');
+      const r = await pool.query('SELECT token_hash, user_id, device_id, device_label, entry_method, ip, created_ms, last_seen_ms, expires_ms, revoked, revoked_ms, revoked_reason, device_key, device_model, device_serial FROM user_sessions ORDER BY created_ms DESC LIMIT 200');
       return sendJson(res, 200, { ok: true, strict_mode: SESSION_ENFORCE_STRICT, sessions: r.rows });
     }
     return sendJson(res, 200, { ok: true, strict_mode: SESSION_ENFORCE_STRICT, sessions: Array.from(localUserSessions.values()) });

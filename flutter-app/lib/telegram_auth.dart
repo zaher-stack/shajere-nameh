@@ -239,10 +239,10 @@ String tgOutcomeMessage(TgLoginOutcome o) {
     case TgLoginOutcomeType.mismatch:
       return tr('شماره‌ها مطابقت ندارند — دوباره تلاش کنید');
     case TgLoginOutcomeType.notFound:
-      return tr('شماره‌ی شما در شجره‌نامه ثبت نشده — با مدیر تماس بگیرید');
+      return tr('شما جزو طایفهٔ میرمحمد خان نیستید و حق ورود ندارید. اگر از اعضای این طایفه هستید و شماره‌تان ثبت نشده است، با مدیر تماس بگیرید.');
     case TgLoginOutcomeType.notInClan:
       return tr(
-          'این برنامه‌ی خصوصی است و فقط برای طایفه‌ی میرمحمد خان مجاز است — افراد غیرمجوز ورود و دسترسی ندارند');
+          'شما جزو طایفهٔ میرمحمد خان نیستید و حق ورود به این برنامه را ندارید. این برنامه خصوصی است و فقط اعضای این طایفه مجاز به ورود هستند.');
     case TgLoginOutcomeType.expired:
       return tr('نشست ورود منقضی شده است. دوباره تلاش کنید.');
     case TgLoginOutcomeType.blocked:
@@ -260,6 +260,7 @@ Future<TgLoginOutcome> verifyTelegramPhoneOnServer(String phoneIntl) async {
     if (api == null) return const TgLoginOutcome(TgLoginOutcomeType.offline);
     final deviceId = await Sessions.deviceId();
     final deviceLabel = Sessions.deviceLabel();
+    final ident = await Sessions.deviceIdentity();
     final resp = await Net.client
         .post(
           Uri.parse('$api/auth/telegram/verify'),
@@ -268,6 +269,9 @@ Future<TgLoginOutcome> verifyTelegramPhoneOnServer(String phoneIntl) async {
             'phone': phoneIntl,
             'device_id': deviceId,
             'device_label': deviceLabel,
+            'device_model': ident['model'] ?? '',
+            'device_serial': ident['serial'] ?? '',
+            'device_key': ident['key'] ?? '',
           }),
         )
         .timeout(const Duration(seconds: 10));
@@ -306,11 +310,21 @@ Future<TgLoginOutcome> verifyTelegramPhoneOnServer(String phoneIntl) async {
 
 /// برقراری نشست پس از ورود موفق با تلگرام (همان الگوی ورود با کد دعوت).
 Future<void> establishTelegramSession(String personId, String token,
-    {String deviceCredential = ''}) async {
+    {String deviceCredential = '', String phoneIntl = ''}) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setBool('unlocked', true);
   await prefs.setString('my_id', personId);
-  await prefs.setString('entry_method', tr('تلگرام'));
+  final emBase = tr('تلگرام');
+  var emText = emBase;
+  final ph = phoneIntl.trim();
+  if (ph.isNotEmpty) {
+    var localPh = ph;
+    if (localPh.startsWith('98') && localPh.length >= 12) {
+      localPh = '0${localPh.substring(2)}';
+    }
+    emText = '$emBase · ${localizeDigits(localPh)}';
+  }
+  await prefs.setString('entry_method', emText);
   await Session.setAuthToken(token);
   if (deviceCredential.isNotEmpty) {
     await Session.setDeviceCredential(deviceCredential);
@@ -391,7 +405,7 @@ Future<TgLoginOutcome?> handleTelegramReturnUri(Uri uri) async {
   }
   if (res.type == TgLoginOutcomeType.success) {
     await establishTelegramSession(res.personId, res.token,
-        deviceCredential: res.deviceCredential);
+        deviceCredential: res.deviceCredential, phoneIntl: verifyPhone);
     // در وب، لینک بازگشتی ممکن است در تب دیگری (Custom Tab) باز شده باشد؛
     // با این سیگنال، تب مبدأ (در حالت انتظار) متوجه می‌شود و خودش وارد
     // برنامه می‌شود. در نیتیو این فراخوانی بی‌اثر است.

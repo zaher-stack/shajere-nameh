@@ -4682,6 +4682,8 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
   final newCtrl = TextEditingController();
   final new2Ctrl = TextEditingController();
   String passMsg = '';
+  final blockedSearchCtrl = TextEditingController();
+  String blockedQuery = '';
 
   static String _fa(int n) => '$n'
       .replaceAll('0', '۰')
@@ -4775,7 +4777,11 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final blocked = Blocklist.devices.toList()..sort();
+    final blockedAll = Blocklist.devices.toList()..sort();
+    final bq = blockedQuery.trim().toLowerCase();
+    final blocked = bq.isEmpty
+        ? blockedAll
+        : blockedAll.where((d) => d.toLowerCase().contains(bq)).toList();
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -5155,6 +5161,20 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                       tr('مسدودسازی از «جزئیات دستگاه» در نشست‌ها انجام می‌شود؛ اینجا آزاد می‌شود.'),
                       style: TextStyle(fontSize: 10.5)),
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                      child: TextField(
+                        controller: blockedSearchCtrl,
+                        decoration: InputDecoration(
+                          hintText: tr('جستجو در دستگاه‌های مسدودشده…'),
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                          isDense: true,
+                        ),
+                        onChanged: (v) => setState(() => blockedQuery = v),
+                      ),
+                    ),
                     if (blocked.isEmpty)
                             Padding(
                         padding: EdgeInsets.all(12),
