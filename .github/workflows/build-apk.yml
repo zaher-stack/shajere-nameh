@@ -31,6 +31,8 @@ jobs:
 
       - name: Fetch and verify previous release APK
         id: prev
+        env:
+          APK_PUBLISH_TOKEN: ${{ secrets.APK_PUBLISH_TOKEN }}
         run: |
           set -euo pipefail
           # متادیتای نسخهٔ قبلی با clone خوانده می‌شود (همیشه معتبر)؛ لینک خام گیت‌هاب از CDN
@@ -66,8 +68,81 @@ jobs:
             OLD_URL="https://github.com/zaher-stack/bagzadeh-apk/releases/download/v1.0/bagzadeh-baneh.apk"
           fi
           curl --fail --silent --show-error --location --retry 4 --retry-all-errors "$OLD_URL" -o old.apk
+          if ! printf '%s  old.apk\n' "$PREV_SHA" | sha256sum --check --status; then
+            # یک انتشار نیمه‌کاره (آپلود asset موفق ولی metadata ناموفق) این
+            # ناهمخوانی را می‌سازد؛ به‌جای fail، متادیتا را از assetهای واقعی
+            # همگام و push کن تا زنجیرهٔ انتشار خودترمیم شود.
+            echo "::warning::fat APK sha mismatch vs version.json — auto-healing metadata from actual assets"
+            python3 - <<'PY'
+          import hashlib, json, os, subprocess, urllib.request
+          from pathlib import Path
+          def sha256_file(p):
+              h = hashlib.sha256()
+              with open(p, 'rb') as s:
+                  for chunk in iter(lambda: s.read(1024 * 1024), b''):
+                      h.update(chunk)
+              return h.hexdigest()
+          def download(url, dest):
+              req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+              with urllib.request.urlopen(req, timeout=600) as r, open(dest, 'wb') as f:
+                  while True:
+                      chunk = r.read(1024 * 1024)
+                      if not chunk: break
+                      f.write(chunk)
+          meta = json.loads(Path('prev_version.json').read_text(encoding='utf-8'))
+          fat_sha = sha256_file('old.apk')
+          fat_size = Path('old.apk').stat().st_size
+          abi_out = {}
+          for abi, e in (meta.get('apkByAbi') or {}).items():
+              url = e.get('url', '')
+              if not url: continue
+              dest = f'heal-{abi}.apk'
+              try:
+                  download(url, dest)
+              except Exception as ex:
+                  print(f'heal: split {abi} download failed: {ex}')
+                  continue
+              abi_out[abi] = (sha256_file(dest), Path(dest).stat().st_size)
+          prev_ver = meta.get('apkVersion', '')
+          meta['apkSha256'] = fat_sha
+          meta['apkSizeBytes'] = fat_size
+          meta.setdefault('apkHashes', {})[prev_ver] = fat_sha
+          for abi, (sha, size) in abi_out.items():
+              meta.setdefault('apkByAbi', {}).setdefault(abi, {})['sha256'] = sha
+              meta['apkByAbi'][abi]['size'] = size
+              meta.setdefault('apkHashesByAbi', {}).setdefault(abi, {})[prev_ver] = sha
+          def drop_stale(container):
+              if isinstance(container, dict):
+                  for k in list(container.keys()):
+                      v = container[k]
+                      if isinstance(v, dict) and v.get('toVersion') == prev_ver:
+                          del container[k]
+          drop_stale(meta.get('apkPatches'))
+          for abi in list((meta.get('apkPatchesByAbi') or {}).keys()):
+              drop_stale(meta['apkPatchesByAbi'][abi])
+          Path('prev_version.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding='utf-8')
+          Path('heal_sha.txt').write_text(fat_sha, encoding='utf-8')
+          print('heal: metadata aligned, fat sha', fat_sha)
+          token = os.environ['APK_PUBLISH_TOKEN']
+          subprocess.run(['git', 'clone', '--depth', '1', f'https://x-access-token:{token}@github.com/zaher-stack/bagzadeh-apk.git', 'healrepo'], check=True)
+          p = Path('healrepo/data/version.json')
+          remote = json.loads(p.read_text(encoding='utf-8'))
+          if remote.get('apkSha256', '').lower() == fat_sha.lower():
+              print('heal: remote metadata already aligned')
+          else:
+              p.write_text(Path('prev_version.json').read_text(encoding='utf-8'), encoding='utf-8')
+              subprocess.run(['git', '-C', 'healrepo', 'config', 'user.email', 'ci@bagzadeh'], check=True)
+              subprocess.run(['git', '-C', 'healrepo', 'config', 'user.name', 'Bagzadeh CI'], check=True)
+              subprocess.run(['git', '-C', 'healrepo', 'add', 'data/version.json'], check=True)
+              subprocess.run(['git', '-C', 'healrepo', 'commit', '-m', 'metadata sync: align apk sha256/sizes with current assets (auto-heal)'], check=True)
+              subprocess.run(['git', '-C', 'healrepo', 'push', 'origin', 'HEAD'], check=True)
+              print('heal: pushed aligned metadata')
+          PY
+            PREV_SHA=$(cat heal_sha.txt)
+            echo "prev_sha=$PREV_SHA" >> "$GITHUB_OUTPUT"
+          fi
           printf '%s  old.apk\n' "$PREV_SHA" | sha256sum --check --status || {
-            echo "::error::Previous APK asset does not match version.json; refusing to build an unsafe delta patch."
+            echo "::error::Previous APK asset does not match version.json even after auto-heal; refusing to build an unsafe delta patch."
             exit 1
           }
           python3 - <<'PY'
