@@ -31,8 +31,9 @@ const path = require('path');
 
 // ===== پیکربندی =====
 const BOT_TOKEN = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
-const APP_DEEPLINK = String(process.env.APP_DEEPLINK || 'https://shajare.payeshschool.ir/tg-auth').replace(/\/+$/, '');
-const APP_WEB_DEEPLINK = String(process.env.APP_WEB_DEEPLINK || 'https://shajare.payeshschool.ir/tg-return').replace(/\/+$/, '');
+const LINK_HOSTS = ['https://85.133.145.228', 'https://shajare.payeshschool.ir', 'https://bagzadeh.payeshschool.ir'];
+const APP_DEEPLINK = String(process.env.APP_DEEPLINK || '').replace(/\/+$/, '');
+const APP_WEB_DEEPLINK = String(process.env.APP_WEB_DEEPLINK || '').replace(/\/+$/, '');
 // شناسهٔ عددی مدیر(ها) برای بخش مدیریت ربات (چندتا با کاما جدا می‌شوند).
 // برای گرفتن شناسهٔ خودتان در چت ربات /id را بفرستید.
 const ADMIN_IDS = new Set(
@@ -212,10 +213,18 @@ function requestContactKeyboard() {
 }
 
 // ===== کمکی: ساخت deep link بازگشت (نیتیو یا وب بر اساس مبدأ token) =====
-function buildAppLink(token, phone, isWeb) {
-  const base = isWeb ? APP_WEB_DEEPLINK : APP_DEEPLINK;
+function buildAppLinkWithBase(base, token, phone) {
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}cb=${encodeURIComponent(token)}&phone=${encodeURIComponent(phone)}`;
+}
+function buildAppLinks(token, phone, isWeb) {
+  const envBase = isWeb ? APP_WEB_DEEPLINK : APP_DEEPLINK;
+  if (envBase) return [buildAppLinkWithBase(envBase, token, phone)];
+  const path = isWeb ? '/tg-return' : '/tg-auth';
+  return LINK_HOSTS.map((h) => buildAppLinkWithBase(h + path, token, phone));
+}
+function buildAppLink(token, phone, isWeb) {
+  return buildAppLinks(token, phone, isWeb)[0];
 }
 
 function userLabel(from) {
@@ -457,15 +466,15 @@ async function handleMessage(msg) {
 
     const isWeb = isWebToken(entry.token);
     console.log(`[tg] login contact chat=${chatId} kind=${isWeb ? 'web' : 'native'}`);
-    const link = buildAppLink(entry.token, phone, isWeb);
+    const links = buildAppLinks(entry.token, phone, isWeb);
+    const kb = [[{ text: '✅ تأیید و ادامه', url: links[0] }]];
+    if (links[1]) kb.push([{ text: '🌐 ادامه با لینک جایگزین اول', url: links[1] }]);
+    if (links[2]) kb.push([{ text: '🌐 ادامه با لینک جایگزین دوم', url: links[2] }]);
     await sendMessage(
       chatId,
-      `✅ شماره دریافت شد.\n\nبرای ادامه و ورود به برنامه روی دکمهٔ زیر بزنید:`,
-      {
-        inline_keyboard: [
-          [{ text: '✅ تأیید و ادامه', url: link }],
-        ],
-      }
+      `✅ شماره دریافت شد.\n\nبرای ادامه و ورود به برنامه روی دکمهٔ زیر بزنید:` +
+        (links.length > 1 ? `\n\nاگر دکمهٔ اول باز نشد، لینک‌های جایگزین را امتحان کنید.` : ``),
+      { inline_keyboard: kb }
     );
     return;
   }
@@ -523,8 +532,8 @@ async function pollLoop() {
 
 // ===== start =====
 console.log(`🤖 ربات تلگرام شجره‌نامه شروع شد.`);
-console.log(`   App deeplink (native): ${APP_DEEPLINK}`);
-console.log(`   App deeplink (web): ${APP_WEB_DEEPLINK}`);
+console.log(`   App deeplink (native): ${APP_DEEPLINK || LINK_HOSTS.map((h) => h + '/tg-auth').join(' , ')}`);
+console.log(`   App deeplink (web): ${APP_WEB_DEEPLINK || LINK_HOSTS.map((h) => h + '/tg-return').join(' , ')}`);
 console.log(`   Admins configured: ${ADMIN_IDS.size}`);
 console.log(`   Reg requests file: ${REG_FILE}`);
 console.log(`   Polling loop started...`);
