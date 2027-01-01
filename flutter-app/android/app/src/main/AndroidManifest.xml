@@ -41,6 +41,7 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="shajare.payeshschool.ir" android:pathPrefix="/tg-auth"/>
                 <data android:scheme="https" android:host="bagzadeh.payeshschool.ir" android:pathPrefix="/tg-auth"/>
+                <data android:scheme="https" android:host="85.133.145.228" android:pathPrefix="/tg-auth"/>
             </intent-filter>
             <!-- اسکیم اختصاصی برنامه برای ورود با تلگرام (جایگزین قابل تنظیم ربات) -->
             <intent-filter>

@@ -401,9 +401,9 @@ self.addEventListener('message', function (e) {
 });
 
 var HOSTS = [
+  'https://85.133.145.228',
   'https://shajare.payeshschool.ir',
-  'https://bagzadeh.payeshschool.ir',
-  'https://85.133.145.228'
+  'https://bagzadeh.payeshschool.ir'
 ];
 
 function orderedOrigins(preferred) {

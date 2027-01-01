@@ -199,8 +199,8 @@ class Updater {
     // روی وب هیچ فایل APK نصب نمی‌شود؛ تماس با ۶ آینهٔ گیت‌هاب/jsDelivr
     // فقط بارگذاری اولیه را کند و خطای شبکه ایجاد می‌کرد.
     final urls = kIsWeb
-        ? const [kPrimaryVersionUrl, kMirrorVersionUrl, kIpVersionUrl]
-        : [kPrimaryVersionUrl, kMirrorVersionUrl, kIpVersionUrl, ...kVersionMirrorUrls];
+        ? const [kIpVersionUrl, kPrimaryVersionUrl, kMirrorVersionUrl]
+        : [kIpVersionUrl, kPrimaryVersionUrl, kMirrorVersionUrl, ...kVersionMirrorUrls];
     final maxAttempts = 1;
     final reqTimeout = Duration(seconds: 6);
     Map<String, dynamic>? best;
@@ -219,8 +219,8 @@ class Updater {
         }).timeout(reqTimeout + const Duration(seconds: 1));
         if (j is Map<String, dynamic> && j.containsKey('apkVersion')) {
           if (best == null || _metaNewer(j, best)) best = j;
-          // روی سرور اصلی اگر پاسخ معتبر گرفتیم، دیگر سراغ آینه‌های کند نمی‌رویم
-          if (u == kPrimaryVersionUrl) return best;
+          // روی سرور (IP مستقیم) اگر پاسخ معتبر گرفتیم، دیگر سراغ آینه‌ها نمی‌رویم
+          if (u == kIpVersionUrl) return best;
           break;
         }
       } catch (_) {}
