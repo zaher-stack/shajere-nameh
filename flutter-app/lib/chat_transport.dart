@@ -34,12 +34,13 @@ class ChatBackendConfig {
   /// در این حالت برنامه خودکار به میزبان دوم سوییچ می‌کند. هر دو مسیر
   /// مستقیم به همان سرور خودمان‌اند و هیچ واسطه‌ای در کار نیست.
   static const List<String> candidateHosts = [
+    // مسیر اول: IP مستقیم سرور (بدون دامنه و بدون SNI دامنه) — روی شبکهٔ
+    // داخلی ایران، وقتی DNS/SNI دامنه‌ها مختل است، این مسیر سالم‌ترین است
+    // و کاربر داخلی بدون هیچ واسطه‌ای مستقیم وصل می‌شود.
+    '85.133.145.228',
+    // مسیرهای جایگزین: دامنه‌های سرور (وقتی IP روی یک شبکه مسدود/کند است).
     'shajare.payeshschool.ir',
     'bagzadeh.payeshschool.ir',
-    // مسیر آخر: IP مستقیم سرور (بدون دامنه و بدون SNI دامنه)؛ روی بعضی
-    // شبکه‌ها و VPNها اتصال به هر دو دامنه reset می‌شود ولی مسیر IP سالم است
-    // (روی گوشی واقعی با Lantern روشن دقیقاً همین اتفاق می‌افتاد).
-    '85.133.145.228',
   ];
   static const String _kHostPref = 'api_host_chosen_v1';
   static String? _chosenHost;
@@ -192,6 +193,18 @@ class ChatBackendConfig {
       : (_compiledApi.isNotEmpty ? _compiledApi : null);
   static bool get hasRealtimeServer => wsUrl != null;
 
+  /// آیا آدرس دستی مدیر (پنل تنظیمات سرور چت) روی این دستگاه ذخیره شده؟
+  static bool get adminOverride => _adminOverride;
+
+  /// پاک‌کردن آدرس دستی و بازگشت به انتخاب خودکار میزبان‌ها.
+  /// خودترمیمی: آدرس دستیِ ازکارافتاده (مثلاً سروری که دیگر نیست) نباید
+  /// برای همیشه جلوی اتصال به سرور اصلی را بگیرد.
+  static Future<void> clearOverride() async {
+    await setEndpoints(ws: '', api: '');
+    _adminOverride = false;
+    await load(reprobe: true);
+  }
+
   static Future<void> setEndpoints({String? ws, String? api}) async {
     final prefs = await SharedPreferences.getInstance();
     final cleanWs = (ws ?? '').trim();
@@ -302,6 +315,38 @@ class WsChatTransport {
   /// نسل اتصال فعلی؛ فریم‌ها و رویدادهای سوکت نسل‌های قبلی نادیده گرفته می‌شوند.
   int _gen = 0;
 
+  /// شکست‌های پیاپی اتصال (تلاش ناموفق یا بستن زودهنگام سوکت) — پس از
+  /// آستانه، خودترمیمی فعال می‌شود (ریست pool و پاک‌کردن آدرس دستی کهنه).
+  int _failStreak = 0;
+
+  void _noteFailure() {
+    _failStreak++;
+    if (_failStreak >= 6) {
+      _failStreak = 0;
+      unawaited(_selfHeal());
+    }
+  }
+
+  void _noteEarlyClose() {
+    if (_connectedAtMs > 0 &&
+        DateTime.now().millisecondsSinceEpoch - _connectedAtMs < 15000) {
+      _noteFailure();
+    }
+  }
+
+  Future<void> _selfHeal() async {
+    try {
+      Net.resetClient();
+    } catch (_) {}
+    try {
+      if (ChatBackendConfig.adminOverride) {
+        debugPrint(
+            '[WS] self-heal: stale manual endpoint override cleared after repeated failures');
+        await ChatBackendConfig.clearOverride();
+      }
+    } catch (_) {}
+  }
+
   /// ارسال‌کنندهٔ flush صف آفلاین؛ ChatService آن را ثبت می‌کند (مسیر WS→REST).
   Future<SendOutcome> Function(String, Map<String, dynamic>)? flushSender;
 
@@ -369,6 +414,12 @@ class WsChatTransport {
           .post(Uri.parse('$apiBase/ws-ticket'),
               headers: Session.authHeaders())
           .timeout(const Duration(seconds: 4));
+      if (resp.statusCode == 401) {
+        // توکن ذخیره‌شده روی سرور دیگر معتبر نیست (باطل/منقضی شده): پاکش کن
+        // تا مسیر legacy در همین تلاش و ترمیم نشست (با اعتبارنامهٔ دستگاه)
+        // در بوت بعدی فعال شود، نه چرخهٔ 401 ابدی.
+        unawaited(Session.setAuthToken(''));
+      }
       if (resp.statusCode != 200) return '';
       final j = jsonDecode(resp.body);
       return j is Map ? '${j['ticket'] ?? ''}' : '';
@@ -406,6 +457,7 @@ class WsChatTransport {
       }
       _ws = ws;
       _open = true;
+      _failStreak = 0;
       _connectedAtMs = DateTime.now().millisecondsSinceEpoch;
       _lastSeenMs = _connectedAtMs;
       state.value = RealtimeState.connected;
@@ -423,10 +475,16 @@ class WsChatTransport {
         // فقط رویداد سوکت نسل فعلی reconnect می‌سازد؛ onDone یک
         // سوکت قدیمی/نشتی نباید وضعیت اتصال سالم فعلی را خراب کند
         onError: (_) {
-          if (gen == _gen && identical(_ws, ws)) _scheduleReconnect();
+          if (gen == _gen && identical(_ws, ws)) {
+            _noteEarlyClose();
+            _scheduleReconnect();
+          }
         },
         onDone: () {
-          if (gen == _gen && identical(_ws, ws)) _scheduleReconnect();
+          if (gen == _gen && identical(_ws, ws)) {
+            _noteEarlyClose();
+            _scheduleReconnect();
+          }
         },
         cancelOnError: true,
       );
@@ -460,6 +518,7 @@ class WsChatTransport {
       });
 
     } catch (_) {
+      _noteFailure();
       _scheduleReconnect();
     }
   }

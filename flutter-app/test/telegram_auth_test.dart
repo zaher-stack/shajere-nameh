@@ -1,6 +1,8 @@
+import 'package:bagzadeh_baneh/session.dart';
 import 'package:bagzadeh_baneh/telegram_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('canonicalPhoneIntl — Iran', () {
@@ -218,6 +220,31 @@ void main() {
         telegramAdminContactUrl('9647701234567'),
         'https://t.me/Shajera_bot?start=tg_reg_9647701234567',
       );
+    });
+  });
+
+  group('establishTelegramSession — credential storage', () {
+    test('token and device credential are persisted for later refresh',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await establishTelegramSession('PERSON1', 'tok123',
+          deviceCredential: 'cred456');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('unlocked'), isTrue);
+      expect(prefs.getString('my_id'), 'PERSON1');
+      expect(prefs.getString('user_session_token'), 'tok123');
+      expect(prefs.getString('device_credential'), 'cred456');
+      expect(Session.authToken, 'tok123');
+      expect(Session.deviceCredential, 'cred456');
+    });
+
+    test('outcome carries device credential from verify response', () {
+      const o = TgLoginOutcome(TgLoginOutcomeType.success,
+          personId: 'P1', token: 't', deviceCredential: 'c');
+      expect(o.deviceCredential, 'c');
+      const bare = TgLoginOutcome(TgLoginOutcomeType.expired);
+      expect(bare.deviceCredential, '');
     });
   });
 }

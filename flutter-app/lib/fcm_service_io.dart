@@ -152,6 +152,7 @@ class FcmService {
   static String? _token;
   static StreamSubscription<String>? _refreshSub;
   static StreamSubscription<RemoteMessage>? _fgSub;
+  static StreamSubscription<RemoteMessage>? _openedSub;
 
   static String? get currentToken => _token;
   static Future<void> refreshLang() async {
@@ -169,6 +170,25 @@ class FcmService {
       await prefs.setString('fcm_device_id', id);
     }
     return id;
+  }
+
+  /// مسیریابی کلیک روی اعلان FCM به payload استاندارد کلیک اعلان محلی
+  /// (همان فرمت bgbopen که هندلر پس‌زمینه در اعلان محلی می‌گذارد).
+  static void _routeOpenedMessage(RemoteMessage msg) {
+    final data = msg.data;
+    if ('${data['type'] ?? ''}' == 'call') return;
+    final ch = '${data['ch'] ?? ''}'.trim();
+    if (ch.isEmpty) return;
+    var peer = '';
+    if (ch.startsWith('dm_')) {
+      final parts = ch.split('_');
+      if (parts.length == 3) {
+        peer = parts[1] == Session.myId
+            ? parts[2]
+            : (parts[2] == Session.myId ? parts[1] : '');
+      }
+    }
+    NotifService.queuePayload(NotifService.payloadFor(ch, peer));
   }
 
   static Future<void> init() async {
@@ -201,6 +221,15 @@ class FcmService {
           ));
         }
       });
+      // کلیک روی اعلان نمایشی FCM: برنامه در پس‌زمینه بوده (onMessageOpenedApp)
+      // یا کاملاً کشته شده و از اعلان باز شده (getInitialMessage) — در هر دو
+      // حالت دقیقاً همان گفتگو باز شود، نه فقط صفحهٔ خانه.
+      _openedSub ??=
+          FirebaseMessaging.onMessageOpenedApp.listen(_routeOpenedMessage);
+      try {
+        final initial = await fm.getInitialMessage();
+        if (initial != null) _routeOpenedMessage(initial);
+      } catch (_) {}
       await syncToken();
     } catch (e) {
       debugPrint('[FCM] init skipped: $e');

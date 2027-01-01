@@ -146,6 +146,11 @@ class _SplashGateState extends State<SplashGate> {
 
   Future<void> _boot() async {
     unawaited(ChatBackendConfig.load());
+    // کلیک روی اعلان در شروع سرد: سرویس اعلان و FCM از همان ابتدا آماده
+    // باشند تا جزئیات پرتاب برنامه (launch details / پیام اولیه) پیش از
+    // ساخت HomeShell خوانده و صف‌بندی شوند، نه در بلاک تأخیری پس از بوت.
+    unawaited(NotifService.start().catchError((_) {}));
+    unawaited(FcmService.init().catchError((_) {}));
     final appVersionFuture = Updater.loadAppVersion();
     await _setStep(tr('در حال باز کردن اطلاعات خانواده…'), 0.2);
     AppData.instance.setPassphrase(kAppSecret);
@@ -254,7 +259,7 @@ class _SplashGateState extends State<SplashGate> {
       unawaited(Sessions.recordLogin(
         uid: Session.myId,
         name: AppData.instance.byId(Session.myId)?.displayName ?? '',
-      ).catchError((_) {}));
+      ).catchError((_) => false));
       unawaited(Reminders.scheduleList(AppData.instance.events).catchError((_) {}));
     });
     final lastRun = prefs.getString('last_run_version') ?? '';
@@ -400,6 +405,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openFromPayload(pendingNotif);
       });
+    } else {
+      // شروع سرد: ممکن است payload هنوز در حافظه نباشد ولی روی دیسک
+      // صف‌بندی شده باشد (race راه‌اندازی سرویس اعلان با ساخت این صفحه).
+      unawaited(NotifService.takePersistedPayload().then((p) {
+        if (p != null && mounted) _openFromPayload(p);
+      }));
     }
     if (kIsWeb) {
       // برنامه با کلیک روی نوتیف مرورگر باز شده: ?open=<channel>&u=<peer>
@@ -712,19 +723,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _visitedTabs.contains(i) ? _tabScreen(i) : const SizedBox.shrink()
       ],
     );
-    final content = _stack.isEmpty
-        ? tabStack
-        : Stack(
-            children: [
-              tabStack,
-              ..._stack.map((w) => Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: w)),
-            ],
-          );
+    // نکتهٔ حیاتی: ساختار درخت همیشه دقیقاً یکسان می‌ماند (Stack با
+    // tabStack به‌عنوان فرزند اول). اگر با خالی/پرشدن _stack، والدِ
+    // IndexedStack عوض شود، همهٔ Stateهای تب‌ها (از جمله مکالمهٔ باز در تب
+    // گفتگو) هنگام push/pop صفحهٔ رویی دور ریخته و از نو ساخته می‌شوند و
+    // کاربر به‌جای صفحهٔ قبلی به ریشهٔ تب برمی‌گردد (DEFECT-1).
+    final content = Stack(
+      children: [
+        tabStack,
+        ..._stack.map((w) => Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: w)),
+      ],
+    );
     final overlayWidget = _stack.isEmpty ? null : _stack.last;
     final fullScreen = overlayWidget != null &&
         (overlayWidget is DeferredPage && overlayWidget.fullScreen);

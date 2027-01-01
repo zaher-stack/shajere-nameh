@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:app_links/app_links.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,6 +35,11 @@ const Duration kTelegramPendingTtl = Duration(minutes: 10);
 const String _kPendingToken = 'tg_pending_token';
 const String _kPendingPhone = 'tg_pending_phone';
 const String _kPendingTs = 'tg_pending_ts';
+
+/// لاگ اشکال‌زدایی جریان ورود تلگرام (فقط با تعریف TG_DEBUG در زمان ساخت؛
+/// در نسخهٔ انتشار پیش‌فرض خاموش است).
+const bool _tgDebugLog =
+    bool.fromEnvironment('TG_DEBUG', defaultValue: false);
 
 /// وقتی صفحهٔ ورود تلگرام باز است، لینک‌های بازگشتی فقط همان‌جا پردازش
 /// می‌شوند تا گیت و صفحه هم‌زمان سر یک token رقابت نکنند.
@@ -168,6 +173,7 @@ Future<void> saveTgPending({
   await prefs.setString(_kPendingPhone, phone);
   await prefs.setInt(
       _kPendingTs, DateTime.now().millisecondsSinceEpoch);
+  if (_tgDebugLog) debugPrint('[TG] pending saved token=$token phone=$phone');
 }
 
 Future<TgPendingLogin?> loadTgPending() async {
@@ -221,7 +227,9 @@ class TgLoginOutcome {
   final TgLoginOutcomeType type;
   final String personId;
   final String token;
-  const TgLoginOutcome(this.type, {this.personId = '', this.token = ''});
+  final String deviceCredential;
+  const TgLoginOutcome(this.type,
+      {this.personId = '', this.token = '', this.deviceCredential = ''});
 }
 
 String tgOutcomeMessage(TgLoginOutcome o) {
@@ -273,9 +281,10 @@ Future<TgLoginOutcome> verifyTelegramPhoneOnServer(String phoneIntl) async {
       final inClan = j['in_clan'] == true;
       final token = '${j['token'] ?? ''}';
       final pid = '${j['person_id'] ?? ''}';
+      final cred = '${j['device_credential'] ?? ''}';
       if (matched && inClan && token.isNotEmpty && pid.isNotEmpty) {
         return TgLoginOutcome(TgLoginOutcomeType.success,
-            personId: pid, token: token);
+            personId: pid, token: token, deviceCredential: cred);
       }
       if (matched && !inClan) {
         return const TgLoginOutcome(TgLoginOutcomeType.notInClan);
@@ -296,12 +305,16 @@ Future<TgLoginOutcome> verifyTelegramPhoneOnServer(String phoneIntl) async {
 }
 
 /// برقراری نشست پس از ورود موفق با تلگرام (همان الگوی ورود با کد دعوت).
-Future<void> establishTelegramSession(String personId, String token) async {
+Future<void> establishTelegramSession(String personId, String token,
+    {String deviceCredential = ''}) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setBool('unlocked', true);
   await prefs.setString('my_id', personId);
   await prefs.setString('entry_method', tr('تلگرام'));
   await Session.setAuthToken(token);
+  if (deviceCredential.isNotEmpty) {
+    await Session.setDeviceCredential(deviceCredential);
+  }
   await Session.load();
 }
 
@@ -332,8 +345,13 @@ Future<TgLoginOutcome?> handleTelegramReturnUri(Uri uri) async {
   if (!ok) return const TgLoginOutcome(TgLoginOutcomeType.mismatch);
 
   final res = await verifyTelegramPhoneOnServer(pending.phone);
+  if (_tgDebugLog) {
+    debugPrint('[TG] return outcome=${res.type} pid=${res.personId}'
+        ' cred=${res.deviceCredential.isNotEmpty}');
+  }
   if (res.type == TgLoginOutcomeType.success) {
-    await establishTelegramSession(res.personId, res.token);
+    await establishTelegramSession(res.personId, res.token,
+        deviceCredential: res.deviceCredential);
     // در وب، لینک بازگشتی ممکن است در تب دیگری (Custom Tab) باز شده باشد؛
     // با این سیگنال، تب مبدأ (در حالت انتظار) متوجه می‌شود و خودش وارد
     // برنامه می‌شود. در نیتیو این فراخوانی بی‌اثر است.

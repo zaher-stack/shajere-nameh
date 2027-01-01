@@ -17,6 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const https = require('https');
 const tls = require('tls');
 const zlib = require('zlib');
 const crypto = require('crypto');
@@ -93,6 +94,34 @@ function b64url(input) {
   return Buffer.from(input).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
+// POST بدون-pool (agent:false = اتصال تازه) + یک retry؛ از خرابی اتصال‌های خوابیدهٔ undici دور می‌ماند
+function httpsPostOnce(urlStr, bodyStr, headers) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(urlStr); } catch (e) { reject(e); return; }
+    const req = https.request({
+      hostname: u.hostname, port: u.port || 443, path: u.pathname + u.search,
+      method: 'POST', agent: false, timeout: 20000, family: 4, // IPv4 اجباری: IPv6 این VPS خراب است (ENETUNREACH)
+      headers: { ...(headers || {}), 'Content-Length': Buffer.byteLength(bodyStr) },
+    }, (res) => {
+      let d = '';
+      res.on('data', (c) => { d += c; });
+      res.on('end', () => resolve({ status: res.statusCode || 0, body: d }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    req.end(bodyStr);
+  });
+}
+async function httpsPostRetry(urlStr, bodyStr, headers) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { return await httpsPostOnce(urlStr, bodyStr, headers); }
+    catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 400)); }
+  }
+  throw lastErr;
+}
+
 async function getFcmAccessToken() {
   if (!fcmCreds) return null;
   const now = Date.now();
@@ -113,19 +142,14 @@ async function getFcmAccessToken() {
   signer.end();
   const sig = signer.sign(fcmCreds.private_key).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   const assertion = `${signingInput}.${sig}`;
-  const resp = await fetch(fcmCreds.token_uri, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }).toString(),
-  });
-  if (!resp.ok) {
-    const txt = await resp.text().catch(() => '');
-    throw new Error(`oauth2 ${resp.status}: ${txt.slice(0, 200)}`);
+  const tokResp = await httpsPostRetry(fcmCreds.token_uri, new URLSearchParams({
+    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+    assertion,
+  }).toString(), { 'Content-Type': 'application/x-www-form-urlencoded' });
+  if (tokResp.status < 200 || tokResp.status >= 300) {
+    throw new Error(`oauth2 ${tokResp.status}: ${String(tokResp.body || '').slice(0, 200)}`);
   }
-  const j = await resp.json();
+  const j = JSON.parse(tokResp.body || '{}');
   fcmTokenCache = {
     token: String(j.access_token || ''),
     expMs: now + (Number(j.expires_in) || 3500) * 1000,
@@ -252,27 +276,30 @@ async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, tit
             android: {
               priority: 'HIGH',
               ttl: isCall ? '45s' : '3600s',
-              notification: {
-                channel_id: channelId,
-                tag: stableTag,
-                icon: 'ic_stat_notify',
-                color: '#145DA0',
-                default_vibrate_timings: true,
-                ...(isCall ? { notification_priority: 'PRIORITY_MAX', default_sound: true } : { default_sound: true }),
-              },
+              // پیام عادی: data-only خالص تا خود اپ اعلان استایل‌دار (نام فرستنده + استک) بسازد؛
+              // تماس: سیستم اعلان تماس را با عنوان/متن نشان می‌دهد.
+              ...(isCall ? {
+                notification: {
+                  channel_id: channelId,
+                  tag: stableTag,
+                  icon: 'ic_stat_notify',
+                  color: '#145DA0',
+                  default_vibrate_timings: true,
+                  notification_priority: 'PRIORITY_MAX',
+                  default_sound: true,
+                  title: lt.title,
+                  body: lt.body,
+                },
+              } : {}),
             },
           },
         };
-        const resp = await fetch(fcmUrl, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(msgBody),
+        const resp = await httpsPostRetry(fcmUrl, JSON.stringify(msgBody), {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
         });
-        if (!resp.ok) {
-          const errTxt = await resp.text().catch(() => '');
+        if (resp.status < 200 || resp.status >= 300) {
+          const errTxt = String(resp.body || '');
           if (resp.status === 404 || errTxt.includes('UNREGISTERED') || errTxt.includes('INVALID_ARGUMENT')) {
             await pool.query('DELETE FROM push_tokens WHERE fcm_token = $1', [String(r.fcm_token)]).catch(() => {});
           } else {
@@ -280,7 +307,7 @@ async function dispatchFcmPush({ ch = '', senderUid = '', targetUids = null, tit
           }
         }
       } catch (e) {
-        console.warn('[fcm] send err:', e && e.message);
+        console.warn('[fcm] send err:', e && e.message, e && e.code);
       }
     }));
   } catch (e) {
@@ -3715,15 +3742,16 @@ const server = http.createServer(async (req, res) => {
         entryMethod: 'telegram_bot',
         ip: getClientIp(req),
       });
-      const deepLink = `${PUBLIC_BASE_URL}/auth/telegram?token=${sess.token}`;
+      const cred = await issueDeviceCredential({ userId: matchedPersonId, deviceId });
       return sendJson(res, 200, {
         ok: true,
         matched: true,
         in_clan: true,
         person_id: matchedPersonId,
         token: sess.token,
-        deep_link: deepLink,
         expires_ms: sess.expires_ms,
+        device_credential: cred.credential,
+        device_credential_expires_ms: cred.expires_ms,
       });
     } catch (_) {
       return sendJson(res, 400, { ok: false, error: 'bad_request' });

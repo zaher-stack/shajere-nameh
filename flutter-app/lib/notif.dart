@@ -90,11 +90,69 @@ class NotifService {
 
   static void _handleTapPayload(String? payload) {
     if (payload == null || payload.isEmpty) return;
+    queuePayload(payload);
+  }
+
+  static const String _kPendingPayload = 'notif_pending_payload_v1';
+  static const String _kPendingPayloadTs = 'notif_pending_payload_ts_v1';
+  static const int _pendingPayloadTtlMs = 30 * 60 * 1000;
+
+  /// صف‌بندی payload کلیک اعلان برای مصرف پس از آماده‌شدن رابط.
+  /// اگر گیرندهٔ کلیک ثبت شده باشد مستقیم صدا زده می‌شود؛ وگرنه payload هم
+  /// در حافظه و هم روی دیسک می‌ماند تا در شروع سرد (که سرویس اعلان و
+  /// initState صفحهٔ اصلی هم‌زمان بالا می‌آیند) گم نشود.
+  static void queuePayload(String payload) {
+    if (payload.isEmpty) return;
     final h = onTapPayload;
     if (h != null) {
       h(payload);
-    } else {
-      pendingPayload = payload;
+      return;
+    }
+    pendingPayload = payload;
+    unawaited(_persistPendingPayload(payload));
+  }
+
+  static Future<void> _persistPendingPayload(String payload) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kPendingPayload, payload);
+      await prefs.setInt(
+          _kPendingPayloadTs, DateTime.now().millisecondsSinceEpoch);
+    } catch (_) {}
+  }
+
+  static Future<void> _clearPersistedPayload() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kPendingPayload);
+      await prefs.remove(_kPendingPayloadTs);
+    } catch (_) {}
+  }
+
+  /// برداشت payload معوق کلیک اعلان (حافظه، وگرنه دیسک) — پس از خواندن
+  /// پاک می‌شود تا در شروع‌های بعدی دوباره باز نشود. payloadهای قدیمی‌تر
+  /// از سقف اعتبار دور ریخته می‌شوند.
+  static Future<String?> takePersistedPayload() async {
+    final mem = pendingPayload;
+    if (mem != null) {
+      pendingPayload = null;
+      await _clearPersistedPayload();
+      return mem;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final p = (prefs.getString(_kPendingPayload) ?? '').trim();
+      final ts = prefs.getInt(_kPendingPayloadTs) ?? 0;
+      await prefs.remove(_kPendingPayload);
+      await prefs.remove(_kPendingPayloadTs);
+      if (p.isEmpty) return null;
+      if (DateTime.now().millisecondsSinceEpoch - ts >
+          _pendingPayloadTtlMs) {
+        return null;
+      }
+      return p;
+    } catch (_) {
+      return null;
     }
   }
 
