@@ -134,6 +134,22 @@ String trf(String templateFa, [List<Object?> args = const []]) {
   return out;
 }
 
+/// ترجمه با زبان مشخص؛ برای حالتی که زبان نمایش داده از زبان رابط کاربری
+/// جداست (مثلاً نتایج جستجو به زبان تایپ کاربر).
+String trIn(AppLang lang, String fa) {
+  if (kI18nDisabled || lang == AppLang.fa) return fa;
+  return kCkbStrings[fa] ?? fa;
+}
+
+String trfIn(AppLang lang, String templateFa,
+    [List<Object?> args = const []]) {
+  var out = trIn(lang, templateFa);
+  for (var i = 0; i < args.length; i++) {
+    out = out.replaceAll('{$i}', '${args[i] ?? ''}');
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // ارقام و نام‌های ماه
 // ---------------------------------------------------------------------------

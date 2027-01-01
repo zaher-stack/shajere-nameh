@@ -3,6 +3,7 @@ import '../i18n.dart';
 import 'package:flutter/material.dart';
 import '../view_scope.dart';
 import '../data.dart';
+import '../sorani.dart';
 import '../privacy.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -23,6 +24,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool searched = false;
   SearchOptions _searchOptions = const SearchOptions();
   Timer? _debounce;
+  AppLang _qLang = AppLang.fa;
 
   @override
   void dispose() {
@@ -38,19 +40,37 @@ class _SearchScreenState extends State<SearchScreen> {
     _run(q);
   }
 
+  /// زبان تایپ کاربر: وجود نویسه‌های خاص کردی (ڕ ڵ ۆ ڤ ە ێ) یا تطابق
+  /// کوئری با املای سورانی نام‌ها و نه املای فارسی آن‌ها.
+  AppLang _detectQLang(String q, List<Person> res) {
+    if (kI18nDisabled) return AppLang.fa;
+    if (RegExp(r'[\u0695\u06B5\u06C6\u06A4\u06D5\u06CE]').hasMatch(q)) {
+      return AppLang.ckb;
+    }
+    final nq = normKey(q);
+    if (nq.isEmpty) return currentLang;
+    for (final p in res.take(80)) {
+      if (normKey(p.name).contains(nq)) continue;
+      if (normKey(soraniConvert(p.name)).contains(nq)) return AppLang.ckb;
+    }
+    return AppLang.fa;
+  }
+
   void _run(String q) {
     final searchPrivacy =
         PersonSearchPrivacy(myId: Session.myId, isAdmin: Session.isAdmin);
+    final res = AppData.instance
+        .searchAdvanced(
+          q,
+          options: _searchOptions,
+          canSearchSensitive: searchPrivacy.canSearchDetails,
+          visibleNameFields: searchPrivacy.publicNameFields,
+        )
+        .where(searchPrivacy.isVisible)
+        .toList();
     setState(() {
-      results = AppData.instance
-          .searchAdvanced(
-            q,
-            options: _searchOptions,
-            canSearchSensitive: searchPrivacy.canSearchDetails,
-            visibleNameFields: searchPrivacy.publicNameFields,
-          )
-          .where(searchPrivacy.isVisible)
-          .toList();
+      results = res;
+      _qLang = _detectQLang(q, res);
       searched = q.trim().isNotEmpty;
     });
   }
@@ -132,7 +152,9 @@ class _SearchScreenState extends State<SearchScreen> {
                       itemBuilder: (ctx, i) {
                         final p = results[i];
                         final nm = displayNameFor(p,
-                            myId: Session.myId, isAdmin: Session.isAdmin);
+                            myId: Session.myId,
+                            isAdmin: Session.isAdmin,
+                            lang: _qLang);
                         return Card(
                           child: ListTile(
                             contentPadding: const EdgeInsets.symmetric(
@@ -167,7 +189,9 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                             subtitle: Text(
                               describeFor(p,
-                                  myId: Session.myId, isAdmin: Session.isAdmin),
+                                  myId: Session.myId,
+                                  isAdmin: Session.isAdmin,
+                                  lang: _qLang),
                               style: const TextStyle(
                                   fontSize: 13, color: Brand.textMuted),
                             ),

@@ -307,6 +307,23 @@ class WsChatTransport {
   // محل ساخت کانال WS؛ در تست واحد با کانال جعلی جایگزین می‌شود
   WebSocketChannel Function(Uri) wsConnector = WebSocketChannel.connect;
   int _lastSeenMs = 0;
+  int _lastHttpOkMs = 0;
+
+  /// آخرین فعالیت موفق شبکه (فریم WS یا پاسخ HTTP) — مبنای «چراغ اتصال» صادق.
+  int get lastActivityMs =>
+      _lastSeenMs > _lastHttpOkMs ? _lastSeenMs : _lastHttpOkMs;
+
+  void markHttpOk() {
+    _lastHttpOkMs = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// آنلاین محسوب می‌شود اگر WS وصل باشد یا در ۴۵ ثانیهٔ اخیر فعالیتی موفق بوده باشد.
+  bool get effectivelyOnline {
+    if (isConnected) return true;
+    final last = lastActivityMs;
+    if (last <= 0) return false;
+    return DateTime.now().millisecondsSinceEpoch - last < 45000;
+  }
   int _connectedAtMs = 0;
   final Map<String, Completer<SendOutcome>> _pendingAcks = {};
   // سقف انتظار تأیید سرور (ack) برای هر پیام؛ بیشتر شود به REST پشتیبان یا صف آفلاین می‌رود

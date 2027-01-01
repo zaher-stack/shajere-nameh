@@ -19,6 +19,7 @@ import '../sessions.dart';
 import '../notif.dart';
 import '../session.dart';
 import '../data.dart';
+import '../sorani.dart';
 import '../family_echo.dart';
 import '../invite_sheet.dart';
 import '../notify_admin.dart';
@@ -855,6 +856,7 @@ class _AdminShellState extends State<_AdminShell> {
       const _FamilyReportsTab(),
       const _OnlineUsersTab(),
       const _SessionsTab(),
+      const _SoraniCorrectionsTab(),
     ];
     return Column(
       children: [
@@ -869,6 +871,7 @@ class _AdminShellState extends State<_AdminShell> {
             (label: tr('گزارش شجره‌نامه'), icon: Icons.fact_check_rounded, badge: 0),
             (label: tr('ورود آنلاین'), icon: Icons.circle_rounded, badge: 0),
             (label: tr('نشست‌ها'), icon: Icons.phonelink_lock_rounded, badge: 0),
+            (label: tr('واژگان کردی'), icon: Icons.translate_rounded, badge: 0),
           ],
           securitySub,
           (i) => setState(() => _pushNav(1, i, commSub)),
@@ -5536,6 +5539,104 @@ class _ChannelRequestsTabState extends State<_ChannelRequestsTab> {
                     );
                   },
                 ),
+    );
+  }
+}
+
+class _SoraniCorrectionsTab extends StatefulWidget {
+  const _SoraniCorrectionsTab();
+  @override
+  State<_SoraniCorrectionsTab> createState() => _SoraniCorrectionsTabState();
+}
+
+class _SoraniCorrectionsTabState extends State<_SoraniCorrectionsTab> {
+  final _qCtrl = TextEditingController();
+  final _cCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _qCtrl.dispose();
+    _cCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final w = _qCtrl.text.trim();
+    final c = _cCtrl.text.trim();
+    if (w.isEmpty || c.isEmpty) return;
+    await saveSoraniCorrection(w, c);
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('تصحیح ذخیره شد'))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final word = soraniNormWord(_qCtrl.text);
+    final current = word.isEmpty ? '' : soraniConvert(word);
+    final existing = kSoraniOverrides[word];
+    final keys = kSoraniOverrides.keys.toList()..sort();
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Text(tr('واژه (املای فارسی/فعلی)')),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _qCtrl,
+          decoration: InputDecoration(
+            hintText: tr('واژه را بنویسید'),
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        if (current.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('${tr('نمایش فعلی')}: $current'),
+          if (existing != null && existing.isNotEmpty)
+            Text('${tr('تصحیح ثبت‌شده')}: $existing'),
+        ],
+        const SizedBox(height: 10),
+        Text(tr('املای درست کردی')),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _cCtrl,
+          decoration: InputDecoration(
+            hintText: tr('املای درست را بنویسید'),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ElevatedButton.icon(
+          icon: const Icon(Icons.save_rounded),
+          label: Text(tr('ثبت تصحیح')),
+          onPressed: _save,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          tr('تصحیح در موتور اعمال می‌شود و در برنامه نمایش داده می‌شود؛ برای تازه‌شدن نمایهٔ جستجو یک‌بار برنامه را باز کنید.'),
+          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        const Divider(height: 24),
+        Text(tr('تصحیحات ثبت‌شده'),
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        if (keys.isEmpty) Text(tr('هنوز تصحیحی ثبت نشده است')),
+        for (final k in keys)
+          ListTile(
+            dense: true,
+            title: Text(k),
+            subtitle: Text(kSoraniOverrides[k] ?? ''),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () async {
+                await deleteSoraniCorrection(k);
+                if (!mounted) return;
+                setState(() {});
+              },
+            ),
+          ),
+      ],
     );
   }
 }

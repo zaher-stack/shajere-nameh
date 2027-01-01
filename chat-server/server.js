@@ -956,6 +956,12 @@ async function _ensureAuthTablesOnce() {
       blocked_by TEXT NOT NULL DEFAULT '',
       created_ms BIGINT NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS word_corrections (
+      word TEXT PRIMARY KEY,
+      correction TEXT NOT NULL,
+      updated_by TEXT NOT NULL DEFAULT '',
+      updated_ms BIGINT NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS trusted_devices (
       user_id TEXT NOT NULL,
       device_key TEXT NOT NULL,
@@ -3686,6 +3692,61 @@ const server = http.createServer(async (req, res) => {
       done: next >= buf.length,
       data: slice.toString('base64'),
     });
+  }
+
+  if (url.pathname === '/api/sorani/corrections' && req.method === 'GET') {
+    try {
+      const corrections = {};
+      if (pool) {
+        await ensureAuthTables();
+        const r = await pool.query('SELECT word, correction FROM word_corrections LIMIT 10000');
+        for (const row of r.rows) corrections[String(row.word)] = String(row.correction);
+      }
+      return sendJson(res, 200, { ok: true, corrections });
+    } catch (_) {
+      return sendJson(res, 200, { ok: true, corrections: {} });
+    }
+  }
+
+  if (url.pathname === '/api/admin/sorani/correct' && req.method === 'POST') {
+    if (!checkIpRate('sorani_correct', req, 60)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const uid = await sessionUidFromReq(req, url).catch(() => '');
+      const word = String(b.word || '').trim().slice(0, 80);
+      const correction = String(b.correction || '').trim().slice(0, 80);
+      if (!word || !correction) return sendJson(res, 400, { ok: false, error: 'bad_request' });
+      if (pool) {
+        await ensureAuthTables();
+        await pool.query(
+          `INSERT INTO word_corrections(word, correction, updated_by, updated_ms)
+           VALUES($1,$2,$3,$4)
+           ON CONFLICT (word) DO UPDATE SET correction = EXCLUDED.correction,
+             updated_by = EXCLUDED.updated_by, updated_ms = EXCLUDED.updated_ms`,
+          [word, correction, uid || '', Date.now()]);
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
+  }
+
+  if (url.pathname === '/api/admin/sorani/delete' && req.method === 'POST') {
+    if (!checkIpRate('sorani_delete', req, 60)) return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      const b = await readJsonBody(req);
+      if (!isAdminAuthorized(req, b.token)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const word = String(b.word || '').trim().slice(0, 80);
+      if (!word) return sendJson(res, 400, { ok: false, error: 'bad_request' });
+      if (pool) {
+        await ensureAuthTables();
+        await pool.query('DELETE FROM word_corrections WHERE word = $1', [word]);
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { ok: false, error: 'bad_request' });
+    }
   }
 
   if (url.pathname === '/api/tree' && (req.method === 'GET' || req.method === 'HEAD')) {

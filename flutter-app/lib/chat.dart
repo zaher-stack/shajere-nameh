@@ -104,6 +104,7 @@ class ChatService {
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200 || resp.statusCode == 201) {
+          WsChatTransport.instance.markHttpOk();
           return const SendOutcome.ok();
         }
         if (resp.statusCode == 401 || resp.statusCode == 403) {
@@ -401,6 +402,7 @@ class ChatService {
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode == 200) {
+          WsChatTransport.instance.markHttpOk();
           final j = jsonDecode(resp.body) as Map<String, dynamic>;
           final rows = (j['messages'] as List?) ?? const [];
           final out = <Map<String, dynamic>>[];

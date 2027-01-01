@@ -211,9 +211,39 @@ const Map<String, String> _kSoraniDict = {
   'یعقوب': 'یەعقوب',
   'یوسف': 'یووسف',
   'یونسی': 'یوونسی',
+  'کریم': 'کەریم',
+  'فرجی': 'فەرەجی',
+  'مصطفایی': 'مستەفایی',
+  'کارمند': 'کارمەند',
+  'پناه': 'پەنا',
+  'بلکه': 'بەڵکە',
+  'گرماو': 'گەرماو',
+  'عثمانی': 'عوسمانی',
+  'شیوه': 'شیوە',
+  'چمپاراو': 'چەمپاراو',
+  'موسوی': 'مووسەوی',
+  'علوی': 'عەلەوی',
+  'نجفی': 'نەجەفی',
+  'صادقی': 'سادقی',
+  'جعفری': 'جەعفەری',
+  'حسامی': 'حەسامی',
+  'خادمی': 'خادەمی',
+  'خاتمی': 'خاتەمی',
+  'شنو': 'شنۆ',
+  'آموزش': 'ئاموزش',
+  'تحصیل': 'تەحسیل',
+  'موسک': 'مووسک',
+  'کورد': 'کورد',
+  'کوردی': 'کوردی',
+  'کوردستان': 'کوردستان',
+  'کورده': 'کوردە',
+  'کوردان': 'کوردان',
 };
 
 const Set<String> _kSoraniVowels = {'ا', 'آ', 'و', 'ی', 'ێ', 'ە', 'ۆ'};
+
+/// تصحیحات دستی مدیر (از سرور/حافظهٔ محلی)؛ بر دیکشنری اولویت دارد.
+final Map<String, String> kSoraniOverrides = {};
 
 bool _soraniIsConsonant(String ch) =>
     ch.isNotEmpty && !_kSoraniVowels.contains(ch);
@@ -227,12 +257,15 @@ String _soraniWord(String raw) {
       .replaceAll('ي', 'ی')
       .replaceAll('ى', 'ی')
       .replaceAll('ة', 'ە');
+  final ov = kSoraniOverrides[w];
+  if (ov != null && ov.isNotEmpty) return ov;
   final hit = _kSoraniDict[w];
   if (hit != null) return hit;
   final stripped = w.replaceFirst(RegExp(r'^_+'), '');
   final hit2 = _kSoraniDict[stripped];
   if (hit2 != null) return hit2;
   final chars = w.split('');
+  final _ward = w.contains('ورد');
   final b = StringBuffer();
   for (var i = 0; i < chars.length; i++) {
     final ch = chars[i];
@@ -252,10 +285,10 @@ String _soraniWord(String raw) {
       continue;
     }
     if (i == 0 && ch == 'ر') {
-      b.write('ڕ');
+      b.write(_soraniIsConsonant(next) ? 'ڕە' : 'ڕ');
       continue;
     }
-    if (ch == 'و' && _soraniIsConsonant(prev) && _soraniIsConsonant(next)) {
+    if (ch == 'و' && !_ward && _soraniIsConsonant(prev) && _soraniIsConsonant(next)) {
       b.write('وو');
       continue;
     }

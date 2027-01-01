@@ -191,6 +191,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _blinkTimer;
   final ValueNotifier<bool> _blinkN = ValueNotifier(true);
 
+  Timer? _dotTimer;
+
   void _syncBlink(RealtimeState st) {
     if (st == RealtimeState.connecting) {
       if (_blinkTimer == null) {
@@ -198,10 +200,24 @@ class _ChatScreenState extends State<ChatScreen> {
           _blinkN.value = !_blinkN.value;
         });
       }
-    } else if (_blinkTimer != null) {
-      _blinkTimer!.cancel();
-      _blinkTimer = null;
-      _blinkN.value = true;
+      _dotTimer?.cancel();
+      _dotTimer = null;
+    } else {
+      if (_blinkTimer != null) {
+        _blinkTimer!.cancel();
+        _blinkTimer = null;
+        _blinkN.value = true;
+      }
+      // در حالت fallback/قطع‌شده، هر ۵ ثانیه چراغ را با وضعیت واقعی
+      // فعالیت شبکه (WS یا HTTP موفق اخیر) تازه کن تا دروغ نگوید.
+      if (st == RealtimeState.connected) {
+        _dotTimer?.cancel();
+        _dotTimer = null;
+      } else if (_dotTimer == null) {
+        _dotTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+          if (mounted) setState(() {});
+        });
+      }
     }
   }
 
@@ -1943,7 +1959,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   valueListenable: WsChatTransport.instance.state,
                   builder: (_, st, __) {
                     _syncBlink(st);
-                    final dotColor = st == RealtimeState.connected
+                    final _onlineNow = st == RealtimeState.connected ||
+                        WsChatTransport.instance.effectivelyOnline;
+                    final dotColor = _onlineNow
                         ? p.online
                         : (st == RealtimeState.connecting
                             ? p.warning
@@ -1955,7 +1973,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             ? (blinkOn ? 1.0 : 0.3)
                             : 1.0;
                         return Tooltip(
-                          message: st == RealtimeState.connected
+                          message: _onlineNow
                               ? tr('متصل به سرور')
                               : (st == RealtimeState.connecting
                                   ? tr('در حال اتصال')
@@ -3215,7 +3233,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ),
                                   ),
                                 ),
-                                if ('${m['mdact'] ?? ''}' == '1' && !mine)
+                                if (('${m['mdact'] ?? ''}' == '1' || '${m['mdkey'] ?? ''}'.isNotEmpty) && !mine)
                                   _mdAlertActions(p, m),
                               ],
                             );
@@ -3388,7 +3406,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Expanded(
             child: ElevatedButton.icon(
               icon: const Icon(Icons.verified_rounded, size: 16),
-              label: Text(tr('خودم هستم')),
+              label: Text(tr('خودم بودم')),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF2E9F4C),
                 foregroundColor: Colors.white,
@@ -3405,12 +3423,12 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: OutlinedButton.icon(
+            child: ElevatedButton.icon(
               icon: const Icon(Icons.block_rounded, size: 16),
-              label: Text(tr('من نبودم؛ این دستگاه بلاک شود')),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFE53935),
-                side: const BorderSide(color: Color(0xFFE53935)),
+              label: Text(tr('من نبودم؛ بلاک شود (ورود غیرمجاز)')),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD32F2F),
+                foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(42),
               ),
               onPressed: () async {

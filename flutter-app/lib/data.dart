@@ -13,6 +13,10 @@ import 'sorani.dart';
 import 'fast_gunzip.dart';
 import 'web_blob_store.dart';
 import 'search/search_options.dart';
+import 'dart:async';
+import 'session.dart';
+import 'net_client.dart';
+import 'chat_transport.dart';
 
 String _normalizeSearchField(
   String value,
@@ -94,10 +98,13 @@ class Person {
     );
   }
 
-  String get displayName {
-    if (name.isEmpty) return tr('(نامشخص)');
+  String get displayName => displayNameIn(currentLang);
+
+  String displayNameIn(AppLang lang) {
+    if (name.isEmpty) return trIn(lang, '(نامشخص)');
+    if (kI18nDisabled) return name;
     // در حالت کردی، نام با موتور نوشتاری سورانی نمایش داده می‌شود.
-    return currentLang == AppLang.ckb ? soraniConvert(name) : name;
+    return lang == AppLang.ckb ? soraniConvert(name) : name;
   }
 
   Map<String, dynamic> toJson() => {
@@ -126,8 +133,100 @@ class Person {
 }
 
 /// در حالت کردی، متن دادهٔ شجره (مکان، شغل، شرح حال…) را سورانی می‌کند؛ در فارسی دست‌نخورده.
-String soraniIfCkb(String v) =>
-    (v.isEmpty || currentLang != AppLang.ckb) ? v : soraniConvert(v);
+String soraniIfLang(AppLang lang, String v) =>
+    (v.isEmpty || kI18nDisabled || lang != AppLang.ckb)
+        ? v
+        : soraniConvert(v);
+
+String soraniIfCkb(String v) => soraniIfLang(currentLang, v);
+
+String soraniNormWord(String w) => w
+    .replaceAll('\u200c', '')
+    .replaceAll('\u200f', '')
+    .replaceAll('\u200b', '')
+    .replaceAll('ك', 'ک')
+    .replaceAll('ي', 'ی')
+    .replaceAll('ى', 'ی')
+    .replaceAll('ة', 'ە')
+    .trim();
+
+Future<void> loadSoraniCorrections() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('sorani_corr_v1') ?? '';
+    if (raw.isNotEmpty) {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      kSoraniOverrides
+        ..clear()
+        ..addAll(m.map((k, v) => MapEntry(k, '$v')));
+    }
+  } catch (_) {}
+  unawaited(_refreshSoraniCorrectionsFromServer());
+}
+
+Future<void> _refreshSoraniCorrectionsFromServer() async {
+  try {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase == null) return;
+    final resp = await Net.client
+        .get(Uri.parse('$apiBase/sorani/corrections'))
+        .timeout(const Duration(seconds: 10));
+    if (resp.statusCode != 200) return;
+    final j = jsonDecode(resp.body) as Map<String, dynamic>;
+    final corr = (j['corrections'] as Map?) ?? const {};
+    final m = corr.map((k, v) => MapEntry('$k', '$v'));
+    kSoraniOverrides
+      ..clear()
+      ..addAll(m);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('sorani_corr_v1', jsonEncode(m));
+    } catch (_) {}
+  } catch (_) {}
+}
+
+Future<bool> saveSoraniCorrection(String word, String correction) async {
+  final w = soraniNormWord(word);
+  final c = correction.trim();
+  if (w.isEmpty || c.isEmpty) return false;
+  kSoraniOverrides[w] = c;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('sorani_corr_v1', jsonEncode(kSoraniOverrides));
+  } catch (_) {}
+  try {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase != null) {
+      await Net.client
+          .post(Uri.parse('$apiBase/admin/sorani/correct'),
+              headers: Session.authHeaders(jsonContent: true),
+              body: jsonEncode(
+                  {'word': w, 'correction': c, 'token': Session.authToken}))
+          .timeout(const Duration(seconds: 10));
+    }
+  } catch (_) {}
+  return true;
+}
+
+Future<bool> deleteSoraniCorrection(String word) async {
+  final w = soraniNormWord(word);
+  kSoraniOverrides.remove(w);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('sorani_corr_v1', jsonEncode(kSoraniOverrides));
+  } catch (_) {}
+  try {
+    final apiBase = ChatBackendConfig.resolvedApiBase();
+    if (apiBase != null) {
+      await Net.client
+          .post(Uri.parse('$apiBase/admin/sorani/delete'),
+              headers: Session.authHeaders(jsonContent: true),
+              body: jsonEncode({'word': w, 'token': Session.authToken}))
+          .timeout(const Duration(seconds: 10));
+    }
+  } catch (_) {}
+  return true;
+}
 
 class SubClan {
   final int id;
@@ -143,8 +242,12 @@ class SubClan {
     this.council,
   });
 
-  String get displayName =>
-      currentLang == AppLang.ckb ? soraniConvert(name) : name;
+  String get displayName => displayNameIn(currentLang);
+
+  String displayNameIn(AppLang lang) {
+    if (kI18nDisabled || lang != AppLang.ckb) return name;
+    return soraniConvert(name);
+  }
   String get displayDesc =>
       currentLang == AppLang.ckb ? soraniConvert(desc) : desc;
 
@@ -446,6 +549,7 @@ class AppData {
   void setPassphrase(String p) => _passphrase = p;
 
   Future<void> load(String passphrase) async {
+    await loadSoraniCorrections();
     _passphrase = passphrase;
     Uint8List? gz;
     try {
@@ -1145,20 +1249,26 @@ class AppData {
     return dist;
   }
 
-  String describe(Person p) {
+  String describe(Person p, {AppLang? lang}) {
+    final langEff = lang ?? currentLang;
     final parts = <String>[];
     final father = p.fatherId.isNotEmpty ? byId(p.fatherId) : null;
     if (father != null && father.name.isNotEmpty) {
-      parts.add(trf('فرزند {0}', [shortName(father.displayName)]));
+      parts.add(trfIn(
+          langEff, 'فرزند {0}', [shortName(father.displayNameIn(langEff))]));
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameAtBirth)]));
+      parts.add(trfIn(
+          langEff, 'اهل {0}', [soraniIfLang(langEff, p.surnameAtBirth)]));
     } else if (p.surnameNow.isNotEmpty) {
-      parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameNow)]));
+      parts.add(trfIn(
+          langEff, 'اهل {0}', [soraniIfLang(langEff, p.surnameNow)]));
     }
     if (p.subClanId != null) {
       final c = clanById(p.subClanId!);
-      if (c != null) parts.add(trf('شاخه‌ی {0}', [c.displayName]));
+      if (c != null) {
+        parts.add(trfIn(langEff, 'شاخه‌ی {0}', [c.displayNameIn(langEff)]));
+      }
     }
     return parts.join(' · ');
   }

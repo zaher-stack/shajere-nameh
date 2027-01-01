@@ -536,6 +536,7 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                 const SizedBox(height: 18),
                 // پیش‌شماره (راست‌ترین خانه) + شماره ملی (راست‌چین)
                 Row(
+                  textDirection: TextDirection.rtl,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SizedBox(
@@ -556,7 +557,14 @@ class _TelegramLoginScreenState extends State<TelegramLoginScreen> {
                           LengthLimitingTextInputFormatter(4),
                         ],
                         decoration: underline(null).copyWith(
-                          prefixText: '+',
+                          prefix: const Padding(
+                            padding: EdgeInsets.only(left: 2),
+                            child: Text('+',
+                                style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white)),
+                          ),
                           enabledBorder: const UnderlineInputBorder(
                               borderSide: BorderSide(color: Colors.white54)),
                           focusedBorder: const UnderlineInputBorder(

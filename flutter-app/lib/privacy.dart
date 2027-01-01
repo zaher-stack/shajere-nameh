@@ -208,21 +208,22 @@ String? commonAncestorName(Person a, Person b) {
 }
 
 String describeFor(Person p,
-    {String? myId, bool isAdmin = false, bool? fullAccess}) {
+    {String? myId, bool isAdmin = false, bool? fullAccess, AppLang? lang}) {
+  final langEff = lang ?? currentLang;
   final full = fullAccess ?? canViewFull(p, myId, isAdmin);
   final data = AppData.instance;
-  if (full) return data.describe(p);
+  if (full) return data.describe(p, lang: langEff);
   final parts = <String>[];
   final father = p.fatherId.isNotEmpty ? data.byId(p.fatherId) : null;
   if (p.gender == 'Female') {
-    parts.add(tr('نام محفوظ'));
-    if (p.surnameAtBirth.isNotEmpty) parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameAtBirth)]));
+    parts.add(trIn(langEff, 'نام محفوظ'));
+    if (p.surnameAtBirth.isNotEmpty) parts.add(trfIn(langEff, 'اهل {0}', [soraniIfLang(langEff, p.surnameAtBirth)]));
   } else {
     if (father != null && father.name.isNotEmpty) {
-      parts.add(trf('فرزند {0}', [shortName(father.displayName)]));
+      parts.add(trfIn(langEff, 'فرزند {0}', [shortName(father.displayNameIn(langEff))]));
     }
     if (p.surnameAtBirth.isNotEmpty) {
-      parts.add(trf('اهل {0}', [soraniIfCkb(p.surnameAtBirth)]));
+      parts.add(trfIn(langEff, 'اهل {0}', [soraniIfLang(langEff, p.surnameAtBirth)]));
     }
   }
   return parts.join(' · ');
@@ -234,16 +235,22 @@ String displayNameFor(Person p,
     {String? myId,
     bool isAdmin = false,
     bool comparison = false,
-    bool? fullAccess}) {
-  if (p.gender != 'Female') return p.displayName;
-  if (isAdmin) return p.displayName;
-  if (myId != null && myId == p.id) return p.displayName;
-  if (!isProtectedWoman(p)) return p.displayName;
-  if (fullAccess ?? canViewFull(p, myId, isAdmin)) return p.displayName;
-  if (comparison) {
-    return isProtectedWoman(p) ? tr('بانوی خانواده') : p.displayName;
+    bool? fullAccess,
+    AppLang? lang}) {
+  final langEff = lang ?? currentLang;
+  if (p.gender != 'Female') return p.displayNameIn(langEff);
+  if (isAdmin) return p.displayNameIn(langEff);
+  if (myId != null && myId == p.id) return p.displayNameIn(langEff);
+  if (!isProtectedWoman(p)) return p.displayNameIn(langEff);
+  if (fullAccess ?? canViewFull(p, myId, isAdmin)) {
+    return p.displayNameIn(langEff);
   }
-  return tr('بانوی خانواده');
+  if (comparison) {
+    return isProtectedWoman(p)
+        ? trIn(langEff, 'بانوی خانواده')
+        : p.displayNameIn(langEff);
+  }
+  return trIn(langEff, 'بانوی خانواده');
 }
 
 class PersonSearchPrivacy {

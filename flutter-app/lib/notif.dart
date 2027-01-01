@@ -868,6 +868,7 @@ class Unread {
     final items = await ChatService.loadLocal(key);
     var n = 0;
     for (final m in items) {
+      if ('${m['dl'] ?? 0}' == '1') continue; // پیام حذف‌شده ناخوانده حساب نمی‌شود
       final t = ((m['t'] ?? 0) as num).toInt();
       if (t > last && '${m['i']}' != Session.myId) n++;
     }
@@ -933,7 +934,17 @@ class Unread {
 
   static Future<void> markRead(String chanId) async {
     final prefs = await SharedPreferences.getInstance();
-    final now = DateTime.now().millisecondsSinceEpoch;
+    var now = DateTime.now().millisecondsSinceEpoch;
+    // ساعت دستگاه دیگر ممکن است جلوتر باشد؛ نشانگر را تا آخرین پیام
+    // موجود در کانال بالا می‌بریم تا پیام دیده‌شده دوباره ناخوانده نماند.
+    try {
+      final key = chanId == 'local' ? 'local_notes' : 'chat_$chanId';
+      final items = await ChatService.loadLocal(key);
+      for (final m in items) {
+        final t = ((m['t'] ?? 0) as num).toInt();
+        if (t > now) now = t;
+      }
+    } catch (_) {}
     final prev = prefs.getInt('read_$chanId') ?? 0;
     final ts = now > prev ? now : prev;
     await prefs.setInt('read_$chanId', ts);
@@ -978,14 +989,21 @@ class Unread {
   }
 
   static Future<int> total() async {
-    var n = await forChannel('public') + await forChannel('announcements');
+    var n = 0;
+    if (!MuteStore.ids.contains('public')) n += await forChannel('public');
+    if (!MuteStore.ids.contains('announcements')) {
+      n += await forChannel('announcements');
+    }
     for (final c in ChannelRegistry.channels) {
-      if (!c.deleted && ChannelRegistry.isMember(c, Session.myId)) {
+      if (!c.deleted &&
+          ChannelRegistry.isMember(c, Session.myId) &&
+          !MuteStore.ids.contains(c.id)) {
         n += await forChannel(c.id);
       }
     }
     for (final d in await DmStore.list()) {
-      n += await forChannel(dmChannelId(Session.myId, d));
+      final cid = dmChannelId(Session.myId, d);
+      if (!MuteStore.ids.contains(cid)) n += await forChannel(cid);
     }
     return n;
   }
